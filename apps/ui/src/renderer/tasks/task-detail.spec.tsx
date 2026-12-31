@@ -1087,6 +1087,7 @@ describe('TaskDetail — the Works in row of a card', () => {
       continues: false,
       workingThreads: [],
       existing: null,
+      location: null,
     });
   const choice = (): Element | null =>
     document.querySelector('[role="menuitemcheckbox"]');

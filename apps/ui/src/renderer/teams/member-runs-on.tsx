@@ -140,7 +140,12 @@ export function MemberRunsOn({
       </div>
       {place === null || !offersPlace(place) ? null : (
         <div data-slot="member-place">
-          <PlaceSelect runsOn={place} rowLabel="Where" own={place.own} />
+          <PlaceSelect
+            look="row"
+            runsOn={place}
+            rowLabel="Where"
+            own={place.own}
+          />
         </div>
       )}
       <ValueRow

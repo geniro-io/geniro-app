@@ -1136,6 +1136,7 @@ export function Tasks({
       target: project === null ? null : targetOf(project),
       folder: project?.folder ?? null,
       createWorktree: project?.createWorktree ?? true,
+      location: project?.location ?? null,
     },
     teams,
     agents,
@@ -1402,6 +1403,7 @@ export function Tasks({
           projectTaskKey={taskKeyOf(openTaskRow)}
           projectFolder={openProject?.folder ?? null}
           projectCreatesWorktree={openProject?.createWorktree ?? true}
+          projectLocation={openProject?.location ?? null}
           keptCopy={board.keptCopies[openTaskRow.id] ?? null}
           startDetails={startDetailsOf(openTaskRow.id)}
           projectTarget={projectTargetOf(openTaskRow.projectId)}

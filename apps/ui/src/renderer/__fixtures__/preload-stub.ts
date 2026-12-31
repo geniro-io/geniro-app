@@ -477,6 +477,7 @@ export function createPreloadStub(
           workingThreads: [],
           changedFiles: 0,
           existing: null,
+          location: null,
         },
       });
     },

@@ -2305,6 +2305,8 @@ export interface TaskStartPlace {
     worktreeOf: string | null;
     branch: string | null;
   } | null;
+  /** The machine it goes to, `RunDto.location`; null for this Mac. */
+  location: string | null;
 }
 
 /** {@link TaskStartPlace}, or the sentence saying why it could not be read. */

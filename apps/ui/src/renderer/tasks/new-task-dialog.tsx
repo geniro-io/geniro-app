@@ -82,6 +82,7 @@ const PROJECT_WORKER = {
   modelParameters: {},
   approval: null,
   configDir: null,
+  location: null,
 } satisfies Partial<TaskFieldsValue>;
 
 /** A draft's run fields left to the project, as a blank draft has them. */
@@ -346,6 +347,7 @@ export function NewTaskDialog({
       modelParameters,
       approval,
       configDir,
+      location,
       createWorktree,
     } = draft;
     const typedDescription = description.get().trim();
@@ -374,6 +376,7 @@ export function NewTaskDialog({
       ...(Object.keys(modelParameters).length === 0 ? {} : { modelParameters }),
       ...(approval === null ? {} : { approval }),
       ...(configDir === null ? {} : { configDir }),
+      ...(location === null ? {} : { location }),
       ...(createWorktree === null ? {} : { createWorktree }),
     };
     setCreating(true);

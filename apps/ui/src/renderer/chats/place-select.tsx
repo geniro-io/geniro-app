@@ -1,3 +1,5 @@
+import { Monitor, Server } from 'lucide-react';
+
 import { Select } from '../components/ui/select';
 import { OwnValue } from '../components/ui/value-row';
 import { offersPlace, placeItems, type RunsOn } from './runs-on-row';
@@ -5,38 +7,60 @@ import { offersPlace, placeItems, type RunsOn } from './runs-on-row';
 const INHERITED = 'inherited';
 const THIS_MAC = 'this-mac';
 
-/** "Runs on" where settings are rows of their own; nothing while there is no other machine to choose. */
-export function PlaceSelect({
-  runsOn,
-  picked,
-  onReset,
-  inherited,
-  rowLabel,
-  own = false,
-}: {
+export interface PlaceSelectProps {
   runsOn: RunsOn;
   /** False while the choice below stands, where `inherited` names it. */
   picked?: boolean;
   onReset?: () => void;
   /** The row that sets nothing here, e.g. "Same as agent". */
   inherited?: string;
-  /** Draws the control as a whole settings row under this label. */
-  rowLabel?: string;
+  /** The place was set here rather than taken from below. */
   own?: boolean;
+}
+
+/** "Runs on" where settings are rows of their own; nothing while there is no other machine to choose. */
+export function PlaceSelect({
+  runsOn,
+  picked,
+  onReset,
+  inherited,
+  own,
+  look = 'chip',
+  rowLabel,
+  rowIcon,
+  rowUnder,
+  leadingIcon,
+  className,
+}: PlaceSelectProps & {
+  /** `row` is a whole settings row under `rowLabel`, `field` a form's field. */
+  look?: 'chip' | 'row' | 'field';
+  rowLabel?: string;
+  rowIcon?: React.ReactNode;
+  rowUnder?: string;
+  leadingIcon?: React.ReactNode;
+  className?: string;
 }): React.JSX.Element | null {
   if (!offersPlace(runsOn)) {
     return null;
   }
-  const name = runsOn.name ?? 'This Mac';
   return (
     <Select
-      variant={rowLabel === undefined ? 'ghost' : 'row'}
+      variant={look === 'chip' ? 'ghost' : look === 'field' ? 'default' : 'row'}
+      flexible={look === 'chip'}
       rowLabel={rowLabel}
+      rowIcon={rowIcon}
+      rowUnder={rowUnder}
+      leadingIcon={leadingIcon}
+      className={className}
       aria-label="Runs on"
       value={picked === false ? INHERITED : (runsOn.location ?? THIS_MAC)}
-      {...(rowLabel === undefined
+      {...(own === undefined
         ? {}
-        : { triggerLabel: <OwnValue own={own}>{name}</OwnValue> })}
+        : {
+            triggerLabel: (
+              <OwnValue own={own}>{runsOn.name ?? 'This Mac'}</OwnValue>
+            ),
+          })}
       groups={[
         ...(inherited === undefined
           ? []
@@ -56,4 +80,15 @@ export function PlaceSelect({
       }}
     />
   );
+}
+
+export function PlaceIcon({
+  location,
+  className,
+}: {
+  location: string | null;
+  className?: string;
+}): React.JSX.Element {
+  const Icon = location === null ? Monitor : Server;
+  return <Icon className={className} aria-hidden />;
 }

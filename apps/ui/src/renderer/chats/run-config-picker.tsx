@@ -821,6 +821,7 @@ export function RunConfigEditor({
   const kind = targetAgentKind(draft.target);
   const { location, runsOn } = usePlacing({
     savedAgent: agent,
+    project: chosenProject?.location ?? null,
     agents: agentAppsOf(draft.target, { agents, teams }),
     picked: draft.location,
     onPick: (next) => set({ location: next }),
@@ -829,10 +830,14 @@ export function RunConfigEditor({
     <SettingsPanelRow label="Runs on">
       <PlaceSelect
         runsOn={runsOn}
-        {...(agent === null
+        {...(agent === null && !chosenProject?.location
           ? {}
           : {
-              inherited: 'Same as agent',
+              inherited: agent?.location
+                ? 'Same as agent'
+                : chosenProject?.location
+                  ? 'Same as project'
+                  : 'Same as agent',
               picked: draft.location !== undefined,
               onReset: () => set({ location: undefined }),
             })}

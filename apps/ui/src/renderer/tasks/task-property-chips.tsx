@@ -23,6 +23,7 @@ import {
   DEFAULT_MODE_LABEL,
   PLAN_WITHHELD,
 } from '../chats/approval-mode-select';
+import { PlaceIcon } from '../chats/place-select';
 import { Button } from '../components/ui/button';
 import { Chip, ChipChevron } from '../components/ui/chip';
 import { DateCalendar } from '../components/ui/date-field';
@@ -47,9 +48,11 @@ import {
   AgentModelPicker,
   AgentPicker,
   priorityChoice,
+  RunsOnEditor,
   type TaskFieldsContext,
   type TaskFieldsValue,
   TaskStatusPicker,
+  useRunsOn,
   useTaskWorker,
   WorksInEditor,
   worksInWords,
@@ -112,6 +115,8 @@ export function TaskPropertyChips({
   const phone = useNarrowViewport();
   const { agentKind, epicCli, approval } = useTaskWorker(draft, context);
   const place = worksInWords(draft, context);
+  const runsOn = useRunsOn(draft, onChange, context);
+  const machine = runsOn?.runsOn.name ?? 'This Mac';
   const due = draft.dueDate === null ? null : dueDateView(draft.dueDate);
   const after = draft.blockedBy.map((card) => blockerName(taskKey, card));
   const modes = approvalOptions(
@@ -268,6 +273,20 @@ export function TaskPropertyChips({
         <WorksInEditor value={draft} onChange={onChange} context={context} />
       ),
     },
+    ...(runsOn === null
+      ? []
+      : [
+          {
+            id: 'runs-on',
+            label: 'Runs on',
+            icon: <PlaceIcon location={runsOn.runsOn.location} />,
+            value: machine,
+            chip: runsOn.own === true ? `On ${machine}` : null,
+            editor: (done: () => void) => (
+              <RunsOnEditor place={runsOn} onDone={done} />
+            ),
+          },
+        ]),
     {
       id: 'permissions',
       label: 'Permissions',

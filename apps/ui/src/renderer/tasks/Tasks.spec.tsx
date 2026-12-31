@@ -1222,6 +1222,7 @@ describe('a card of another project than the chosen one', () => {
           workingThreads: [],
           changedFiles: 0,
           existing: null,
+          location: null,
         },
       }),
     });
@@ -2599,6 +2600,7 @@ describe('running a card', () => {
         workingThreads: [],
         changedFiles: 2,
         existing: null,
+        location: null,
       },
     }));
     const el = await board();

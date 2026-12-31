@@ -147,7 +147,7 @@ export function RunTaskDialog({
         );
   const savedAgent = agents.find(({ id }) => `agent:${id}` === target);
   const where = task?.folder ?? projectFolder;
-  const machine = placeNameAt(useMachinePlaces(), savedAgent?.location);
+  const places = useMachinePlaces();
   const askFiles = useMachineFilesQuestion();
   const {
     place,
@@ -155,6 +155,7 @@ export function RunTaskDialog({
     checking: reading,
     retry,
   } = useTaskStartPlace(open && task !== null ? task.id : null);
+  const machine = placeNameAt(places, place?.location);
   /** Whether this press goes on in the card's own chat; its `runId` answers until the daemon is read. */
   const continues =
     place?.continues ?? (task?.runId !== null && task?.runId !== undefined);

@@ -615,6 +615,7 @@ const WEEKLY: Schedule = {
     modelParameters: {},
     approval: 'auto',
     configDir: null,
+    location: null,
   },
   repeat: {
     kind: ScheduleRepeatKind.Daily,

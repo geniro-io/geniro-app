@@ -73,7 +73,7 @@ export function useNewChatChoices({
   composerDrafts: ComposerDraftsPart;
 }) {
   const { active, boardWaits } = screen;
-  const { teamApi, apis } = shell;
+  const { teamApi, apis, projects } = shell;
   const { composerMemory } = composerDrafts;
 
   // What the composer targets: a bare CLI kind for a single-agent chat, or
@@ -132,9 +132,20 @@ export function useNewChatChoices({
   const agentKind =
     savedAgent === null ? targetAgentKind(target) : savedAgent.agent.agent;
   const places = useMachinePlaces();
+  const [composerProject, setComposerProject] = useState<ComposerProject>(
+    () => {
+      const kept = composerMemory.project();
+      return kept === null
+        ? FOLDER_PROJECT
+        : { projectId: kept.projectId, source: kept.source, restored: true };
+    },
+  );
   const placing = useNewChatPlacing({
     target,
     savedAgent,
+    project:
+      projects.find(({ id }) => id === composerProject.projectId)?.location ??
+      null,
     agents: agentAppsOf(target, { agents: savedAgents.agents, teams }),
   });
   /** Model and approvals picked for one new chat with a saved agent; the agent keeps its own. */
@@ -180,14 +191,6 @@ export function useNewChatChoices({
   const [folder, setFolder] = useState<string | null>(null);
   /** The configuration the new chat was last set up from. */
   const [appliedConfig, setAppliedConfig] = useState<string | null>(null);
-  const [composerProject, setComposerProject] = useState<ComposerProject>(
-    () => {
-      const kept = composerMemory.project();
-      return kept === null
-        ? FOLDER_PROJECT
-        : { projectId: kept.projectId, source: kept.source, restored: true };
-    },
-  );
   // Recently used folders (persisted), surfaced as composer suggestion chips.
   const [recentFolders, setRecentFolders] = useState<string[]>([]);
   // OPTIONAL config directory (profile / account) for the NEXT new chat — the

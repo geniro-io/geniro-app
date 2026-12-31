@@ -25,6 +25,17 @@ import {
 } from '../chats/choice-model-settings';
 import { isCliTarget, teamSlugOf } from '../chats/composer-values';
 import { shortenPath } from '../chats/directory-select';
+import {
+  type NamedPlaceFacts,
+  namedPlaceOf,
+  useNamedPlace,
+} from '../chats/named-place';
+import {
+  PlaceIcon,
+  PlaceSelect,
+  type PlaceSelectProps,
+} from '../chats/place-select';
+import { placeItems } from '../chats/runs-on-row';
 import { TargetSelect, type TargetTeam } from '../chats/target-select';
 import { Button } from '../components/ui/button';
 import { ChipChevron, chipVariants } from '../components/ui/chip';
@@ -144,6 +155,7 @@ export type TaskFieldsValue = Pick<
   | 'modelParameters'
   | 'approval'
   | 'configDir'
+  | 'location'
   | 'createWorktree'
 >;
 
@@ -159,6 +171,7 @@ export type TaskWorkerValue = Pick<
   | 'modelParameters'
   | 'approval'
   | 'configDir'
+  | 'location'
 >;
 
 /**
@@ -184,6 +197,7 @@ export type TaskFieldsPatch = Partial<
     | 'modelParameters'
     | 'approval'
     | 'configDir'
+    | 'location'
     | 'createWorktree'
   >
 >;
@@ -207,6 +221,8 @@ export interface ProjectDefaults {
   folder: string | null;
   /** Whether the project's cards get a worktree each — what this card does while it says nothing. */
   createWorktree: boolean;
+  /** Where the project's work runs, `RunDto.location`: null is this Mac. */
+  location?: string | null;
 }
 
 /** What both row groups need the daemon and the app to have answered. */
@@ -674,6 +690,7 @@ export function TaskWorkerRows({
   who?: string;
 }): React.JSX.Element {
   const permissions = usePermissions(value, onChange, context);
+  const place = useRunsOn(value, onChange, context);
   return (
     <>
       <PropertyRow name="Agent">
@@ -687,28 +704,129 @@ export function TaskWorkerRows({
       {permissions === null ? null : (
         <PropertyRow name="Permissions">{permissions}</PropertyRow>
       )}
+      {place === null ? null : (
+        <PropertyRow name="Runs on">
+          <PlaceSelect {...place} />
+        </PropertyRow>
+      )}
     </>
   );
 }
 
+function placeFactsOf(
+  value: TaskWorkerValue,
+  { project, epic = null, agents = [], teams = [] }: TaskFieldsContext,
+): NamedPlaceFacts {
+  return {
+    location: value.location,
+    epic: epic?.location ?? null,
+    target: runTargetOf(value, workerAbove(epic, project.target).target),
+    project: {
+      id: project.projectId,
+      target: project.target,
+      location: project.location ?? null,
+    },
+    library: { agents, teams },
+  };
+}
+
+/** The machine its next run goes to; null while there is none but this Mac to choose. */
+export function useRunsOn(
+  value: TaskWorkerValue,
+  onChange: (patch: TaskFieldsPatch) => void,
+  context: TaskFieldsContext,
+): PlaceSelectProps | null {
+  return useNamedPlace(placeFactsOf(value, context), (location) =>
+    onChange({ location }),
+  );
+}
+
+/** {@link useRunsOn} as a value of a task's side column. */
+export function RunsOnField({
+  value,
+  onChange,
+  context,
+  className,
+}: {
+  value: TaskWorkerValue;
+  onChange: (patch: TaskFieldsPatch) => void;
+  context: TaskFieldsContext;
+  className?: string;
+}): React.JSX.Element | null {
+  const place = useRunsOn(value, onChange, context);
+  return place === null ? null : (
+    <PlaceSelect
+      {...place}
+      className={className}
+      leadingIcon={
+        <SideIcon>
+          <PlaceIcon location={place.runsOn.location} className="size-[14px]" />
+        </SideIcon>
+      }
+    />
+  );
+}
+
+/** {@link useRunsOn} as a page of a panel. */
+export function RunsOnEditor({
+  place: { runsOn, inherited = '', own = false, onReset },
+  onDone,
+}: {
+  place: PlaceSelectProps;
+  onDone: () => void;
+}): React.JSX.Element {
+  const press = (pick: () => void) => (): void => {
+    pick();
+    onDone();
+  };
+  return (
+    <PanelRows label="Runs on">
+      <PanelRow
+        label={inherited}
+        checked={!own}
+        onPress={press(() => onReset?.())}
+      />
+      {placeItems(runsOn, (location) => location ?? '').map((item) => (
+        <PanelRow
+          key={item.value}
+          icon={item.icon}
+          label={item.label}
+          checked={own && item.checked === true}
+          disabled={item.disabled}
+          {...(item.subLabel === undefined ? {} : { note: item.subLabel })}
+          onPress={press(() => runsOn.onLocationChange(item.value || null))}
+        />
+      ))}
+    </PanelRows>
+  );
+}
+
+type WorksInValue = TaskWorkerValue &
+  Pick<TaskFieldsValue, 'folder' | 'createWorktree'>;
+
 /** Where its next run works, in a few words, and whether that is the task's own answer. */
 export function worksInWords(
-  value: Pick<TaskFieldsValue, 'folder' | 'createWorktree'>,
-  { project, cutsWorktrees = true }: TaskFieldsContext,
+  value: WorksInValue,
+  context: TaskFieldsContext,
 ): { place: TaskRunPlace; words: string; own: boolean } {
-  const place = !cutsWorktrees
-    ? 'folder'
-    : getsWorktree(value, project)
-      ? 'worktree'
-      : 'checkout';
-  const { shortLabel } = WORKPLACE_META[place];
+  const { project, cutsWorktrees = true } = context;
+  const elsewhere =
+    namedPlaceOf(placeFactsOf(value, context)).location !== null;
+  const place = elsewhere
+    ? 'machine'
+    : !cutsWorktrees
+      ? 'folder'
+      : getsWorktree(value, project)
+        ? 'worktree'
+        : 'checkout';
+  const { shortLabel } = WORKPLACE_META[elsewhere ? 'worktree' : place];
   return {
     place,
     words:
       value.folder === null
         ? shortLabel
         : `${shortLabel} · ${value.folder.split('/').pop() || value.folder}`,
-    own: value.folder !== null || value.createWorktree !== null,
+    own: value.folder !== null || (!elsewhere && value.createWorktree !== null),
   };
 }
 
@@ -725,20 +843,22 @@ export function WorksInEditor({
   context,
   lastRun = null,
 }: {
-  value: Pick<TaskFieldsValue, 'folder' | 'createWorktree'>;
+  value: WorksInValue;
   onChange: (patch: TaskFieldsPatch) => void;
   context: TaskFieldsContext;
   lastRun?: LastRun | null;
 }): React.JSX.Element {
   const { project, cutsWorktrees = true } = context;
+  const onServer = worksInWords(value, context).place === 'machine';
+  const offersCopy = cutsWorktrees && !onServer;
   const remote = foldersOnTheMac();
   const folder = value.folder ?? project.folder;
   const copyOf = (own: boolean): string =>
     WORKPLACE_META[own ? 'worktree' : 'checkout'].shortLabel;
   return (
     <PanelRows label="Works in">
-      <PanelGroup label={cutsWorktrees ? undefined : 'Works in'}>
-        {cutsWorktrees ? (
+      <PanelGroup label={offersCopy ? undefined : 'Works in'}>
+        {offersCopy ? (
           [
             {
               own: null,
@@ -766,7 +886,9 @@ export function WorksInEditor({
           ))
         ) : (
           <p className="px-[9px] pb-[6px] text-[13px] max-sm:px-[12px] max-sm:text-[15px]">
-            Right in the folder: it is not a git repository.
+            {onServer
+              ? 'A worktree of its own on the server, on its own branch.'
+              : 'Right in the folder: it is not a git repository.'}
           </p>
         )}
       </PanelGroup>

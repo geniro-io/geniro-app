@@ -98,6 +98,7 @@ import {
   AgentPicker,
   DueDatePicker,
   PriorityPicker,
+  RunsOnField,
   TaskStatusPicker,
   type TaskWorkerValue,
   usePermissions,
@@ -226,6 +227,7 @@ export function TaskDetail({
   projectTaskKey = null,
   projectFolder = null,
   projectCreatesWorktree = true,
+  projectLocation = null,
   keptCopy = null,
   startDetails = null,
   projectTarget = null,
@@ -303,6 +305,8 @@ export function TaskDetail({
   projectFolder?: string | null;
   /** Whether the project's cards get a worktree each — what this card does while it says nothing. */
   projectCreatesWorktree?: boolean;
+  /** Where the project's work runs; null is this Mac. */
+  projectLocation?: string | null;
   /** Why the card's separate copy is still there though its work is finished. */
   keptCopy?: string | null;
   /** The daemon's own text about a start it refused, behind Details. */
@@ -379,6 +383,7 @@ export function TaskDetail({
     modelParameters?: TaskDto['modelParameters'];
     approval?: TaskDto['approval'];
     configDir?: string | null;
+    location?: string | null;
     createWorktree?: boolean | null;
   }) => Promise<EditAnswer> | void;
 }): React.JSX.Element {
@@ -521,6 +526,7 @@ export function TaskDetail({
       target: projectTarget,
       folder: projectFolder,
       createWorktree: projectCreatesWorktree,
+      location: projectLocation,
     },
     epic,
     cutsWorktrees,
@@ -1158,6 +1164,16 @@ export function TaskDetail({
               </div>
             )}
             {permissions}
+            <RunsOnField
+              value={task}
+              onChange={saveFields}
+              context={fieldsContext}
+              className={cn(
+                SIDE_ROW_CLASS,
+                SIDE_PRESS_CLASS,
+                '[&>svg:last-child]:hidden',
+              )}
+            />
           </>
         )}
         <span className="flex max-w-full min-w-0 items-center gap-[4px]">

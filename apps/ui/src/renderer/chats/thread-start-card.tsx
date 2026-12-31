@@ -321,7 +321,9 @@ export function ThreadStartCard({
   const note =
     state === 'refused'
       ? start.reason
-      : (failure?.sentence ?? STATE_META[state].note);
+      : state === 'starting' && live?.waiting
+        ? `${live.waiting}. It starts once the server is back.`
+        : (failure?.sentence ?? STATE_META[state].note);
   const runsAs =
     start.team ??
     (start.agent === null ? null : agentShortName(identities, start.agent));

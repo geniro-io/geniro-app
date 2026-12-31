@@ -84,6 +84,7 @@ import {
   ProjectAgentPeople,
   useProjectTeam,
 } from './project-people';
+import { ProjectPlaceRow } from './project-place-row';
 import { ProjectRunConfigs } from './project-run-configs';
 import { projectSaveOf } from './project-saves';
 import { ProjectWorkerPicker } from './project-worker-picker';
@@ -595,6 +596,11 @@ export function ProjectDetail({
       </section>
       <section aria-label="How they work">
         <ValueRows>
+          <ProjectPlaceRow
+            project={project}
+            library={sources}
+            onChange={(location) => void patchProject({ location })}
+          />
           <ValueRow
             data-section-row="autopilot"
             icon={<Zap />}

@@ -615,6 +615,7 @@ export function Scheduled({
           projectDot={dotOf(shown.projectId)}
           who={shownWho?.name ?? null}
           whoFace={shownWho?.face ?? null}
+          library={library}
           history={history}
           pressed={pressed.has(shown.id)}
           pending={pending.has(shown.id)}

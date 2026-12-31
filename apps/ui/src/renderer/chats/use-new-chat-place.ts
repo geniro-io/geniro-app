@@ -8,14 +8,17 @@ import { StartPutOff, useMachineFilesQuestion } from './machine-files-question';
 import { placeNameAt, placesWith, useMachinePlaces } from './machine-places';
 import type { RunsOn } from './runs-on-row';
 
-/** Where a chat of these agent apps runs: what was picked for it, else its saved agent's own place, else here. */
+/** Where a chat of these agent apps runs: what was picked for it, else its saved agent's own place, else its project's, else here. */
 export function usePlacing({
   savedAgent,
+  project = null,
   agents,
   picked,
   onPick,
 }: {
   savedAgent: SavedAgentWire | null;
+  /** The place of the project it is for. */
+  project?: string | null;
   /** The agent apps it needs; empty while they are unknown. */
   agents: readonly AgentKind[];
   /** Undefined leaves the agent its own place. */
@@ -24,7 +27,7 @@ export function usePlacing({
 }): { location: string | null; runsOn: RunsOn } {
   const places = useMachinePlaces();
   const location =
-    picked === undefined ? (savedAgent?.location ?? null) : picked;
+    picked === undefined ? (savedAgent?.location ?? project) : picked;
   const needed = agents.join(' ');
   const onLocationChange = useLatestCallback(onPick, []);
   const runsOn = useMemo(
@@ -71,10 +74,12 @@ export interface NewChatPlacing {
 export function useNewChatPlacing({
   target,
   savedAgent,
+  project,
   agents,
 }: {
   target: string;
   savedAgent: SavedAgentWire | null;
+  project: string | null;
   agents: readonly AgentKind[];
 }): NewChatPlacing {
   const [choice, setChoice] = useState<{
@@ -89,6 +94,7 @@ export function useNewChatPlacing({
   );
   const { location, runsOn } = usePlacing({
     savedAgent,
+    project,
     agents,
     picked,
     onPick: (next) => pick(target, next),

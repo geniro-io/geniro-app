@@ -3420,7 +3420,7 @@ export interface AskedOfChatDto {
  * 
  * @export
  */
-export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf10 | AskedOfChatDtoAskOneOf11 | AskedOfChatDtoAskOneOf12 | AskedOfChatDtoAskOneOf13 | AskedOfChatDtoAskOneOf14 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4 | AskedOfChatDtoAskOneOf5 | AskedOfChatDtoAskOneOf6 | AskedOfChatDtoAskOneOf7 | AskedOfChatDtoAskOneOf8 | AskedOfChatDtoAskOneOf9;
+export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf10 | AskedOfChatDtoAskOneOf11 | AskedOfChatDtoAskOneOf12 | AskedOfChatDtoAskOneOf13 | AskedOfChatDtoAskOneOf14 | AskedOfChatDtoAskOneOf15 | AskedOfChatDtoAskOneOf16 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4 | AskedOfChatDtoAskOneOf5 | AskedOfChatDtoAskOneOf6 | AskedOfChatDtoAskOneOf7 | AskedOfChatDtoAskOneOf8 | AskedOfChatDtoAskOneOf9;
 /**
  * 
  * @export
@@ -3570,46 +3570,10 @@ export interface AskedOfChatDtoAskOneOf11 {
     kind: AskedOfChatDtoAskOneOf11KindEnum;
     /**
      * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf11
-     */
-    request: string;
-    /**
-     * 
      * @type {boolean}
      * @memberof AskedOfChatDtoAskOneOf11
      */
-    allow: boolean;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf11
-     */
-    answer?: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf11
-     */
-    optionId?: string;
-    /**
-     * 
-     * @type {Array<AskedOfChatDtoAskOneOf11ImagesInner>}
-     * @memberof AskedOfChatDtoAskOneOf11
-     */
-    images?: Array<AskedOfChatDtoAskOneOf11ImagesInner>;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf11
-     */
-    unsentAnswer?: string;
-    /**
-     * What the user said to the manager that passes this on
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf11
-     */
-    userWords?: string;
+    proceed: boolean;
 }
 
 
@@ -3617,29 +3581,10 @@ export interface AskedOfChatDtoAskOneOf11 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf11KindEnum = {
-    AnswerCard: 'answerCard'
+    Held: 'held'
 } as const;
 export type AskedOfChatDtoAskOneOf11KindEnum = typeof AskedOfChatDtoAskOneOf11KindEnum[keyof typeof AskedOfChatDtoAskOneOf11KindEnum];
 
-/**
- * 
- * @export
- * @interface AskedOfChatDtoAskOneOf11ImagesInner
- */
-export interface AskedOfChatDtoAskOneOf11ImagesInner {
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf11ImagesInner
-     */
-    mediaType: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf11ImagesInner
-     */
-    data: string;
-}
 /**
  * 
  * @export
@@ -3652,12 +3597,6 @@ export interface AskedOfChatDtoAskOneOf12 {
      * @memberof AskedOfChatDtoAskOneOf12
      */
     kind: AskedOfChatDtoAskOneOf12KindEnum;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf12
-     */
-    text: string | null;
 }
 
 
@@ -3665,7 +3604,7 @@ export interface AskedOfChatDtoAskOneOf12 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf12KindEnum = {
-    TaskInstructions: 'taskInstructions'
+    FinishWork: 'finishWork'
 } as const;
 export type AskedOfChatDtoAskOneOf12KindEnum = typeof AskedOfChatDtoAskOneOf12KindEnum[keyof typeof AskedOfChatDtoAskOneOf12KindEnum];
 
@@ -3683,16 +3622,46 @@ export interface AskedOfChatDtoAskOneOf13 {
     kind: AskedOfChatDtoAskOneOf13KindEnum;
     /**
      * 
-     * @type {AskedOfChatDtoAskOneOf13Settings}
+     * @type {string}
      * @memberof AskedOfChatDtoAskOneOf13
      */
-    settings: AskedOfChatDtoAskOneOf13Settings;
+    request: string;
     /**
-     * Whether every member of a team chat works without asking
+     * 
      * @type {boolean}
      * @memberof AskedOfChatDtoAskOneOf13
      */
-    membersInAuto: boolean;
+    allow: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf13
+     */
+    answer?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf13
+     */
+    optionId?: string;
+    /**
+     * 
+     * @type {Array<AskedOfChatDtoAskOneOf13ImagesInner>}
+     * @memberof AskedOfChatDtoAskOneOf13
+     */
+    images?: Array<AskedOfChatDtoAskOneOf13ImagesInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf13
+     */
+    unsentAnswer?: string;
+    /**
+     * What the user said to the manager that passes this on
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf13
+     */
+    userWords?: string;
 }
 
 
@@ -3700,46 +3669,28 @@ export interface AskedOfChatDtoAskOneOf13 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf13KindEnum = {
-    CardSettings: 'cardSettings'
+    AnswerCard: 'answerCard'
 } as const;
 export type AskedOfChatDtoAskOneOf13KindEnum = typeof AskedOfChatDtoAskOneOf13KindEnum[keyof typeof AskedOfChatDtoAskOneOf13KindEnum];
 
 /**
- * What the card says its bare agent app runs with
+ * 
  * @export
- * @interface AskedOfChatDtoAskOneOf13Settings
+ * @interface AskedOfChatDtoAskOneOf13ImagesInner
  */
-export interface AskedOfChatDtoAskOneOf13Settings {
+export interface AskedOfChatDtoAskOneOf13ImagesInner {
     /**
      * 
      * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf13Settings
+     * @memberof AskedOfChatDtoAskOneOf13ImagesInner
      */
-    approval?: string;
+    mediaType: string;
     /**
      * 
      * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf13Settings
+     * @memberof AskedOfChatDtoAskOneOf13ImagesInner
      */
-    model?: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf13Settings
-     */
-    effort?: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf13Settings
-     */
-    contextWindow?: string;
-    /**
-     * 
-     * @type {{ [key: string]: string; }}
-     * @memberof AskedOfChatDtoAskOneOf13Settings
-     */
-    modelParameters?: { [key: string]: string; };
+    data: string;
 }
 /**
  * 
@@ -3758,11 +3709,112 @@ export interface AskedOfChatDtoAskOneOf14 {
      * @type {string}
      * @memberof AskedOfChatDtoAskOneOf14
      */
+    text: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf14KindEnum = {
+    TaskInstructions: 'taskInstructions'
+} as const;
+export type AskedOfChatDtoAskOneOf14KindEnum = typeof AskedOfChatDtoAskOneOf14KindEnum[keyof typeof AskedOfChatDtoAskOneOf14KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf15
+ */
+export interface AskedOfChatDtoAskOneOf15 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf15
+     */
+    kind: AskedOfChatDtoAskOneOf15KindEnum;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf15Settings}
+     * @memberof AskedOfChatDtoAskOneOf15
+     */
+    settings: AskedOfChatDtoAskOneOf15Settings;
+    /**
+     * Whether every member of a team chat works without asking
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf15
+     */
+    membersInAuto: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf15KindEnum = {
+    CardSettings: 'cardSettings'
+} as const;
+export type AskedOfChatDtoAskOneOf15KindEnum = typeof AskedOfChatDtoAskOneOf15KindEnum[keyof typeof AskedOfChatDtoAskOneOf15KindEnum];
+
+/**
+ * What the card says its bare agent app runs with
+ * @export
+ * @interface AskedOfChatDtoAskOneOf15Settings
+ */
+export interface AskedOfChatDtoAskOneOf15Settings {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf15Settings
+     */
+    approval?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf15Settings
+     */
+    model?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf15Settings
+     */
+    effort?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf15Settings
+     */
+    contextWindow?: string;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof AskedOfChatDtoAskOneOf15Settings
+     */
+    modelParameters?: { [key: string]: string; };
+}
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf16
+ */
+export interface AskedOfChatDtoAskOneOf16 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf16
+     */
+    kind: AskedOfChatDtoAskOneOf16KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf16
+     */
     label: string;
     /**
      * The brief of the card, joined into a running turn
      * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf14
+     * @memberof AskedOfChatDtoAskOneOf16
      */
     text: string;
 }
@@ -3771,10 +3823,10 @@ export interface AskedOfChatDtoAskOneOf14 {
 /**
  * @export
  */
-export const AskedOfChatDtoAskOneOf14KindEnum = {
+export const AskedOfChatDtoAskOneOf16KindEnum = {
     TaskBrief: 'taskBrief'
 } as const;
-export type AskedOfChatDtoAskOneOf14KindEnum = typeof AskedOfChatDtoAskOneOf14KindEnum[keyof typeof AskedOfChatDtoAskOneOf14KindEnum];
+export type AskedOfChatDtoAskOneOf16KindEnum = typeof AskedOfChatDtoAskOneOf16KindEnum[keyof typeof AskedOfChatDtoAskOneOf16KindEnum];
 
 /**
  * 
@@ -26593,6 +26645,12 @@ export interface ResourceAlert {
      * @memberof ResourceAlert
      */
     stoppable: boolean;
+    /**
+     * the server it is of, by name; absent for this Mac
+     * @type {string}
+     * @memberof ResourceAlert
+     */
+    machine?: string;
 }
 
 
@@ -28498,6 +28556,12 @@ export interface RunMachine {
      * @memberof RunMachine
      */
     brought: BroughtCode | null;
+    /**
+     * A stop there cut it off, and it waits for the user’s choice
+     * @type {boolean}
+     * @memberof RunMachine
+     */
+    held?: boolean;
 }
 /**
  * 

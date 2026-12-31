@@ -444,7 +444,14 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
     state: CommandCenterThreadStartState['state'],
     over: Partial<CommandCenterThreadStartState> = {},
   ): CommandCenterThreadStartState {
-    return { startId: 'start-1', state, runId: null, failure: null, ...over };
+    return {
+      startId: 'start-1',
+      state,
+      runId: null,
+      failure: null,
+      waiting: null,
+      ...over,
+    };
   }
 
   async function renderThread(
@@ -486,6 +493,17 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
         ?.textContent,
     ).toBe('ManifestOS');
     expect(stateText()).toBe('Waiting for your Start');
+  });
+
+  it('says which server an approved start waits for', async () => {
+    const { reader } = fakeThreadReader(() =>
+      Promise.resolve(start('approved', { waiting: 'dev does not answer' })),
+    );
+    await renderThread(reader);
+
+    expect(
+      container.querySelector('[data-slot="thread-start-note"]')?.textContent,
+    ).toBe('dev does not answer. It starts once the server is back.');
   });
 
   it('holds a longer brief to three lines with a Show more that unfolds it, remembered in the thread', async () => {

@@ -40632,6 +40632,45 @@ describe('Chats — a chat on a server of the user’s own', () => {
     expect(modelTrigger(container).textContent).not.toContain('Dev server');
   });
 
+  it('starts the chat where its project works, unless another place was picked for it', async () => {
+    const app = aProject({
+      id: 'p-app',
+      name: 'App',
+      folder: '/proj',
+      location: dev.location,
+    });
+    projectsApi.listProjects.mockResolvedValue([app]);
+    projectsApi.resolveProjectForFolder.mockResolvedValue({ project: app });
+    onTestFinished(() => {
+      projectsApi.listProjects.mockResolvedValue([]);
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+    });
+    api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+    const container = await mountAmid(dev);
+
+    await vi.waitFor(() =>
+      expect(modelTrigger(container).textContent).toContain('Dev server'),
+    );
+    await act(async () => {
+      typeIntoComposer(container, 'hello');
+    });
+    await clickEl(composerButton(container, 'Send')!);
+    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+    await pickSetting(container, 'Runs on', 'This Mac');
+    await act(async () => {
+      typeIntoComposer(container, 'here');
+    });
+    await clickEl(composerButton(container, 'Send')!);
+
+    expect(
+      api.createChat.mock.calls.map(
+        ([{ createChatDto }]) =>
+          (createChatDto as { location: string | null }).location,
+      ),
+    ).toEqual([dev.location, null]);
+  });
+
   it('says before the first message what the server chosen refuses its agents, not what this Mac does', async () => {
     const base = (await capabilitiesApi.getCapabilities()) as object;
     const reason = 'This server does not let the agent start its sandbox.';

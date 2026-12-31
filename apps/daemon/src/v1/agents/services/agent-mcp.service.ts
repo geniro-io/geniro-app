@@ -659,7 +659,8 @@ export class AgentMcpService {
     agent: AgentKind,
     configDir: string | null,
   ): Promise<string[] | null> {
-    const profile = configDir === null ? null : resolveValidConfigDir(configDir);
+    const profile =
+      configDir === null ? null : resolveValidConfigDir(configDir);
     const listing = await this.list(agent, null, {
       configDir: profile,
       blocking: true,

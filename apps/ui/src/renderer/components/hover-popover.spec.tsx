@@ -143,7 +143,9 @@ describe('HoverPopover — the rows of one list', () => {
       enter(slot, 60);
       leave(slot);
     }
-    act(() => vi.advanceTimersByTime(1000));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
     expect(openPanels()).toEqual([]);
 
     enter('a', 300);

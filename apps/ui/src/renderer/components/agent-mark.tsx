@@ -7,8 +7,11 @@ const source = (svg: string): string =>
 /** A vendor's own logo, never recoloured: one drawing for each theme. */
 export function AgentMarkImage({
   mark,
+  className,
 }: {
   mark: AgentMark;
+  /** Another size than the one of a row of Agent apps. */
+  className?: string;
 }): React.JSX.Element {
   const size = mark.padded ? 'size-[28px]' : 'size-4';
   return (
@@ -17,13 +20,13 @@ export function AgentMarkImage({
         data-slot="agent-mark"
         src={source(mark.light)}
         alt=""
-        className={cn('object-contain dark:hidden', size)}
+        className={cn('object-contain dark:hidden', size, className)}
       />
       <img
         data-slot="agent-mark"
         src={source(mark.dark)}
         alt=""
-        className={cn('hidden object-contain dark:block', size)}
+        className={cn('hidden object-contain dark:block', size, className)}
       />
     </>
   );

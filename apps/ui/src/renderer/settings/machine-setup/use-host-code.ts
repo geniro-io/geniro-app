@@ -13,7 +13,8 @@ import { useLatestCallback } from '../../components/use-latest-callback';
 export interface HostCode {
   /** Null while none is asked for. */
   stage:
-    | { kind: 'code'; code: string | null; opened: boolean }
+    /** `copied`: the code stands on the clipboard. */
+    | { kind: 'code'; code: string | null; copied: boolean }
     | { kind: 'done' }
     | { kind: 'failed'; why: string }
     | null;
@@ -36,7 +37,7 @@ export function useHostCode(
 ): HostCode {
   const { accounts, install } = useCodeAccounts(api, wanted);
   const { signIn, begin, retry, cancel } = useCodeSignIn(api, onSignedIn);
-  const [openedCode, setOpenedCode] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   /** The press came before the code did. */
   const pressed = useRef(false);
   const stage = signIn?.stage ?? null;
@@ -49,8 +50,10 @@ export function useHostCode(
       return;
     }
     pressed.current = false;
-    setOpenedCode(code);
-    void writeClipboard(code).catch(() => undefined);
+    void writeClipboard(code).then(
+      () => setCopiedCode(code),
+      () => undefined,
+    );
     window.open(url, '_blank');
   }, [code, url]);
   useEffect(() => {
@@ -69,7 +72,7 @@ export function useHostCode(
             : {
                 kind: 'code',
                 code,
-                opened: code !== null && openedCode === code,
+                copied: code !== null && copiedCode === code,
               }
           : {
               kind: 'failed',

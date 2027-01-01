@@ -1,4 +1,4 @@
-import { ChevronRight, MessageSquare } from 'lucide-react';
+import { Lock, MessageSquare, TriangleAlert } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import type { MachineView } from '../../shared/machines';
@@ -10,37 +10,20 @@ import type {
 import type { CodeAccountsClient } from '../code-accounts/use-code-accounts';
 import { CopyCommand } from '../components/copy-command';
 import { ErrorText } from '../components/error-text';
-import { CONFETTI_MS } from '../components/reward';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Skeleton } from '../components/ui/skeleton';
-import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { describeDaemonError } from '../daemon-api';
 import { joinNames } from '../onboarding/tour-content';
 import { progressOf, type SetupProgress } from '../use-machine-setups';
 import { OwnSteps } from './machine-setup/own-steps';
-import { SignInMark, useEarnedNow } from './machine-setup/sign-in-mark';
-import {
-  AnyAgent,
-  Box,
-  PaneHeading,
-  type PaneSetting,
-  SignInPane,
-  TimeLeft,
-} from './machine-setup/sign-in-pane';
-import {
-  captionOf,
-  hasFailed,
-  isIn,
-  mainPressOf,
-  type SignInRow,
-  signInsOf,
-  type Tone,
-} from './machine-setup/sign-in-words';
+import { type RowSetting, SignInItem } from './machine-setup/sign-in-row';
+import { type SignInRow, signInsOf } from './machine-setup/sign-in-words';
 import { useHostCode } from './machine-setup/use-host-code';
 
-const ANY = 'any';
+/** A field of the code narrower than its own words. */
+const TIGHT_MAX_WIDTH_PX = 360;
 
 export interface SetupControls {
   press: (row: string, kind: SetupPressDtoKindEnum) => Promise<void>;
@@ -88,15 +71,9 @@ function wordsOf(
       }`;
 }
 
-/** The sign-in to show at once: the only one that ended. */
-function askedFor(rows: readonly SignInRow[]): string | null {
-  const ended = rows.filter(({ signIn }) => signIn.standing === 'ended');
-  return ended.length === 1 ? ended[0]!.id : null;
-}
-
 /**
  * A machine of the user's on its way to their chats: which agents to sign in to,
- * in any order and none by force, beside what Geniro does there by itself. It
+ * in any order and none by force, over what Geniro does there by itself. It
  * goes on with the window closed; a paired phone reads it.
  */
 export function SetupWindow({
@@ -118,355 +95,202 @@ export function SetupWindow({
   onClose: () => void;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
+  const tight = useNarrowViewport(TIGHT_MAX_WIDTH_PX);
   const signIns = signInsOf(setup?.rows ?? []);
   const agents = signIns
     .filter(({ signIn }) => signIn.agent !== null)
     .toSorted((a, b) => a.title.localeCompare(b.title));
   const hosts = signIns.filter(({ signIn }) => signIn.agent === null);
   const steps = (setup?.rows ?? []).filter(({ signIn }) => signIn === null);
-  const [picked, setPicked] = useState<string | null>(() => askedFor(signIns));
-  const [error, setError] = useState<string | null>(null);
-  /** Films this window played: each plays once. */
-  const played = useRef(new Set<string>());
-  const chosen = signIns.find(({ id }) => id === picked);
+  const [refused, setRefused] = useState<{ row: string; why: string } | null>(
+    null,
+  );
+  const pressed = useRef<string | null>(null);
+  const sheet = useRef<HTMLDivElement>(null);
   const silence = silenceOf(machine);
   const progress = progressOf(setup);
   const ready = progress?.ready === true && silence === null;
-  const celebrates = useEarnedNow(ready, CONFETTI_MS);
 
-  const told = (sent: Promise<void>): void => {
-    setError(null);
-    sent.catch((failure: unknown) => setError(describeDaemonError(failure)));
+  const told = (row: string, sent: Promise<void>): void => {
+    setRefused(null);
+    sent.catch((failure: unknown) =>
+      setRefused({ row, why: describeDaemonError(failure) }),
+    );
   };
   const press = (row: string, kind: SetupPressDtoKindEnum): void =>
-    told(controls.press(row, kind));
+    told(row, controls.press(row, kind));
   const host = hosts[0];
   const hostCode = useHostCode(
     remote ? null : codeAccounts,
-    host !== undefined && host.id === picked && host.signIn.standing === 'off',
+    host !== undefined && host.signIn.standing === 'off',
     async () => {
       if (host !== undefined) {
         await controls.press(host.id, 'retry');
       }
     },
   );
-  const setting: PaneSetting = {
+  const setting: RowSetting = {
     machine: machine.name,
     silence,
     remote,
-    presses: {
-      press,
-      giveCode: (row, code) => told(controls.giveCode(row, code)),
-    },
+    narrow,
+    tight,
+    press,
+    giveCode: (row, code) => told(row, controls.giveCode(row, code)),
     hostCode,
   };
-  const pick = (id: string | null): void => {
-    played.current.add(picked ?? ANY);
-    setError(null);
-    setPicked(id);
-  };
-  const cueOf = (film: string): string | null =>
-    played.current.has(film) ? null : film;
 
-  /** Said once, whatever is picked: it holds every sign-in and step. */
-  const silent = (className?: string): React.JSX.Element | null =>
-    silence === null ? null : (
-      <div
-        role="status"
-        data-slot="setup-silence"
-        className={cn('flex shrink-0 flex-col gap-[8px]', className)}>
-        <Box look="warn" title={silence} />
-        {machine.fix === null ? null : <CopyCommand command={machine.fix} />}
-      </div>
-    );
-  const refusal =
-    error === null ? null : <ErrorText className="m-0">{error}</ErrorText>;
-  const pane = (actionsClassName?: string): React.JSX.Element =>
-    chosen === undefined ? (
-      <AnyAgent
-        agents={agents}
-        remote={remote}
-        machine={machine.name}
-        cue={cueOf(ANY)}
-      />
-    ) : (
-      <SignInPane
-        row={chosen}
-        setting={setting}
-        celebrates={celebrates && isIn(chosen)}
-        cue={cueOf(chosen.id)}
-        actionsClassName={actionsClassName}
-      />
-    );
   const rowOf = (row: SignInRow): React.JSX.Element => (
     <SignInItem
       key={row.id}
       row={row}
-      selected={!narrow && row.id === picked}
-      page={narrow}
-      caption={
-        row.signIn.agent === null && hostCode.stage?.kind === 'code'
-          ? { words: 'Waiting for the code', tone: 'plain' }
-          : captionOf(row)
-      }
-      onPick={() => pick(row.id)}
+      setting={setting}
+      refusal={refused?.row === row.id ? refused.why : null}
+      pressed={pressed}
     />
   );
-  const own = (className?: string): React.JSX.Element => (
-    <OwnSteps
-      steps={steps}
-      onRetry={remote || silence !== null ? null : (row) => press(row, 'retry')}
-      className={className}
-    />
-  );
-  const chatWith =
-    chosen !== undefined && isIn(chosen) && chosen.signIn.agent !== null
-      ? chosen.signIn.agent
-      : (progress?.signedIn[0]?.agent ?? null);
-  const paneHasMain =
-    chosen !== undefined &&
-    !isIn(chosen) &&
-    (mainPressOf(chosen) !== null ||
-      hasFailed(chosen) ||
-      chosen.signIn.standing === 'unopened');
+  const chatWith = progress?.signedIn[0]?.agent ?? null;
   const start =
     ready && onStartChat !== null && chatWith !== null ? (
       <Button
         type="button"
         size={narrow ? 'touch' : 'lg'}
-        variant={paneHasMain ? 'secondary' : 'default'}
         onClick={() => onStartChat(chatWith)}>
         <MessageSquare aria-hidden="true" />
         Start a chat here
       </Button>
     ) : null;
-  const status = (
-    <span
-      role="status"
-      data-slot="setup-status"
-      className="min-w-0 flex-1 text-[12.5px] leading-[17px] wrap-anywhere text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px]">
-      {wordsOf(progress, silence === null ? null : machine.name)}
-    </span>
-  );
   const title = `Set up ${machine.name}`;
+
+  const body = (
+    // Takes the focus as the window opens, so that no sign-in stands first.
+    <div
+      ref={sheet}
+      tabIndex={-1}
+      data-slot="machine-setup"
+      className="flex min-h-full flex-col outline-none">
+      {/* Said once: it holds every sign-in and step. */}
+      {silence === null ? null : (
+        <div
+          role="status"
+          data-slot="setup-silence"
+          className="flex shrink-0 flex-col gap-[8px] px-[18px] pt-[14px] pb-[6px] max-sm:px-[16px]">
+          <div className="flex items-start gap-[10px] rounded-[9px] bg-attention-soft px-[12px] py-[10px] text-[13px] leading-[18px] max-sm:text-[14px] max-sm:leading-[20px]">
+            <span className="flex h-[18px] shrink-0 items-center max-sm:h-[20px]">
+              <TriangleAlert
+                aria-hidden="true"
+                className="size-[14px] text-attention"
+              />
+            </span>
+            <span className="min-w-0 flex-1 font-medium wrap-anywhere">
+              {silence}
+            </span>
+          </div>
+          {machine.fix === null ? null : <CopyCommand command={machine.fix} />}
+        </div>
+      )}
+      {remote ? (
+        <p className="m-0 px-[18px] pt-[14px] pb-[4px] text-[14px] leading-[20px] text-muted-foreground max-sm:px-[16px]">
+          Sign in to any of them on your Mac. This page follows.
+        </p>
+      ) : null}
+      <ul
+        aria-label="Sign-ins"
+        className="m-0 list-none py-[6px] pr-[10px] pl-[18px] max-sm:px-[16px] max-sm:py-[4px]">
+        {signIns.length === 0 ? <Unread /> : null}
+        {agents.map(rowOf)}
+        {hosts.length === 0 ? null : (
+          <li
+            aria-hidden="true"
+            className="my-[5px] mr-[8px] border-t border-border max-sm:my-0 max-sm:mr-0"
+          />
+        )}
+        {hosts.map(rowOf)}
+      </ul>
+      {remote ? null : (
+        <p className="m-0 flex items-center gap-[12px] px-[18px] pb-[12px] text-[12px] leading-[17px] text-muted-foreground max-sm:px-[16px] max-sm:text-[13px] max-sm:leading-[18px]">
+          <span className="flex w-[32px] shrink-0 justify-center max-sm:w-[36px]">
+            <Lock aria-hidden="true" className="size-[14px]" />
+          </span>
+          <span>
+            Sign-ins open in your browser. Geniro never sees your password.
+          </span>
+        </p>
+      )}
+      {refused === null ||
+      signIns.some(({ id }) => id === refused.row) ? null : (
+        <ErrorText className="m-0 px-[18px] pb-[8px]">{refused.why}</ErrorText>
+      )}
+      <OwnSteps
+        steps={steps}
+        onRetry={
+          remote || silence !== null ? null : (row) => press(row, 'retry')
+        }
+      />
+      <div className="sticky bottom-0 z-10 mt-auto flex min-h-[56px] shrink-0 items-center gap-[12px] border-t border-border bg-background px-[18px] max-sm:flex-col max-sm:items-stretch max-sm:justify-center max-sm:gap-[10px] max-sm:px-[16px] max-sm:py-[12px]">
+        <span
+          role="status"
+          data-slot="setup-status"
+          className="min-w-0 text-[12.5px] leading-[17px] wrap-anywhere text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px] sm:flex-1">
+          {wordsOf(progress, silence === null ? null : machine.name)}
+        </span>
+        {start ??
+          (narrow ? null : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              onClick={onClose}>
+              Close
+            </Button>
+          ))}
+      </div>
+    </div>
+  );
 
   if (narrow) {
     return (
-      <>
-        <Dialog
-          open
-          onClose={onClose}
-          title={<span className="block truncate text-[14px]">{title}</span>}
-          label={title}
-          fullScreen
-          page>
-          <div data-slot="machine-setup" className="flex h-full flex-col">
-            <div className="flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-[16px] pt-[14px] pb-[16px] [&>*]:shrink-0">
-              {remote ? (
-                <PaneHeading title={`Agents on ${machine.name}`}>
-                  Sign in to any of them on your Mac. This page follows.
-                </PaneHeading>
-              ) : (
-                <PaneHeading title="Pick any agent">
-                  In any order. Leave out the ones you do not use.
-                </PaneHeading>
-              )}
-              {silent()}
-              <ul className="m-0 list-none divide-y divide-border p-0">
-                {signIns.length === 0 ? <Unread page /> : null}
-                {[...agents, ...hosts].map(rowOf)}
-              </ul>
-              {own()}
-              {picked === null ? refusal : null}
-            </div>
-            <div className="flex min-h-[60px] shrink-0 flex-col justify-center gap-[10px] border-t border-border px-[16px] py-[12px]">
-              {status}
-              {start}
-            </div>
-          </div>
-        </Dialog>
-        {chosen === undefined ? null : (
-          <Dialog
-            open
-            onClose={() => pick(null)}
-            title={<span className="text-[14px]">{chosen.title}</span>}
-            fullScreen
-            page>
-            <div
-              data-slot="machine-setup-agent"
-              className="flex h-full flex-col gap-[14px] overflow-y-auto px-[16px] pt-[14px]">
-              {silent()}
-              {pane(
-                'sticky bottom-0 -mx-[16px] min-h-[60px] border-t border-border bg-background px-[16px] py-[10px] [&_button]:h-touch [&_button]:flex-1 [&_button]:text-[15px]',
-              )}
-              {refusal}
-            </div>
-          </Dialog>
-        )}
-      </>
+      <Dialog
+        open
+        onClose={onClose}
+        title={<span className="block truncate text-[14px]">{title}</span>}
+        label={title}
+        initialFocus={sheet}
+        fullScreen
+        page>
+        {body}
+      </Dialog>
     );
   }
   return (
+    // The top edge stays where it is while the window grows under it.
     <Dialog
       open
       onClose={onClose}
       title={
-        <span className="block truncate pl-[2px]" title={title}>
+        <span className="block truncate" title={title}>
           {title}
         </span>
       }
       label={title}
+      initialFocus={sheet}
       flush
-      className="h-[640px] max-w-[880px]">
-      <div
-        data-slot="machine-setup"
-        className="grid h-full grid-cols-[264px_minmax(0,1fr)]">
-        <nav
-          aria-label="Sign-ins"
-          className="flex min-h-0 flex-col overflow-y-auto border-r border-border bg-sidebar p-[12px]">
-          <GroupName>Agents</GroupName>
-          <ul className="m-0 list-none p-0">
-            {signIns.length === 0 ? <Unread /> : null}
-            {agents.map(rowOf)}
-          </ul>
-          {hosts.length === 0 ? null : (
-            <>
-              <GroupName className="mt-[8px]">Code</GroupName>
-              <ul className="m-0 list-none p-0">{hosts.map(rowOf)}</ul>
-            </>
-          )}
-          <div className="mt-auto pt-[12px]">
-            {own('border-t border-border px-[8px] pt-[10px] pb-[2px]')}
-          </div>
-        </nav>
-        <div className="flex min-h-0 min-w-0 flex-col">
-          {silent('px-[28px] pt-[20px]')}
-          <div
-            key={picked ?? ANY}
-            className="flex min-h-0 flex-1 animate-fade-in flex-col gap-[12px] overflow-y-auto px-[28px] pt-[20px] pb-[14px]">
-            {pane()}
-            {refusal}
-          </div>
-          <div className="flex min-h-[60px] shrink-0 items-center gap-[8px] border-t border-border px-[28px]">
-            {status}
-            {start ?? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="lg"
-                onClick={onClose}>
-                Close
-              </Button>
-            )}
-          </div>
-        </div>
-      </div>
+      className="mt-[max(0px,calc(50dvh-232px))] max-h-[calc(100%-max(0px,calc(50dvh-232px)))] max-w-[480px] self-start">
+      {body}
     </Dialog>
   );
 }
 
-function GroupName({
-  className,
-  children,
-}: {
-  className?: string;
-  children: string;
-}): React.JSX.Element {
-  return (
-    <p
-      className={cn(
-        'm-0 px-[8px] pt-[6px] pb-[4px] text-[12px] leading-[16px] font-medium text-hint',
-        className,
-      )}>
-      {children}
-    </p>
-  );
-}
-
-const WORDS: Record<Tone, string> = {
-  plain: 'text-muted-foreground',
-  ok: 'text-success',
-  warn: 'text-attention',
-  bad: 'text-destructive',
-};
-
-/** One sign-in in the list; pressing it shows it, and signs nobody in. */
-function SignInItem({
-  row,
-  selected,
-  page,
-  caption: { words, tone },
-  onPick,
-}: {
-  row: SignInRow;
-  selected: boolean;
-  /** A row that opens a page of its own, on a phone. */
-  page: boolean;
-  caption: ReturnType<typeof captionOf>;
-  onPick: () => void;
-}): React.JSX.Element {
-  const { standing, until } = row.signIn;
-  return (
-    <li>
-      <button
-        type="button"
-        data-sign-in={row.id}
-        data-standing={standing}
-        aria-current={selected}
-        onClick={onPick}
-        className={cn(
-          'grid w-full cursor-pointer grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-[12px] text-left focus-outline-inset',
-          page
-            ? 'min-h-[64px] [--mark-ground:var(--background)]'
-            : 'min-h-[52px] rounded-[9px] px-[8px] py-[6px] transition-colors duration-fast ease-standard is-hover:bg-accent is-hover:[--mark-ground:var(--accent)]',
-          !page &&
-            (selected
-              ? 'bg-accent [--mark-ground:var(--accent)]'
-              : '[--mark-ground:var(--sidebar)]'),
-        )}>
-        <SignInMark
-          row={row}
-          selected={selected}
-          className={page ? 'size-[36px]' : 'size-[32px]'}
-        />
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate text-[13px] leading-[18px] font-medium max-sm:text-[15px] max-sm:leading-[20px]">
-            {row.title}
-          </span>
-          <span
-            className={cn(
-              'truncate text-[12px] leading-[16px] max-sm:text-[13px] max-sm:leading-[18px]',
-              WORDS[tone],
-            )}>
-            {words}
-          </span>
-        </span>
-        <span className="flex items-center gap-[6px] text-[12px] leading-[16px] text-hint">
-          {standing === 'browser' && until !== null ? (
-            <TimeLeft until={until} />
-          ) : null}
-          {page ? (
-            <ChevronRight aria-hidden="true" className="size-[18px]" />
-          ) : null}
-        </span>
-      </button>
-    </li>
-  );
-}
-
 /** Rows as tall as those to come, before the machine is looked at. */
-function Unread({ page = false }: { page?: boolean }): React.JSX.Element {
+function Unread(): React.JSX.Element {
   return (
     <>
       {[0, 1, 2].map((row) => (
         <li
           key={row}
           aria-hidden="true"
-          className={cn(
-            'flex items-center gap-[12px]',
-            page ? 'h-[64px]' : 'h-[52px] px-[8px]',
-          )}>
-          <Skeleton className={page ? 'size-[36px]' : 'size-[32px]'} />
+          className="flex min-h-[46px] items-center gap-[12px] py-[6px] max-sm:min-h-[62px] max-sm:py-[12px]">
+          <Skeleton className="size-[32px] max-sm:size-[36px]" />
           <span className="flex flex-col gap-[6px]">
             <Skeleton className="h-[10px] w-[72px]" />
             <Skeleton className="h-[8px] w-[112px]" />

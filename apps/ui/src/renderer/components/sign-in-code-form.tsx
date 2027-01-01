@@ -8,6 +8,7 @@ export function SignInCodeForm({
   onSubmit,
   onlyWay = false,
   small = false,
+  short = false,
 }: {
   onSubmit: (code: string) => void;
   /**
@@ -16,6 +17,8 @@ export function SignInCodeForm({
    */
   onlyWay?: boolean;
   small?: boolean;
+  /** The field is too narrow for the whole of its words. */
+  short?: boolean;
 }): React.JSX.Element {
   const code = useOwnLiveValue('');
   const filled = useLiveValueFact(code, (text) => text.trim() !== '');
@@ -34,7 +37,7 @@ export function SignInCodeForm({
         type="text"
         aria-label="Sign-in code from the browser"
         placeholder={
-          onlyWay
+          onlyWay || short
             ? 'Paste the code here'
             : 'Browser shows a code? Paste it here'
         }

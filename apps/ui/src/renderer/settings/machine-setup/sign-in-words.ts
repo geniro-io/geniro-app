@@ -43,9 +43,28 @@ export function dayOf(iso: string, withYear: boolean): string {
   }).format(new Date(iso));
 }
 
-/** The state of a sign-in in the few words of its row in the list. */
-export function captionOf(row: SignInRow): { words: string; tone: Tone } {
-  const { agent, standing, everyServer, from, until } = row.signIn;
+/** The state of a sign-in on its row: the words that carry its tone, and what follows them quietly. */
+export interface Caption {
+  words: string;
+  rest?: string;
+  tone: Tone;
+}
+
+/** What a signed-in row says past its first words: how far the sign-in reaches. */
+function reachOf({ agent, everyServer, from, until }: SetupSignIn): string {
+  if (agent === null) {
+    return ', for private code and pull requests';
+  }
+  if (!everyServer) {
+    return ' for this server only';
+  }
+  const where =
+    from === 'server' ? ' for this server only' : ' for all your servers';
+  return until === null ? where : `${where}, until ${dayOf(until, true)}`;
+}
+
+export function captionOf(row: SignInRow): Caption {
+  const { agent, standing, everyServer, from, until, page } = row.signIn;
   if (hasFailed(row)) {
     return { words: 'Not finished', tone: 'bad' };
   }
@@ -63,7 +82,7 @@ export function captionOf(row: SignInRow): { words: string; tone: Tone } {
       return {
         words:
           agent === null
-            ? 'For private code'
+            ? 'For private code and pull requests'
             : row.state === 'optional'
               ? 'Not used on this Mac'
               : everyServer
@@ -74,23 +93,26 @@ export function captionOf(row: SignInRow): { words: string; tone: Tone } {
     case 'opening':
       return { words: 'Opening browser', tone: 'plain' };
     case 'browser':
-      return { words: 'Waiting for browser', tone: 'plain' };
+      return {
+        words:
+          page === null ? 'Waiting for browser' : `Finish it on ${page.host}`,
+        tone: 'plain',
+      };
     case 'unopened':
       return { words: 'Browser did not open', tone: 'warn' };
     case 'giving':
       return { words: 'Signing in', tone: 'plain' };
     case 'in':
-      return {
-        words:
-          from === 'other-mac'
-            ? 'From another Mac'
-            : agent === null && from === 'this-mac'
-              ? 'Taken from this Mac'
-              : agent !== null && everyServer && from === 'server'
-                ? 'For this server only'
+      return from === 'other-mac'
+        ? { words: 'From another Mac', tone: 'ok' }
+        : {
+            words:
+              agent === null && from === 'this-mac'
+                ? 'Taken from this Mac'
                 : 'Signed in',
-        tone: 'ok',
-      };
+            rest: reachOf(row.signIn),
+            tone: 'ok',
+          };
     case 'ending':
       return {
         words: until === null ? 'Ends soon' : `Ends ${dayOf(until, false)}`,
@@ -98,60 +120,6 @@ export function captionOf(row: SignInRow): { words: string; tone: Tone } {
       };
     case 'ended':
       return { words: 'Sign-in ended', tone: 'warn' };
-  }
-}
-
-/** What the pane says over its picture's story: whose sign-in it is and what it serves. */
-export function headingOf(
-  row: SignInRow,
-  machine: string,
-): { title: string; lead: string } {
-  const { title: name, signIn } = row;
-  const { agent, standing, everyServer, from } = signIn;
-  if (agent === null) {
-    return isIn(row)
-      ? {
-          title: `${name} is signed in`,
-          lead: 'For private code and pull requests.',
-        }
-      : {
-          title: `Connect ${name}`,
-          lead:
-            standing === 'absent'
-              ? 'For private code and pull requests.'
-              : 'For private code and pull requests. This Mac is not signed in to it yet.',
-        };
-  }
-  const here = `For ${machine}. Each server has its own.`;
-  switch (standing) {
-    case 'in':
-      return {
-        title: `${name} is signed in`,
-        lead:
-          everyServer && from !== 'server'
-            ? 'One sign-in, for every server you have.'
-            : here,
-      };
-    case 'ending':
-      return {
-        title: `The sign-in to ${name} ends soon`,
-        lead: 'One sign-in, for every server you have.',
-      };
-    case 'ended':
-      return {
-        title: `The sign-in to ${name} ended`,
-        lead: 'Other agents keep working there.',
-      };
-    case 'absent':
-      return {
-        title: `Install ${name}`,
-        lead: `Then sign in to it on ${machine}.`,
-      };
-    default:
-      return {
-        title: `Sign in to ${name}`,
-        lead: everyServer ? 'Once, for every server you have.' : here,
-      };
   }
 }
 
@@ -177,6 +145,14 @@ function aloneLabel({ title, signIn }: SignInRow): string {
   return signIn.everyServer
     ? 'Sign in on this server only'
     : `Sign in with the ${title} CLI`;
+}
+
+/** The name of the sign-in made on the server itself, where a row offers one beside or instead of the other. */
+export function ownWayOf(row: SignInRow): string | null {
+  return row.signIn.brings !== null &&
+    row.actions.some(({ kind }) => kind === 'sign-in')
+    ? aloneLabel(row)
+    : null;
 }
 
 /** The other way in, made on the server itself, for what the first one lacks. */

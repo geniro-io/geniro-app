@@ -109,7 +109,7 @@ describe('StartedWorks', () => {
     expect(rowIds(failed)).toEqual(['run-1']);
   });
 
-  it('names the server of a chat, and says what a start waits for while that server is away', async () => {
+  it('names the server of a chat in every state of its row, and says what a start waits for', async () => {
     const dev: MachinePlace = {
       location: 'machine:dev',
       name: 'Dev server',
@@ -117,27 +117,50 @@ describe('StartedWorks', () => {
       silentSince: null,
       agents: ['claude'],
     };
-    const there = { location: dev.location };
+    const box: MachinePlace = { ...dev, location: 'machine:box', name: 'Box' };
+    const onDev = { location: dev.location };
+    const asks = working('asks');
     const rows = [
-      startWork('1', there),
-      startWork('2', { ...there, state: 'starting', runId: null }),
-      startWork('3'),
+      startWork('here'),
+      startWork('talks', onDev),
+      startWork('asks', { location: box.location }),
+      startWork('done', onDev),
+      startWork('failed', { location: box.location }),
+      startWork('starts', { ...onDev, state: 'starting', runId: null }),
     ];
-    const linesOf = (el: HTMLElement): (string | null | undefined)[] =>
+    const cards = [
+      working('here'),
+      { ...working('talks'), said: 'Reading the diff' },
+      { ...asks, run: { ...asks.run, awaiting: 'question' as const } },
+      boardCard('run-done', { column: 'done', report: 'Shipped.' }),
+      boardCard('run-failed', { status: 'failed', failure: 'Out of credits' }),
+    ];
+    const read = (el: HTMLElement, slot: string): (string | undefined)[] =>
       [...el.querySelectorAll('[data-slot="started-work"]')].map(
-        (row) => row.querySelector('[data-slot="work-line"]')?.textContent,
+        (row) =>
+          row.querySelector(`[data-slot="${slot}"]`)?.textContent ?? undefined,
       );
-    const cards = [working('1'), working('3')];
 
-    const [runs, starts, here] = linesOf(await draw(rows, cards, null, [dev]));
-    expect(runs).toContain('on Dev server');
-    expect(starts).toContain('on Dev server');
-    expect(here).not.toContain(' on ');
+    const el = await draw(rows, cards, null, [dev, box]);
+    expect(read(el, 'work-server')).toEqual([
+      undefined,
+      'Dev server',
+      'Box',
+      'Dev server',
+      'Box',
+      'Dev server',
+    ]);
+    expect(read(el, 'work-line')[1]).toBe('Reading the diff');
+    expect(read(el, 'work-line')[3]).toBe('Shipped.');
 
-    const [, waits] = linesOf(
-      await draw(rows, cards, null, [{ ...dev, state: 'no-answer' }]),
+    const away = await draw(rows, cards, null, [
+      { ...dev, state: 'no-answer' },
+      box,
+    ]);
+    expect(read(away, 'work-server').at(-1)).toBe('Dev server');
+    expect(read(away, 'work-line').at(-1)).toBe(
+      'Waits for Dev server to answer.',
     );
-    expect(waits).toBe('Waits for Dev server to answer.');
   });
 
   it('lists six chats, and one that waits on the user however far down it stands', async () => {

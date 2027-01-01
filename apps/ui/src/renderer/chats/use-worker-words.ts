@@ -16,12 +16,13 @@ interface StartedWork {
 
 /**
  * Where a started chat works and what it runs on: "acme-web · on dev · Opus 5.6
- * · asks before commands", the server left out for this Mac. `rules: false` leaves the permissions out, for a chat that
- * was approved already.
+ * · asks before commands", with no server for this Mac. `asked: false` is a
+ * chat approved already: its row names the server by a tag, and its
+ * permissions nowhere.
  */
 export function useWorkerWords(
   works: readonly StartedWork[],
-): (work: StartedWork, options?: { rules?: boolean }) => string {
+): (work: StartedWork, options?: { asked?: boolean }) => string {
   const saved = useContext(SavedAgentsContext);
   const places = useMachinePlaces();
   const cliOf = ({ kind, id }: StartRunsAs): string | null =>
@@ -36,8 +37,9 @@ export function useWorkerWords(
       runsAs.model === null ? [] : (cliOf(runsAs) ?? []),
     ),
   );
-  return ({ runsAs, project, identifier, location }, { rules = true } = {}) => {
-    const server = places === null ? null : placeNameAt(places, location);
+  return ({ runsAs, project, identifier, location }, { asked = true } = {}) => {
+    const server =
+      asked && places !== null ? placeNameAt(places, location) : null;
     const cli = cliOf(runsAs);
     const model =
       runsAs.model === null || cli === null
@@ -51,7 +53,7 @@ export function useWorkerWords(
         ? `team of ${runsAs.members}`
         : null,
       model,
-      rules && runsAs.approval !== null
+      asked && runsAs.approval !== null
         ? (APPROVAL_PHRASE as Partial<Record<string, string>>)[runsAs.approval]
         : null,
     ]

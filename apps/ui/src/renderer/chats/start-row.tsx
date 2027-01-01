@@ -1,17 +1,32 @@
+import { Server } from 'lucide-react';
 import { Fragment } from 'react';
 
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 
+// A hovered row takes the tag's own ground, so the tag then stands on the card's.
+const TAG_ON_ROW =
+  'font-normal [@media(hover:hover)]:[[data-slot=work-row-header]:hover_&]:bg-card [@media(hover:hover)]:[[data-slot=work-under]:hover_&]:bg-card [@media(hover:hover)]:[[data-slot=work-row-header]:hover+[data-slot=work-under]_&]:bg-card';
+
 /** The mark of a chat worked by whoever its project runs, since nobody was named. */
 export function ProjectDefaultTag(): React.JSX.Element {
   return (
-    <Tag
-      data-slot="project-default"
-      // A hovered row takes the tag's own ground, so the tag then stands on the card's.
-      className="shrink-0 font-normal [@media(hover:hover)]:[[data-slot=work-row-header]:hover_&]:bg-card [@media(hover:hover)]:[[data-slot=work-under]:hover_&]:bg-card [@media(hover:hover)]:[[data-slot=work-row-header]:hover+[data-slot=work-under]_&]:bg-card">
+    <Tag data-slot="project-default" className={TAG_ON_ROW}>
       project default
+    </Tag>
+  );
+}
+
+/** The server a chat works on, whatever else its row says; a chat of this Mac has none. */
+export function ServerTag({ name }: { name: string }): React.JSX.Element {
+  return (
+    <Tag
+      data-slot="work-server"
+      title={`Works on ${name}`}
+      icon={<Server />}
+      className={cn('max-w-[160px] min-w-0 shrink', TAG_ON_ROW)}>
+      <span className="truncate">{name}</span>
     </Tag>
   );
 }

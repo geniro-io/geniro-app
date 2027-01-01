@@ -39,13 +39,13 @@ import { ChatLink } from './browser/chat-link';
 import { ClaimedFinishesContext } from './claimed-finishes';
 import { SHOW_MORE_TOGGLE_CLASS, ShowMoreLabel } from './clamped-markdown';
 import { formatElapsed } from './live-row';
-import { startWaitsFor, useMachinePlaces } from './machine-places';
+import { placeNameAt, startWaitsFor, useMachinePlaces } from './machine-places';
 import { MarkdownContent } from './markdown-content';
 import { formatClockTime } from './relative-time';
 import { useRowFocusKeeper } from './row-focus';
 import { RunStatusIcon } from './run-status';
 import { StartGroupsContext, useStartGroup } from './start-groups';
-import { ProjectDefaultTag } from './start-row';
+import { ProjectDefaultTag, ServerTag } from './start-row';
 import { type ThreadBoard, ThreadBoardContext } from './thread-done-context';
 import { ThreadDonePages } from './thread-done-pages';
 import { useGoToThread, useThreadIdentity } from './thread-title';
@@ -285,6 +285,7 @@ function WorkRowView({
   end: RowEnd;
 }): React.JSX.Element {
   const goTo = useGoToThread(reading.state === 'deleted' ? null : work.runId);
+  const places = useMachinePlaces();
   const memoryKey = `started-work:${work.id}`;
   const folded = useWorkFold({
     memoryKey,
@@ -324,9 +325,16 @@ function WorkRowView({
       {work.title}
     </span>
   );
-  const tag = work.runsAs.byDefault ? <ProjectDefaultTag /> : null;
+  const server = places === null ? null : placeNameAt(places, work.location);
+  const tags =
+    server === null && !work.runsAs.byDefault ? null : (
+      <span className="flex min-w-0 items-center gap-[6px]">
+        {work.runsAs.byDefault ? <ProjectDefaultTag /> : null}
+        {server === null ? null : <ServerTag name={server} />}
+      </span>
+    );
   const fold: WorkRowFold = {
-    toggleLabel: `${name}, ${(decides ? 'needs your decision' : reading.words).toLowerCase()}. ${work.title}`,
+    toggleLabel: `${name}${server === null ? '' : ` on ${server}`}, ${(decides ? 'needs your decision' : reading.words).toLowerCase()}. ${work.title}`,
     open: folded.open,
     onToggle: folded.toggle,
     onCollapse: folded.collapse,
@@ -375,7 +383,7 @@ function WorkRowView({
             {name}
           </span>
           <span className="flex min-w-0 items-center gap-[8px] compact:hidden">
-            {tag}
+            {tags}
             {about}
           </span>
         </span>
@@ -392,7 +400,7 @@ function WorkRowView({
             onClick={folded.toggle}
             className="-mt-[8px] flex min-w-0 cursor-pointer flex-col items-start gap-[2px] pr-[12px] pb-[10px] pl-[70px] leading-[20px] transition-colors duration-fast roomy:hidden is-hover:bg-accent [@media(hover:hover)]:[[data-slot=work-row-header]:hover+&]:bg-accent max-sm:text-[15px]">
             {about}
-            {tag}
+            {tags}
             {line}
           </div>
           {decides && press !== null ? (
@@ -513,7 +521,7 @@ export function LoneStartedWork({
           work,
           null,
           undefined,
-          wordsOf(work, { rules: false }),
+          wordsOf(work, { asked: false }),
         )}
         report={null}
         end={{}}
@@ -557,7 +565,7 @@ export function StartedWorks({
       work,
       board,
       finish,
-      wordsOf(work, { rules: false }),
+      wordsOf(work, { asked: false }),
       startWaitsFor(places, work.location),
     );
     return {

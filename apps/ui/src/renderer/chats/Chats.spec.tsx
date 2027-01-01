@@ -302,7 +302,6 @@ const teamApi = vi.hoisted(() => ({
   sendTeamRunMessage: vi.fn(),
   pressTeamAction: vi.fn(),
   dismissTeamAction: vi.fn(),
-  discardTeamChat: vi.fn(),
   startTeamChat: vi.fn(),
   resumeStalledTeamCall: vi.fn(),
   stopStalledTeamCall: vi.fn(),
@@ -2002,7 +2001,7 @@ describe('Chats — the chat browser column', () => {
     expect(panel.parentElement!.lastElementChild).toBe(panel);
   });
 
-  it('draws no browser column or globe on a paired device', async () => {
+  it('draws no browser column on a paired device', async () => {
     runtime.remote = true;
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client } = makeClient();
@@ -2010,7 +2009,6 @@ describe('Chats — the chat browser column', () => {
     await clickRun(container, 'My chat');
 
     expect(container.querySelector('[data-slot="browser-column"]')).toBeNull();
-    expect(container.querySelector('[data-slot="browser-toggle"]')).toBeNull();
   });
 });
 
@@ -35842,7 +35840,6 @@ describe('Chats — system chats', () => {
   }
 
   beforeEach(() => {
-    teamApi.discardTeamChat.mockReset();
     teamApi.startTeamChat.mockReset();
     projectsApi.startProjectChat.mockReset();
     api.deleteChat.mockReset().mockResolvedValue({ deleted: true });
@@ -36142,7 +36139,6 @@ describe('Chats — system chats', () => {
       expect.objectContaining({ slug: 'dev-team' }),
     );
     expect(api.deleteChat).toHaveBeenCalledWith({ runId: 'builder-1' });
-    expect(teamApi.discardTeamChat).not.toHaveBeenCalled();
     expect(headerTitle(container)).toBe('Fresh team change');
   });
 

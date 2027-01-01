@@ -1659,19 +1659,6 @@ export interface TeamChangeLogRecord {
   backup: string | null;
 }
 
-/** One logged change of a team, as its page lists it. */
-export const TeamLoggedChangesSchema = z.object({
-  changes: z.array(
-    z.object({
-      changedAt: z.string(),
-      source: z.enum(TEAM_CHANGE_SOURCES),
-      summary: z.string().nullable(),
-      reason: z.string().nullable(),
-    }),
-  ),
-});
-export type TeamLoggedChanges = z.infer<typeof TeamLoggedChangesSchema>;
-
 /** Where one team's file sits on disk (`TeamStoreService.locate`). */
 export interface TeamLocation {
   /** The library directory — what an editing agent is given as its cwd. */
@@ -1715,16 +1702,6 @@ export const StartProjectChatSchema = chatChipsSchema.meta({
   id: 'StartProjectChat',
 });
 export type StartProjectChatInput = z.infer<typeof StartProjectChatSchema>;
-
-/** How many of a project's own chats a discard destroyed. */
-export const ProjectChatsDiscardedSchema = z.object({
-  deleted: z.number().int(),
-});
-
-/** How many team-editing chats a discard actually destroyed. */
-export const TeamChatsDiscardedSchema = z.object({
-  deleted: z.number().int(),
-});
 
 /** A team run a crash cut off, waiting for the user's choice to continue it. */
 export const HeldRunSchema = z

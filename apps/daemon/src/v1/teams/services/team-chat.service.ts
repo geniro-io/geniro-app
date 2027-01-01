@@ -274,18 +274,6 @@ export class TeamChatService implements OnModuleInit {
   }
 
   /**
-   * **Destructive and irreversible**: throw away every chat about one
-   * team — the panel's own "start over", for a conversation that has gone
-   * wrong.
-   *
-   * Takes a raw slug and reads no team, so {@link deleteTeam} can call
-   * it once the file is already gone.
-   */
-  discard(slug: string): Promise<{ deleted: number }> {
-    return this.chats.deleteTeamChats(slug);
-  }
-
-  /**
    * **Destructive and irreversible**: delete a team and every chat about
    * it — its builder chats and its analyses.
    *
@@ -327,7 +315,7 @@ export class TeamChatService implements OnModuleInit {
   ): Promise<KnowledgeRenamed[]> {
     await this.library.refuseDeleteInUse(slug);
     await this.store.delete(slug);
-    await this.discard(slug);
+    await this.chats.deleteTeamChats(slug);
     await this.analyses.deleteTeamAnalyses(slug);
     await this.memory.settleDeletedTeam(slug, memories, forgetUpTo);
     return (await this.knowledge.settleDeletedTeam(slug, knowledge)).renamed;

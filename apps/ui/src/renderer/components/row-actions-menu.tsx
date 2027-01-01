@@ -35,7 +35,8 @@ export function RowActionsMenu({
   items: MenuItem[];
   /** A quiet line over the items: a fact about the row that needs no place on it. */
   note?: string;
-  onSelect: (value: string) => void;
+  /** With the trigger, for a pick whose result takes it off the row. */
+  onSelect: (value: string, trigger: HTMLButtonElement | null) => void;
   /** Keeps the menu open after a pick while the screen reads what the pick needs. */
   held?: boolean;
   /** A held menu was dismissed: the pick is taken back. */
@@ -95,7 +96,7 @@ export function RowActionsMenu({
         groups={[{ items, note }]}
         onSelect={(value) => {
           setOpen(false);
-          onSelect(value);
+          onSelect(value, triggerRef.current);
         }}
         onClose={() => {
           setOpen(false);

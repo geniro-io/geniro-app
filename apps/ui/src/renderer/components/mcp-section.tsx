@@ -17,12 +17,21 @@ import {
   signInPress,
 } from '../settings/mcp-server-needs';
 import { CopyButton } from './copy-button';
+import { ErrorText } from './error-text';
+import {
+  AccountsUnreadable,
+  EveryAgentLine,
+  switchedTogether,
+  type SwitchForEveryAgent,
+  TurnOnForEveryAgent,
+} from './every-agent-switch';
 import { HelpHint, HelpHintPart } from './help-hint';
 import { type AddPluginServer, McpPluginList } from './mcp-plugin-list';
 import {
   type CopyState,
   copyStateOf,
   failureOf,
+  isOfAccount,
   isOffEverywhere,
   type McpTone,
   OFF_EVERYWHERE_HINT,
@@ -46,6 +55,7 @@ import { PHONE_TOUCH_TILE_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 import { useHeldPlaces } from './use-held-places';
 import type { McpSignInClient } from './use-mcp-sign-in';
+import { useNarrowViewport } from './use-narrow-viewport';
 
 /** A CLI server that copies a Geniro server: the Geniro server, the CLI's copy, and whether the CLI keeps it on. */
 export interface CliCopy {
@@ -72,6 +82,10 @@ export interface MemberRegistryGroup {
   copies?: ReadonlyMap<string, CliCopy>;
   /** What is off for every agent on this agent app; absent where Geniro can keep none of its account's connections off. */
   accountConnections?: AccountConnectionsOff;
+  /** Switches one of those, or all, for every agent; absent where the surface cannot. */
+  switchForEveryAgent?: SwitchForEveryAgent;
+  /** Why the last such switch was not kept, or null. */
+  switchRefusal?: string | null;
   /** Signs a Geniro server in from this window; absent where the surface has no daemon client, so no server offers Sign in. The daemon announces a finished sign-in as a registry change, which re-reads the list. */
   signIn?: McpSignInClient;
 }
@@ -266,20 +280,22 @@ interface RowProps {
   copy?: CliCopy;
   /** What becomes of it beside Geniro's own server. */
   copyState: CopyState | null;
-  /** Off for every agent, which only the Connections page changes. */
+  /** Off for every agent. */
   offForAll: boolean;
-  /** Goes to the Connections page; absent where the surface has no way there. */
-  onOpenConnections?: () => void;
+  /** The account that brings it, where one does. */
+  account: AccountConnectionsOff | null;
+  onForEveryAgent?: SwitchForEveryAgent;
 }
 
-/** The row's switch, its lock, the way to the page that changes it for every agent, or nothing on a read-only surface. */
+/** The row's switch, its lock, or nothing on a read-only surface. */
 function RowSwitch({
   server,
   loading,
   onSetEnabled,
   copy,
   offForAll,
-  onOpenConnections,
+  account,
+  onForEveryAgent,
 }: Pick<
   RowProps,
   | 'server'
@@ -287,30 +303,28 @@ function RowSwitch({
   | 'onSetEnabled'
   | 'copy'
   | 'offForAll'
-  | 'onOpenConnections'
+  | 'account'
+  | 'onForEveryAgent'
 >): React.JSX.Element | null {
   if (onSetEnabled === undefined) {
     return null;
   }
   if (offForAll) {
-    return onOpenConnections === undefined ? (
+    return onForEveryAgent === undefined || account === null ? (
       <Switch
         aria-label={'Load ' + server.name}
         checked={false}
         onCheckedChange={() => undefined}
         disabled
-        title="Off for every agent; change it in MCP servers"
+        title={OFF_FOR_EVERY_AGENT}
       />
     ) : (
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        aria-label={'Change ' + server.name + ' in MCP servers'}
-        title="Off for every agent; change it in MCP servers"
-        onClick={onOpenConnections}>
-        Change
-      </Button>
+      <TurnOnForEveryAgent
+        account={account}
+        server={server.name}
+        label={server.name}
+        onSwitch={onForEveryAgent}
+      />
     );
   }
   if (copy !== undefined) {
@@ -493,7 +507,17 @@ export const COPY_LINE: Record<CopyState, (geniros: string) => string> = {
 
 /** One CLI server, drawn by {@link RowShell}. */
 function McpRow(props: RowProps): React.JSX.Element {
-  const { server, state, onRetry, copy, copyState, offForAll } = props;
+  const {
+    server,
+    state,
+    onRetry,
+    copy,
+    copyState,
+    offForAll,
+    account,
+    onForEveryAgent,
+  } = props;
+  const phone = useNarrowViewport();
   const runsItself =
     !offForAll && (copyState === null || copyState === 'until');
   const source = sourceOf(server);
@@ -532,11 +556,17 @@ function McpRow(props: RowProps): React.JSX.Element {
                 {server.target}
               </Fact>
             ) : null}
-            <Fact label="From">
-              {server.shadowsUser
-                ? 'This folder: its own ' + server.name + ' replaces yours here'
-                : capitalized(source ?? 'the CLI')}
-            </Fact>
+            {server.offOnly ? null : (
+              <Fact label="From">
+                {server.shadowsUser
+                  ? 'This folder: its own ' +
+                    server.name +
+                    ' replaces yours here'
+                  : account === null
+                    ? capitalized(source ?? 'the CLI')
+                    : `Your ${account.account} account`}
+              </Fact>
+            )}
             {typeof server.toolCount === 'number' ? (
               <Fact label="Tools">
                 {toolsLabel(server.toolCount) + ' in the context of every turn'}
@@ -551,6 +581,15 @@ function McpRow(props: RowProps): React.JSX.Element {
               </Fact>
             )}
           </dl>
+          {account === null || onForEveryAgent === undefined ? null : (
+            <EveryAgentLine
+              account={account}
+              server={server.name}
+              label={server.name}
+              phone={phone}
+              onSwitch={onForEveryAgent}
+            />
+          )}
           {onRetry !== undefined && state.bucket === 'needs' && runsItself ? (
             <Button
               type="button"
@@ -1030,7 +1069,6 @@ export function McpSection({
   loginPanel,
   onAddPluginServer,
   onRefresh,
-  onOpenConnections,
   listKey = '',
   className,
 }: {
@@ -1056,14 +1094,13 @@ export function McpSection({
   onAddPluginServer?: AddPluginServer;
   /** Re-dial this listing's servers; absent offers no Retry. */
   onRefresh?: () => void;
-  /** Goes to the Connections page, the one place that changes what is off for every agent. */
-  onOpenConnections?: () => void;
   className?: string;
 }): React.JSX.Element {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const search = useSearchQuery(query, setQuery);
   const all = listing?.servers;
+  const onForEveryAgent = registry?.switchForEveryAgent;
   const slow = useSlowRows(all);
   const gateway = (all ?? []).filter((server) =>
     server.name.startsWith(GATEWAY_SERVER_PREFIX),
@@ -1076,9 +1113,13 @@ export function McpSection({
   const views = servers.map((server) => {
     const copy = registry?.copies?.get(server.name);
     const copyState = copyStateOf(copy);
-    const offForAll =
-      offForEveryAgent(registry?.accountConnections, server.name) !== null;
+    const account = registry?.accountConnections;
+    const offForAll = offForEveryAgent(account, server.name) !== null;
     return {
+      account:
+        account !== undefined && isOfAccount(account, server.name)
+          ? account
+          : null,
       server,
       copy,
       copyState,
@@ -1174,7 +1215,8 @@ export function McpSection({
         copy={view.copy}
         copyState={view.copyState}
         offForAll={view.offForAll}
-        onOpenConnections={onOpenConnections}
+        account={view.account}
+        onForEveryAgent={registry?.switchForEveryAgent}
       />
       {loginRow === view.server.name ? (
         <li data-slot="mcp-login-slot">{loginPanel}</li>
@@ -1197,10 +1239,13 @@ export function McpSection({
     a.server.name.localeCompare(b.server.name, undefined, {
       sensitivity: 'base',
     });
+  // The window is named after one account, which was never read to have these.
+  const apart = (view: (typeof shown)[number]): boolean =>
+    view.place === 'off' && view.server.offOnly === true;
   const rowsIn = (bucket: Bucket): React.JSX.Element[] =>
     [
       ...shown
-        .filter((view) => view.place === bucket)
+        .filter((view) => view.place === bucket && !apart(view))
         .map((view) => ({ server: view.server, draw: () => row(view) })),
       ...shownGeniro
         .filter((view) => view.place === bucket)
@@ -1231,6 +1276,7 @@ export function McpSection({
   const needsRows = rowsIn('needs');
   const workingRows = rowsIn('working');
   const offRows = rowsIn('off');
+  const apartRows = shown.filter(apart).map(row);
   return (
     <div
       data-slot="mcp-section"
@@ -1278,7 +1324,11 @@ export function McpSection({
         />
       ) : null}
       {searchable &&
-      needsRows.length + workingRows.length + offRows.length === 0 &&
+      needsRows.length +
+        workingRows.length +
+        offRows.length +
+        apartRows.length ===
+        0 &&
       total > 0 ? (
         <span className="text-[12.5px] text-muted-foreground max-sm:text-[13.5px]">
           No MCP server matches
@@ -1308,6 +1358,41 @@ export function McpSection({
         help="Off for this agent, in the CLI or in Geniro, or replaced by Geniro’s own in Geniro’s chats."
         rows={offRows}
       />
+      <RowGroup
+        name={OFF_FOR_EVERY_AGENT}
+        help="Geniro hasn’t seen these on this account. Turning one on turns it on for every agent whose account has it."
+        rows={apartRows}
+      />
+      <AccountsUnreadable accounts={[registry?.accountConnections]} />
+      {registry?.switchRefusal ? (
+        <ErrorText className="text-[12.5px] max-sm:text-[13.5px]">
+          {registry.switchRefusal}
+        </ErrorText>
+      ) : null}
+      {onForEveryAgent === undefined
+        ? null
+        : switchedTogether([registry?.accountConnections]).map((account) => (
+            <div
+              key={account.agent}
+              data-slot="all-for-every-agent"
+              className="flex min-h-[40px] items-center gap-[12px] pt-[6px] pr-[14px] max-sm:min-h-touch">
+              <span className="flex min-w-0 flex-1 flex-col text-[12.5px] leading-[18px] max-sm:text-[13.5px]">
+                <span className="font-medium">
+                  {`All ${account.connectors}`}
+                </span>
+                <span className="text-muted-foreground">
+                  For every agent, any you connect later too
+                </span>
+              </span>
+              <Switch
+                aria-label={`All ${account.connectors} for every agent`}
+                checked={!account.all}
+                onCheckedChange={(on) =>
+                  void onForEveryAgent(account.agent, null, on)
+                }
+              />
+            </div>
+          ))}
       {registry?.warning ? (
         <p className="m-0 text-[12.5px] text-muted-foreground max-sm:text-[13.5px]">
           {registry.warning}

@@ -6,6 +6,7 @@ import type { AppView } from '../components/nav-rail';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useWrittenRef } from '../components/use-written-ref';
 import { isRemoteRuntime } from '../remote/remote-session';
+import { INTEGRATIONS_SETTINGS } from '../settings/catalog/integrations';
 import { addInitialOf, type McpAddInitial } from '../settings/mcp-server-draft';
 import type { SettingsSection } from '../settings/Settings';
 import { answerLineFlush } from '../stats/line-flush';
@@ -30,8 +31,15 @@ export function useAppStart({
   shellData: ShellDataPart;
   practiceParts: AppPracticePart;
 }) {
-  const { phase, setMcpPlace, setView, setSettingsSection } = appPages;
-  const { setSettingsSectionOpen } = windowState;
+  const {
+    phase,
+    setMcpPlace,
+    view,
+    setView,
+    settingsSection,
+    setSettingsSection,
+  } = appPages;
+  const { setSettingsSectionOpen, setSettingOpensAt } = windowState;
   const { forgetJumps, noteJump } = wayAround;
   const {
     setGuideOpen,
@@ -202,15 +210,38 @@ export function useAppStart({
   const [mcpAddRequest, setMcpAddRequest] = useState<McpAddInitial | null>(
     null,
   );
-  const [mcpConnectRequest, setMcpConnectRequest] =
+  const [trackerConnectRequest, setTrackerConnectRequest] =
     useState<IssueTrackerKind | null>(null);
+  /** Settings → Integrations at a tracker's section, whose back arrow leads back here. */
+  const openTracker = useLatestCallback(
+    (kind: IssueTrackerKind): void => {
+      noteJump('settings', 'integrations');
+      setSettingsSection('integrations');
+      setSettingOpensAt(INTEGRATIONS_SETTINGS[kind]);
+      setSettingsSectionOpen(true);
+      setView('settings');
+    },
+    [
+      noteJump,
+      setSettingsSection,
+      setSettingOpensAt,
+      setSettingsSectionOpen,
+      setView,
+    ],
+  );
   const connectTracker = useLatestCallback(
     (kind: IssueTrackerKind): void => {
-      setMcpConnectRequest(kind);
-      openView('mcp');
+      setTrackerConnectRequest(kind);
+      openTracker(kind);
     },
-    [openView],
+    [openTracker],
   );
+  // Left before the page took it, a Connect asked elsewhere is dropped: no later visit opens the browser unasked.
+  useEffect(() => {
+    if (view !== 'settings' || settingsSection !== 'integrations') {
+      setTrackerConnectRequest(null);
+    }
+  }, [view, settingsSection]);
   const addMcpByHand = useLatestCallback(
     (server: McpDiscoveredServer): void => {
       closeMigration();
@@ -239,9 +270,10 @@ export function useAppStart({
     mcpAddRequest,
     setMcpAddRequest,
     addMcpByHand,
-    mcpConnectRequest,
-    setMcpConnectRequest,
+    trackerConnectRequest,
+    setTrackerConnectRequest,
     connectTracker,
+    openTracker,
     closeGuide,
     closeMigration,
     pluginHost,

@@ -95,7 +95,12 @@ export function McpSignInActions({
         variant="ghost"
         size="sm"
         title="Stop this sign-in"
-        onClick={stop}>
+        onClick={(event) => {
+          // Cancel takes the place of the button that started the sign-in.
+          if (event.detail <= 1) {
+            stop();
+          }
+        }}>
         Cancel
       </Button>
       {clientOpen && clientSetup !== null ? (

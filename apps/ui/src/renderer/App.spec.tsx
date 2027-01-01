@@ -284,7 +284,14 @@ vi.mock('./daemon-client', () => ({
     onFirstConnect(): () => void {
       return () => {};
     }
-    onMcpRegistryChanged(): () => void {
+    readonly mcpChangedListeners: ((event: {
+      scope: string | null;
+      reason: string;
+    }) => void)[] = [];
+    onMcpRegistryChanged(
+      listener: (event: { scope: string | null; reason: string }) => void,
+    ): () => void {
+      this.mcpChangedListeners.push(listener);
       return () => {};
     }
     onMemoryChanged(): () => void {
@@ -457,6 +464,7 @@ import {
 import type { MenuCommand } from '../shared/shortcuts';
 import { boardCard } from './__fixtures__/board-cards';
 import { aKnowledgeDocument } from './__fixtures__/knowledge';
+import { aRegistryServer } from './__fixtures__/mcp-registry';
 import { createPreloadStub } from './__fixtures__/preload-stub';
 import { aProject } from './__fixtures__/projects';
 import { slackStatus } from './__fixtures__/slack-status';
@@ -5353,6 +5361,153 @@ describe('App — Settings → Integrations and the teams it starts', () => {
     expect(location.hash).toBe('#/projects/p1');
   });
 
+  it('opens Integrations at Linear from an empty board, and leads back to it', async () => {
+    await launch('#/tasks', 'none', [], {
+      '/v1/projects': [aProject({ id: 'p1', name: 'One' })],
+      '/v1/tasks/reconcile': [],
+      '/v1/mcp-registry/overview': {
+        servers: [],
+        projects: [{ id: 'p1', name: 'One', disabled: [] }],
+        trackers: [],
+        redirectUri: null,
+      },
+    });
+    await press('Take tasks from Linear or Jira');
+    expect(location.hash).toBe('#/settings/integrations');
+    await waitUntil(() => scrolledTo.includes('integrations.linear'));
+    await press('Back to Tasks');
+    expect(location.hash).toBe('#/tasks');
+  });
+
+  it('opens no browser later for a Connect pressed in Take tasks when Integrations was left before it showed', async () => {
+    await launch('#/tasks', 'none', [], {
+      '/v1/projects': [aProject({ id: 'p1', name: 'One' })],
+      '/v1/tasks/reconcile': [],
+      '/v1/mcp-registry/overview': {
+        servers: [
+          aRegistryServer({
+            id: 'global/jira',
+            name: 'jira',
+            tracker: 'jira',
+            status: 'needs_sign_in',
+          }),
+        ],
+        projects: [{ id: 'p1', name: 'One', disabled: [] }],
+        trackers: [],
+        redirectUri: null,
+      },
+      '/v1/task-trackers/connections': { connections: [] },
+    });
+    await press('Take tasks');
+    const connect = (): HTMLButtonElement | null =>
+      document.querySelector('button[aria-label="Connect Linear"]');
+    await waitUntil(() => connect() !== null);
+    await act(async () => {
+      connect()!.click();
+      history.replaceState(null, '', '#/chats');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await flush();
+    expect(location.hash).toBe('#/chats');
+
+    await act(async () => {
+      location.hash = '#/settings/integrations';
+    });
+    await flush();
+    await waitUntil(
+      () => container.querySelector('[data-tracker="linear"]') !== null,
+    );
+    const asked = vi
+      .mocked(fetch)
+      .mock.calls.map(([input]) =>
+        String(input instanceof Request ? input.url : input),
+      );
+    expect(asked.filter((url) => url.includes('/trackers/'))).toEqual([]);
+  });
+
+  it('starts connecting on Integrations the tracker whose Connect was pressed in Take tasks', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    await launch('#/tasks', 'none', [], {
+      '/v1/projects': [aProject({ id: 'p1', name: 'One' })],
+      '/v1/tasks/reconcile': [],
+      '/v1/mcp-registry/overview': {
+        servers: [
+          aRegistryServer({
+            id: 'global/linear',
+            name: 'linear',
+            tracker: 'linear',
+            signIn: 'oauth',
+            signedIn: false,
+            status: 'needs_sign_in',
+          }),
+        ],
+        projects: [{ id: 'p1', name: 'One', disabled: [] }],
+        trackers: [],
+        redirectUri: null,
+      },
+      '/v1/task-trackers/connections': { connections: [] },
+      '/v1/mcp-registry/trackers/linear/connect': { name: 'linear' },
+      '/v1/mcp-registry/servers/global/linear/sign-in': {
+        signInId: 's1',
+        authorizeUrl: 'https://auth.example.test/authorize',
+        redirectUri: 'http://127.0.0.1:47615/v1/mcp/oauth/callback',
+        clientRequired: null,
+      },
+    });
+    await press('Take tasks');
+    await waitUntil(
+      () =>
+        document.querySelector('button[aria-label="Connect Linear"]') !== null,
+    );
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Connect Linear"]',
+        )!
+        .click(),
+    );
+
+    const asked = (): string[] =>
+      vi
+        .mocked(fetch)
+        .mock.calls.map(([input]) =>
+          String(input instanceof Request ? input.url : input),
+        )
+        .filter((url) => url.includes('/mcp-registry/'))
+        .filter((url) => url.endsWith('/connect') || url.endsWith('/sign-in'))
+        .map((url) => new URL(url).pathname);
+    await waitUntil(() => asked().length >= 2);
+    expect(location.hash).toBe('#/settings/integrations');
+    expect(asked()).toEqual([
+      '/v1/mcp-registry/trackers/linear/connect',
+      '/v1/mcp-registry/servers/global/linear/sign-in',
+    ]);
+  });
+
+  it('reads the MCP servers at once for a change made while Integrations is on show', async () => {
+    await launch('#/settings/integrations', 'none', []);
+    const reads = (): number =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([input]) =>
+          String(input instanceof Request ? input.url : input).includes(
+            '/v1/mcp-registry/overview',
+          ),
+        ).length;
+    await waitUntil(() => reads() > 0);
+    const before = reads();
+    const client = [...daemonClients.live].at(-1) as {
+      mcpChangedListeners: ((event: object) => void)[];
+    };
+    await act(async () => {
+      client.mcpChangedListeners.forEach((listener) =>
+        listener({ scope: 'global', reason: 'changed' }),
+      );
+    });
+    await flush();
+    expect(reads()).toBeGreaterThan(before);
+  });
+
   it('leads back to the page of the team it was opened from, after a visit to another team', async () => {
     await launch('#/teams', 'connected', [FROM_DEV]);
     const asked = (): (string | null | undefined)[] =>
@@ -5732,8 +5887,6 @@ describe('App — the menu bar’s Claude Code commands', () => {
             return { revisions: [] };
           case '/v1/mcp-registry/discovered':
             return { servers: [], unreadable: [] };
-          case '/v1/mcp-registry/account-connections':
-            return { accounts: [], notSwitchable: [], unreadable: false };
           case '/v1/mcp-registry/overview':
             return {
               servers: [],

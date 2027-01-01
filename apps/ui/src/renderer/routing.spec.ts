@@ -106,6 +106,16 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'settings', section: 'integrations', setting: 'github' },
   },
   {
+    label: 'Linear in Settings',
+    hash: '#/settings/integrations/linear',
+    route: { view: 'settings', section: 'integrations', setting: 'linear' },
+  },
+  {
+    label: 'Jira in Settings',
+    hash: '#/settings/integrations/jira',
+    route: { view: 'settings', section: 'integrations', setting: 'jira' },
+  },
+  {
     label: 'the knowledge list',
     hash: '#/knowledge',
     route: { view: 'knowledge', documentId: null },

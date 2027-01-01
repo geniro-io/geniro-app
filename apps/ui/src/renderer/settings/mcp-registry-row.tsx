@@ -79,8 +79,6 @@ export interface McpRegistryRowProps {
   stateHere?: string | null;
   dim?: boolean;
   struck?: boolean;
-  /** Its sign-in starts as this turns true: the press that added it was the press to sign in. */
-  startsSignIn?: boolean;
   /** The switch; the one that turns the server on or off everywhere by default. */
   control?: React.ReactNode;
   /** Stands under a `GroupBar` (`McpServerRow`). */
@@ -102,15 +100,9 @@ export const McpRegistryRow = memo(function McpRegistryRow(
     actions,
     fixed = false,
     stateHere = null,
-    startsSignIn = false,
   } = props;
   const need = stateHere === null ? needOf(server) : null;
   const [signing, setSigning] = useState(false);
-  const [started, setStarted] = useState(false);
-  if (startsSignIn !== started) {
-    setStarted(startsSignIn);
-    setSigning(startsSignIn || signing);
-  }
   const identities = useContext(AgentIdentityContext);
   if (signing && need !== 'sign_in') {
     setSigning(false);

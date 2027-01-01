@@ -40,6 +40,7 @@ const api = {
 let takeWindow: TakeTasksApi;
 const added = vi.fn();
 const openConnections = vi.fn();
+const openIntegrations = vi.fn();
 const openTask = vi.fn();
 const connect = vi.fn();
 const mount = mountIntoDocument();
@@ -73,6 +74,7 @@ function Page({
           take.close();
         }}
         onOpenConnections={openConnections}
+        onOpenIntegrations={openIntegrations}
         onConnect={remote ? undefined : connect}
       />
     </>
@@ -478,6 +480,34 @@ describe('the Take tasks window', () => {
     expect(openConnections).toHaveBeenCalledOnce();
   });
 
+  it('says a tracker is not connected, never off, for a project that has no connection of it', async () => {
+    await open({ choosesProject: true });
+    api.listTrackerConnections.mockResolvedValue({ connections: [] });
+    await pickApp();
+
+    expect(dialog()?.textContent).toContain('Linear isn’t connected');
+    expect(dialog()?.textContent).not.toContain('is off');
+    await press(button('Open Integrations'));
+    expect(openIntegrations).toHaveBeenCalledExactlyOnceWith('linear');
+    expect(openConnections).not.toHaveBeenCalled();
+  });
+
+  it('shows the shared connection of the tracker on show to a project without the one of the project before', async () => {
+    api.listTrackerConnections.mockResolvedValueOnce({
+      connections: [{ ...LINEAR, ref: { projectId: 'web', name: 'linear' } }],
+    });
+    await open({ choosesProject: true });
+    api.listTrackerConnections.mockResolvedValue({ connections: [LINEAR] });
+    await pickApp();
+
+    expect(dialog()?.textContent).not.toContain('isn’t connected');
+    expect(dialog()?.textContent).not.toContain('is off');
+    await press(button('Load tasks'));
+    expect(
+      api.listTrackerIssues.mock.lastCall?.[0].trackerIssuesRequestDto,
+    ).toEqual({ projectId: 'app', connection: LINEAR.ref });
+  });
+
   it.each([
     ['switched off', [{ ...LINEAR, status: 'off' as const }]],
     ['missing', []],
@@ -685,6 +715,18 @@ describe('the Take tasks window', () => {
     expect(button('Connect Jira')).toBeUndefined();
   });
 
+  it('sends a Mac to Integrations for a tracker that is not signed in', async () => {
+    api.listTrackerConnections.mockResolvedValue({
+      connections: [{ ...LINEAR, status: 'needs_sign_in' }],
+    });
+    await open();
+    await settle();
+
+    await press(button('Open Integrations'));
+    expect(openIntegrations).toHaveBeenCalledExactlyOnceWith('linear');
+    expect(dialog()).toBeNull();
+  });
+
   it('sends a phone to the Mac for a tracker that is not signed in, without asking it', async () => {
     api.listTrackerConnections.mockResolvedValue({
       connections: [{ ...LINEAR, status: 'needs_sign_in' }],
@@ -694,7 +736,7 @@ describe('the Take tasks window', () => {
 
     expect(dialog()?.textContent).toContain('Linear isn’t connected');
     expect(dialog()?.textContent).toContain('Sign in to Linear on your Mac');
-    expect(button('Open MCP servers')).toBeUndefined();
+    expect(button('Open Integrations')).toBeUndefined();
     expect(api.listTrackerIssues).not.toHaveBeenCalled();
   });
 

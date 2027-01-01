@@ -54,7 +54,8 @@ export interface ConnectionPart {
   state: RowState;
 }
 
-export type ConnectionPlaceGroup = 'profiles' | 'unsigned' | 'gone';
+/** `unseen`: off for every agent, and nothing read of these accounts names it. */
+export type ConnectionPlaceGroup = 'profiles' | 'unsigned' | 'unseen' | 'gone';
 
 /** One connection of the agent apps, on every profile that has it. */
 export interface ConnectionRow {
@@ -173,6 +174,18 @@ function goneRow(
   };
 }
 
+/** A connector's name was given to be read; a server's was typed for a config. */
+function rowNameOf(parts: readonly ConnectionPart[]): string {
+  const names = parts.map(({ server }) => server.name);
+  const single = parts
+    .map(({ profile }) => profile.accountConnections?.single)
+    .find((one) => one?.name === names[0]);
+  return (
+    single?.label ??
+    shownNameOf(names.find((name) => shownNameOf(name) !== name) ?? names[0]!)
+  );
+}
+
 /**
  * Every connection the agent apps have, each once. Two accounts share a row
  * only where the daemon found the whole address or command the same, or the
@@ -184,10 +197,20 @@ export function connectionRowsOf(
 ): ConnectionRow[] {
   const rows: { id: string; key: string | null; parts: ConnectionPart[] }[] =
     [];
-  const all = profiles.flatMap((profile) =>
+  const every = profiles.flatMap((profile) =>
     (profile.listing?.servers ?? [])
       .filter(({ name }) => !name.startsWith(GATEWAY_SERVER_PREFIX))
       .map((server) => partOf(profile, server, isSlow(profile, server))),
+  );
+  const ofApp = ({ profile, server }: ConnectionPart): string =>
+    `${profile.agent}\u0000${server.name}`;
+  const all = every.filter(({ server }) => server.offOnly !== true);
+  const had = new Set(all.map(ofApp));
+  const unseen = groupedBy(
+    every.filter(
+      (part) => part.server.offOnly === true && !had.has(ofApp(part)),
+    ),
+    ofApp,
   );
   const keyOf = ({ server }: ConnectionPart): string | null =>
     server.sameKey ?? null;
@@ -227,13 +250,9 @@ export function connectionRowsOf(
     rows.push({ id, key, parts: [part] });
   }
   const listed = rows.map(({ id, parts }): ConnectionRow => {
-    const names = parts.map(({ server }) => server.name);
     return {
       id,
-      // A connector's name was given to be read; a server's was typed for a config.
-      name: shownNameOf(
-        names.find((name) => shownNameOf(name) !== name) ?? names[0]!,
-      ),
+      name: rowNameOf(parts),
       parts,
       group: parts.every(neverSignedIn) ? 'unsigned' : 'profiles',
       joined:
@@ -244,7 +263,7 @@ export function connectionRowsOf(
             : 'read',
     };
   });
-  const known = new Set(all.map(({ server }) => server.name));
+  const known = new Set(every.map(({ server }) => server.name));
   const gone = profiles.every(answered)
     ? [...new Set(profiles.flatMap(({ off }) => [...off]))].filter(
         (name) => !known.has(name),
@@ -252,6 +271,13 @@ export function connectionRowsOf(
     : [];
   return [
     ...listed,
+    ...[...unseen].map(([key, parts]): ConnectionRow => ({
+      id: `unseen:${key}`,
+      name: rowNameOf(parts),
+      parts,
+      group: 'unseen',
+      joined: null,
+    })),
     ...gone.map((name) =>
       goneRow(
         name,

@@ -125,21 +125,36 @@ export class AccountConnections {
   /** Every agent app whose account connections can be kept off, with what is off now. */
   offByAgent(): {
     agent: AgentKind;
+    account: string;
+    connectors: string;
+    prefix: string | null;
+    single: { name: string; label: string } | null;
+    all: boolean;
     names: string[];
-    allPrefix: string | null;
+    unreadable: boolean;
   }[] {
+    const unreadable = this.unreadable();
     return [...this.adapters.all()].flatMap(([agent, adapter]) => {
       const { accountConnections, accountConnectorPrefix } =
         adapter.getConfig().mcp;
       if (accountConnections === null) {
         return [];
       }
+      const { account, connectors, single } = accountConnections;
       const { all, names } = this.off(agent);
       return [
         {
           agent,
+          account,
+          connectors,
+          prefix: single === null ? accountConnectorPrefix : null,
+          single:
+            single === null
+              ? null
+              : { name: single.server, label: single.label },
+          all,
           names: [...names],
-          allPrefix: all ? accountConnectorPrefix : null,
+          unreadable,
         },
       ];
     });

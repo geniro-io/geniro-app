@@ -43,6 +43,7 @@ function server(over: Partial<McpRegistryServer> = {}): McpRegistryServer {
     lastCheckedAt: null,
     signedIn: false,
     signInProblem: null,
+    signInRefused: null,
     ...over,
   };
 }

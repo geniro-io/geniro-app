@@ -109,6 +109,7 @@ function Window({
         onAdded={nothing}
         onOpenTask={nothing}
         onOpenConnections={nothing}
+        onOpenIntegrations={nothing}
       />
     </div>
   );

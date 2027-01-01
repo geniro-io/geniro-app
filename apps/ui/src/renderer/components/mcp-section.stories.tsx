@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { aRegistryServer } from '../__fixtures__/mcp-registry';
+import { aRegistryServer, claudeAccount } from '../__fixtures__/mcp-registry';
 import type {
   AgentMcpListingDto as AgentMcpListing,
   AgentMcpServer,
@@ -203,13 +203,9 @@ export const OffForEveryAgent: Story = {
     registry: {
       servers: [],
       warning: null,
-      accountConnections: {
-        agent: 'claude',
-        names: ['claude.ai Mail'],
-        allPrefix: null,
-      },
+      accountConnections: claudeAccount({ names: ['claude.ai Mail'] }),
+      switchForEveryAgent: () => Promise.resolve(true),
     },
-    onOpenConnections: () => undefined,
   },
 };
 

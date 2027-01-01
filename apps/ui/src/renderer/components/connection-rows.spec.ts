@@ -64,7 +64,31 @@ const said = (row: ConnectionRow, profiles: ConnectionProfile[]): string =>
 
 const LINEAR = { sameKey: 'k-linear' };
 
+const OFF_ONLY = { name: 'claude.ai Gmail', offOnly: true };
+
 describe('connectionRowsOf', () => {
+  it('stands one off for every agent that no account was read to have in one row of its own, not one per account', () => {
+    const rows = rowsOf(
+      profile('claude', null, [OFF_ONLY]),
+      profile('claude', 'Work', [OFF_ONLY]),
+    );
+
+    expect(rows).toMatchObject([{ name: 'Gmail', group: 'unseen' }]);
+    expect(rows[0]!.parts).toHaveLength(2);
+  });
+
+  it('lists it under the accounts alone that were read to have it', () => {
+    const rows = rowsOf(
+      profile('claude', null, [{ name: 'claude.ai Gmail' }]),
+      profile('claude', 'Work', [OFF_ONLY]),
+    );
+
+    expect(rows).toMatchObject([{ group: 'profiles' }]);
+    expect(rows[0]!.parts.map(({ profile }) => profile.name)).toEqual([
+      'Default',
+    ]);
+  });
+
   it('stands a connection of several profiles in one row by what the daemon found, whatever it is called there', () => {
     const profiles = [
       profile('claude', null, [{ name: 'linear', ...LINEAR }]),

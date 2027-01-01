@@ -151,6 +151,11 @@ const REFUSED: Readonly<Record<401 | 403, string>> = {
   403: 'Access refused (HTTP 403)',
 };
 
+/** Whether a connection's reported failure is the server refusing it with a 403. */
+export function isAccessRefused(detail: string | null): boolean {
+  return detail?.startsWith(REFUSED[403]) === true;
+}
+
 /**
  * One request the server refused with a 403: the server answered, so it was
  * reached, and its other requests may well be allowed.

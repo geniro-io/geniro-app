@@ -896,6 +896,11 @@ describe('a permission the user gave the manager', () => {
       expect(toldEnded).toEqual([THREAD]);
       const [word] = await inbox.takeForTurn(THREAD);
       expect(word!.permission!.endedAt! >= heardAt).toBe(true);
+      const [kept] = await new StandingPermissionDao(db.em).listOf(
+        [THREAD],
+        new Date(0),
+      );
+      expect(kept!.endedAt!.toISOString()).toBe(word!.permission!.endedAt);
     });
 
     it('is asked again by itself when one answer was lost on a link that stayed', async () => {

@@ -699,6 +699,10 @@ export function installRemoteBridge(): void {
       invoke(IPC.getAppStorage, [unclaimed]) as ReturnType<
         GeniroApi['getAppStorage']
       >,
+    countStorageWorktrees: (names) =>
+      invoke(IPC.countStorageWorktrees, [names]) as ReturnType<
+        GeniroApi['countStorageWorktrees']
+      >,
     removeStorageWorktree: (name) =>
       invoke(IPC.removeStorageWorktree, [name]) as ReturnType<
         GeniroApi['removeStorageWorktree']

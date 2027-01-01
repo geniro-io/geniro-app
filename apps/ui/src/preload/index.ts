@@ -470,6 +470,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.getAppStorage, unclaimed) as ReturnType<
       GeniroApi['getAppStorage']
     >,
+  countStorageWorktrees: (names) =>
+    ipcRenderer.invoke(IPC.countStorageWorktrees, names) as ReturnType<
+      GeniroApi['countStorageWorktrees']
+    >,
   removeStorageWorktree: (name) =>
     ipcRenderer.invoke(IPC.removeStorageWorktree, name) as ReturnType<
       GeniroApi['removeStorageWorktree']

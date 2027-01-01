@@ -48,13 +48,14 @@ export const CLEARABLE_BROWSER_CACHE_DIRS: readonly string[] = [
 /**
  * Allocated size of each path under `root`, through `du`, so hard links are
  * counted once across every path and symlinks are not followed. A path `du`
- * could not read is answered as 0 rather than failing the scan.
+ * gave no size for is left out rather than failing the scan.
  */
 export async function measureWithDu(
   root: string,
   paths: readonly string[],
+  signal?: AbortSignal,
 ): Promise<Map<string, number>> {
-  const sizes = new Map<string, number>(paths.map((path) => [path, 0]));
+  const sizes = new Map<string, number>();
   if (paths.length === 0) {
     return sizes;
   }
@@ -63,11 +64,13 @@ export async function measureWithDu(
     ({ stdout } = await execFileAsync('/usr/bin/du', ['-sk', '--', ...paths], {
       cwd: root,
       timeout: DU_TIMEOUT_MS,
+      signal,
       maxBuffer: 4 * 1024 * 1024,
     }));
   } catch (error) {
     stdout = (error as { stdout?: string }).stdout ?? '';
   }
+  const asked = new Set(paths);
   for (const line of stdout.split('\n')) {
     const tab = line.indexOf('\t');
     if (tab <= 0) {
@@ -75,7 +78,7 @@ export async function measureWithDu(
     }
     const kilobytes = Number(line.slice(0, tab));
     const path = line.slice(tab + 1);
-    if (sizes.has(path) && Number.isFinite(kilobytes)) {
+    if (asked.has(path) && Number.isFinite(kilobytes)) {
       sizes.set(path, kilobytes * 1024);
     }
   }
@@ -84,7 +87,9 @@ export async function measureWithDu(
 
 /**
  * The desktop app's share of the data folder: the names the daemon did not
- * claim (`unclaimed`), each sized, the task worktrees one by one.
+ * claim (`unclaimed`), each sized but the task worktrees, which are only
+ * listed: a dozen checkouts hold over a million files, and nothing else on the
+ * page needs to wait for them ({@link countWorktrees}).
  */
 export async function readAppStorage(
   root: string,
@@ -98,9 +103,6 @@ export async function readAppStorage(
         (name) => name !== '.DS_Store',
       )
     : [];
-  const worktreePaths = worktreeNames.map(
-    (name) => `${WORKTREES_DIR_NAME}/${name}`,
-  );
   const partitionNames = names.includes(PARTITIONS_DIR_NAME)
     ? readdirSafe(join(root, PARTITIONS_DIR_NAME)).filter(
         (name) => name !== '.DS_Store',
@@ -114,7 +116,6 @@ export async function readAppStorage(
         name !== WORKTREES_DIR_NAME &&
         (name !== PARTITIONS_DIR_NAME || partitionNames.length === 0),
     ),
-    ...worktreePaths,
     ...partitionNames.map(partitionPath),
   ]);
 
@@ -133,7 +134,7 @@ export async function readAppStorage(
     const fire = fires.get(resolve(path));
     return {
       name,
-      bytes: sizes.get(`${WORKTREES_DIR_NAME}/${name}`) ?? 0,
+      bytes: null,
       kind: kindOf(path),
       taskId: record?.taskId ?? null,
       fireId: fire?.fireId ?? null,
@@ -169,6 +170,28 @@ export async function readAppStorage(
   }
   appData.push(...partitionEntries(partitionNames, partitionPath, sizes));
   return { worktrees, browserCache, appData, searchModel, speechModel };
+}
+
+let countUnderWay: AbortController | null = null;
+
+/**
+ * The bytes each named entry of the worktrees directory takes. All of them go
+ * to one `du`, so a file hard-linked into two worktrees is counted once. A new
+ * count stops the one before it: each removed worktree asks for another.
+ */
+export async function countWorktrees(
+  root: string,
+  names: readonly string[],
+): Promise<Record<string, number>> {
+  countUnderWay?.abort();
+  countUnderWay = new AbortController();
+  return Object.fromEntries(
+    await measureWithDu(
+      join(root, WORKTREES_DIR_NAME),
+      names,
+      countUnderWay.signal,
+    ),
+  );
 }
 
 /**

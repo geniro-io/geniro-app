@@ -738,7 +738,7 @@ describe('usePhoneBackHold', () => {
     expect(location.hash).toBe('#/answered');
   });
 
-  it('stays there too as the layer that asked closes onto one of the spares it left', async () => {
+  it('stays there too as the layer that asked closes past the spares it left', async () => {
     const onBack = vi.fn();
     function Asking({ hold }: { hold: boolean }): null {
       back = usePhoneBackEntry('full-screen-dialog', true, onBack);
@@ -780,6 +780,173 @@ describe('usePhoneBackHold', () => {
     });
 
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe('usePhoneBackHold — an answer that moved the app', () => {
+  let closeWindow: () => void = () => undefined;
+  let closePage: () => void = () => undefined;
+  const onWindow = vi.fn();
+  const onPage = vi.fn();
+
+  function Screen({
+    address,
+    window: open = false,
+    hold = false,
+    page = null,
+  }: {
+    address: string;
+    window?: boolean;
+    hold?: boolean;
+    page?: string | null;
+  }): null {
+    closeWindow = usePhoneBackEntry('full-screen-dialog', open, onWindow, {
+      passWhenClosed: true,
+      overFrame: true,
+    });
+    usePhoneBackEntry('section', page === 'section', onPage);
+    closePage = usePhoneBackEntry('agent', page === 'agent', onPage);
+    usePhoneBackHold(hold);
+    useEffect(() => {
+      history.replaceState(history.state, '', address);
+    }, [address]);
+    return null;
+  }
+
+  const drawScreen = async (
+    props: React.ComponentProps<typeof Screen>,
+  ): Promise<void> => {
+    await act(async () => {
+      root.render(<Screen {...props} />);
+    });
+    await landed();
+  };
+
+  /** New agent on Teams: its Create opens the agent's page. */
+  const create = async (): Promise<void> => {
+    await drawScreen({ address: '#/teams', window: true });
+    await drawScreen({ address: '#/teams', window: true, hold: true });
+    await drawScreen({ address: '#/agents/ann', page: 'agent' });
+  };
+  const createAndGoBack = async (): Promise<void> => {
+    onPage.mockClear();
+    await create();
+    await backAndSettle();
+    expect(onPage).toHaveBeenCalledTimes(1);
+    await drawScreen({ address: '#/teams' });
+  };
+
+  const currentPage = (): unknown =>
+    (history.state as Record<string, unknown> | null)?.geniroPhonePage;
+
+  const startOver = (address: string): void => {
+    onWindow.mockClear();
+    onPage.mockClear();
+    history.replaceState(history.state, '', '#/chats');
+    history.pushState({ list: true }, '', address);
+  };
+
+  it('closes a window opened again after it on the first Back', async () => {
+    startOver('#/teams');
+    await createAndGoBack();
+    await drawScreen({ address: '#/teams', window: true });
+
+    await backAndSettle();
+
+    expect(onWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves nothing of it under a window opened again and closed by its own ✕', async () => {
+    startOver('#/teams');
+    await createAndGoBack();
+    await drawScreen({ address: '#/teams', window: true });
+    const go = vi.spyOn(history, 'go');
+
+    await afterPopstate(() => closeWindow(), 'the ✕');
+    await landed();
+
+    expect(go).not.toHaveBeenCalled();
+    expect(onWindow).toHaveBeenCalledTimes(1);
+    expect(history.state).toHaveProperty('list');
+    expect(history.state).not.toHaveProperty('geniroPhonePage');
+  });
+
+  it.each([1, 2])(
+    'leaves the list on the first Back with nothing open, after %i of them',
+    async (times) => {
+      trackNavigation();
+      startOver('#/teams');
+      for (let made = 0; made < times; made++) {
+        await createAndGoBack();
+      }
+
+      await backAndSettle();
+
+      expect(location.hash).toBe('#/chats');
+    },
+  );
+
+  it('leaves the list on the first Back once a tab returned to it', async () => {
+    trackNavigation();
+    startOver('#/teams');
+    await drawScreen({ address: '#/teams', window: true });
+    await drawScreen({ address: '#/teams', window: true, hold: true });
+    await drawScreen({ address: '#/projects/one' });
+    await drawScreen({ address: '#/teams' });
+
+    await backAndSettle();
+
+    expect(location.hash).toBe('#/chats');
+  });
+
+  it('returns to the list by the opened page’s own ‹', async () => {
+    startOver('#/teams');
+    await create();
+
+    await afterPopstate(() => closePage(), 'the ‹');
+    await landed();
+
+    expect(onPage).toHaveBeenCalledTimes(1);
+    expect(location.hash).toBe('#/agents/ann');
+    expect(String(currentPage())).toMatch(/^full-screen-dialog:/);
+  });
+
+  it('returns to the page it was asked on, whose next Back closes that page', async () => {
+    trackNavigation();
+    startOver('#/settings');
+    await drawScreen({ address: '#/settings/memory', page: 'section' });
+    await drawScreen({
+      address: '#/settings/memory',
+      page: 'section',
+      hold: true,
+    });
+    await drawScreen({ address: '#/chats/run-1' });
+
+    await backAndSettle();
+    expect(location.hash).toBe('#/settings/memory');
+    expect(String(currentPage())).toMatch(/^section:/);
+    await drawScreen({ address: '#/settings/memory', page: 'section' });
+    expect(onPage).not.toHaveBeenCalled();
+    await backAndSettle();
+
+    expect(onPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the page alone on the first Back once a tab opened it again', async () => {
+    trackNavigation();
+    startOver('#/settings');
+    const section = { address: '#/settings/memory', page: 'section' };
+    await drawScreen(section);
+    await drawScreen({ ...section, window: true });
+    await drawScreen({ ...section, window: true, hold: true });
+    await drawScreen({ address: '#/chats/run-1' });
+    await drawScreen(section);
+
+    await backAndSettle();
+
+    expect(onPage).toHaveBeenCalledTimes(1);
+    expect(history.state).toHaveProperty('list');
+    expect(currentPage()).toBeUndefined();
   });
 });
 
@@ -1367,6 +1534,49 @@ function stubNavigation(
       currentEntry: { index: keys.length - 1, key: keys.at(-1) },
       entries: () => keys.map((key, index) => ({ key, index })),
       traverseTo,
+    },
+  });
+}
+
+/** A Navigation API that follows jsdom's own history from the current entry on. */
+function trackNavigation(): void {
+  const push = history.pushState.bind(history);
+  const replace = history.replaceState.bind(history);
+  const entries: { key: string; url: string }[] = [];
+  const at = (): number =>
+    entries.findIndex(
+      ({ key }) =>
+        key === (history.state as { entryKey?: string } | null)?.entryKey,
+    );
+  let made = 0;
+  const own = (state: unknown, entryKey: string) => ({
+    ...(state as Record<string, unknown> | null),
+    entryKey,
+  });
+  replace(own(null, 'entry-0'), '');
+  entries.push({ key: 'entry-0', url: location.href });
+  vi.spyOn(history, 'pushState').mockImplementation((state, unused, url) => {
+    const key = `entry-${++made}`;
+    entries.splice(at() + 1);
+    push(own(state, key), unused, url);
+    entries.push({ key, url: location.href });
+  });
+  vi.spyOn(history, 'replaceState').mockImplementation((state, unused, url) => {
+    const { key } = entries[at()]!;
+    replace(own(state, key), unused, url);
+    entries[at()] = { key, url: location.href };
+  });
+  Object.defineProperty(window, 'navigation', {
+    configurable: true,
+    value: {
+      get currentEntry() {
+        return { ...entries[at()], index: at() };
+      },
+      entries: () => entries,
+      traverseTo: (key: string) => {
+        history.go(entries.findIndex((entry) => entry.key === key) - at());
+        return {};
+      },
     },
   });
 }

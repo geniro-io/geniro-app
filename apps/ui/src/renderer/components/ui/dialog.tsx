@@ -391,8 +391,7 @@ export function Dialog({
     closeIfFree,
     {
       overFrame: true,
-      // A draft may close by itself on the entry it kept, which a later Back then steps over.
-      passWhenClosed: !isViewer || draft !== undefined,
+      passWhenClosed: true,
       onLeaving: () => setLeaving(true),
       keeps: keepsOnBack,
     },

@@ -196,7 +196,7 @@ describe('inboxStackOf', () => {
     ],
   ]);
 
-  it('heads the stack with the first card: who asks, its question and the options of its one question', () => {
+  it('heads the stack with the first card: who asks, its question and its chat', () => {
     const stack = inboxStackOf(
       [question('t1', 'q-1'), decision('t2')],
       identities,
@@ -207,30 +207,9 @@ describe('inboxStackOf', () => {
       who: 'Claude',
       line: 'Which colour do you want?',
       title: 'Billing export',
-      options: ['Red', 'Blue'],
       urgent: true,
       behind: ['decision'],
     });
-  });
-
-  it('offers no options where one press could not answer: several questions, or no question', () => {
-    const two = [
-      { question: 'First?', header: 'A', options: [{ label: 'Yes' }] },
-      { question: 'Second?', header: 'B', options: [{ label: 'No' }] },
-    ];
-    const several: AttentionCard = {
-      key: 'request:t1:two',
-      at: null,
-      kind: 'question',
-      request: openRequest('t1', 'two', {
-        toolName: 'AskUserQuestion',
-        input: { questions: two },
-        questions: two,
-      }),
-    };
-
-    expect(inboxStackOf([several], identities)?.options).toEqual([]);
-    expect(inboxStackOf([approval('t1')], identities)?.options).toEqual([]);
   });
 
   it('marks neither a finished chat nor what can wait as urgent', () => {

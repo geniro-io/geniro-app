@@ -328,8 +328,11 @@ export function NavRail({
       className="flex shrink-0 flex-col items-center gap-[4px] bg-window pt-[2px] pb-[10px]"
       style={{ width: RAIL_WIDTH }}>
       {head}
-      {NAV_TOP.map(button)}
-      <div className="mt-auto flex flex-col items-center gap-[4px]">
+      {/* The padding, paid back by the margin, keeps a tile's focus ring unclipped. */}
+      <div className="-my-[4px] flex min-h-0 scroll-py-[4px] flex-col items-center gap-[4px] self-stretch overflow-y-auto py-[4px] [scrollbar-width:none]">
+        {NAV_TOP.map(button)}
+      </div>
+      <div className="mt-auto flex shrink-0 flex-col items-center gap-[4px]">
         {NAV_BOTTOM.map(button)}
         {foot}
       </div>

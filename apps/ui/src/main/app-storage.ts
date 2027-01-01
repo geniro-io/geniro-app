@@ -53,23 +53,34 @@ export const CLEARABLE_BROWSER_CACHE_DIRS: readonly string[] = [
 export async function measureWithDu(
   root: string,
   paths: readonly string[],
-  signal?: AbortSignal,
 ): Promise<Map<string, number>> {
+  return (await runDu(root, paths)).sizes;
+}
+
+/** What `du` answered, and its complaints: it prints a size for a path it could read only in part. */
+async function runDu(
+  root: string,
+  paths: readonly string[],
+  signal?: AbortSignal,
+): Promise<{ sizes: Map<string, number>; complaints: string[] }> {
   const sizes = new Map<string, number>();
   if (paths.length === 0) {
-    return sizes;
+    return { sizes, complaints: [] };
   }
-  let stdout: string;
-  try {
-    ({ stdout } = await execFileAsync('/usr/bin/du', ['-sk', '--', ...paths], {
+  const { stdout, stderr } = await execFileAsync(
+    '/usr/bin/du',
+    ['-sk', '--', ...paths],
+    {
       cwd: root,
+      env: { ...process.env, LC_ALL: 'C' },
       timeout: DU_TIMEOUT_MS,
       signal,
       maxBuffer: 4 * 1024 * 1024,
-    }));
-  } catch (error) {
-    stdout = (error as { stdout?: string }).stdout ?? '';
-  }
+    },
+  ).catch((error: unknown) => {
+    const answered = error as { stdout?: string; stderr?: string };
+    return { stdout: answered.stdout ?? '', stderr: answered.stderr ?? '' };
+  });
   const asked = new Set(paths);
   for (const line of stdout.split('\n')) {
     const tab = line.indexOf('\t');
@@ -82,7 +93,17 @@ export async function measureWithDu(
       sizes.set(path, kilobytes * 1024);
     }
   }
-  return sizes;
+  return { sizes, complaints: stderr.split('\n') };
+}
+
+/** Whether a complaint of `du` is about `path` or something in it. */
+function isAbout(complaint: string, path: string): boolean {
+  const at = complaint.indexOf(path);
+  return (
+    at > 0 &&
+    /[ ']/.test(complaint.charAt(at - 1)) &&
+    /[/:']/.test(complaint.charAt(at + path.length))
+  );
 }
 
 /**
@@ -177,7 +198,9 @@ let countUnderWay: AbortController | null = null;
 /**
  * The bytes each named entry of the worktrees directory takes. All of them go
  * to one `du`, so a file hard-linked into two worktrees is counted once. A new
- * count stops the one before it: each removed worktree asks for another.
+ * count stops the one before it: each removed worktree asks for another. One
+ * `du` could read only in part is left out, its size being short; a file that
+ * went away while it counted takes no space and is no reason to.
  */
 export async function countWorktrees(
   root: string,
@@ -185,11 +208,17 @@ export async function countWorktrees(
 ): Promise<Record<string, number>> {
   countUnderWay?.abort();
   countUnderWay = new AbortController();
+  const { sizes, complaints } = await runDu(
+    join(root, WORKTREES_DIR_NAME),
+    names,
+    countUnderWay.signal,
+  );
+  const unread = complaints.filter(
+    (complaint) => !complaint.endsWith('No such file or directory'),
+  );
   return Object.fromEntries(
-    await measureWithDu(
-      join(root, WORKTREES_DIR_NAME),
-      names,
-      countUnderWay.signal,
+    [...sizes].filter(
+      ([name]) => !unread.some((complaint) => isAbout(complaint, name)),
     ),
   );
 }

@@ -1139,6 +1139,7 @@ export function Storage({
         measuredAt={daemon.scannedAt}
         loading={loading}
         uncounted={uncounted}
+        mayBeFreed={freeable > 0 || finishedCopies.length > 0}
         onMeasure={() => void measure()}
         jobText={
           running && job !== null
@@ -1196,13 +1197,16 @@ const PARTS = [
 ] as const;
 
 const TOTAL_CARD_CLASS =
-  '@container flex flex-col gap-[12px] rounded-card bg-card px-[18px] py-[16px]';
+  '@container/total flex flex-col gap-[12px] rounded-card bg-card px-[18px] py-[16px]';
 
-const TOTAL_ROW_CLASS = 'flex flex-wrap items-center gap-x-[12px] gap-y-[6px]';
+const TOTAL_ROW_CLASS =
+  'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-[12px] gap-y-[6px] @max-[600px]/total:grid-cols-[auto_minmax(0,1fr)]';
 
-// A narrow card wraps the longer words, so two lines are held whatever it says.
 const STATE_LINE_CLASS =
-  'min-w-0 flex-1 basis-[200px] content-center text-[13px] leading-[1.4] text-muted-foreground @max-[640px]:min-h-[2lh]';
+  'flex items-center text-[13px] leading-[1.4] text-muted-foreground @max-[600px]/total:min-h-[2lh]';
+
+const MEASURE_AGAIN_CLASS =
+  'text-muted-foreground @max-[600px]/total:col-span-2 @max-[600px]/total:justify-self-start';
 
 function PartsLegend({
   parts,
@@ -1255,7 +1259,7 @@ function StorageWaiting(): React.JSX.Element {
           <Button
             size="sm"
             variant="ghost"
-            className="text-muted-foreground"
+            className={MEASURE_AGAIN_CLASS}
             disabled>
             <RefreshCw /> Measure again
           </Button>
@@ -1297,6 +1301,7 @@ function TotalCard({
   measuredAt,
   loading,
   uncounted,
+  mayBeFreed,
   onMeasure,
   jobText,
   working,
@@ -1308,6 +1313,8 @@ function TotalCard({
   loading: boolean;
   /** The total is short of the worktrees, which have no size yet. */
   uncounted: boolean;
+  /** Something can be freed, counted or not, so the legend names it from the start. */
+  mayBeFreed: boolean;
   onMeasure: () => void;
   /** The clean-up running or waiting; it takes the place of how the total was measured. */
   jobText: string | null;
@@ -1348,15 +1355,17 @@ function TotalCard({
           {formatBytes(total) ?? '0 B'}
         </span>
         <span data-slot="storage-measured-at" className={STATE_LINE_CLASS}>
-          {counting ? (
-            <Spinner className="mr-[8px] size-[14px] align-[-2px]" />
-          ) : null}
-          {state}
+          <span>
+            {counting ? (
+              <Spinner className="mr-[8px] size-[14px] align-[-2px]" />
+            ) : null}
+            {state}
+          </span>
         </span>
         <Button
           size="sm"
           variant="ghost"
-          className="text-muted-foreground"
+          className={MEASURE_AGAIN_CLASS}
           busy={loading && !counting}
           disabled={counting}
           onClick={onMeasure}>
@@ -1391,7 +1400,11 @@ function TotalCard({
           </div>
         )}
       </div>
-      <PartsLegend parts={PARTS.filter(({ key }) => parts[key] > 0)} />
+      <PartsLegend
+        parts={PARTS.filter(
+          ({ key }) => parts[key] > 0 || (key === 'freeable' && mayBeFreed),
+        )}
+      />
     </div>
   );
 }

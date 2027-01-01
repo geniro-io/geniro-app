@@ -777,15 +777,15 @@ describe('Storage', () => {
     const stateLine = (slot: string): string[] => [
       ...container.querySelector(`[data-slot="${slot}"]`)!.classList,
     ];
-    const reserved = '@max-[640px]:min-h-[2lh]';
+    const reserved = '@max-[600px]/total:min-h-[2lh]';
 
-    expect(stateLine('storage-waiting-card')).toContain('@container');
+    expect(stateLine('storage-waiting-card')).toContain('@container/total');
     expect(stateLine('loading-state')).toContain(reserved);
 
     await act(async () => first.resolve(usage()));
     await flush();
 
-    expect(stateLine('storage-total-card')).toContain('@container');
+    expect(stateLine('storage-total-card')).toContain('@container/total');
     expect(stateLine('storage-measured-at')).toContain(reserved);
   });
 
@@ -879,6 +879,45 @@ describe('Storage', () => {
       expect(figureOf('Worktrees of finished tasks')).toBe('1.4 GB');
       expect(state()).toContain('used, 1.4 GB can be freed');
       expect(bar()).not.toBeNull();
+    });
+
+    it('holds the card at one height from the count to its end: two lines for the state, every part named', async () => {
+      const counted = deferred<Record<string, number>>();
+      getAppStorage.mockResolvedValue(LISTED);
+      window.geniro = createPreloadStub({
+        getAppStorage,
+        countStorageWorktrees: () => counted.promise,
+      });
+      const bare = usage();
+      bare.groups = bare.groups.filter((group) => group.id === 'database');
+      const client = {
+        ...api(),
+        getStorageUsage: vi.fn(() => Promise.resolve(bare)),
+      };
+      const shape = (): { twoLines: boolean; parts: string[] } => ({
+        twoLines: container
+          .querySelector('[data-slot="storage-measured-at"]')!
+          .classList.contains('@max-[600px]/total:min-h-[2lh]'),
+        parts: [
+          ...container.querySelectorAll(
+            '[data-slot="storage-total-card"] ul li',
+          ),
+        ].map((part) => part.textContent ?? ''),
+      });
+      await act(async () => root.render(<Storage api={client} />));
+      await flush();
+
+      const counting = shape();
+      expect(state()).toBe('so far · counting worktrees…');
+      await act(async () => counted.resolve({ 'task-1': 1.4 * GB }));
+      await flush();
+
+      expect(state()).toContain('used, 1.4 GB can be freed');
+      expect(shape()).toEqual(counting);
+      expect(counting).toEqual({
+        twoLines: true,
+        parts: ['Can be freed', 'Chats and tasks', 'App and models'],
+      });
     });
 
     it('goes on with the same count when the page is opened again', async () => {

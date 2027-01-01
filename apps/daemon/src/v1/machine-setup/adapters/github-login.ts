@@ -16,7 +16,14 @@ import {
 } from '../../machines/adapters/machine-login';
 
 const HOST = ['--hostname', 'github.com'];
-const TIMEOUT_MS = 30_000;
+/**
+ * `gh` renews a login while it answers, and one killed in the middle loses it.
+ * Longer than it takes by its own limits: a minute for its lock, two for GitHub,
+ * one for each of its three turns at the Keychain.
+ */
+const TIMEOUT_MS = 10 * 60_000;
+/** What a `gh` before 2.106 says of `--no-revoke`; that one never revokes. */
+const UNKNOWN_FLAG = /unknown flag/iu;
 /** `gh auth status` asks GitHub itself. */
 const ASK_AGAIN_MS = 10 * 60_000;
 
@@ -33,10 +40,13 @@ const grantSchema = z.object({
 });
 export type GithubGrant = z.infer<typeof grantSchema>;
 
-type GhAnswer = Pick<ManagedCommandResult, 'code' | 'stdout' | 'spawnError'>;
+type GhAnswer = Pick<
+  ManagedCommandResult,
+  'code' | 'stdout' | 'stderr' | 'spawnError'
+>;
 export type GhRunner = (args: string[], stdin?: string) => Promise<GhAnswer>;
 
-/** The account chosen in Settings, else whatever `gh` of this Mac is signed in with, handed to `gh` on a machine: one token, so taking it back ends both. */
+/** The account chosen in Settings, else whatever `gh` of this Mac is signed in with, handed to `gh` on a machine: one token, so ending it at GitHub ends both. */
 export class GithubMachineLogin extends MachineLogin<GithubGrant> {
   readonly id = 'github';
   readonly title = 'GitHub';
@@ -94,7 +104,7 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
     const answer =
       chosen === null
         ? await this.gh?.(['api', ...HOST, 'user', '--jq', '.login'])
-        : { code: 0, stdout: chosen };
+        : { code: 0, stdout: chosen, stderr: '' };
     if (answer?.code !== 0) {
       throw new Error(
         'GitHub did not say whose sign-in this Mac has. Try again, or run gh auth status.',
@@ -177,13 +187,25 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
     const ofUser = await this.ask(['auth', 'token', ...HOST, ...named]);
     if (ofUser.code === 0) {
       if (isGiven(markOfSecret(ofUser.stdout.trim()), grant)) {
-        await this.must(['auth', 'logout', ...HOST, ...named]);
+        await this.signOut(named);
       }
     } else if (isGiven(await this.markThere(), grant)) {
       // A `gh` that keeps one account knows no `--user`.
-      await this.must(['auth', 'logout', ...HOST]);
+      await this.signOut([]);
     }
     this.askAgain();
+  }
+
+  /** Of this computer alone: the Mac goes on by the same token. */
+  private async signOut(named: string[]): Promise<void> {
+    const args = ['auth', 'logout', ...HOST, ...named];
+    const { code, stderr } = await this.ask([...args, '--no-revoke']);
+    if (code !== 0) {
+      if (!UNKNOWN_FLAG.test(stderr)) {
+        throw new Error('gh auth logout did not work there');
+      }
+      await this.must(args);
+    }
   }
 
   private async useForGit(grant: GithubGrant): Promise<GithubGrant> {

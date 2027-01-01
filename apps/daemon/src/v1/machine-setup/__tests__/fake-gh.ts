@@ -5,6 +5,10 @@ export class FakeGh {
   readonly accounts: { user: string; token: string }[] = [];
   readonly calls: string[][] = [];
   setUpGit = 0;
+  /** Tokens GitHub takes from nobody any more. */
+  readonly revoked = new Set<string>();
+  /** A `gh` before 2.106: it revokes nothing and knows no flag about it. */
+  old = false;
   /** Commands that fail, by their second word. */
   readonly broken = new Set<string>();
   /** Runs after a command did its work and before it answers. */
@@ -16,7 +20,7 @@ export class FakeGh {
     const user = args.includes('--user')
       ? args[args.indexOf('--user') + 1]
       : this.active?.user;
-    const refused = { code: 1, stdout: '' };
+    const refused = { code: 1, stdout: '', stderr: '' };
     if (this.broken.has(command)) {
       return refused;
     }
@@ -30,8 +34,14 @@ export class FakeGh {
         this.setUpGit += 1;
         break;
       case 'logout':
+        if (this.old && args.includes('--no-revoke')) {
+          return { ...refused, stderr: 'unknown flag: --no-revoke\n' };
+        }
         if (known === undefined) {
           return refused;
+        }
+        if (!this.old && !args.includes('--no-revoke')) {
+          this.revoked.add(known.token);
         }
         this.accounts.splice(this.accounts.indexOf(known), 1);
         break;
@@ -47,7 +57,7 @@ export class FakeGh {
         break;
     }
     await this.after(command);
-    return { code: 0, stdout };
+    return { code: 0, stdout, stderr: '' };
   };
 
   signIn(user: string, token: string): void {

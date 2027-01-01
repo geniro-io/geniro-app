@@ -292,6 +292,33 @@ describe('the GitHub sign-in', () => {
     expect(gh.accounts).toEqual([]);
   });
 
+  it.each([
+    ['that would end it everywhere', false],
+    ['too old to end one', true],
+  ])(
+    'is erased there by a gh %s, and the Mac goes on by it',
+    async (_, old) => {
+      gh.old = old;
+      const login = await machine();
+      await login.accept(grant);
+      expect(await login.forget()).toBe('ended');
+      expect(gh.accounts).toEqual([]);
+      expect([...gh.revoked]).toEqual([]);
+    },
+  );
+
+  it('is never ended everywhere because it could not be erased there', async () => {
+    const login = await machine();
+    await login.accept(grant);
+    gh.broken.add('logout');
+    await login.forget().catch(() => undefined);
+    const signOuts = gh.calls.filter(([, verb]) => verb === 'logout');
+    expect(signOuts).not.toEqual([]);
+    for (const args of signOuts) {
+      expect(args).toContain('--no-revoke');
+    }
+  });
+
   it('leaves the account the owner signed in to there: never replaced, never signed out', async () => {
     const own = { user: 'bob', token: 'gho_bob_own' };
     gh.signIn(own.user, own.token);

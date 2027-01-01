@@ -258,6 +258,9 @@ function auth() {
       ]);
       break;
     case 'logout':
+      if (rest.includes('--no-revoke')) {
+        refuse('unknown flag: --no-revoke');
+      }
       rmSync(hosts, { force: true });
       break;
     default:

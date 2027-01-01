@@ -29,12 +29,15 @@ export interface ParsedFileDiff {
   notes: string[];
   binary: boolean;
   truncatedLines: number | null;
+  /** The blob of the base file, abbreviated; null where the diff names none. */
+  base: string | null;
 }
 
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/;
 const TRUNCATION_NOTICE =
   /^… (\d+) more lines — open the file to read the rest\.$/;
 const BINARY_NOTICE = /^Binary files .+ differ$/;
+const BLOBS = /^index ([0-9a-f]+)\.\./;
 const BINARY_PATCH = 'GIT binary patch';
 
 const SIGN: Record<DiffRowKind, string> = {
@@ -46,7 +49,13 @@ const SIGN: Record<DiffRowKind, string> = {
 
 export function parseFileDiff(diff: string | null): ParsedFileDiff {
   if (diff === null) {
-    return { hunks: [], notes: [], binary: false, truncatedLines: null };
+    return {
+      hunks: [],
+      notes: [],
+      binary: false,
+      truncatedLines: null,
+      base: null,
+    };
   }
   const lines = diff.split('\n');
   let end = lines.length;
@@ -66,6 +75,7 @@ export function parseFileDiff(diff: string | null): ParsedFileDiff {
   const notes: string[] = [];
   const hunks: DiffHunk[] = [];
   let binary = false;
+  let base: string | null = null;
   let current: DiffHunk | null = null;
   let oldLeft = 0;
   let newLeft = 0;
@@ -85,6 +95,7 @@ export function parseFileDiff(diff: string | null): ParsedFileDiff {
       continue;
     }
     if (current === null) {
+      base ??= BLOBS.exec(line)?.[1] ?? null;
       if (line.startsWith('rename from ')) {
         notes.push(`Renamed from ${line.slice('rename from '.length)}`);
       } else if (line.startsWith('copy from ')) {
@@ -147,7 +158,7 @@ export function parseFileDiff(diff: string | null): ParsedFileDiff {
       newLeft -= 1;
     }
   }
-  return { hunks: binary ? [] : hunks, notes, binary, truncatedLines };
+  return { hunks: binary ? [] : hunks, notes, binary, truncatedLines, base };
 }
 
 function hunkOf(header: RegExpExecArray): DiffHunk {
@@ -177,18 +188,6 @@ export function pairedWordSpans(hunk: DiffHunk): Map<number, WordSpan[]> {
   }
   return spans;
 }
-
-export interface CommentAnchorInput {
-  side: 'new' | 'old' | 'file';
-  startLine: number | null;
-  endLine: number | null;
-  quote: string;
-}
-
-export type CommentAnchor =
-  | { kind: 'file' }
-  | { kind: 'line'; side: 'new' | 'old'; startLine: number; endLine: number }
-  | { kind: 'outdated' };
 
 interface SideRow {
   number: number;
@@ -222,7 +221,8 @@ export function withoutHiddenText(value: string): string {
   return kept + clean(value.slice(from));
 }
 
-function comparable(line: string): string {
+/** A line as comments compare it: without what the daemon takes out of a quote, or spaces at its end. */
+export function comparable(line: string): string {
   return withoutHiddenText(line).trimEnd();
 }
 
@@ -237,26 +237,6 @@ export function quoteMatches(lines: readonly string[], quote: string): boolean {
   );
 }
 
-export function anchorComment(
-  comment: CommentAnchorInput,
-  hunks: readonly DiffHunk[],
-): CommentAnchor {
-  if (comment.side === 'file') {
-    return { kind: 'file' };
-  }
-  const starts = quoteStarts(comment.quote, comment.side, hunks);
-  if (starts.length === 0) {
-    return { kind: 'outdated' };
-  }
-  const chosen = nearestLine(starts, comment.startLine);
-  return {
-    kind: 'line',
-    side: comment.side,
-    startLine: chosen,
-    endLine: chosen + comment.quote.split('\n').length - 1,
-  };
-}
-
 /** The line numbers at which the lines of `quote` stand on `side`, in file order. */
 export function quoteStarts(
   quote: string,
@@ -268,46 +248,6 @@ export function quoteStarts(
   return rows.flatMap((row, index) =>
     matchesAt(rows, index, wanted) ? [row.number] : [],
   );
-}
-
-/**
- * Where a draft's quoted lines stand in a diff that changed since they were
- * picked; null unless the lines `above` or `below` them then single out one place.
- */
-export function draftStartIn(
-  draft: {
-    side: 'new' | 'old';
-    quote: string;
-    above: readonly string[];
-    below: readonly string[];
-  },
-  hunks: readonly DiffHunk[],
-  lines: ReadonlyMap<number, string>,
-): number | null {
-  const { side, quote, above = [], below = [] } = draft;
-  const height = quote.split('\n').length;
-  const stillThere = (
-    saved: readonly string[],
-    from: number,
-    step: 1 | -1,
-  ): boolean =>
-    saved.length > 0 &&
-    saved.every((text, at) => {
-      const now = lines.get(from + at * step);
-      return now !== undefined && comparable(now) === comparable(text);
-    });
-  const starts = quoteStarts(quote, side, hunks);
-  const vouched = starts.flatMap((start) => {
-    const sides =
-      Number(stillThere(above, start - 1, -1)) +
-      Number(stillThere(below, start + height, 1));
-    return sides === 0 ? [] : [{ start, sides }];
-  });
-  const [one] = vouched;
-  // Among copies, one side is not enough: the other copy may be the line that was picked.
-  return vouched.length === 1 && (one!.sides === 2 || starts.length === 1)
-    ? one!.start
-    : null;
 }
 
 /** Of `lines`, never empty, the one nearest `target`. */

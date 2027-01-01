@@ -536,7 +536,7 @@ describe('the expanded readout the meter opens onto', () => {
     await act(async () => {});
 
     // No node named: a chat's own agent.
-    expect(load).toHaveBeenCalledWith('run-1', null, null, false);
+    expect(load).toHaveBeenCalledWith('run-1', null, null, false, true);
   });
 
   it('asks about the NODE it is given — a team run holds one window per node', async () => {
@@ -558,7 +558,7 @@ describe('the expanded readout the meter opens onto', () => {
     openMeter();
     await act(async () => {});
 
-    expect(load).toHaveBeenCalledWith('run-1', 'manager', null, false);
+    expect(load).toHaveBeenCalledWith('run-1', 'manager', null, false, true);
   });
 
   /** {@link METRICS} carrying an account reading taken `minutesAgo` minutes ago. */
@@ -595,8 +595,8 @@ describe('the expanded readout the meter opens onto', () => {
     await act(async () => {});
 
     expect(load.mock.calls).toEqual([
-      ['run-1', null, null, false],
-      ['run-1', null, null, true],
+      ['run-1', null, null, false, true],
+      ['run-1', null, null, true, true],
     ]);
     // Asked again and still old: the panel says the agent gave nothing newer
     // rather than leaving a button that seemingly did nothing.
@@ -616,7 +616,7 @@ describe('the expanded readout the meter opens onto', () => {
     act(() => button?.click());
     await act(async () => {});
 
-    expect(load).toHaveBeenLastCalledWith('run-1', null, null, true);
+    expect(load).toHaveBeenLastCalledWith('run-1', null, null, true, true);
   });
 
   function refreshButton(): HTMLButtonElement | null {

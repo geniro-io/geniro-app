@@ -11,7 +11,7 @@ import { ItemDao } from '../dao/item.dao';
 import { storedCardQuestions } from '../utils/card-questions';
 import { asArray, asRecord, parseJsonColumn } from '../utils/json-util';
 import { isGeniroWritten, newestTyped, typedAt } from '../utils/typed-words';
-import { isBareAssent, withoutQuotes, wordsWithin } from '../utils/users-words';
+import { withoutQuotes, wordsWithin } from '../utils/users-words';
 
 /** How many of the chat's newest rows of each kind are read for the user's words. */
 const WORDS_LOOKBACK = 100;
@@ -231,8 +231,8 @@ export class UsersWordsService {
   /**
    * Where the user asked for something in `quote`: in what a person typed in
    * this chat's open turn, or in the turn whose question their answer opened it
-   * with. Words already `spent`, a bare yes, a quoted line, and words the agent
-   * itself wrote on the card they answered prove nothing.
+   * with. Words already `spent`, a quoted line, and words the agent itself wrote
+   * on the card they answered prove nothing.
    */
   async asked(
     chatRunId: string,
@@ -240,9 +240,6 @@ export class UsersWordsService {
     quote: string,
     spent: readonly QuotedWords[],
   ): Promise<QuotedWords | null> {
-    if (isBareAssent(quote)) {
-      return null;
-    }
     for (const { rowId, text, card } of await this.typedForRequest(
       chatRunId,
       lead,
@@ -262,10 +259,39 @@ export class UsersWordsService {
     return null;
   }
 
+  /**
+   * Everything a person said to this chat for its open turn, whole and in their
+   * order: what they typed, and what they answered the chat's own questions.
+   * Null when nobody typed anything.
+   */
+  async saidWhole(
+    chatRunId: string,
+  ): Promise<{ rowId: string; text: string } | null> {
+    const said = (await this.typedForRequest(chatRunId, null)).sort(
+      (a, b) => a.seq - b.seq,
+    );
+    const last = said.at(-1);
+    return last === undefined
+      ? null
+      : {
+          rowId: last.rowId,
+          text: said.map(({ whole }) => whole).join('\n\n'),
+        };
+  }
+
   private async typedForRequest(
     chatRunId: string,
     lead: string | null,
-  ): Promise<{ rowId: string; text: string; card: string | null }[]> {
+  ): Promise<
+    {
+      rowId: string;
+      seq: number;
+      text: string;
+      card: string | null;
+      /** The words as they were typed, quotes included; an answer behind the question it was given to. */
+      whole: string;
+    }[]
+  > {
     const em = this.em.fork();
     const messages = [
       ...(await this.itemDao.newestUserMessages(
@@ -328,15 +354,18 @@ export class UsersWordsService {
     }
     const typed = messages
       .filter(({ seq }) => seq > from)
-      .flatMap(({ id, payload }) => {
+      .flatMap(({ id, seq, payload }) => {
         const read = parseJsonColumn(payload);
+        const whole = textOf(asRecord(read)?.text);
         return typedAt(read) === null
           ? []
           : [
               {
                 rowId: id,
-                text: withoutQuotes(textOf(asRecord(read)?.text)),
+                seq,
+                text: withoutQuotes(whole),
                 card: null,
+                whole,
               },
             ];
       });
@@ -351,8 +380,10 @@ export class UsersWordsService {
         ? [
             {
               rowId: row.id,
+              seq: row.seq,
               text: textOf(payload.answer),
               card: cardText(request!.questions),
+              whole: `The manager asked: ${request!.questions.map(({ question }) => question).join(' ')}\nThe user answered: ${textOf(payload.answer)}`,
             },
           ]
         : [];

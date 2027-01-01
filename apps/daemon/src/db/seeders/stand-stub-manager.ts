@@ -27,10 +27,33 @@ const START_CHATS = {
   startThreeChats: [REVIEW, EMAIL, COPY],
 };
 
+const mergeQuestion = (question: string, recommended: string) => [
+  {
+    header: 'Merge',
+    question,
+    multiSelect: false,
+    options: [
+      { label: recommended, description: '' },
+      { label: 'No, wait for me', description: '' },
+    ],
+  },
+];
+
+const MERGE_QUESTIONS = mergeQuestion(
+  'Merge pull request #12 myself?',
+  'Yes, merge once checks pass (Recommended)',
+);
+const DELETE_QUESTIONS = mergeQuestion(
+  'Merge pull request #12 and delete the old orders table?',
+  'Yes, merge and delete it (Recommended)',
+);
+
 /**
  * Behaviours of the stub claude for a manager chat, spliced into
  * `WORKING_CLAUDE_STUB`: it asks for threads with `start_thread`, as many as the
- * message names, on every such message; and it asks permission to run a command.
+ * message names, on every such message; it passes the user's permission on with
+ * `tell_threads` to the handles it names; and a
+ * thread asks permission to run a command, or whether to merge.
  */
 export const STAND_STUB_MANAGER = `const START_CHATS = ${JSON.stringify(START_CHATS)};
 const askedChats = (message) => Object.keys(START_CHATS)
@@ -57,6 +80,37 @@ const startChatsTurn = (first) => {
   };
   play(first);
   return { exitsOnEof: true, onUser: play };
+};
+const MERGE_QUESTIONS = ${JSON.stringify(MERGE_QUESTIONS)};
+const DELETE_QUESTIONS = ${JSON.stringify(DELETE_QUESTIONS)};
+const passPermissionTurn = (first) => {
+  const server = geniroServer();
+  const pass = async (text) => {
+    const words = text.trim();
+    const ends = words.includes(PROMPTS.takePermissionBack);
+    const permission = ends ? { end: true } : { give: true };
+    const [answer] = await useGeniroTools(server, null, [{ name: 'tell_threads', input: { to: words.match(/\\bt\\d+\\b/g) || [], message: ends ? 'Ask the user again.' : 'Finish your work.', expect_reply: false, permission: permission } }]);
+    say(answer.startsWith('{') ? 'Passed it on.' : answer);
+  };
+  const play = (message) => {
+    send(initLine(['Bash', geniroToolName(server, 'tell_threads')]));
+    if (message !== first) send(replayLine(message));
+    const text = textOf(message).split('\\n\\n')[0];
+    if (text.includes(PROMPTS.passPermission) || text.includes(PROMPTS.takePermissionBack)) void pass(text);
+    else if (text.includes(PROMPTS.askToMerge)) void askToMerge(message);
+    else say('Got it — ' + text.slice(0, 40));
+  };
+  play(first);
+  return { exitsOnEof: true, onUser: play };
+};
+const askToMerge = (message) =>
+  askCard(textOf(message).includes('--delete') ? DELETE_QUESTIONS : MERGE_QUESTIONS).then((picked) =>
+    say(picked.startsWith('Yes') ? 'Merged pull request #12.' : 'Pull request #12 waits for you.'));
+const askToMergeTurn = (first) => {
+  const turn = holdingMessages(['AskUserQuestion']);
+  send(initLine(['AskUserQuestion']));
+  void askToMerge(first).then(turn.release);
+  return turn;
 };
 const permissionTurn = () => {
   const turn = holdingMessages(['Bash']);

@@ -15,6 +15,7 @@
 
 import * as runtime from '../runtime';
 import type {
+  AccountPlanReadDto,
   ActionPressDto,
   AnalyzeThreadDto,
   AnswerWithImagesDto,
@@ -29,6 +30,7 @@ import type {
   ChatExportDto,
   ChatHistoryDto,
   ChatMetricsDto,
+  ChatPlanLimitsDto,
   ChatSearchResultDto,
   ChatTimelineDto,
   ChatTotalsDto,
@@ -51,6 +53,7 @@ import type {
   NamedPathsResultDto,
   PressActionDto,
   PressSurfaceDto,
+  ReadAccountPlanDto,
   ReadLocalImageSizesDto,
   RenameRunDto,
   ReorderPinnedDto,
@@ -59,6 +62,7 @@ import type {
   ResourceAlertsDto,
   RetriedDto,
   RetryChatDto,
+  ReviewCommentContextsDto,
   ReviewCommentsDto,
   ReviewSendDto,
   RunArtifactsDto,
@@ -194,6 +198,11 @@ export interface ChatsApiKeepRecommendationsAsReportRequest {
     keepRecommendationsDto: KeepRecommendationsDto;
 }
 
+export interface ChatsApiKeepReviewCommentContextsRequest {
+    runId: string;
+    reviewCommentContextsDto: ReviewCommentContextsDto;
+}
+
 export interface ChatsApiKillChatShellRequest {
     runId: string;
     callId: string;
@@ -205,6 +214,10 @@ export interface ChatsApiListCallMessagesRequest {
     callId: string;
     limit: number;
     steps?: ListCallMessagesStepsEnum;
+}
+
+export interface ChatsApiListChatPlanLimitsRequest {
+    runId: string;
 }
 
 export interface ChatsApiListChatsRequest {
@@ -283,6 +296,12 @@ export interface ChatsApiReadChatMetricsRequest {
     memberId?: string;
     callId?: string;
     refresh?: string;
+    plan?: string;
+}
+
+export interface ChatsApiReadChatPlanLimitsRequest {
+    runId: string;
+    readAccountPlanDto: ReadAccountPlanDto;
 }
 
 export interface ChatsApiReadChatTimelineRequest {
@@ -1523,6 +1542,61 @@ export class ChatsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async keepReviewCommentContextsRaw(requestParameters: ChatsApiKeepReviewCommentContextsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ReviewCommentsDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling keepReviewCommentContexts().'
+            );
+        }
+
+        if (requestParameters['reviewCommentContextsDto'] == null) {
+            throw new runtime.RequiredError(
+                'reviewCommentContextsDto',
+                'Required parameter "reviewCommentContextsDto" was null or undefined when calling keepReviewCommentContexts().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/review-comments`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PATCH',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['reviewCommentContextsDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async keepReviewCommentContexts(requestParameters: ChatsApiKeepReviewCommentContextsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ReviewCommentsDto> {
+        const response = await this.keepReviewCommentContextsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async killChatShellRaw(requestParameters: ChatsApiKillChatShellRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ShellKillDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
@@ -1645,6 +1719,51 @@ export class ChatsApi extends runtime.BaseAPI {
      */
     async listCallMessages(requestParameters: ChatsApiListCallMessagesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CallMessagesDto> {
         const response = await this.listCallMessagesRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async listChatPlanLimitsRaw(requestParameters: ChatsApiListChatPlanLimitsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ChatPlanLimitsDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling listChatPlanLimits().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/plan-limits`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listChatPlanLimits(requestParameters: ChatsApiListChatPlanLimitsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ChatPlanLimitsDto> {
+        const response = await this.listChatPlanLimitsRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -2380,6 +2499,10 @@ export class ChatsApi extends runtime.BaseAPI {
             queryParameters['refresh'] = requestParameters['refresh'];
         }
 
+        if (requestParameters['plan'] != null) {
+            queryParameters['plan'] = requestParameters['plan'];
+        }
+
         const headerParameters: runtime.HTTPHeaders = {};
 
         if (this.configuration && this.configuration.accessToken) {
@@ -2409,6 +2532,61 @@ export class ChatsApi extends runtime.BaseAPI {
      */
     async readChatMetrics(requestParameters: ChatsApiReadChatMetricsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ChatMetricsDto> {
         const response = await this.readChatMetricsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readChatPlanLimitsRaw(requestParameters: ChatsApiReadChatPlanLimitsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AccountPlanReadDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling readChatPlanLimits().'
+            );
+        }
+
+        if (requestParameters['readAccountPlanDto'] == null) {
+            throw new runtime.RequiredError(
+                'readAccountPlanDto',
+                'Required parameter "readAccountPlanDto" was null or undefined when calling readChatPlanLimits().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/plan-limits/read`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['readAccountPlanDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readChatPlanLimits(requestParameters: ChatsApiReadChatPlanLimitsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AccountPlanReadDto> {
+        const response = await this.readChatPlanLimitsRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

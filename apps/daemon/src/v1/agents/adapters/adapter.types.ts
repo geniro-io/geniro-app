@@ -374,6 +374,8 @@ export type UsageReading =
        * readout's refresh press, since each one spawns the CLI.
        */
       readonly oneShot?: true;
+      /** Every reading starts the CLI, so an open readout takes none by itself. */
+      readonly startsCli?: true;
     };
 
 /**

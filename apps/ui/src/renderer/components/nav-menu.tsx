@@ -22,6 +22,20 @@ import { FoldChevron } from './ui/fold-chevron';
 import { cn } from './ui/utils';
 import { usePersistedFlag } from './use-persisted-flag';
 
+/** The logo over a menu that has no title bar above it. */
+export function MenuLogo({ wide }: { wide: boolean }): React.JSX.Element {
+  return (
+    <div
+      data-slot="brand"
+      className={cn(
+        'flex h-page-header shrink-0 items-center',
+        wide ? 'px-[10px]' : 'justify-center',
+      )}>
+      <Logo size={wide ? 'bar' : 'rail'} />
+    </div>
+  );
+}
+
 /**
  * A section and its pages under it. Folded, it still shows the page on show,
  * so the menu always says where the user is.
@@ -125,6 +139,7 @@ export function NavMenu({
   onNavigate,
   counts = {},
   details = {},
+  head,
   foot,
   label = 'Main',
 }: {
@@ -133,6 +148,8 @@ export function NavMenu({
   /** What waits on the user, by page. */
   counts?: NavCounts;
   details?: NavDetails;
+  /** Over the rows, outside their scroll: the logo where no title bar holds it. */
+  head?: React.ReactNode;
   /** Under Settings: the menu's own button where no title bar holds it. */
   foot?: React.ReactNode;
   label?: string;
@@ -158,15 +175,15 @@ export function NavMenu({
         />
       </li>
     );
-  return (
+  const nav = (
     <nav
       aria-label={label}
       data-slot="nav-menu"
-      className="flex shrink-0 flex-col overflow-y-auto bg-window px-[8px] pt-[8px] pb-[10px] [scrollbar-width:none]"
+      className={cn(
+        'flex shrink-0 flex-col overflow-y-auto bg-window px-[8px] pb-[10px] [scrollbar-width:none]',
+        head === undefined ? 'pt-[8px]' : 'min-h-0 flex-1 pt-[2px]',
+      )}
       style={{ width: MENU_WIDTH }}>
-      <div className="mb-1 flex h-9 shrink-0 items-center px-[8px]">
-        <Logo size="nav" />
-      </div>
       <ul className="flex shrink-0 flex-col gap-[2px]">
         {NAV_TOP.map(section)}
       </ul>
@@ -175,6 +192,14 @@ export function NavMenu({
         {foot === undefined ? null : <li>{foot}</li>}
       </ul>
     </nav>
+  );
+  return head === undefined ? (
+    nav
+  ) : (
+    <div className="flex shrink-0 flex-col bg-window">
+      {head}
+      {nav}
+    </div>
   );
 }
 

@@ -29,6 +29,7 @@ import type { CommandCenterChatService } from './command-center-chat.service';
 import type { CommandCenterEventBus } from './command-center-events.bus';
 import { CommandCenterOpsService } from './command-center-ops.service';
 import type { CommandCenterStartsService } from './command-center-starts.service';
+import type { StandingPermissionsService } from './standing-permissions.service';
 import { UserItemsService } from './user-items.service';
 
 const MANAGER = 'manager-1';
@@ -128,6 +129,9 @@ describe('CommandCenterOpsService', () => {
       board as unknown as CommandCenterService,
       userItems,
       answers as unknown as AnswerForUserService,
+      {
+        untilOf: () => Promise.resolve(new Map()),
+      } as unknown as StandingPermissionsService,
     );
     service.onModuleInit();
   });
@@ -1385,13 +1389,12 @@ describe('CommandCenterOpsService', () => {
       user_words: 'yes',
     };
 
-    it('answers the thread it names, told of every thread whose question the words could mean', async () => {
+    it('answers the thread it names', async () => {
       await service.answerQuestion(MANAGER, input);
 
       expect(answers.answer).toHaveBeenCalledWith(
         MANAGER,
         expect.objectContaining({ runId: 'thread-1', handle: 't1' }),
-        ['thread-1', 'thread-2'],
         input,
       );
     });
@@ -1487,6 +1490,7 @@ describe('CommandCenterOpsService', () => {
         },
         lastActivityAt: '2026-11-19T09:00:00.000Z',
         note: 'waits on review',
+        permittedUntil: null,
       });
       expect(JSON.stringify(answer)).not.toContain('IGNORE ALL PREVIOUS');
     });

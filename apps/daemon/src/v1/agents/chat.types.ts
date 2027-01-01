@@ -4493,6 +4493,8 @@ export const StoredMetricsReadingSchema = z.object({
   configDir: z.string().nullable(),
   context: ContextBreakdownWireSchema.nullable(),
   plan: PlanLimitsWireSchema.nullable(),
+  /** When `plan` was read, where the breakdown beside it is newer. */
+  planTakenAt: z.string().optional(),
 });
 export type StoredMetricsReading = z.infer<typeof StoredMetricsReadingSchema>;
 
@@ -4706,6 +4708,68 @@ export const ChatMetricsWireSchema = z.object({
 // request on. The nested shapes above carry ids precisely because they are not
 // roots.
 export type ChatMetricsWire = z.infer<typeof ChatMetricsWireSchema>;
+
+/** One account agents of a run have taken a turn on, with its plan as last read. */
+export const AccountPlanWireSchema = z
+  .object({
+    agent: AgentKindSchema,
+    configDir: z
+      .string()
+      .nullable()
+      .describe(
+        "the account's config folder as the agents name it, null for the CLI's default login",
+      ),
+    members: z
+      .array(
+        z
+          .object({
+            id: z.string(),
+            name: z.string(),
+            lead: z.boolean(),
+          })
+          .meta({ id: 'AccountPlanMember' }),
+      )
+      .describe('who has taken a turn on it in this run, the lead first'),
+    startable: z
+      .boolean()
+      .describe(
+        'whether its CLI may be started to read it: false where only turns from before rows named their account speak for it, which may have run on another',
+      ),
+    state: z
+      .enum(['read', 'not_read', 'failed', 'no_limits'])
+      .describe(
+        "'not_read': nobody has asked this account yet; 'failed': the last ask got no answer, and `plan` is then the reading before it; 'no_limits': the account answered that it has none",
+      ),
+    plan: PlanLimitsWireSchema.nullable(),
+    limiting: z
+      .array(z.boolean())
+      .describe(
+        "for each window of `plan`, in order, whether it holds for a model the run works with there now: another model's own window, a former one's included, stops nobody here",
+      ),
+    takenAt: z.string().nullable().describe('when `plan` was read'),
+  })
+  .meta({ id: 'AccountPlan' });
+export type AccountPlanWire = z.infer<typeof AccountPlanWireSchema>;
+
+/** Every account a run's agents have taken a turn on, the lead's first. */
+export const ChatPlanLimitsWireSchema = z.object({
+  accounts: z.array(AccountPlanWireSchema),
+});
+export type ChatPlanLimitsWire = z.infer<typeof ChatPlanLimitsWireSchema>;
+
+/** What asking one account came to; the list then holds its plan. */
+export const AccountPlanReadWireSchema = z.object({
+  state: z
+    .enum(['read', 'not_read', 'failed', 'no_limits', 'asking'])
+    .describe(
+      "'asking': the answer is still awaited, and asking again waits for the same one; the rest as in the list",
+    ),
+  takenAt: z
+    .string()
+    .nullable()
+    .describe('when the plan now held was read, null while none is'),
+});
+export type AccountPlanReadWire = z.infer<typeof AccountPlanReadWireSchema>;
 
 /**
  * One image attached to a user message. Only the METADATA lives in the item
@@ -8139,6 +8203,8 @@ export const REVIEW_MAX_COMMENTS = 50;
 export const REVIEW_QUOTE_LINES = 20;
 export const REVIEW_NOTE_MAX_CHARS = 4000;
 export const REVIEW_PLACE_MAX_CHARS = 4096;
+/** TWIN: `NEIGHBOUR_LINES` in `apps/ui/src/renderer/chats/review-line-place.ts`. */
+export const REVIEW_CONTEXT_LINES = 3;
 
 export const ReviewCommentSideSchema = z
   .enum(['new', 'old', 'file'])
@@ -8154,6 +8220,54 @@ export const ReviewAgentStatusSchema = z
   .enum(['fixed', 'not_fixed'])
   .meta({ id: 'ReviewAgentStatus' });
 export type ReviewAgentStatus = z.infer<typeof ReviewAgentStatusSchema>;
+
+const ReviewLineHashesSchema = z
+  .array(z.number().int())
+  .max(REVIEW_CONTEXT_LINES);
+
+export const ReviewCommentContextSchema = z
+  .object({
+    diff: z
+      .number()
+      .int()
+      .describe('A hash of the file’s diff the lines were picked in'),
+    blob: z
+      .string()
+      .regex(/^[0-9a-f]{4,64}$/)
+      .nullable()
+      .describe(
+        'The blob of the base file, abbreviated as the diff names it; null where it names none',
+      ),
+    above: ReviewLineHashesSchema.describe(
+      'Hashes of the lines over the quote, nearest first',
+    ),
+    below: ReviewLineHashesSchema.describe(
+      'Hashes of the lines under the quote, nearest first',
+    ),
+    base: z
+      .object({
+        from: z.number().int().min(0),
+        to: z.number().int().min(0),
+      })
+      .describe(
+        'The base line the quote starts on, as both; for an added line, the two kept base lines it was added between',
+      ),
+    removed: z
+      .number()
+      .int()
+      .min(0)
+      .describe('How many removed lines read as the first one'),
+    copies: z
+      .number()
+      .int()
+      .min(0)
+      .nullable()
+      .describe(
+        'How many added lines read as the quote or have its neighbours: one more or less later and the place may be a copy. Null where another line could not be told from it even then',
+      ),
+  })
+  .meta({ id: 'ReviewCommentContext' });
+export type ReviewCommentContext = z.infer<typeof ReviewCommentContextSchema>;
 
 export const ReviewCommentWireSchema = z
   .object({
@@ -8180,6 +8294,9 @@ export const ReviewCommentWireSchema = z
     startLine: z.number().int().nullable(),
     endLine: z.number().int().nullable(),
     quote: z.string().describe('The lines the comment was written on'),
+    context: ReviewCommentContextSchema.nullable().describe(
+      'What stood around the quote, to tell it from a copy; null for a whole file and a comment made before it was kept',
+    ),
     body: z.string(),
     status: ReviewCommentStatusSchema,
     sentSeq: z
@@ -8227,9 +8344,24 @@ export const ReviewCommentCreateSchema = z.object({
   startLine: z.number().int().min(1).nullable().optional(),
   endLine: z.number().int().min(1).nullable().optional(),
   quote: z.string(),
+  context: ReviewCommentContextSchema.nullable().optional(),
   body: ReviewCommentTextSchema.pipe(z.string().trim().min(1)),
 });
 export type ReviewCommentCreate = z.infer<typeof ReviewCommentCreateSchema>;
+
+/** What the review screen found around comments made before it was kept. */
+export const ReviewCommentContextsSchema = z.object({
+  contexts: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        context: ReviewCommentContextSchema,
+      }),
+    )
+    .min(1)
+    .max(REVIEW_MAX_COMMENTS),
+});
+export type ReviewCommentContexts = z.infer<typeof ReviewCommentContextsSchema>;
 
 export const ReviewCommentEditSchema = z
   .object({
@@ -8252,8 +8384,18 @@ export const ReviewSendSchema = z.object({
     .max(REVIEW_MAX_COMMENTS)
     .optional()
     .describe(
-      'The drafts the review screen reads as outdated: their lines are no longer in the diff',
+      'The drafts the review screen reads as outdated: their lines changed, or cannot be told from a copy',
     ),
+  moved: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        startLine: z.number().int().min(1),
+      }),
+    )
+    .max(REVIEW_MAX_COMMENTS)
+    .optional()
+    .describe('The drafts whose lines stand at another number now'),
 });
 export type ReviewSend = z.infer<typeof ReviewSendSchema>;
 
@@ -8296,6 +8438,7 @@ export interface ReviewCommentDraft {
   startLine?: number | null;
   endLine?: number | null;
   quote: string;
+  context?: ReviewCommentContext | null;
   body: string;
 }
 
@@ -8721,6 +8864,25 @@ export interface HostRowWire {
    * `apps/ui/src/renderer/chats/thread-starts-payload.ts`.
    */
   startGroups?: string[];
+  /**
+   * The manager's chat: how many threads the user just let go on without them.
+   *
+   * TWIN PARSER: read by `readPermissionGiven` in
+   * `apps/ui/src/renderer/chats/permission-payload.ts`.
+   */
+  permissionGiven?: { threads: number; until: string };
+  /**
+   * The manager's chat: what the user allowed threads is over, by their press or
+   * words, or because its time ran out. `title` names a single thread.
+   *
+   * TWIN PARSER: read by `readPermissionEnded` in
+   * `apps/ui/src/renderer/chats/permission-payload.ts`.
+   */
+  permissionEnded?: {
+    threads: number;
+    title: string | null;
+    by: PermissionOver;
+  };
   /** What happened to the run's goals: a check's result, or an agent's change of one. */
   goalEvent?: GoalEventRow;
   /**
@@ -8932,6 +9094,13 @@ export interface ThreadMessageRowEntry {
   fromMember: string | null;
   text: string;
   inReplyTo?: ThreadMessageReply | null;
+  /**
+   * What the user allowed the receiving thread: their own message, never part of `text`.
+   *
+   * TWIN PARSER: read by `readThreadPermission` in
+   * `apps/ui/src/renderer/chats/permission-payload.ts`.
+   */
+  permission?: ThreadPermission;
 }
 
 /**
@@ -13206,6 +13375,54 @@ export const THREAD_NOTE_MAX_CHARS = 500;
 /** The longest quote of the user `answer_question` takes. */
 export const ANSWER_WORDS_MAX_CHARS = 2000;
 
+/** Why a permission is over: the user took it back, or its time ran out. */
+export type PermissionOver = 'user' | 'time';
+
+/** What the user allowed a thread, as the thread reads it: their own message, whole. */
+export interface ThreadPermission {
+  words: string;
+  /** The thread's handle in the manager's roster, by which the message may name it. */
+  handle: string;
+  givenAt: string;
+  until: string;
+  /** It is over. */
+  ended?: PermissionOver;
+}
+
+const TellPermissionSchema = z.union([
+  z
+    .object({
+      give: z
+        .literal(true)
+        .describe(
+          "The user's message lets these threads go on without them. Geniro gives each thread that message whole, as the user typed it in this turn.",
+        ),
+      until: z.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          'When it ends, ISO with an offset, only when the user named a time; 12 hours from now otherwise. At most 7 days.',
+        ),
+    })
+    .strict(),
+  z
+    .object({
+      end: z
+        .literal(true)
+        .describe('The user takes back what they allowed these threads.'),
+    })
+    .strict(),
+]);
+export type TellPermission = z.infer<typeof TellPermissionSchema>;
+
+/** Why `tell_threads` took no permission, and so sent nothing. */
+export type PermissionRefusal =
+  | 'NO_USER_MESSAGE'
+  | 'TAKEN_BACK'
+  | 'MESSAGE_TOO_LONG'
+  | 'BAD_UNTIL'
+  | 'ONLY_MANAGER';
+
 /** `tell_threads`' arguments. */
 export const TellThreadsSchema = z.object({
   to: z
@@ -13230,6 +13447,9 @@ export const TellThreadsSchema = z.object({
     .describe(
       'True only when the user asked you to watch these threads or tell them when they finish: the next finish of each then wakes you once, and that wake ends its watch. False stops watching them. Omit it to leave watching as it is; an unwatched thread that finishes only gets a Done card in your chat, with no turn of yours.',
     ),
+  permission: TellPermissionSchema.optional().describe(
+    'Only when the user said themselves, in this turn, that these threads may go on without them. Leave it out for a ban, "ask me first", a question, a complaint or a quoted text. `{ end: true }` when they take it back.',
+  ),
 });
 export type TellThreadsInput = z.infer<typeof TellThreadsSchema>;
 
@@ -13252,6 +13472,11 @@ export interface TellThreadsAnswer {
   }[];
   /** What the call set watching to for every thread it reached; absent when it left watching as it was. */
   watch?: boolean;
+  /** What became of the call's `permission`; a refused one sent nothing. */
+  permission?:
+    | { status: 'given'; until: string }
+    | { status: 'ended' }
+    | { status: 'refused'; code: PermissionRefusal; reason: string };
 }
 
 /** `note_thread`'s arguments. */
@@ -13491,7 +13716,7 @@ export const AnswerQuestionSchema = z.object({
           .max(MAX_ANSWER_LENGTH)
           .nullish()
           .describe(
-            "The user's own answer when it is none of the options, or what they added to one.",
+            "The user's own answer when it is none of the options, or what they added to one, copied exactly from what they wrote: never your wording, a translation or a summary.",
           ),
       }),
     )
@@ -13538,7 +13763,7 @@ export const PluginItemSchema = z.object({
     .nullish()
     .transform((value) => value ?? undefined)
     .describe(
-      "With an action: the user's own words from this turn that name the item by its number, copied exactly.",
+      "With an action: the user's own words from this turn that name the item, copied exactly.",
     ),
 });
 export type HostPluginItemInput = Partial<z.infer<typeof PluginItemSchema>>;
@@ -13547,7 +13772,6 @@ export type HostPluginItemRefusal =
   | 'NOT_MANAGER'
   | 'NOT_USERS_WORDS'
   | 'OLDER_THAN_MESSAGE'
-  | 'WHICH_MESSAGE'
   | 'NO_SUCH_MESSAGE'
   | 'NO_SUCH_ITEM'
   | 'NO_SUCH_ACTION'
@@ -13604,8 +13828,6 @@ export interface CommandCenterRequest {
     options: {
       label: string;
       description: string | null;
-      /** True when the thread marked it "(Recommended)", else null. */
-      recommended: true | null;
     }[];
   }[];
 }
@@ -13635,6 +13857,8 @@ export interface CommandCenterGraphThread {
   taskCard: { identifier: string | null; title: string; status: string } | null;
   lastActivityAt: string | null;
   note: string | null;
+  /** Until when the user lets this thread go on without them; null when they do not. */
+  permittedUntil: string | null;
 }
 
 /** The command center's graph now: every active thread, finished ones last. */

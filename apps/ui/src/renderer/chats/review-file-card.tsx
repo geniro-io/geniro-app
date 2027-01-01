@@ -28,6 +28,7 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { highlightLines } from '../components/ui/highlight-lines';
 import { PHONE_TOUCH_REACH_LINE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { DIFF_ROW_LIMIT } from './diff-view';
 import { foldOnPress } from './fold-press';
 import { markHiddenChars } from './hidden-char-marks';
@@ -38,21 +39,22 @@ import {
 } from './review-comment-thread';
 import { countComments, ReviewCommentsMark } from './review-comments-mark';
 import {
-  anchorComment,
   type DiffHunk,
   type DiffRow,
-  draftStartIn,
   pairedWordSpans,
   parseFileDiff,
   type WordSpan,
 } from './review-diff-model';
-import { type ReviewTarget, useReviewEntries } from './review-memory';
 import {
-  type ReadFileLines,
+  commentAt,
+  contextOf,
+  contextOfDiff,
+  type LinePlace,
+  placeInDiff,
   type Standing,
-  standingInDiff,
-  standingOnDisk,
-} from './review-outdated';
+} from './review-line-place';
+import { type ReviewTarget, useReviewEntries } from './review-memory';
+import { type ReadFileLines, settled, standingOnDisk } from './review-outdated';
 import type {
   ReviewComment,
   ReviewCommentInput,
@@ -172,9 +174,6 @@ function draftKeyOf(fileKey: string, target: ReviewTarget): string {
     ? `${fileKey}\0file`
     : `${fileKey}\0${target.side}:${target.start}-${target.end}\0${target.quote}`;
 }
-
-/** How many lines each side of a pick are remembered to find it again. */
-const NEIGHBOUR_LINES = 3;
 
 function withMarks(
   text: string,
@@ -412,6 +411,11 @@ export function ReviewFileCard({
       to,
     ]);
   };
+  const replaceTarget = useLatestCallback(
+    (from: ReviewTarget, to: ReviewTarget): void =>
+      setTargets((was) => was.map((one) => (one === from ? to : one))),
+    [],
+  );
   const closeTarget = (target: ReviewTarget): void =>
     setTargets((was) => was.filter((one) => one !== target));
   const [anchor, setAnchor] = useState<{ side: Side; line: number } | null>(
@@ -555,6 +559,7 @@ export function ReviewFileCard({
           }
           openTarget={openTarget}
           widenTarget={widenTarget}
+          replaceTarget={replaceTarget}
           closeTarget={closeTarget}
           anchor={anchor}
           setAnchor={setAnchor}
@@ -625,6 +630,7 @@ function FileBody({
   autoFocusOn,
   openTarget,
   widenTarget,
+  replaceTarget,
   closeTarget,
   anchor,
   setAnchor,
@@ -645,6 +651,7 @@ function FileBody({
   autoFocusOn: (target: ReviewTarget) => boolean;
   openTarget: (target: ReviewTarget) => void;
   widenTarget: (from: LinesTarget, to: LinesTarget) => void;
+  replaceTarget: (from: ReviewTarget, to: ReviewTarget) => void;
   closeTarget: (target: ReviewTarget) => void;
   anchor: { side: Side; line: number } | null;
   setAnchor: (anchor: { side: Side; line: number } | null) => void;
@@ -670,16 +677,35 @@ function FileBody({
   const [onDisk, setOnDisk] = useState<ReadonlyMap<string, Standing>>(
     new Map(),
   );
-  const asked = useRef(new Set<string>());
   const rootRef = useRef<HTMLDivElement>(null);
-  const unanchored = useMemo(
-    () =>
-      comments.filter(
-        (comment) => standingInDiff(comment, change, parsed) === 'unchecked',
-      ),
-    [comments, change, parsed],
-  );
   const diffHash = useMemo(() => hashText(change.diff ?? ''), [change.diff]);
+  const inDiff = useMemo(
+    () =>
+      new Map(
+        [
+          ...comments.map((comment) => ({ key: comment.id, lines: comment })),
+          ...targets.flatMap((target) =>
+            target.kind === 'lines'
+              ? [
+                  {
+                    key: draftKeyOf(fileKey, target),
+                    lines: {
+                      side: target.side,
+                      startLine: target.start,
+                      quote: target.quote,
+                      context: target.context ?? contextOfDiff(target.diff),
+                    },
+                  },
+                ]
+              : [],
+          ),
+        ].map(({ key, lines }) => [
+          key,
+          { quote: lines.quote, place: placeInDiff(lines, change, parsed) },
+        ]),
+      ),
+    [comments, targets, fileKey, change, parsed],
+  );
   const latestDiff = useRef(diffHash);
   useEffect(() => {
     latestDiff.current = diffHash;
@@ -688,21 +714,35 @@ function FileBody({
     if (readFileLines === undefined) {
       return;
     }
-    for (const comment of unanchored) {
-      const key = `${comment.id}:${comment.quote}:${diffHash}`;
-      if (asked.current.has(key)) {
+    let current = true;
+    for (const [key, { quote, place }] of inDiff) {
+      if (place.standing !== 'unchecked' || place.start === null) {
         continue;
       }
-      asked.current.add(key);
-      void standingOnDisk(comment, folder, change.path, readFileLines).then(
-        (standing) => {
-          if (latestDiff.current === diffHash) {
-            setOnDisk((current) => new Map(current).set(comment.id, standing));
-          }
-        },
-      );
+      void standingOnDisk(
+        quote,
+        place.start,
+        folder,
+        change.path,
+        readFileLines,
+      ).then((standing) => {
+        if (current) {
+          setOnDisk((known) =>
+            new Map(known).set(`${diffHash}:${key}`, standing),
+          );
+        }
+      });
     }
-  }, [unanchored, readFileLines, folder, change.path, diffHash]);
+    return () => {
+      current = false;
+    };
+  }, [inDiff, readFileLines, folder, change.path, diffHash]);
+  const placeOf = (key: string): LinePlace => {
+    const { place } = inDiff.get(key)!;
+    return place.standing === 'unchecked'
+      ? settled(place, onDisk.get(`${diffHash}:${key}`) ?? 'unchecked')
+      : place;
+  };
   const pickable = commentable && !stale;
   const expandable =
     !stale &&
@@ -878,28 +918,27 @@ function FileBody({
     return at;
   };
 
-  const neighboursOf = (side: Side, from: number, step: 1 | -1): string[] => {
-    const found: string[] = [];
-    for (let line = from; found.length < NEIGHBOUR_LINES; line += step) {
-      const text = lineText[side].get(line);
-      if (text === undefined) {
-        break;
-      }
-      found.push(text);
-    }
-    return found;
-  };
+  const around = (side: Side, start: number, quote: string) =>
+    contextOf(
+      side,
+      quote,
+      start,
+      change.diff ?? '',
+      parsed,
+      side === 'new' ? extra : undefined,
+    );
 
-  const lines = (side: Side, start: number, end: number): LinesTarget => ({
-    kind: 'lines',
-    side,
-    start,
-    end,
-    quote: quoteOf(side, start, end),
-    above: neighboursOf(side, start - 1, -1),
-    below: neighboursOf(side, end + 1, 1),
-    diff: diffHash,
-  });
+  const lines = (side: Side, start: number, end: number): LinesTarget => {
+    const quote = quoteOf(side, start, end);
+    return {
+      kind: 'lines',
+      side,
+      start,
+      end,
+      quote,
+      context: around(side, start, quote),
+    };
+  };
 
   const rows: { hunkIndex: number; band: boolean; row: PlacedRow }[] = [];
   let budget = showAll ? Number.POSITIVE_INFINITY : DIFF_ROW_LIMIT;
@@ -993,22 +1032,12 @@ function FileBody({
       shown.add(lineKey('old', row.oldLine));
     }
   }
-  const revealedHunk: DiffHunk = {
-    oldStart: 0,
-    oldLines: 0,
-    newStart: 0,
-    newLines: 0,
-    context: '',
-    rows: rows
-      .filter((entry) => entry.row.key.startsWith('x:'))
-      .map(({ row }) => ({
-        kind: 'context',
-        oldLine: row.oldLine,
-        newLine: row.newLine,
-        text: extra.get(row.newLine ?? 0) ?? '',
-      })),
-  };
-  const anchorHunks = [...parsed.hunks, revealedHunk];
+  const inHunks = (side: Side, line: number): boolean =>
+    parsed.hunks.some((hunk) =>
+      hunk.rows.some(
+        (row) => (side === 'new' ? row.newLine : row.oldLine) === line,
+      ),
+    );
   const placed = new Map<
     string,
     { comment: ReviewComment; outdated: boolean }[]
@@ -1018,28 +1047,14 @@ function FileBody({
     outdated: boolean;
     outsideDiff: boolean;
   }[] = [];
-  const standingOf = (comment: ReviewComment): Standing => {
-    const inDiff = standingInDiff(comment, change, parsed);
-    return inDiff === 'unchecked'
-      ? (onDisk.get(comment.id) ?? 'unchecked')
-      : inDiff;
-  };
-  const standsAt = (
-    comment: ReviewComment,
-  ): { side: Side; end: number } | null => {
-    const where = anchorComment(comment, anchorHunks);
-    if (where.kind === 'line') {
-      return { side: where.side, end: where.endLine };
-    }
-    return where.kind === 'outdated' &&
-      standingOf(comment) === 'stands' &&
-      comment.startLine !== null
-      ? { side: 'new', end: comment.endLine ?? comment.startLine }
-      : null;
-  };
-  for (const comment of comments) {
-    const at = standsAt(comment);
-    const key = at === null ? null : lineKey(at.side, at.end);
+  for (const one of comments) {
+    const place = placeOf(one.id);
+    const comment = commentAt(one, place);
+    const { side, startLine, endLine } = comment;
+    const key =
+      side === 'file' || startLine === null || place.standing !== 'stands'
+        ? null
+        : lineKey(side, endLine ?? startLine);
     if (key !== null && shown.has(key)) {
       placed.set(key, [
         ...(placed.get(key) ?? []),
@@ -1049,8 +1064,10 @@ function FileBody({
     }
     loose.push({
       comment,
-      outdated: at === null && standingOf(comment) === 'outdated',
-      outsideDiff: anchorComment(comment, parsed.hunks).kind === 'outdated',
+      outdated: place.standing === 'outdated',
+      outsideDiff:
+        side !== 'file' &&
+        (place.start === null || !inHunks(side, place.start)),
     });
   }
 
@@ -1058,17 +1075,32 @@ function FileBody({
   const placeOfDraft = (
     draft: LinesTarget,
   ): { side: Side; start: number; end: number } | null => {
-    const start =
-      draft.diff === diffHash
-        ? draft.start
-        : draftStartIn(draft, anchorHunks, lineText[draft.side]);
-    return start === null
-      ? null
-      : { side: draft.side, start, end: start + draft.end - draft.start };
+    const place = placeOf(draftKeyOf(fileKey, draft));
+    if (place.standing === 'outdated') {
+      return null;
+    }
+    const start = place.start ?? draft.start;
+    return { side: draft.side, start, end: start + draft.end - draft.start };
   };
   const drafts = targets.flatMap((target) =>
     target.kind === 'lines' ? [{ target, at: placeOfDraft(target) }] : [],
   );
+  useEffect(() => {
+    // A field an older version kept gets what stands around it while it is on its line.
+    for (const { target, at } of drafts) {
+      if (
+        target.context === undefined &&
+        at !== null &&
+        placeOf(draftKeyOf(fileKey, target)).standing === 'stands'
+      ) {
+        const { side, start, quote } = target;
+        replaceTarget(target, {
+          ...target,
+          context: around(side, start, quote),
+        });
+      }
+    }
+  });
   const wholeFile = targets.find((target) => target.kind === 'file');
 
   const pick = (side: Side, line: number, extend: boolean): void => {
@@ -1128,7 +1160,7 @@ function FileBody({
     const at = standing ?? target;
     return (
       <ReviewCommentEditor
-        key={`editor:${side}:${target.start}:${target.end}:${target.diff}`}
+        key={draftKeyOf(fileKey, target)}
         heading={reviewLineLabel(side, at.start, at.end)}
         outdatedQuote={standing === null ? quote : undefined}
         draftKey={draftKeyOf(fileKey, target)}
@@ -1144,6 +1176,10 @@ function FileBody({
             startLine: at.start,
             endLine: at.end,
             quote,
+            context:
+              standing === null
+                ? (target.context ?? contextOfDiff(target.diff))
+                : around(side, at.start, quote),
             body,
           });
         }}
@@ -1342,6 +1378,7 @@ function FileBody({
                   startLine: null,
                   endLine: null,
                   quote: '',
+                  context: null,
                   body,
                 })
               }

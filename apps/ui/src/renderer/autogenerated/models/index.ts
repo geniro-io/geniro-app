@@ -192,6 +192,132 @@ export interface AccountConnectionsOff {
 /**
  * 
  * @export
+ * @interface AccountPlan
+ */
+export interface AccountPlan {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountPlan
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountPlan
+     */
+    configDir: string | null;
+    /**
+     * who has taken a turn on it in this run, the lead first
+     * @type {Array<AccountPlanMember>}
+     * @memberof AccountPlan
+     */
+    members: Array<AccountPlanMember>;
+    /**
+     * whether its CLI may be started to read it: false where only turns from before rows named their account speak for it, which may have run on another
+     * @type {boolean}
+     * @memberof AccountPlan
+     */
+    startable: boolean;
+    /**
+     * 'not_read': nobody has asked this account yet; 'failed': the last ask got no answer, and `plan` is then the reading before it; 'no_limits': the account answered that it has none
+     * @type {string}
+     * @memberof AccountPlan
+     */
+    state: AccountPlanStateEnum;
+    /**
+     * 
+     * @type {PlanLimits}
+     * @memberof AccountPlan
+     */
+    plan: PlanLimits | null;
+    /**
+     * for each window of `plan`, in order, whether it holds for a model the run works with there now: another model's own window, a former one's included, stops nobody here
+     * @type {Array<boolean>}
+     * @memberof AccountPlan
+     */
+    limiting: Array<boolean>;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountPlan
+     */
+    takenAt: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const AccountPlanStateEnum = {
+    Read: 'read',
+    NotRead: 'not_read',
+    Failed: 'failed',
+    NoLimits: 'no_limits'
+} as const;
+export type AccountPlanStateEnum = typeof AccountPlanStateEnum[keyof typeof AccountPlanStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface AccountPlanMember
+ */
+export interface AccountPlanMember {
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountPlanMember
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountPlanMember
+     */
+    name: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AccountPlanMember
+     */
+    lead: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface AccountPlanReadDto
+ */
+export interface AccountPlanReadDto {
+    /**
+     * 'asking': the answer is still awaited, and asking again waits for the same one; the rest as in the list
+     * @type {string}
+     * @memberof AccountPlanReadDto
+     */
+    state: AccountPlanReadDtoStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountPlanReadDto
+     */
+    takenAt: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const AccountPlanReadDtoStateEnum = {
+    Read: 'read',
+    NotRead: 'not_read',
+    Failed: 'failed',
+    NoLimits: 'no_limits',
+    Asking: 'asking'
+} as const;
+export type AccountPlanReadDtoStateEnum = typeof AccountPlanReadDtoStateEnum[keyof typeof AccountPlanReadDtoStateEnum];
+
+/**
+ * 
+ * @export
  * @interface AccountReading
  */
 export interface AccountReading {
@@ -5222,6 +5348,19 @@ export interface ChatMetricsDto {
 /**
  * 
  * @export
+ * @interface ChatPlanLimitsDto
+ */
+export interface ChatPlanLimitsDto {
+    /**
+     * 
+     * @type {Array<AccountPlan>}
+     * @memberof ChatPlanLimitsDto
+     */
+    accounts: Array<AccountPlan>;
+}
+/**
+ * 
+ * @export
  * @interface ChatSearchHit
  */
 export interface ChatSearchHit {
@@ -7916,6 +8055,12 @@ export interface CreateReviewCommentDto {
     quote: string;
     /**
      * 
+     * @type {ReviewCommentContext}
+     * @memberof CreateReviewCommentDto
+     */
+    context?: ReviewCommentContext | null;
+    /**
+     * 
      * @type {string}
      * @memberof CreateReviewCommentDto
      */
@@ -10021,6 +10166,19 @@ export interface EmbeddingStatusDtoPendingModel {
      * @memberof EmbeddingStatusDtoPendingModel
      */
     complete: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface EndPermissionDto
+ */
+export interface EndPermissionDto {
+    /**
+     * End it for this thread alone; every thread of it otherwise
+     * @type {string}
+     * @memberof EndPermissionDto
+     */
+    runId?: string;
 }
 /**
  * 
@@ -23832,6 +23990,33 @@ export interface QueuedTask {
 /**
  * 
  * @export
+ * @interface ReadAccountPlanDto
+ */
+export interface ReadAccountPlanDto {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof ReadAccountPlanDto
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReadAccountPlanDto
+     */
+    configDir: string | null;
+    /**
+     * whether the CLI may be started to ask, where no process of it runs on that account
+     * @type {boolean}
+     * @memberof ReadAccountPlanDto
+     */
+    mayStart: boolean;
+}
+
+
+/**
+ * 
+ * @export
  * @interface ReadLocalImageSizesDto
  */
 export interface ReadLocalImageSizesDto {
@@ -25173,6 +25358,12 @@ export interface ReviewComment {
     quote: string;
     /**
      * 
+     * @type {ReviewCommentContext}
+     * @memberof ReviewComment
+     */
+    context: ReviewCommentContext | null;
+    /**
+     * 
      * @type {string}
      * @memberof ReviewComment
      */
@@ -25234,6 +25425,106 @@ export interface ReviewComment {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface ReviewCommentContext
+ */
+export interface ReviewCommentContext {
+    /**
+     * A hash of the file’s diff the lines were picked in
+     * @type {number}
+     * @memberof ReviewCommentContext
+     */
+    diff: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReviewCommentContext
+     */
+    blob: string | null;
+    /**
+     * Hashes of the lines over the quote, nearest first
+     * @type {Array<number>}
+     * @memberof ReviewCommentContext
+     */
+    above: Array<number>;
+    /**
+     * Hashes of the lines under the quote, nearest first
+     * @type {Array<number>}
+     * @memberof ReviewCommentContext
+     */
+    below: Array<number>;
+    /**
+     * 
+     * @type {ReviewCommentContextBase}
+     * @memberof ReviewCommentContext
+     */
+    base: ReviewCommentContextBase;
+    /**
+     * How many removed lines read as the first one
+     * @type {number}
+     * @memberof ReviewCommentContext
+     */
+    removed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ReviewCommentContext
+     */
+    copies: number | null;
+}
+/**
+ * The base line the quote starts on, as both; for an added line, the two kept base lines it was added between
+ * @export
+ * @interface ReviewCommentContextBase
+ */
+export interface ReviewCommentContextBase {
+    /**
+     * 
+     * @type {number}
+     * @memberof ReviewCommentContextBase
+     */
+    from: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ReviewCommentContextBase
+     */
+    to: number;
+}
+/**
+ * 
+ * @export
+ * @interface ReviewCommentContextsDto
+ */
+export interface ReviewCommentContextsDto {
+    /**
+     * 
+     * @type {Array<ReviewCommentContextsDtoContextsInner>}
+     * @memberof ReviewCommentContextsDto
+     */
+    contexts: Array<ReviewCommentContextsDtoContextsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface ReviewCommentContextsDtoContextsInner
+ */
+export interface ReviewCommentContextsDtoContextsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReviewCommentContextsDtoContextsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {ReviewCommentContext}
+     * @memberof ReviewCommentContextsDtoContextsInner
+     */
+    context: ReviewCommentContext;
+}
 
 /**
  * 
@@ -30030,11 +30321,36 @@ export interface SendReviewDto {
      */
     note?: string | null;
     /**
-     * The drafts the review screen reads as outdated: their lines are no longer in the diff
+     * The drafts the review screen reads as outdated: their lines changed, or cannot be told from a copy
      * @type {Array<string>}
      * @memberof SendReviewDto
      */
     outdated?: Array<string>;
+    /**
+     * The drafts whose lines stand at another number now
+     * @type {Array<SendReviewDtoMovedInner>}
+     * @memberof SendReviewDto
+     */
+    moved?: Array<SendReviewDtoMovedInner>;
+}
+/**
+ * 
+ * @export
+ * @interface SendReviewDtoMovedInner
+ */
+export interface SendReviewDtoMovedInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof SendReviewDtoMovedInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof SendReviewDtoMovedInner
+     */
+    startLine: number;
 }
 /**
  * 
@@ -32172,6 +32488,75 @@ export interface StalledCallSettledDto {
      * @memberof StalledCallSettledDto
      */
     callId: string;
+}
+/**
+ * 
+ * @export
+ * @interface StandingPermission
+ */
+export interface StandingPermission {
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermission
+     */
+    id: string;
+    /**
+     * The whole message of the user that gave it
+     * @type {string}
+     * @memberof StandingPermission
+     */
+    words: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermission
+     */
+    givenAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermission
+     */
+    until: string;
+    /**
+     * 
+     * @type {Array<StandingPermissionThreadsInner>}
+     * @memberof StandingPermission
+     */
+    threads: Array<StandingPermissionThreadsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface StandingPermissionThreadsInner
+ */
+export interface StandingPermissionThreadsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermissionThreadsInner
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermissionThreadsInner
+     */
+    title: string;
+}
+/**
+ * 
+ * @export
+ * @interface StandingPermissionsDto
+ */
+export interface StandingPermissionsDto {
+    /**
+     * What the user allowed threads ahead of time and stands now
+     * @type {Array<StandingPermission>}
+     * @memberof StandingPermissionsDto
+     */
+    permissions: Array<StandingPermission>;
 }
 /**
  * 

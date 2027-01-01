@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile, spawn } from 'node:child_process';
-import { constants as fsConstants } from 'node:fs';
+import { constants as fsConstants, type Stats } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -1141,10 +1141,14 @@ async function readChanges(
     changes: await mapLimited(
       listed.slice(0, MAX_FOLDER_CHANGES),
       UNTRACKED_READ_CONCURRENCY,
-      async ({ hash, ...change }): Promise<GitChange> => ({
-        ...change,
-        hash: hash ?? textHash(await fileStamp(join(root, change.path))),
-      }),
+      async ({ hash, ...change }): Promise<GitChange> => {
+        const stat = await statOf(join(root, change.path));
+        return {
+          ...change,
+          hash: hash ?? textHash(stampOf(stat)),
+          ...(stat === null ? {} : { touchedAt: stat.ctimeMs }),
+        };
+      },
     ),
     truncated: listed.length > MAX_FOLDER_CHANGES,
     ...(listed.length > MAX_FOLDER_CHANGES
@@ -1186,15 +1190,17 @@ async function exists(path: string): Promise<boolean> {
   );
 }
 
+const statOf = (path: string): Promise<Stats | null> =>
+  lstat(path).catch(() => null);
+
 /** What tells a file whose text was not read apart from itself changed or replaced. */
-async function fileStamp(path: string): Promise<string> {
-  try {
-    const { size, mtimeMs, ctimeMs, ino } = await lstat(path);
-    return `${size}:${mtimeMs}:${ctimeMs}:${ino}`;
-  } catch {
-    return '';
-  }
-}
+const stampOf = (stat: Stats | null): string =>
+  stat === null
+    ? ''
+    : `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`;
+
+const fileStamp = async (path: string): Promise<string> =>
+  stampOf(await statOf(path));
 
 const newFileArgs = (path: string): string[] => [
   'diff',

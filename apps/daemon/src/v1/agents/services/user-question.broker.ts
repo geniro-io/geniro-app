@@ -95,6 +95,13 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
     this.forget(this.sinkOf(runId, memberId));
   }
 
+  /** A question of this run went back to its asker, which may put the same one up again. */
+  forgetRunAnswers(runId: string): void {
+    for (const asker of this.sinksOfRun(runId)) {
+      this.forget(asker);
+    }
+  }
+
   /**
    * The user pressed Stop: no turn asking now may put a question up, nor a call
    * of its that is still on its way. The next turn registers an asker of its own.

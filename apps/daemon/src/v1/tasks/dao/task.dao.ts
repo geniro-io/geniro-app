@@ -500,6 +500,7 @@ export class TaskDao extends BaseDao<Task> {
       approvedAt: Date | null;
       note?: string | null;
       watch?: boolean;
+      location?: string | null;
       /** Omitted is the manager's. */
       kind?: TaskStartRequestKind;
     } | null,
@@ -513,6 +514,7 @@ export class TaskDao extends BaseDao<Task> {
         startApprovedAt: request?.approvedAt ?? null,
         startRequestNote: request?.note ?? null,
         startRequestWatch: request?.watch ?? false,
+        startRequestLocation: request?.location ?? null,
         startRequestKind: request === null ? null : (request.kind ?? 'manager'),
       },
     );
@@ -534,6 +536,7 @@ export class TaskDao extends BaseDao<Task> {
         startRequestedByRunId: null,
         startRequestNote: null,
         startRequestWatch: false,
+        startRequestLocation: null,
         startRequestKind: null,
       },
     );

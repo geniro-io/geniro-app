@@ -280,6 +280,8 @@ export const StartGroupWorkSchema = z.object({
   title: z.string(),
   projectId: z.string(),
   runsAs: StartRunsAsSchema,
+  /** The machine it starts on, as the user was asked; null is this Mac. */
+  location: z.string().nullable().default(null),
   /** When it was asked for: what tells a card's request from a later one. */
   requestedAt: z.string(),
   runId: z.string().nullable(),

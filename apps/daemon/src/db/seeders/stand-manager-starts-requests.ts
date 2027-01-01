@@ -128,6 +128,7 @@ function writeWork(
       title: work.title,
       projectId: project.id,
       runsAs,
+      location: null,
       requestedAt: requestedAt.toISOString(),
       runId,
       ended:

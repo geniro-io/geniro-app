@@ -13,8 +13,6 @@ import { ThreadAnswerService } from '../../agents/services/thread-answer.service
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { TaskDao } from '../../tasks/dao/task.dao';
-import type { TaskRunsService } from '../../tasks/services/task-runs.service';
-import type { TaskWorkplaceService } from '../../tasks/services/task-workplace.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
 import type {
@@ -53,6 +51,7 @@ function workOf(
     title: `Work ${runId}`,
     projectId: 'project-1',
     runsAs: GRACE,
+    location: null,
     requestedAt: new Date(0).toISOString(),
     runId,
     ended: null,
@@ -124,8 +123,6 @@ describe('CommandCenterStartGroupsService', () => {
         allChanges: () => changes.asObservable(),
       } as unknown as CommandCenterEventBus,
       new AgentEventBus(),
-      {} as TaskRunsService,
-      {} as TaskWorkplaceService,
     );
   }
 

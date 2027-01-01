@@ -171,7 +171,7 @@ describe('CommandCenterStartsService', () => {
 
   type RaisedCard = {
     groupId: string;
-    works: { workId: string; title: string }[];
+    works: { workId: string; title: string; location?: string }[];
   };
 
   function raised(at = 0): {
@@ -297,7 +297,9 @@ describe('CommandCenterStartsService', () => {
     taskEvents = new TaskEventBus();
     announceInPlace = vi.fn();
     startProjectRun = vi.fn(() => Promise.resolve({ runId: THREAD }));
-    placeFor = vi.fn(() => Promise.resolve(null));
+    placeFor = vi.fn(async ({ location }, { location: ofProject }) =>
+      location === 'mac' ? null : (location ?? ofProject),
+    );
     agentEvents = new AgentEventBus();
     publishChanged = vi.fn();
 
@@ -368,8 +370,6 @@ describe('CommandCenterStartsService', () => {
       wakes,
       events,
       agentEvents,
-      { startProjectRun, placeFor } as unknown as TaskRunsService,
-      workplaces,
     );
     return new CommandCenterStartsService(
       db.em,
@@ -501,9 +501,7 @@ describe('CommandCenterStartsService', () => {
     });
 
     it('says it for each thread on the one Start card, and in the rows once started', async () => {
-      placeFor.mockImplementation((named) =>
-        Promise.resolve(named.location === 'mac' ? null : 'machine:dev-server'),
-      );
+      project.location = 'machine:dev-server';
       await inTurn(MANAGER, async () => {
         await service.start(MANAGER, input({ runs_on: 'Dev server' }));
         await service.start(MANAGER, input({ card: false }));
@@ -532,6 +530,55 @@ describe('CommandCenterStartsService', () => {
           ['starting', null],
         ]),
       );
+    });
+
+    describe('though the project moves while the card stands', () => {
+      const A = 'machine:dev-server';
+      const B = 'machine:other';
+
+      it.each([
+        ['a server', A, B],
+        ['a server the project has left for this Mac', A, null],
+        ['this Mac', null, B],
+      ])('starts on %s, as the card said', async (_, said, moved) => {
+        project.location = said;
+        const answer = await service.start(MANAGER, input({ card: false }));
+        const { card, respond } = raised();
+        expect(card.works[0]?.location ?? null).toBe(said);
+
+        project.location = moved;
+        respond(true);
+        await vi.waitFor(async () =>
+          expect((await groups.wireOf(card.groupId)).works).toMatchObject([
+            { state: 'starting', location: said },
+          ]),
+        );
+        const { startId } = answer as { startId: string };
+        startProjectRun.mockRejectedValueOnce(new Error('no answer'));
+        await expect(service.startThreadRun(startId, {})).rejects.toThrow();
+        await service.startThreadRun(startId, {});
+
+        expect(
+          startProjectRun.mock.calls.map(([{ location }]) => location),
+        ).toEqual([said ?? 'mac', said ?? 'mac']);
+      });
+
+      it('has a board card’s start prepared for the place its Start card said', async () => {
+        project.location = A;
+        const moves = taskIdOf(await service.start(MANAGER, input()));
+        raised().respond(true);
+        project.location = null;
+
+        await vi.waitFor(async () =>
+          expect(await service.approvedStarts()).toMatchObject([
+            { taskId: moves, elsewhere: true },
+          ]),
+        );
+        expect(await taskOf(moves)).toMatchObject({
+          location: null,
+          startRequestLocation: A,
+        });
+      });
     });
 
     it('files nothing for a place nothing is called', async () => {
@@ -1540,7 +1587,7 @@ describe('CommandCenterStartsService', () => {
           title: 'Billing cache',
           prompt: 'Clear the cache',
           target: { agentKind: 'claude', agentId: null, teamSlug: null },
-          location: null,
+          location: 'mac',
           runId: row.id,
           startedBy: 'manager',
         });

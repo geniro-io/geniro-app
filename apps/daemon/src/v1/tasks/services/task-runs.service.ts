@@ -413,10 +413,13 @@ export class TaskRunsService implements OnModuleInit {
         'The folder this task works in was changed while it was starting — start it again',
       );
     }
-    const location = await this.workplaces.locationOf(target, project, [
-      task.location,
-      epic?.location,
-    ]);
+    const location =
+      input.startedBy === 'manager' && task.startRequestedAt !== null
+        ? task.startRequestLocation
+        : await this.workplaces.locationOf(target, project, [
+            task.location,
+            epic?.location,
+          ]);
     if (
       location !== null &&
       (input.checkout === true || input.branch !== undefined)

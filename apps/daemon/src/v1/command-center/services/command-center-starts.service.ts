@@ -70,10 +70,13 @@ import { type StartTarget, StartWorkerService } from './start-worker.service';
 /** A request just made: neither started nor over. */
 const NOT_ENDED = { runId: null, ended: null, reason: null } as const;
 
-/** Who works a thread asked for, and where the user said it works; null says nothing. */
+/** Who works a thread asked for, and where. */
 interface StartBy {
   target: StartTarget;
   runsAs: StartRunsAs;
+  /** What the user said of the place; null says nothing. */
+  named: string | null;
+  /** The machine that comes to, for as long as the request stands; null is this Mac. */
   location: string | null;
 }
 
@@ -212,9 +215,9 @@ export class CommandCenterStartsService
         reason: `no project has the id or name "${input.project}"`,
       };
     }
-    const location =
+    const named =
       input.runs_on === undefined ? null : this.placeNamed(input.runs_on);
-    if (input.runs_on !== undefined && location === null) {
+    if (input.runs_on !== undefined && named === null) {
       return {
         status: 'refused',
         code: 'PLACE_NOT_FOUND',
@@ -237,8 +240,17 @@ export class CommandCenterStartsService
       return worker;
     }
     const watch = own === null && input.watch;
+    const location = await this.taskRuns.placeFor(
+      { ...worker.target, location: named },
+      project,
+    );
     return this.groups.inLine(managerRunId, () =>
-      this.ask(manager, project, { ...input, watch }, { ...worker, location }),
+      this.ask(
+        manager,
+        project,
+        { ...input, watch },
+        { ...worker, named, location },
+      ),
     );
   }
 
@@ -346,6 +358,7 @@ export class CommandCenterStartsService
         title: input.title,
         projectId: project.id,
         runsAs,
+        location,
         requestedAt: requestedAt.toISOString(),
         ...NOT_ENDED,
       },
@@ -356,7 +369,7 @@ export class CommandCenterStartsService
     managerRunId: string,
     project: Project,
     input: StartThreadInput,
-    { target, runsAs, location }: StartBy,
+    { target, runsAs, named, location }: StartBy,
     auto: boolean,
   ): Promise<{ work: StartGroupWork; identifier: string | null }> {
     const em = this.em.fork();
@@ -375,7 +388,7 @@ export class CommandCenterStartsService
             ...(target.teamSlug === null ? {} : { teamSlug: target.teamSlug }),
             ...(target.agentId === null ? {} : { agentId: target.agentId }),
           }),
-      ...(location === null ? {} : { location }),
+      ...(named === null ? {} : { location: named }),
     });
     const requestedAt = new Date();
     await this.taskDao.setStartRequest(
@@ -386,6 +399,7 @@ export class CommandCenterStartsService
         approvedAt: auto ? requestedAt : null,
         note: input.note?.trim() ? input.note.trim() : null,
         watch: input.watch,
+        location,
       },
       em,
     );
@@ -398,6 +412,7 @@ export class CommandCenterStartsService
         title: input.title,
         projectId: project.id,
         runsAs,
+        location,
         requestedAt: requestedAt.toISOString(),
         ...NOT_ENDED,
       },
@@ -648,13 +663,20 @@ export class CommandCenterStartsService
     keep: (startId: string, tx: EntityManager) => Promise<void>,
   ): Promise<void> {
     const at = new Date();
+    const nobody = { agentKind: null, teamSlug: null, agentId: null };
+    const project = (await this.projectDao.listAll(this.em.fork())).find(
+      ({ id }) => id === input.projectId,
+    );
+    const location =
+      project === undefined
+        ? null
+        : await this.taskRuns.placeFor(nobody, project);
     await this.em.fork().transactional(async (tx) => {
       const row = await this.threadStarts.create(
         {
           ...input,
-          agentKind: null,
-          teamSlug: null,
-          agentId: null,
+          ...nobody,
+          location,
           note: null,
           watch: false,
           fromPlugin: true,
@@ -712,11 +734,10 @@ export class CommandCenterStartsService
         continue;
       }
       const folder = await this.workplaces.folderOf(task, project);
-      const elsewhere = await this.workplaces.worksElsewhere(
-        task,
-        project,
-        this.em.fork(),
-      );
+      const elsewhere =
+        task.startRequestKind === 'analysis'
+          ? await this.workplaces.worksElsewhere(task, project, this.em.fork())
+          : task.startRequestLocation !== null;
       cards.push({
         kind: 'card',
         taskId: task.id,
@@ -813,7 +834,7 @@ export class CommandCenterStartsService
           teamSlug: row.teamSlug,
           agentId: row.agentId,
         },
-        location: row.location,
+        location: row.location ?? THIS_MAC_PLACE,
         runId: row.id,
         startedBy: row.fromPlugin ? 'user' : 'manager',
       }));
@@ -1118,6 +1139,10 @@ export class CommandCenterStartsService
         title: asked.title,
         projectId: asked.projectId,
         runsAs: await this.workerOf(project, request),
+        location:
+          request.kind === 'card'
+            ? request.task.startRequestLocation
+            : request.row.location,
         requestedAt: requestedAt.toISOString(),
         ...NOT_ENDED,
       });

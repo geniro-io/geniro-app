@@ -394,4 +394,8 @@ export class Task extends TimestampsEntity {
    */
   @Property({ type: 'string', nullable: true })
   startRequestKind: TaskStartRequestKind | null = null;
+
+  /** The machine the manager's request starts on, as its Start card said; null is this Mac. */
+  @Property({ type: 'text', nullable: true })
+  startRequestLocation: string | null = null;
 }

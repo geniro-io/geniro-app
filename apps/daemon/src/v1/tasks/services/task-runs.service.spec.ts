@@ -842,6 +842,50 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       ]);
     });
 
+    it.each([
+      ['a server', 'machine:a', 'machine:b'],
+      ['this Mac', null, 'machine:b'],
+    ])(
+      'starts a card of the manager’s on %s its Start card said, and one the user runs where the project is now',
+      async (_, said, moved) => {
+        const em = orm.em.fork();
+        await library.agents.create({
+          agent: {
+            name: 'Rosa',
+            role: 'Builds',
+            agent: 'claude',
+            approval: 'auto',
+          },
+        });
+        await projectDao.updateById(projectId, { location: moved });
+        const startOne = async (press: StartTaskRun): Promise<unknown> => {
+          const task = await seed({ agentKind: null });
+          await taskDao.updateById(task.id, { agentId: 'rosa' }, em);
+          await taskDao.setStartRequest(task.id, {
+            requestedAt: new Date(),
+            byRunId: 'manager',
+            approvedAt: new Date(),
+            location: said,
+          });
+          startAgentRun.mockClear();
+          await service.start(task.id, press);
+          return startAgentRun.mock.calls[0]?.[1];
+        };
+
+        expect(
+          await startOne(
+            start({
+              startedBy: 'manager',
+              ...(said === null ? {} : { branch: undefined }),
+            }),
+          ),
+        ).toMatchObject({ location: said });
+        expect(await startOne(start({ branch: undefined }))).toMatchObject({
+          location: moved,
+        });
+      },
+    );
+
     it('goes on in a thread on a server only while the agent still works there', async () => {
       service.onModuleInit();
       await library.agents.create({

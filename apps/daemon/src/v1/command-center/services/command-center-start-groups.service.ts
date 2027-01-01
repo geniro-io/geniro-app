@@ -22,13 +22,9 @@ import { parseJsonColumn } from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { interruptionOf } from '../../agents/utils/run-interruption';
 import { ProjectDao } from '../../projects/dao/project.dao';
-import type { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
-import type { AgentKind } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { Task } from '../../tasks/entity/task.entity';
-import { TaskRunsService } from '../../tasks/services/task-runs.service';
-import { TaskWorkplaceService } from '../../tasks/services/task-workplace.service';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import {
   type StartGroupWire,
@@ -141,8 +137,6 @@ export class CommandCenterStartGroupsService
     private readonly wakes: HostWakeBus,
     private readonly events: CommandCenterEventBus,
     private readonly agents: AgentEventBus,
-    private readonly taskRuns: TaskRunsService,
-    private readonly workplaces: TaskWorkplaceService,
   ) {}
 
   onModuleInit(): void {
@@ -608,22 +602,6 @@ export class CommandCenterStartGroupsService
     );
   }
 
-  /** The machine a thread that has not started is to work on: what the user said, else its worker's and its project's own place. */
-  private async placeAhead(
-    project: Project | undefined,
-    request: CommandCenterThreadStart | Task | undefined,
-  ): Promise<string | null> {
-    if (project === undefined || request === undefined) {
-      return null;
-    }
-    return 'managerRunId' in request
-      ? this.taskRuns.placeFor(
-          { ...request, agentKind: request.agentKind as AgentKind | null },
-          project,
-        )
-      : this.workplaces.cardPlaceOf(request, project, this.em.fork());
-  }
-
   /** A group as its block of rows draws it. */
   async wireOf(groupId: string): Promise<StartGroupWire> {
     const group = await this.read(groupId);
@@ -644,23 +622,6 @@ export class CommandCenterStartGroupsService
       ),
     );
     const projectOf = new Map(projects.map((project) => [project.id, project]));
-    const locations = new Map(
-      await Promise.all(
-        works.map(
-          async ({ work, run }) =>
-            [
-              work.id,
-              run === null
-                ? await this.placeAhead(
-                    projectOf.get(work.projectId),
-                    requests.threads.get(work.id) ??
-                      requests.tasks.get(work.id),
-                  )
-                : run.location,
-            ] as const,
-        ),
-      ),
-    );
     return {
       id: group.id,
       chatRunId: group.managerRunId,
@@ -681,7 +642,7 @@ export class CommandCenterStartGroupsService
           brief:
             requests.threads.get(work.id)?.brief ?? task?.description ?? '',
           runsAs: work.runsAs,
-          location: locations.get(work.id) ?? null,
+          location: run === null ? work.location : run.location,
           state,
           reason: work.reason ?? requests.threads.get(work.id)?.failure ?? null,
           runId,

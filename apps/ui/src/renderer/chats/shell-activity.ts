@@ -4,6 +4,7 @@ import type { RunStatusKind } from './run-status';
 import { subagentIdOf } from './subagent-payload';
 import { toolOperationOf } from './tool-kind';
 import { commandOf, toolResultText } from './tool-render';
+import { recordOf } from './tool-result-text';
 import { payloadBoolean, payloadString } from './transcript-payload';
 
 /**
@@ -146,21 +147,15 @@ const KILL_TOOLS: ReadonlySet<string> = new Set(['KillShell', 'KillBash']);
  */
 const HANDLE_KEYS = ['task_id', 'bash_id', 'shell_id'] as const;
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 /** The tool call's arguments, whatever shape they arrived in. */
 function inputOf(payload: unknown): unknown {
-  const record = asRecord(payload);
+  const record = recordOf(payload);
   return record ? record.input : undefined;
 }
 
 /** Which background shell a probe or a kill is aimed at. */
 function readHandle(input: unknown): string | null {
-  const record = asRecord(input);
+  const record = recordOf(input);
   if (!record) {
     return null;
   }
@@ -284,7 +279,7 @@ function settleFromShellInfo(
   // knows HOW it ended (`failed`, `killed`, with an exit code), which this
   // channel may not.
   if (target !== undefined && target.status === 'running') {
-    const { outcome, exitCode } = asRecord(payload) ?? {};
+    const { outcome, exitCode } = recordOf(payload) ?? {};
     target.status =
       outcome === 'completed' || outcome === 'failed'
         ? outcome
@@ -489,7 +484,7 @@ export function shellRuns(items: readonly ChatItem[]): ShellRun[] {
       if (toolOperationOf(payload) !== 'execute' && !detached.has(callId)) {
         continue;
       }
-      const record = asRecord(input);
+      const record = recordOf(input);
       const shell: ShellRun = {
         id: callId,
         command: commandOf(input) ?? name,
@@ -534,7 +529,7 @@ export function shellRuns(items: readonly ChatItem[]): ShellRun[] {
         continue;
       }
       const probed = readProbedStatus(
-        toolResultText(asRecord(payload)?.result),
+        toolResultText(recordOf(payload)?.result),
       );
       if (probed !== null) {
         target.status = probed.status;
@@ -547,7 +542,7 @@ export function shellRuns(items: readonly ChatItem[]): ShellRun[] {
       continue;
     }
     const failed = payloadBoolean(payload, 'isError') === true;
-    const replyText = failed ? '' : toolResultText(asRecord(payload)?.result);
+    const replyText = failed ? '' : toolResultText(recordOf(payload)?.result);
     if (failed) {
       shell.status = 'failed';
       continue;

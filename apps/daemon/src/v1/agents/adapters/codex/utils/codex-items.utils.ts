@@ -11,6 +11,7 @@ import type {
   ToolCallMetric,
   TurnImage,
 } from '../../adapter.types';
+import { mcpToolCallMetric } from '../../utils/mcp-tool-name.utils';
 import {
   CODEX_GENIRO_COMMANDS,
   CODEX_MCP_TOOL_PREFIX,
@@ -620,12 +621,5 @@ export function itemCompletedEvents(item: CodexItem): AgentEvent[] {
  * (read as far as its first `__`); every other name is codex's own.
  */
 export function codexToolCallMetric(name: string): ToolCallMetric {
-  if (!name.startsWith(CODEX_MCP_TOOL_PREFIX)) {
-    return { tool: name, server: null };
-  }
-  const rest = name.slice(CODEX_MCP_TOOL_PREFIX.length);
-  const split = rest.indexOf('__');
-  return split <= 0 || split + 2 >= rest.length
-    ? { tool: name, server: null }
-    : { tool: rest.slice(split + 2), server: rest.slice(0, split) };
+  return mcpToolCallMetric(name, CODEX_MCP_TOOL_PREFIX);
 }

@@ -17,7 +17,8 @@ export class KeyedChain {
     return next;
   }
 
-  forget(key: string): void {
-    this.tails.delete(key);
+  /** Resolves once all work queued so far has settled. */
+  async settled(): Promise<void> {
+    await Promise.all(this.tails.values());
   }
 }

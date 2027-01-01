@@ -1,3 +1,4 @@
+import { cappedText } from '../../../../utils/tool-arg-synonyms';
 import {
   type GalleryDownloadFailure,
   type HostGallery,
@@ -9,15 +10,6 @@ import {
   MAX_GALLERY_PATH_LENGTH,
   MAX_GALLERY_TITLE_LENGTH,
 } from '../../../agents/chat.types';
-
-/** Trim to a cap without inventing content; an absent value stays absent. */
-function text(value: unknown, max: number): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim();
-  return trimmed.length === 0 ? null : trimmed.slice(0, max);
-}
 
 /**
  * One image entry, or null when it names no file.
@@ -42,7 +34,7 @@ function text(value: unknown, max: number): string | null {
  */
 function galleryImage(value: unknown): HostGalleryImage | null {
   if (typeof value === 'string') {
-    const path = text(value, MAX_GALLERY_PATH_LENGTH);
+    const path = cappedText(value, MAX_GALLERY_PATH_LENGTH);
     return path === null ? null : { path };
   }
   if (typeof value !== 'object' || value === null) {
@@ -53,14 +45,17 @@ function galleryImage(value: unknown): HostGalleryImage | null {
   // HTML or holding a link reaches for, and accepting them costs one `??`
   // against a whole gallery dropped over a synonym.
   const path =
-    text(entry.path, MAX_GALLERY_PATH_LENGTH) ??
-    text(entry.src, MAX_GALLERY_PATH_LENGTH) ??
-    text(entry.url, MAX_GALLERY_PATH_LENGTH);
+    cappedText(entry.path, MAX_GALLERY_PATH_LENGTH) ??
+    cappedText(entry.src, MAX_GALLERY_PATH_LENGTH) ??
+    cappedText(entry.url, MAX_GALLERY_PATH_LENGTH);
   if (path === null) {
     return null;
   }
-  const caption = text(entry.caption, MAX_GALLERY_CAPTION_LENGTH);
-  const description = text(entry.description, MAX_GALLERY_DESCRIPTION_LENGTH);
+  const caption = cappedText(entry.caption, MAX_GALLERY_CAPTION_LENGTH);
+  const description = cappedText(
+    entry.description,
+    MAX_GALLERY_DESCRIPTION_LENGTH,
+  );
   return {
     path,
     ...(caption === null ? {} : { caption }),
@@ -106,7 +101,7 @@ export function readHostGallery(
   if (images.length === 0) {
     return null;
   }
-  const title = text(args.title, MAX_GALLERY_TITLE_LENGTH);
+  const title = cappedText(args.title, MAX_GALLERY_TITLE_LENGTH);
   return { images, ...(title === null ? {} : { title }) };
 }
 

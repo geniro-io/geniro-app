@@ -652,6 +652,28 @@ describe('memoryToolEntryOf', () => {
     expect(memoryToolEntryOf(source)).toBeNull();
   });
 
+  it('reads the arguments a CLI keeps one level down', () => {
+    const wrapped = (tool: string, args: unknown): ToolPair => ({
+      call: item('tool_call', {
+        id: 'c1',
+        name: `${SERVER}: ${tool}`,
+        input: { providerIdentifier: SERVER, toolName: tool, args },
+      }),
+      result: item('tool_result', { id: 'c1', result: null, isError: false }),
+    });
+    expect(
+      memoryToolEntryOf(wrapped('memory_search', { query: 'pnpm' })),
+    ).toMatchObject({ tool: 'memory_search', query: 'pnpm' });
+    expect(
+      memoryToolEntryOf(wrapped('memory_read', { ids: ['m12'] })),
+    ).toMatchObject({ tool: 'memory_read', handles: ['m12'] });
+    expect(
+      memoryToolEntryOf(
+        wrapped('memory_save', { title: 'Use pnpm', body: 'Always.' }),
+      ),
+    ).toMatchObject({ tool: 'memory_save', title: 'Use pnpm' });
+  });
+
   it('does not claim another server’s tool of the same name', () => {
     const foreign = pair('memory_search', { query: 'seeds' });
     foreign.call.payload = {

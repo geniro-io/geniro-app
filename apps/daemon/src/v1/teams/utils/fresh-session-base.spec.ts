@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { median } from '../../../utils/median';
 import type { MemberTurnReading } from '../../agents/chat.types';
-import {
-  foldFreshStarts,
-  type FreshSessionRun,
-  median,
-} from './fresh-session-base';
+import { foldFreshStarts, type FreshSessionRun } from './fresh-session-base';
 
 const GENIRO = { projectId: 'p-geniro', name: 'Geniro' };
 const MANIFEST = { projectId: 'p-manifest', name: 'ManifestOS' };

@@ -1,7 +1,5 @@
 import type { DaemonHandle } from '../shared/contracts';
-
-/** How long the daemon may take to answer before the question is dropped. */
-const FETCH_TIMEOUT_MS = 10_000;
+import { readFinishedIds } from './finished-ids';
 
 /**
  * Which of these tasks' work is finished, asked of the daemon — or null when
@@ -18,45 +16,16 @@ const FETCH_TIMEOUT_MS = 10_000;
  * `autopilot-conductor.ts` takes for the queue. Change one and change the
  * other.
  */
-export async function readFinishedTasks(
+export function readFinishedTasks(
   handle: DaemonHandle,
   taskIds: readonly string[],
-  timeoutMs = FETCH_TIMEOUT_MS,
+  timeoutMs?: number,
 ): Promise<ReadonlySet<string> | null> {
-  try {
-    const res = await fetch(
-      `http://${handle.host}:${handle.port}/v1/tasks/finished`,
-      {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${handle.token}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ taskIds }),
-        signal: AbortSignal.timeout(timeoutMs),
-      },
-    );
-    if (!res.ok) {
-      return null;
-    }
-    const body: unknown = await res.json();
-    if (typeof body !== 'object' || body === null) {
-      return null;
-    }
-    const answered = (body as { taskIds?: unknown }).taskIds;
-    if (!Array.isArray(answered)) {
-      return null;
-    }
-    // Only ids that were ASKED about. A reply naming anything else is not an
-    // answer to this question, and acting on it would collect a worktree
-    // nobody asked about.
-    const asked = new Set(taskIds);
-    return new Set(
-      answered.filter(
-        (id): id is string => typeof id === 'string' && asked.has(id),
-      ),
-    );
-  } catch {
-    return null;
-  }
+  return readFinishedIds(
+    handle,
+    '/v1/tasks/finished',
+    { asked: 'taskIds', answered: 'taskIds' },
+    taskIds,
+    timeoutMs,
+  );
 }

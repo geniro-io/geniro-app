@@ -1,3 +1,4 @@
+import { cappedText } from '../../../../utils/tool-arg-synonyms';
 import {
   type HostQuestionOutcome,
   MAX_ANSWER_LENGTH,
@@ -92,13 +93,7 @@ export function namedPagesLeftOutText(
 export function readHostQuestionTitle(
   args: Record<string, unknown>,
 ): string | null {
-  if (typeof args.title !== 'string') {
-    return null;
-  }
-  const trimmed = args.title.trim();
-  return trimmed.length === 0
-    ? null
-    : trimmed.slice(0, MAX_HOST_QUESTION_TITLE_LENGTH);
+  return cappedText(args.title, MAX_HOST_QUESTION_TITLE_LENGTH);
 }
 
 // TWIN PARSER: `REPEATED_QUESTION` in `apps/ui/src/renderer/chats/script-payload.ts`.

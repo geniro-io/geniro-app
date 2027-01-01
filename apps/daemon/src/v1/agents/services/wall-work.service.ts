@@ -1,10 +1,13 @@
-import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import { environment } from '../../../environments';
+import {
+  readSweptVersion,
+  writeSweptVersion,
+} from '../../../utils/sweep-marker';
 import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
@@ -126,7 +129,7 @@ export class WallWorkService {
    */
   async sweepAllQuietly(): Promise<void> {
     try {
-      if ((await this.sweptVersion()) === WALL_WORK_VERSION) {
+      if ((await readSweptVersion(this.markerPath)) === WALL_WORK_VERSION) {
         return;
       }
       const teams = await this.runDao.listTeamRuns('all', this.em.fork());
@@ -164,27 +167,10 @@ export class WallWorkService {
     }
   }
 
-  /** The version the last finished sweep ran under, or null when none finished. */
-  private async sweptVersion(): Promise<number | null> {
-    try {
-      const version = Number.parseInt(
-        await readFile(this.markerPath, 'utf8'),
-        10,
-      );
-      return Number.isNaN(version) ? null : version;
-    } catch {
-      return null;
-    }
-  }
-
   /** A failed write costs the next launch another sweep, which records nothing twice. */
   private async markSwept(): Promise<void> {
     try {
-      await writeFile(
-        this.markerPath,
-        `${WALL_WORK_VERSION}\n${new Date().toISOString()}\n`,
-        'utf8',
-      );
+      await writeSweptVersion(this.markerPath, WALL_WORK_VERSION);
     } catch (err) {
       this.logger.warn(
         `could not record the wall-work sweep as done: ${err instanceof Error ? err.message : String(err)}`,

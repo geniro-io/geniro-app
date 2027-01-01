@@ -7,6 +7,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
 import { yieldToEventLoop } from '../../agents/utils/event-loop-slices';
+import { readStringList } from '../../agents/utils/json-util';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import {
   MemoryDao,
@@ -37,7 +38,6 @@ import {
 import { autoForgetFilterOf } from '../utils/memory-auto-forget';
 import {
   confinedPath,
-  pathsOf,
   referencedPathsOf,
   storedPaths,
 } from '../utils/memory-references';
@@ -281,7 +281,7 @@ export class MemoryReviewService {
           roots.set(folder, present);
         }
         if (await present) {
-          for (const path of pathsOf(row.referencedPaths)) {
+          for (const path of readStringList(row.referencedPaths)) {
             if (await isGone(folder, path)) {
               gone.push(path);
             }
@@ -373,7 +373,7 @@ function reviewRow(
       lastReadAt: hit.lastReadDay,
     },
     warning: warningOf(row),
-    referencesGone: pathsOf(row.referencesGone),
+    referencesGone: readStringList(row.referencesGone),
     keptAt: row.keptAt?.toISOString() ?? null,
     forgottenAt:
       (

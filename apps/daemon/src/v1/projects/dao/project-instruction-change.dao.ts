@@ -2,25 +2,12 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
+import { readStringList } from '../../agents/utils/json-util';
 import { ProjectInstructionChange } from '../entity/project-instruction-change.entity';
 import type {
   ProjectInstructionChangeRecord,
   ProjectInstructionField,
 } from '../projects.types';
-
-function idsOf(json: string | null): string[] {
-  if (json === null) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(json);
-    return Array.isArray(parsed)
-      ? parsed.filter((id): id is string => typeof id === 'string')
-      : [];
-  } catch {
-    return [];
-  }
-}
 
 function recordOf(
   row: ProjectInstructionChange,
@@ -33,7 +20,7 @@ function recordOf(
     source: row.source,
     previous: row.previous,
     next: row.next,
-    recommendationIds: idsOf(row.recommendationIds),
+    recommendationIds: readStringList(row.recommendationIds),
     chatRunId: row.chatRunId,
     cardSeq: row.cardSeq,
   };
@@ -85,7 +72,7 @@ export class ProjectInstructionChangeDao extends BaseDao<ProjectInstructionChang
       undefined,
       txEm ?? this.em.fork(),
     );
-    return rows.flatMap((row) => idsOf(row.recommendationIds));
+    return rows.flatMap((row) => readStringList(row.recommendationIds));
   }
 
   /** Serialize the recommendation ids an analysis carried out. */

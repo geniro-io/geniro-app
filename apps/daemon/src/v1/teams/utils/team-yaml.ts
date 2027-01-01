@@ -1,6 +1,7 @@
 import { BadRequestException } from '@packages/common';
 import { Document, isMap, isSeq, parseDocument, type YAMLMap } from 'yaml';
 
+import { canonicalJson } from '../../../utils/yaml-merge';
 import {
   type InstructionBlock,
   type Team,
@@ -124,18 +125,6 @@ type MissingField =
 type FieldsAreComplete = [MissingField] extends [never] ? true : MissingField;
 const _fieldsAreComplete: FieldsAreComplete = true;
 void _fieldsAreComplete;
-
-function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, (_key, inner: unknown) =>
-    inner !== null && typeof inner === 'object' && !Array.isArray(inner)
-      ? Object.fromEntries(
-          Object.entries(inner as Record<string, unknown>).sort(([a], [b]) =>
-            a.localeCompare(b),
-          ),
-        )
-      : inner,
-  );
-}
 
 // An unchanged block is left alone so the user's YAML comments on it survive an autosave.
 function patchWhole(

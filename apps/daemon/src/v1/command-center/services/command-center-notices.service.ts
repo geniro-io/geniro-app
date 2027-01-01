@@ -18,7 +18,7 @@ import { NotifyBroker } from '../../agents/services/notify.broker';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { itemToWire } from '../../agents/utils/item-wire';
-import { asRecord } from '../../agents/utils/json-util';
+import { asRecord, readStringList } from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { MemoryEventBus } from '../../memory/services/memory-events.bus';
 import { MemoryFindingsService } from '../../memory/services/memory-findings.service';
@@ -56,23 +56,12 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function itemsOf(row: CommandCenterNotice): string[] {
-  try {
-    const parsed: unknown = JSON.parse(row.items);
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === 'string')
-      : [];
-  } catch {
-    return [];
-  }
-}
-
 export function noticeToWire(row: CommandCenterNotice): SettingsNotice {
   return {
     id: row.id,
     kind: row.kind,
     key: row.key,
-    items: itemsOf(row),
+    items: readStringList(row.items),
     label: row.label,
     openedAt: row.openedAt.toISOString(),
     resolvedAt: row.resolvedAt?.toISOString() ?? null,
@@ -369,7 +358,7 @@ export class CommandCenterNoticesService
           id: row.id,
           kind: row.kind,
           key: row.key,
-          items: itemsOf(row),
+          items: readStringList(row.items),
           label: row.label,
           dismissed: row.dismissedAt !== null,
         }),

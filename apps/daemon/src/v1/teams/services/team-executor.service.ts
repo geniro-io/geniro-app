@@ -4997,8 +4997,6 @@ export class TeamExecutorService
     this.runOutcomes?.forgetRun(runId);
     this.compactingCallers.delete(runId);
     this.compactingRowOwners.delete(runId);
-    this.flags?.forgetRun(runId);
-    this.milestones?.forgetRun(runId);
     this.stages?.forget(runId);
   }
 

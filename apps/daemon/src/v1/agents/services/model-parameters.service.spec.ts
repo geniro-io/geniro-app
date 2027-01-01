@@ -6,13 +6,11 @@ import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
 import { CursorAcpAdapter } from '../adapters/cursor-acp/cursor-acp.adapter';
 import { UnknownAgentVersion } from './__tests__/unknown-agent-version';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
-import {
-  ModelParametersService,
-  type ModelParametersServiceOptions,
-} from './model-parameters.service';
+import { ModelParametersService } from './model-parameters.service';
+import type { ModelVocabularyServiceOptions } from './model-vocabulary.service';
 import { ProcessRegistry } from './process-registry';
 
-function service(options: ModelParametersServiceOptions = {}): {
+function service(options: ModelVocabularyServiceOptions = {}): {
   parameters: ModelParametersService;
   cursor: CursorAcpAdapter;
 } {

@@ -1,6 +1,6 @@
 import type { DaemonHandle } from '../shared/contracts';
+import { daemonPostRead, messageOf } from './daemon-call';
 import { type FireStartDeps, startFire } from './fire-start';
-import { daemonPostRead, messageOf } from './task-run-start';
 
 /** A person is waiting for the answer where they wrote. */
 const LISTENING_INTERVAL_MS = 5_000;

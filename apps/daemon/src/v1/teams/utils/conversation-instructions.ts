@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { readColumn } from '../../agents/utils/json-util';
+
 const RecordedSchema = z.record(z.string(), z.string());
 
 /** The text a conversation's team instructions are compared by. */
@@ -17,15 +19,7 @@ export function teamInstructionsHashOf(text: string): string {
 export function readConversationInstructions(
   column: string | null,
 ): Record<string, string> {
-  if (column === null) {
-    return {};
-  }
-  try {
-    const parsed = RecordedSchema.safeParse(JSON.parse(column));
-    return parsed.success ? parsed.data : {};
-  } catch {
-    return {};
-  }
+  return readColumn(column, RecordedSchema) ?? {};
 }
 
 /**

@@ -9,7 +9,7 @@ import {
   type ThreadOutcomeKind,
 } from '../chat.types';
 import { userDecides } from './goal-check-rules';
-import { parseJsonColumn } from './json-util';
+import { readColumn } from './json-util';
 
 const RunGoalsColumnSchema = z.array(RunGoalSchema);
 
@@ -19,11 +19,7 @@ export function writeRunGoals(goals: readonly RunGoal[]): string {
 
 /** A run's goals column; an unreadable one reads as none. */
 export function readRunGoals(column: string | null): RunGoal[] {
-  if (column === null) {
-    return [];
-  }
-  const parsed = RunGoalsColumnSchema.safeParse(parseJsonColumn(column));
-  return parsed.success ? parsed.data : [];
+  return readColumn(column, RunGoalsColumnSchema) ?? [];
 }
 
 export function writeThreadOutcome(outcome: StoredThreadOutcome): string {
@@ -33,11 +29,7 @@ export function writeThreadOutcome(outcome: StoredThreadOutcome): string {
 export function readThreadOutcome(
   column: string | null,
 ): StoredThreadOutcome | null {
-  if (column === null) {
-    return null;
-  }
-  const parsed = StoredThreadOutcomeSchema.safeParse(parseJsonColumn(column));
-  return parsed.success ? parsed.data : null;
+  return readColumn(column, StoredThreadOutcomeSchema);
 }
 
 export interface OutcomeGoal {

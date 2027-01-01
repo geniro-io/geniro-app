@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Run } from '../../runs/entity/run.entity';
 import { triggerMemberId } from '../../teams/utils/team-roster';
 import { AgentStartHoldSchema, SINGLE_AGENT_NODE } from '../chat.types';
+import { readColumn } from './json-util';
 import { isChatTeamRun } from './run-kind';
 
 /** One member removed from a run's team while it ran (`Run.teamDeparted`). */
@@ -14,17 +15,7 @@ export type RunTeamDeparture = z.infer<typeof RunTeamDepartureSchema>;
 
 /** `Run.teamDeparted` as it stands; an unreadable column reads as none. */
 export function readTeamDepartures(column: string | null): RunTeamDeparture[] {
-  if (column === null) {
-    return [];
-  }
-  try {
-    const parsed = z
-      .array(RunTeamDepartureSchema)
-      .safeParse(JSON.parse(column));
-    return parsed.success ? parsed.data : [];
-  } catch {
-    return [];
-  }
+  return readColumn(column, z.array(RunTeamDepartureSchema)) ?? [];
 }
 
 /** One agent that joined a run while it ran (`Run.teamJoined`). */
@@ -41,15 +32,7 @@ export type RunJoinedAgent = z.infer<typeof RunJoinedAgentSchema>;
 
 /** `Run.teamJoined` as it stands; an unreadable column reads as none. */
 export function readJoinedAgents(column: string | null): RunJoinedAgent[] {
-  if (column === null) {
-    return [];
-  }
-  try {
-    const parsed = z.array(RunJoinedAgentSchema).safeParse(JSON.parse(column));
-    return parsed.success ? parsed.data : [];
-  } catch {
-    return [];
-  }
+  return readColumn(column, z.array(RunJoinedAgentSchema)) ?? [];
 }
 
 /** A call geniro accepted for a chat that has not begun (`Run.pendingAgentCalls`). */
@@ -83,22 +66,11 @@ export type PendingAgentCall = z.infer<typeof PendingAgentCallSchema> & {
 
 /** `Run.pendingAgentCalls` as it stands; an unreadable column reads as none. */
 export function readPendingCalls(column: string | null): PendingAgentCall[] {
-  if (column === null) {
-    return [];
-  }
-  try {
-    const parsed = z
-      .array(PendingAgentCallSchema)
-      .safeParse(JSON.parse(column));
-    return parsed.success
-      ? parsed.data.map((call) => ({
-          ...call,
-          launchId: call.launchId ?? `pending-${call.callId}`,
-        }))
-      : [];
-  } catch {
-    return [];
-  }
+  const calls = readColumn(column, z.array(PendingAgentCallSchema)) ?? [];
+  return calls.map((call) => ({
+    ...call,
+    launchId: call.launchId ?? `pending-${call.callId}`,
+  }));
 }
 
 const AgentStartsSchema = z.object({
@@ -119,15 +91,7 @@ export type AgentStarts = z.infer<typeof AgentStartsSchema>;
 
 /** `Run.agentStarts` as it stands; an unreadable column reads as none. */
 export function readAgentStarts(column: string | null): AgentStarts {
-  if (column === null) {
-    return { spent: [] };
-  }
-  try {
-    const parsed = AgentStartsSchema.safeParse(JSON.parse(column));
-    return parsed.success ? parsed.data : { spent: [] };
-  } catch {
-    return { spent: [] };
-  }
+  return readColumn(column, AgentStartsSchema) ?? { spent: [] };
 }
 
 const CallsPauseSchema = z.object({
@@ -140,15 +104,7 @@ export type CallsPause = z.infer<typeof CallsPauseSchema>;
 
 /** `Run.callsPause` as it stands; an unreadable column reads as none. */
 export function readCallsPause(column: string | null): CallsPause | null {
-  if (column === null) {
-    return null;
-  }
-  try {
-    const parsed = CallsPauseSchema.safeParse(JSON.parse(column));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+  return readColumn(column, CallsPauseSchema);
 }
 
 const SnapshotMembersSchema = z.object({
@@ -174,17 +130,11 @@ export function agentNamesHere(
     ({ memberId, agentId }) =>
       left.has(memberId) || agentId === null ? [] : [agentId],
   );
-  try {
-    const parsed = SnapshotNamesSchema.safeParse(
-      JSON.parse(run.teamSnapshot ?? 'null'),
-    );
-    for (const { id, name } of parsed.success ? parsed.data.members : []) {
-      if (!left.has(id)) {
-        names.push(id, name);
-      }
+  const snapshot = readColumn(run.teamSnapshot, SnapshotNamesSchema);
+  for (const { id, name } of snapshot?.members ?? []) {
+    if (!left.has(id)) {
+      names.push(id, name);
     }
-  } catch {
-    // An unreadable copy names nobody.
   }
   return new Set(names.map((name) => name.trim().toLowerCase()));
 }
@@ -194,15 +144,8 @@ export function agentNamesHere(
  * team schema `v1/teams` owns; null for a chat and for a copy kept as a node graph.
  */
 export function leadMemberIdOf(run: Pick<Run, 'teamSnapshot'>): string | null {
-  if (run.teamSnapshot === null) {
-    return null;
-  }
-  try {
-    const parsed = SnapshotLeadSchema.safeParse(JSON.parse(run.teamSnapshot));
-    return parsed.success ? triggerMemberId(parsed.data) : null;
-  } catch {
-    return null;
-  }
+  const snapshot = readColumn(run.teamSnapshot, SnapshotLeadSchema);
+  return snapshot === null ? null : triggerMemberId(snapshot);
 }
 
 /**
@@ -213,25 +156,16 @@ export function leadMemberIdOf(run: Pick<Run, 'teamSnapshot'>): string | null {
 export function chatTeamSizeOf(
   run: Pick<Run, 'teamOrigin' | 'teamSnapshot' | 'teamDeparted'>,
 ): number | null {
-  if (!isChatTeamRun(run) || run.teamSnapshot === null) {
-    return null;
-  }
-  let members: { id: string }[];
-  try {
-    const parsed = SnapshotMembersSchema.safeParse(
-      JSON.parse(run.teamSnapshot),
-    );
-    if (!parsed.success) {
-      return null;
-    }
-    members = parsed.data.members;
-  } catch {
+  const snapshot = isChatTeamRun(run)
+    ? readColumn(run.teamSnapshot, SnapshotMembersSchema)
+    : null;
+  if (snapshot === null) {
     return null;
   }
   const departed = new Set(
     readTeamDepartures(run.teamDeparted).map((left) => left.memberId),
   );
-  return members.filter(
+  return snapshot.members.filter(
     (member) => member.id !== SINGLE_AGENT_NODE && !departed.has(member.id),
   ).length;
 }

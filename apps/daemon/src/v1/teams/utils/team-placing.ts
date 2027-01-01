@@ -10,7 +10,7 @@ import {
 } from '../teams.types';
 import { OVERLAY_MODEL_FIELDS, overlayBlockId } from './team-overlay';
 import { triggerMemberId } from './team-roster';
-import { sameJson, settingsOver } from './team-split';
+import { put, sameJson, settingsOver } from './team-split';
 
 const LIST_FIELDS = [
   'pool',
@@ -35,14 +35,6 @@ function notPlaced(what: string): never {
     'TEAM_NOT_PLACED',
     `${what}. Send the shared team's part as edits of the shared team, and what only this team has as its overlay.`,
   );
-}
-
-function put<T extends object>(target: T, key: keyof T, value: unknown): void {
-  if (value === undefined) {
-    delete target[key];
-  } else {
-    (target as Record<keyof T, unknown>)[key] = value;
-  }
 }
 
 /**

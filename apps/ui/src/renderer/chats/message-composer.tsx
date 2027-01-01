@@ -310,13 +310,6 @@ export function MessageComposer({
           </span>
         </div>
       ) : null}
-      {oneRow ? (
-        <AttachmentStrip
-          attachments={attachments}
-          onRemove={onRemoveAttachment}
-          className="px-0 pt-0 pb-[8px]"
-        />
-      ) : null}
       {voice === null || voice.notice === null ? null : (
         <div data-slot="composer-dictation-alert" className="pb-[8px]">
           <DictationAlert view={voice} />
@@ -341,6 +334,14 @@ export function MessageComposer({
                 {queued}
               </div>
             )}
+            <AttachmentStrip
+              attachments={attachments}
+              onRemove={onRemoveAttachment}
+              className={cn(
+                'order-first basis-full pt-0 pb-[4px]',
+                look === 'dock' ? 'px-[8px] pt-[4px]' : 'px-[6px]',
+              )}
+            />
             <span className={cn('contents', phase !== null && 'hidden')}>
               {attach}
             </span>

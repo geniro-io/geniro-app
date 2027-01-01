@@ -5,6 +5,7 @@ import type { RunFacts } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { yieldToEventLoop } from '../../agents/utils/event-loop-slices';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { librarySlugOf } from '../../agents/utils/run-kind';
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
 import {
@@ -40,7 +41,7 @@ const SWEEP_WINDOW = 25;
 @Injectable()
 export class TeamLedgerService implements OnModuleInit {
   private readonly logger = new Logger(TeamLedgerService.name);
-  private readonly queues = new Map<string, Promise<void>>();
+  private readonly queues = new KeyedChain();
 
   constructor(
     private readonly em: EntityManager,
@@ -60,8 +61,8 @@ export class TeamLedgerService implements OnModuleInit {
   }
 
   /** Resolves once every stamp queued so far has been written (or logged as failed). */
-  async settled(): Promise<void> {
-    await Promise.all([...this.queues.values()]);
+  settled(): Promise<void> {
+    return this.queues.settled();
   }
 
   /**
@@ -108,15 +109,9 @@ export class TeamLedgerService implements OnModuleInit {
     runId: string,
     work: (em: EntityManager) => Promise<void>,
   ): Promise<void> {
-    const tail: Promise<void> = (this.queues.get(runId) ?? Promise.resolve())
-      .then(() => this.guarded(runId, () => work(this.em.fork())))
-      .then(() => {
-        if (this.queues.get(runId) === tail) {
-          this.queues.delete(runId);
-        }
-      });
-    this.queues.set(runId, tail);
-    return tail;
+    return this.queues.run(runId, async () => {
+      await this.guarded(runId, () => work(this.em.fork()));
+    });
   }
 
   private async recordVersion(runId: string, em: EntityManager): Promise<void> {

@@ -82,10 +82,6 @@ export class MilestoneBroker extends HostSinkBroker<MilestoneSink> {
     );
   }
 
-  forgetRun(runId: string): void {
-    this.writes.forget(runId);
-  }
-
   private async recordNow(
     runId: string,
     memberId: string,

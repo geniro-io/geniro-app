@@ -1,5 +1,5 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
@@ -55,7 +55,7 @@ interface WritableRun {
  * one message a review sends, and the agent's answer to each comment.
  */
 @Injectable()
-export class ReviewCommentsService implements OnModuleInit {
+export class ReviewCommentsService {
   private readonly writes = new KeyedChain();
 
   constructor(
@@ -65,12 +65,6 @@ export class ReviewCommentsService implements OnModuleInit {
     private readonly bus: AgentEventBus,
     private readonly items: ItemDao,
   ) {}
-
-  onModuleInit(): void {
-    this.bus.allDeleted().subscribe((runId) => {
-      this.writes.forget(runId);
-    });
-  }
 
   async list(runId: string): Promise<ReviewCommentWire[] | null> {
     const em = this.em.fork();

@@ -599,7 +599,7 @@ These replace the matching lines of the proposal below; the two panes, the table
 - Review page: "← Waiting for review", "When to read:", the proposed text drawn raw or as a unified diff, Copy proposed text, Approve (confirm: "The next read returns this text. A run already going keeps its index until it ends.") and Reject; a stale proposal offers its text, never Approve.
 - Elsewhere: deleting a project or team asks what happens to its documents (Move them to Global / Delete them too).
 
-### Kept (`ui-settings.md` → Knowledge)
+### Kept (`ui-knowledge.md`)
 
 Three places (Global, a project, a team); the handle and Copy reference; a document is either in every chat's index or Search only; archive and delete; revisions with restore; agent writes wait for the user's review when the setting says so; a stale proposal can only be copied and rejected; text under review and an unreviewed document are drawn raw, never as rendered Markdown; the editor has no live preview or syntax colouring (a 256 KB document would redo it on every key); lists are the daemon's and re-read on its event; Markdown export is refused on a paired device.
 

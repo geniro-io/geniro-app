@@ -29,14 +29,7 @@ import {
   type WorkingAgentRow,
   workingAgentsSummary,
 } from './working-agents';
-import { CONTROL_HOVER } from './working-card-parts';
-
-/** A press that lands on a control of its own inside an openable block. */
-function pressedOwnControl(event: React.MouseEvent): boolean {
-  const control =
-    event.target instanceof Element ? event.target.closest('button, a') : null;
-  return control !== null && control !== event.currentTarget;
-}
+import { CONTROL_HOVER, pressedOwnControl } from './working-card-parts';
 
 /** A settled conversation in the panel's fold: who, how it ended, and what for. */
 function SettledRun({

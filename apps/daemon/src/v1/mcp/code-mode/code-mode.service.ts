@@ -29,6 +29,7 @@ import {
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { hostToolCallNames } from '../../agents/utils/host-tool';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import {
   handBackText,
   lateRefusalText,
@@ -401,15 +402,8 @@ function writeBudget(): (bytes: number) => void {
 
 /** Each key's works one after another, in the order they were asked for. */
 function oneAtATime(): ScriptCallScope['oneAtATime'] {
-  const tails = new Map<string, Promise<unknown>>();
-  return <T>(key: string, work: () => Promise<T>): Promise<T> => {
-    const done = (tails.get(key) ?? Promise.resolve()).then(() => work());
-    tails.set(
-      key,
-      done.catch(() => undefined),
-    );
-    return done;
-  };
+  const chain = new KeyedChain();
+  return (key, work) => chain.run(key, work);
 }
 
 /** Count what one call beside `geniro` did: a change it made, a command or tool it ran, or its refusal. */

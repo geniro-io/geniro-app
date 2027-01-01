@@ -9,6 +9,7 @@ import type {
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { type ActionFold, foldActions } from '../utils/action-fold';
+import { KeyedChain } from '../utils/keyed-chain';
 import { persistItemAndEmit } from '../utils/persist-item';
 import { AgentEventBus } from './agent-events.bus';
 import { ItemCallIndexService } from './item-call-index.service';
@@ -28,7 +29,7 @@ import { ItemSeqAllocator } from './item-seq.allocator';
  */
 @Injectable()
 export class ChatActionsService {
-  private readonly chains = new Map<string, Promise<unknown>>();
+  private readonly chains = new KeyedChain();
 
   constructor(
     private readonly em: EntityManager,
@@ -54,18 +55,8 @@ export class ChatActionsService {
   }
 
   /** Runs `work` after every earlier publish or press of this run has finished. */
-  async serialize<T>(runId: string, work: () => Promise<T>): Promise<T> {
-    const previous = this.chains.get(runId) ?? Promise.resolve();
-    const next = previous.then(work, work);
-    const link = next.catch(() => undefined);
-    this.chains.set(runId, link);
-    try {
-      return await next;
-    } finally {
-      if (this.chains.get(runId) === link) {
-        this.chains.delete(runId);
-      }
-    }
+  serialize<T>(runId: string, work: () => Promise<T>): Promise<T> {
+    return this.chains.run(runId, work);
   }
 
   async appendAction(

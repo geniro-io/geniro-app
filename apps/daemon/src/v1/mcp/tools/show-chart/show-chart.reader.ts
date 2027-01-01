@@ -1,3 +1,4 @@
+import { cappedText } from '../../../../utils/tool-arg-synonyms';
 import {
   CHART_KINDS,
   type ChartKind,
@@ -9,15 +10,6 @@ import {
   MAX_CHART_SERIES,
   MAX_CHART_TITLE_LENGTH,
 } from '../../../agents/chat.types';
-
-/** Trim to a cap without inventing content; an absent value stays absent. */
-function text(value: unknown, max: number): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim();
-  return trimmed.length === 0 ? null : trimmed.slice(0, max);
-}
 
 /**
  * One plotted number, or null for a gap.
@@ -110,7 +102,7 @@ export function readHostChart(args: Record<string, unknown>): HostChart | null {
       continue;
     }
     const s = entry as Record<string, unknown>;
-    const name = text(s.name, MAX_CHART_LABEL_LENGTH);
+    const name = cappedText(s.name, MAX_CHART_LABEL_LENGTH);
     // Bound to a local before the guard, not read off `s` again below: a
     // narrowing on a mutable property does not survive into the closure, and
     // the compiler is right to say so.
@@ -133,9 +125,9 @@ export function readHostChart(args: Record<string, unknown>): HostChart | null {
   if (series.length === 0) {
     return null;
   }
-  const title = text(args.title, MAX_CHART_TITLE_LENGTH);
-  const xLabel = text(args.x_label, MAX_CHART_LABEL_LENGTH);
-  const yLabel = text(args.y_label, MAX_CHART_LABEL_LENGTH);
+  const title = cappedText(args.title, MAX_CHART_TITLE_LENGTH);
+  const xLabel = cappedText(args.x_label, MAX_CHART_LABEL_LENGTH);
+  const yLabel = cappedText(args.y_label, MAX_CHART_LABEL_LENGTH);
   return {
     kind: chartKind(args.kind),
     labels,

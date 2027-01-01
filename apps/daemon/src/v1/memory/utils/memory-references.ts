@@ -37,21 +37,6 @@ export function confinedPath(path: string): string | null {
   return normalized;
 }
 
-/** A stored JSON list of paths, or an empty list when it holds none. */
-export function pathsOf(stored: string | null): string[] {
-  if (stored === null) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === 'string')
-      : [];
-  } catch {
-    return [];
-  }
-}
-
 /** A list of paths as stored: null when empty. */
 export function storedPaths(paths: readonly string[]): string | null {
   return paths.length === 0 ? null : JSON.stringify(paths);

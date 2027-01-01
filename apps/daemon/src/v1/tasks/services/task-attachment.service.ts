@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { Injectable, Optional } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
+import { fitFileName } from '../../../utils/fit-file-name';
 import {
   type AttachmentMediaType,
   MAX_ATTACHMENT_BYTES,
@@ -389,19 +390,4 @@ function usableFileName(name: string): string {
     // eslint-disable-next-line no-control-regex -- stripping them is the point
     basename(name.replace(/\\/g, '/')).replace(/[\u0000-\u001f\u007f]/g, ''),
   ).trim();
-}
-
-/** A file name cut to the 255 bytes a file system allows, extension kept. */
-function fitFileName(name: string): string {
-  const limit = 255;
-  if (Buffer.byteLength(name) <= limit) {
-    return name;
-  }
-  const dot = name.lastIndexOf('.');
-  const extension = dot > 0 ? name.slice(dot) : '';
-  let stem = dot > 0 ? name.slice(0, dot) : name;
-  while (stem.length > 0 && Buffer.byteLength(stem + extension) > limit) {
-    stem = stem.slice(0, -1);
-  }
-  return stem + extension;
 }

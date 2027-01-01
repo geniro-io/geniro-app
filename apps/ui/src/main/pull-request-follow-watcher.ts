@@ -3,6 +3,7 @@ import {
   type PullRequestRef,
   pullRequestRefOf,
 } from '../shared/pull-request-ref';
+import { daemonPost, daemonRead, messageOf } from './daemon-call';
 import { objectOf } from './pull-request-fields';
 import {
   PullRequestFollowReader,
@@ -15,8 +16,6 @@ import { readRef } from './pull-request-refs';
  * one loopback call; a short tick lets a press of Send to agent be read at once.
  */
 const TICK_INTERVAL_MS = 10_000;
-
-const FETCH_TIMEOUT_MS = 10_000;
 
 export const READS_PER_MINUTE = 30;
 const MINUTE_MS = 60_000;
@@ -100,7 +99,7 @@ export class PullRequestFollowWatcher {
     this.ticking = true;
     try {
       const due = dueOf(
-        await this.call(handle, 'GET', '/v1/pull-requests/follows/due'),
+        await daemonRead<unknown>(handle, '/v1/pull-requests/follows/due'),
       );
       if (due === null) {
         return [];
@@ -159,7 +158,7 @@ export class PullRequestFollowWatcher {
         );
       }
       if (readings.length > 0) {
-        await this.call(handle, 'POST', '/v1/pull-requests/follows/readings', {
+        await daemonPost(handle, '/v1/pull-requests/follows/readings', {
           readings,
         });
       }
@@ -171,29 +170,6 @@ export class PullRequestFollowWatcher {
   }
 
   private report(what: string, error: unknown): void {
-    this.deps.log(
-      `${what}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-
-  private async call(
-    handle: DaemonHandle,
-    method: 'GET' | 'POST',
-    path: string,
-    body?: unknown,
-  ): Promise<unknown> {
-    const res = await fetch(`http://${handle.host}:${handle.port}${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${handle.token}`,
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      throw new Error(`${method} ${path} answered ${res.status}`);
-    }
-    return method === 'GET' ? ((await res.json()) as unknown) : null;
+    this.deps.log(`${what}: ${messageOf(error)}`);
   }
 }

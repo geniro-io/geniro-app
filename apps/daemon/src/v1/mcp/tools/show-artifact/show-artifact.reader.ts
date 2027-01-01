@@ -1,3 +1,4 @@
+import { cappedText } from '../../../../utils/tool-arg-synonyms';
 import { positiveCount } from '../../../../utils/tool-arg-synonyms';
 import {
   ARTIFACT_ID_PATTERN,
@@ -19,15 +20,6 @@ import {
   type UnscoredTexts,
 } from '../../../browser/browser.types';
 import type { AgentShareOutcome } from '../../../shares/shares.types';
-
-/** Trim to a cap without inventing content; an absent value stays absent. */
-function text(value: unknown, max: number): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim();
-  return trimmed.length === 0 ? null : trimmed.slice(0, max);
-}
 
 /**
  * The caller's `artifact_id` as a slug, or null when it named none or named
@@ -103,9 +95,9 @@ export function readHostArtifact(
         "pass either 'html' (the whole page) or 'edits' (changes to its latest version), not both.",
     };
   }
-  const title = text(args.title, MAX_ARTIFACT_TITLE_LENGTH);
+  const title = cappedText(args.title, MAX_ARTIFACT_TITLE_LENGTH);
   const id = artifactId(args.artifact_id ?? args.id);
-  const summary = text(args.summary, MAX_ARTIFACT_SUMMARY_LENGTH);
+  const summary = cappedText(args.summary, MAX_ARTIFACT_SUMMARY_LENGTH);
   const kind = ArtifactKindSchema.safeParse(
     typeof args.kind === 'string' ? args.kind.trim().toLowerCase() : args.kind,
   );

@@ -45,6 +45,7 @@ import { MODE_LABELS } from './approval-mode-select';
 import { isResourceChangeTool } from './geniro-tool';
 import { SavedAgentsContext } from './run-agents-context';
 import { recordOf } from './tool-result-text';
+import { oneOf } from './transcript-payload';
 import { useModelNameLookup } from './use-model-display-name';
 
 /** The longest new value set in bold, as the prototype sets a name or a short value; a longer text stays in the body weight. */
@@ -227,13 +228,6 @@ const CONSEQUENCE_HUE: Readonly<
 
 function textOf(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
-}
-
-function oneOf<T extends string>(
-  value: unknown,
-  allowed: readonly T[],
-): T | null {
-  return allowed.find((item) => item === value) ?? null;
 }
 
 function vocabularyOf(value: unknown): ResourceCardVocabulary | undefined {

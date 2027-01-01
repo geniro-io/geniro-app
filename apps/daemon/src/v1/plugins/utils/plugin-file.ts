@@ -2,9 +2,10 @@ import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 
-import { Document, isMap, parseDocument } from 'yaml';
+import { isMap, parseDocument } from 'yaml';
 import type { z } from 'zod';
 
+import { orderedYamlText, yamlValue } from '../../../utils/yaml-merge';
 import { MAX_UI_COMPONENTS } from '../../agents/chat.types';
 import { childRefs } from '../../agents/utils/a2ui/a2ui-apply';
 import { readA2uiMessages } from '../../agents/utils/a2ui/a2ui-validate';
@@ -396,24 +397,6 @@ export function readPluginValue(value: unknown): PluginRead {
   return { ok: true, plugin: { ...file, resolvedFolders } };
 }
 
-/** The text as YAML. A value like `*.example.com` without quotes is an alias, which fails only as it is read out. */
-function yamlValue(
-  text: string,
-): { ok: true; value: unknown } | { ok: false; error: string } {
-  const doc = parseDocument(text);
-  if (doc.errors.length > 0) {
-    return { ok: false, error: doc.errors[0]!.message };
-  }
-  try {
-    return { ok: true, value: doc.toJS() };
-  } catch (error) {
-    return {
-      ok: false,
-      error: `${(error as Error).message}; a value that starts with * needs quotes, as in "*.example.com"`,
-    };
-  }
-}
-
 /** One plugin file's text read and checked; never throws. */
 export function readPluginText(text: string): PluginRead {
   const read = yamlValue(text);
@@ -422,44 +405,12 @@ export function readPluginText(text: string): PluginRead {
     : { ok: false, error: `/: YAML parse error: ${read.error}` };
 }
 
-/**
- * The file's text for `input`, merged into `existing` when it is a YAML map
- * so the user's comments on untouched keys survive. Keys `input` leaves out
- * are removed.
- */
+/** The file's text for `input`, the user's comments in `existing` kept (`orderedYamlText`). */
 export function pluginFileText(
   input: PluginFileInput,
   existing?: string | null,
 ): string {
-  const plain = JSON.parse(JSON.stringify(input)) as Record<string, unknown>;
-  const ordered: Record<string, unknown> = {};
-  for (const key of KEY_ORDER) {
-    if (plain[key] !== undefined) {
-      ordered[key] = plain[key];
-    }
-  }
-  if (existing) {
-    const doc = parseDocument(existing);
-    const read = yamlValue(existing);
-    if (read.ok && isMap(doc.contents)) {
-      const current = read.value as Record<string, unknown>;
-      for (const key of Object.keys(current)) {
-        if (ordered[key] === undefined) {
-          doc.delete(key);
-        }
-      }
-      for (const key of KEY_ORDER) {
-        if (
-          ordered[key] !== undefined &&
-          JSON.stringify(current[key]) !== JSON.stringify(ordered[key])
-        ) {
-          doc.set(key, ordered[key]);
-        }
-      }
-      return doc.toString();
-    }
-  }
-  return new Document(ordered).toString();
+  return orderedYamlText(input, KEY_ORDER, existing);
 }
 
 /** The top-level keys a plugin file's text holds as written, or {} when it is no YAML map. */

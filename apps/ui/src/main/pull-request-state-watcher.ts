@@ -3,6 +3,7 @@ import type {
   PullRequestInfo,
   PullRequestRef,
 } from '../shared/contracts';
+import { daemonPost, daemonRead, messageOf } from './daemon-call';
 import { readRef } from './pull-request-refs';
 import { readPullRequestsByRef } from './pull-requests';
 
@@ -13,8 +14,6 @@ import { readPullRequestsByRef } from './pull-requests';
  * the floor `PullRequestMergeWatcher` keeps for the cards in review.
  */
 const TICK_INTERVAL_MS = 60_000;
-
-const FETCH_TIMEOUT_MS = 10_000;
 
 export interface StateWatcherDeps {
   /** The daemon to talk to, or null while none is running. */
@@ -83,7 +82,7 @@ export class PullRequestStateWatcher {
     }
     this.ticking = true;
     try {
-      const listed = await this.call(handle, 'GET', '/v1/pull-requests/due');
+      const listed = await daemonRead<unknown>(handle, '/v1/pull-requests/due');
       const due: PullRequestRef[] = Array.isArray(listed)
         ? listed.flatMap(readRef)
         : [];
@@ -91,7 +90,7 @@ export class PullRequestStateWatcher {
         return;
       }
       const read = this.deps.readPullRequests ?? readPullRequestsByRef;
-      await this.call(handle, 'POST', '/v1/pull-requests/standings', {
+      await daemonPost(handle, '/v1/pull-requests/standings', {
         readings: (await read(due)).map(({ ref, pullRequest }) => ({
           pullRequest: ref,
           standing: pullRequest === null ? null : standingOf(pullRequest),
@@ -99,31 +98,10 @@ export class PullRequestStateWatcher {
       });
     } catch (error) {
       this.deps.log(
-        `the pull request states of the team notes were not read: ${error instanceof Error ? error.message : String(error)}`,
+        `the pull request states of the team notes were not read: ${messageOf(error)}`,
       );
     } finally {
       this.ticking = false;
     }
-  }
-
-  private async call(
-    handle: DaemonHandle,
-    method: 'GET' | 'POST',
-    path: string,
-    body?: unknown,
-  ): Promise<unknown> {
-    const res = await fetch(`http://${handle.host}:${handle.port}${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${handle.token}`,
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      throw new Error(`${method} ${path} answered ${res.status}`);
-    }
-    return method === 'GET' ? ((await res.json()) as unknown) : null;
   }
 }

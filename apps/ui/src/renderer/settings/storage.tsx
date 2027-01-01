@@ -22,7 +22,7 @@ import { formatAgo, formatDateTime } from '../chats/relative-time';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorBanner } from '../components/error-banner';
 import { ipcErrorText } from '../components/ipc-error-text';
-import { DataState } from '../components/load-state';
+import { DataState, LoadingState } from '../components/load-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
@@ -635,21 +635,7 @@ export function Storage({
             setError(null);
             void measure();
           }}
-          loading={
-            <div role="status" className="flex flex-col gap-[28px]">
-              <span className="sr-only">Measuring the data folder…</span>
-              <div className="flex flex-col gap-[12px] rounded-card bg-card px-[18px] py-[16px]">
-                <Skeleton variant="line" className="h-[28px] w-[120px]" />
-                <Skeleton variant="line" className="h-[10px] w-full" />
-                <Skeleton variant="line" className="h-[12px] w-[260px]" />
-              </div>
-              <SettingsPanel>
-                <StorageRowSkeleton />
-                <StorageRowSkeleton />
-                <StorageRowSkeleton />
-              </SettingsPanel>
-            </div>
-          }>
+          loading={<StorageWaiting />}>
           {() => null}
         </DataState>
       </SettingsGroups>
@@ -1209,6 +1195,96 @@ const PARTS = [
   { key: 'app', label: 'App and models', fill: 'bg-muted-foreground/35' },
 ] as const;
 
+const TOTAL_CARD_CLASS =
+  'flex flex-col gap-[12px] rounded-card bg-card px-[18px] py-[16px]';
+
+const TOTAL_ROW_CLASS = 'flex flex-wrap items-center gap-x-[12px] gap-y-[6px]';
+
+const STATE_LINE_CLASS =
+  'min-w-0 flex-1 basis-[200px] text-[13px] leading-[1.4] text-muted-foreground';
+
+function PartsLegend({
+  parts,
+}: {
+  parts: readonly (typeof PARTS)[number][];
+}): React.JSX.Element {
+  return (
+    <ul className="m-0 flex list-none flex-wrap gap-x-[18px] gap-y-[4px] p-0 text-[12.5px] text-muted-foreground">
+      {parts.map(({ key, label, fill }) => (
+        <li key={key} className="flex items-center gap-[6px]">
+          <span
+            aria-hidden="true"
+            className={cn('size-[8px] rounded-full', fill)}
+          />
+          {label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The rows of Everything else a profile in use holds, named before they are measured. */
+const NAMED_BEFORE_MEASURED: readonly CatalogEntry[] = [
+  STORAGE_SETTINGS.chatHistory,
+  STORAGE_SETTINGS.agentConversations,
+  STORAGE_SETTINGS.chatFiles,
+  STORAGE_SETTINGS.taskFiles,
+  STORAGE_SETTINGS.appFiles,
+];
+
+/**
+ * The page while its first measurement is on its way: the card and both groups
+ * where they will stand, bars only where figures go. Nothing here carries a
+ * setting id, so search waits for the measured row.
+ */
+function StorageWaiting(): React.JSX.Element {
+  return (
+    <>
+      <div data-slot="storage-waiting-card" className={TOTAL_CARD_CLASS}>
+        <div className={TOTAL_ROW_CLASS}>
+          <Skeleton className="h-[28px] w-[96px] animate-fade-in-late" />
+          <LoadingState
+            className={cn(
+              STATE_LINE_CLASS,
+              'h-auto justify-start p-0 text-left',
+            )}
+            slow="Still measuring. A large data folder takes longer.">
+            Measuring the data folder…
+          </LoadingState>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-muted-foreground"
+            disabled>
+            <RefreshCw /> Measure again
+          </Button>
+        </div>
+        <div className="h-[10px] animate-fade-in-late rounded-[5px] bg-accent" />
+        <PartsLegend parts={PARTS} />
+      </div>
+      <SettingsGroup title={STORAGE_SETTINGS.canBeFreed.label}>
+        <SettingsPanel>
+          <StorageRowSkeleton name="w-[104px]" description="w-[72px]" />
+          <StorageRowSkeleton name="w-[168px]" description="w-[172px]" />
+          <StorageRowSkeleton name="w-[64px]" />
+        </SettingsPanel>
+      </SettingsGroup>
+      <SettingsGroup title={STORAGE_SETTINGS.everythingElse.label}>
+        <SettingsPanel>
+          {NAMED_BEFORE_MEASURED.map((entry) => (
+            <StorageRow
+              key={entry.id}
+              name={entry.label}
+              description={entry.description}
+              size={<Skeleton className="w-[56px] animate-fade-in-late" />}
+            />
+          ))}
+        </SettingsPanel>
+      </SettingsGroup>
+    </>
+  );
+}
+
 /**
  * The one number the page is for, with its folder as a tip, and how it splits.
  * A running clean-up takes the bar's place, so nothing moves when one starts.
@@ -1259,20 +1335,21 @@ function TotalCard({
     <div
       data-slot="storage-total-card"
       data-setting-id={STORAGE_SETTINGS.total.id}
-      className="flex flex-col gap-[12px] rounded-card bg-card px-[18px] py-[16px] transition-colors duration-base ease-standard data-[highlight=true]:bg-info-soft">
-      <div
-        data-slot="storage-total-row"
-        className="flex flex-wrap items-center gap-x-[12px] gap-y-[6px]">
+      className={cn(
+        TOTAL_CARD_CLASS,
+        'transition-colors duration-base ease-standard data-[highlight=true]:bg-info-soft',
+      )}>
+      <div data-slot="storage-total-row" className={TOTAL_ROW_CLASS}>
         <span
           data-slot="storage-total"
           title={folder}
           className="text-[28px] leading-none font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums">
           {formatBytes(total) ?? '0 B'}
         </span>
-        <span
-          data-slot="storage-measured-at"
-          className="min-w-0 flex-1 basis-[200px] text-[13px] leading-[1.4] text-muted-foreground">
-          {counting ? <Spinner className="mr-[8px] align-[-1px]" /> : null}
+        <span data-slot="storage-measured-at" className={STATE_LINE_CLASS}>
+          {counting ? (
+            <Spinner className="mr-[8px] size-[14px] align-[-2px]" />
+          ) : null}
           {state}
         </span>
         <Button
@@ -1313,19 +1390,7 @@ function TotalCard({
           </div>
         )}
       </div>
-      <ul className="m-0 flex list-none flex-wrap gap-x-[18px] gap-y-[4px] p-0 text-[12.5px] text-muted-foreground">
-        {PARTS.filter(({ key }) => parts[key] > 0).map(
-          ({ key, label, fill }) => (
-            <li key={key} className="flex items-center gap-[6px]">
-              <span
-                aria-hidden="true"
-                className={cn('size-[8px] rounded-full', fill)}
-              />
-              {label}
-            </li>
-          ),
-        )}
-      </ul>
+      <PartsLegend parts={PARTS.filter(({ key }) => parts[key] > 0)} />
     </div>
   );
 }

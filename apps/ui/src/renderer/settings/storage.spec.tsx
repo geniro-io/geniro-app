@@ -739,6 +739,33 @@ describe('Storage', () => {
     expect(figureOf('Chat history')).toBe('9.0 GB');
   });
 
+  it('stands as the page while the first measurement is on its way, with one spinner', async () => {
+    const first = deferred<StorageUsageDto>();
+    const api = {
+      getStorageUsage: vi.fn(() => first.promise),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} />));
+
+    expect(groupOf('Can be freed')).not.toBeNull();
+    expect(namesIn('Everything else')).toEqual([
+      'Chat history',
+      'Agent conversations',
+      'Files from chats',
+      'Task files',
+      'App files',
+    ]);
+    expect(container.querySelectorAll('[data-slot="spinner"]')).toHaveLength(1);
+    expect(buttonNamed('Measure again').disabled).toBe(true);
+
+    await act(async () => first.resolve(usage()));
+    await flush();
+
+    expect(figureOf('Chat history')).toBe('9.0 GB');
+    expect(container.querySelector('[data-slot="loading-state"]')).toBeNull();
+  });
+
   it('joins a measurement still under way instead of starting another', async () => {
     const first = deferred<StorageUsageDto>();
     const api = {

@@ -148,16 +148,38 @@ export function StorageRow({
   );
 }
 
-/** A row while its figures are measured: the same height, static. */
-export function StorageRowSkeleton(): React.JSX.Element {
+/**
+ * A row not yet named: a real row's two lines and its size and action slots, so
+ * the row that takes its place is as tall. `name` and `description` are the
+ * widths of the bars standing for them.
+ */
+export function StorageRowSkeleton({
+  name,
+  description,
+}: {
+  name: string;
+  description?: string;
+}): React.JSX.Element {
   return (
     <div data-slot="storage-row-skeleton" className={ROW_CLASS}>
-      <div className="flex min-w-0 flex-1 basis-[220px] flex-col gap-[6px]">
-        <Skeleton variant="line" className="w-[120px]" />
-        <Skeleton variant="line" className="h-[9px] w-[210px]" />
+      <div className="flex min-w-0 flex-1 basis-[220px] flex-col gap-[1px]">
+        <span className="flex h-[1lh] items-center text-[13px] leading-[1.4]">
+          <Skeleton className={cn('animate-fade-in-late', name)} />
+        </span>
+        {description === undefined ? null : (
+          <span className="flex h-[1lh] items-center text-[12.5px] leading-[1.45]">
+            <Skeleton
+              className={cn(
+                'h-[9px] max-w-full animate-fade-in-late',
+                description,
+              )}
+            />
+          </span>
+        )}
       </div>
       <div className="ml-auto flex items-center gap-[12px]">
-        <Skeleton variant="line" className="h-[10px] w-[68px]" />
+        <Skeleton className="w-[56px] animate-fade-in-late" />
+        <Skeleton variant="button" className="w-[72px] animate-fade-in-late" />
       </div>
     </div>
   );

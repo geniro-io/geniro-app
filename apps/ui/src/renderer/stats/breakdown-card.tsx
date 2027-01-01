@@ -170,7 +170,9 @@ function waitingColumns(header: string): readonly FigureColumn<string>[] {
       ) : column.header === 'Share' ? (
         <WaitingShare />
       ) : (
-        <WaitingBar className={cn('ml-auto', WAITING_FIGURE_WIDTHS[column.header])} />
+        <WaitingBar
+          className={cn('ml-auto', WAITING_FIGURE_WIDTHS[column.header])}
+        />
       ),
   }));
 }

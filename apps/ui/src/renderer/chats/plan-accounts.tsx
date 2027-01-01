@@ -348,8 +348,8 @@ function WindowRow({
                 <>
                   {' · '}
                   <span className="max-[379px]:sr-only">
-                    {spent ? 'opens in ' : 'resets in '}
-                  </span>
+                    {spent ? 'opens in' : 'resets in'}
+                  </span>{' '}
                   {until}
                 </>
               )}

@@ -250,10 +250,13 @@ export function usePlanAccounts(
     return () => clearInterval(timer);
   }, [open, live, read]);
 
-  // A restarted daemon holds none of the readings on show.
+  // A restarted daemon holds none of the readings on show, nor what a press came to.
   useWhenBack(
     () => open,
-    () => void read(false),
+    () => {
+      setState((was) => ({ ...was, outcome: null }));
+      void read(false);
+    },
   );
 
   const refresh = useLatestCallback(() => void read(true), [read]);

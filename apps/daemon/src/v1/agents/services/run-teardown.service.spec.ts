@@ -1030,11 +1030,13 @@ describe('RunTeardownService (in-memory sqlite)', () => {
 
       const sql = await itemStatementsOf('run-a');
 
-      // ONE read is allowed, and it is not the transcript: the user's own
-      // messages, payload column only, for the uploads they name.
+      // ONE read of payloads is allowed, and it is not the transcript: the
+      // user's own messages, for the uploads they name.
       // Matched without `\b`: the logged line carries a colour code glued to
       // the keyword, which leaves no word boundary in front of it.
-      const selects = sql.filter((line) => /select /i.test(line));
+      const selects = sql.filter((line) =>
+        /select .*(`payload`|\.\*).* from /i.test(line),
+      );
       expect(selects).toHaveLength(1);
       expect(selects[0]).toMatch(
         /select `i0`\.`id`, `i0`\.`payload` from `items`/,

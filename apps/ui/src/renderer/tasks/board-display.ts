@@ -172,11 +172,9 @@ export function isDefaultDisplay(
   );
 }
 
-/** One for every project and all of them; what follows its colon is the key each had of its own. */
 const LAYOUT_KEY = 'geniro:board:layout';
 const DISPLAY_KEY = 'geniro:board:display:';
 
-/** With no view picked since there is one for all, cards picked anywhere before still count. */
 function readLayout(): BoardLayout {
   const kept =
     keptOnDevice(LAYOUT_KEY) ??

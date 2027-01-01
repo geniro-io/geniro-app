@@ -988,6 +988,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         loginCodePromptMarkers: [],
         // Its authorization URL is the first link it prints.
         loginUrlPattern: null,
+        loginPageIsPrinted: true,
         loginHosts: ['cursor.com', 'www.cursor.com'],
         signInPage: {
           host: 'cursor.com',

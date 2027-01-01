@@ -5908,6 +5908,12 @@ export interface AdapterConfig {
      */
     readonly loginUrlPattern: RegExp | null;
     /**
+     * The link the CLI prints is the whole sign-in: it hands `$BROWSER` no page
+     * that comes back to it, and asks its vendor how it went. Measured on
+     * cursor-agent 2026.12.29; absent for a CLI whose own page is waited for.
+     */
+    readonly loginPageIsPrinted?: true;
+    /**
      * Where the page of the ACCOUNT's sign-in stands, read out of the binary. A
      * sign-in run on a server has its page opened on the user's Mac, and there
      * no address but these is opened.

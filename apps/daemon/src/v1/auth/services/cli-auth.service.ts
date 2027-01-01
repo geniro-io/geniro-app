@@ -803,11 +803,15 @@ export class CliAuthService {
     elsewhere: BrowserElsewhere,
     deadline: number,
   ): Promise<void> {
+    const { loginPageIsPrinted = false } = this.adapters
+      .for(run.session.agent)
+      .getConfig().auth;
     while (
       elsewhere.page() === null &&
       !isOver(run.session.status) &&
       Date.now() < deadline &&
-      (run.session.url === null || returnAddressOf(run.session.url) === null)
+      (run.session.url === null ||
+        (!loginPageIsPrinted && returnAddressOf(run.session.url) === null))
     ) {
       await new Promise((resolve) => {
         setTimeout(resolve, URL_POLL_MS);

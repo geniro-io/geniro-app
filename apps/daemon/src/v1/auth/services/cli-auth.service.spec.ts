@@ -76,6 +76,7 @@ function build(
   overrides: {
     loginCodePromptMarkers?: readonly string[];
     loginUrlPattern?: RegExp | null;
+    loginPageIsPrinted?: true;
     loginDeviceCodePattern?: RegExp;
     loginArgs?: readonly string[] | null;
     logoutArgs?: readonly string[] | null;
@@ -109,6 +110,7 @@ function build(
       'paste code here',
     ],
     loginUrlPattern: overrides.loginUrlPattern ?? null,
+    loginPageIsPrinted: overrides.loginPageIsPrinted,
     loginDeviceCodePattern: overrides.loginDeviceCodePattern,
   };
   // Calls `onSpawn` like the real base does (it forwards it to `runCommand`), so
@@ -1285,6 +1287,20 @@ describe('CliAuthService — a browser on another computer', () => {
     expect(service.status(id)).toMatchObject({
       url: pageBackTo(4002),
       returnsTo: { host: '127.0.0.1', port: 4002, path: '/callback' },
+    });
+    cleanup();
+  });
+
+  it('tells of a printed page that is the whole sign-in at once, with no wait for another', async () => {
+    const { service, fake, cleanup } = build({ loginPageIsPrinted: true });
+    const started = service.startLogin({
+      agent: AgentKind.CursorAgent,
+      browser: 'elsewhere',
+    });
+    fake.stdout.emit('data', 'navigate to this link: https://x.test/a\n');
+    expect(await started).toMatchObject({
+      status: 'waiting',
+      url: 'https://x.test/a',
     });
     cleanup();
   });

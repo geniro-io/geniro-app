@@ -46,11 +46,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Failed calls whose result rows one read off the event loop takes in; a result can be large. */
 const FAILED_ROWS_PER_READ = 200;
 
-/** Threads whose user messages, approvals and turn ends one read off the event loop takes in. */
-const PUSH_BACK_RUNS_PER_READ = 25;
+/** Threads whose approval verdicts one read off the event loop takes in. */
+const VERDICT_RUNS_PER_READ = 25;
 
 /** Those reads run side by side: each waits for the disk, which answers several at once. */
-const PUSH_BACK_READS_ABREAST = 4;
+const VERDICT_READS_ABREAST = 4;
 
 export interface SystemDigestPeriod {
   from: Date;
@@ -92,7 +92,7 @@ export function systemPeriodOf(
  * better-sqlite3 holds the event loop for every statement, so the ledgers —
  * flags, failed tool calls, outcomes, goals, dropped lessons — are read first
  * in a few indexed statements, and only the best candidates' transcripts are
- * read for corrections and refused approvals. Whatever reads transcript rows
+ * read for refused approvals. Whatever reads transcript rows
  * runs off the event loop: they lie scattered over the whole file, and on a
  * large profile one thread's can take the disk seconds.
  */
@@ -286,7 +286,6 @@ export class SystemDigestService {
           : null,
       unmetGoals: ledger.unmetGoals,
       refusedApprovals: 0,
-      corrections: 0,
       analysisRefusals: ledger.analysisRefusals,
     };
   }
@@ -338,11 +337,10 @@ export class SystemDigestService {
   }
 
   /**
-   * Corrections and refused approvals, read off the transcripts of the
-   * candidates the ledgers rank highest — at most
-   * {@link SYSTEM_DIGEST_PAYLOAD_CANDIDATES} of geniro's own threads and as many
-   * of the user's. The command center dispatches, so its user messages are new
-   * requests and count as no correction.
+   * Refused approvals, read off the transcripts of the candidates the ledgers
+   * rank highest — at most {@link SYSTEM_DIGEST_PAYLOAD_CANDIDATES} of
+   * geniro's own threads and as many of the user's. What the user disagreed
+   * with is counted from the agents' own flags, never read from messages.
    */
   private async readTranscripts(
     candidates: DigestCandidate[],
@@ -364,7 +362,6 @@ export class SystemDigestService {
         outcome: candidate.outcome,
         unmetGoals: candidate.unmetGoals,
         refusedApprovals: 0,
-        corrections: 0,
         analysisRefusals: candidate.analysisRefusals,
         failedToolCalls: candidate.failedTools.length,
         failedToolCallsByKind: failedToolCallsByKind(candidate.failedTools),
@@ -383,11 +380,11 @@ export class SystemDigestService {
       system: SYSTEM_DIGEST_PAYLOAD_CANDIDATES,
     });
     const yieldTurn = eventLoopSlicer();
-    const reads = idBatches(read, PUSH_BACK_RUNS_PER_READ);
-    for (const abreast of idBatches(reads, PUSH_BACK_READS_ABREAST)) {
+    const reads = idBatches(read, VERDICT_RUNS_PER_READ);
+    for (const abreast of idBatches(reads, VERDICT_READS_ABREAST)) {
       const answers = await Promise.all(
         abreast.map((batch) =>
-          this.itemDao.pushBackRowsOf(
+          this.itemDao.approvalVerdictsOf(
             batch.map(({ candidate }) => candidate.runId),
             this.em.fork(),
           ),
@@ -395,15 +392,9 @@ export class SystemDigestService {
       );
       const rows = new Map(answers.flatMap((answer) => [...answer]));
       for (const { candidate } of abreast.flat()) {
-        const signals = foldLessonSignals(rows.get(candidate.runId) ?? []);
-        candidate.corrections =
-          candidate.kind === 'command_center'
-            ? 0
-            : signals.filter((signal) => signal.kind === 'user_correction')
-                .length;
-        candidate.refusedApprovals = signals.filter(
-          (signal) => signal.kind === 'approval_refused',
-        ).length;
+        candidate.refusedApprovals = foldLessonSignals(
+          rows.get(candidate.runId) ?? [],
+        ).filter((signal) => signal.kind === 'approval_refused').length;
         await yieldTurn();
       }
     }

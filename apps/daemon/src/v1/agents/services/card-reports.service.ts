@@ -34,12 +34,8 @@ export class CardReportsService {
     string,
     { report: CardReport; at: number }
   >();
-  private readonly listeners = new Set<(report: CardReport) => void>();
 
   report(report: CardReport): void {
-    for (const listener of this.listeners) {
-      listener(report);
-    }
     const resolve = this.waiting.get(report.requestId);
     if (resolve !== undefined) {
       this.waiting.delete(report.requestId);
@@ -48,12 +44,6 @@ export class CardReportsService {
     }
     this.dropStale(Date.now());
     this.early.set(report.requestId, { report, at: Date.now() });
-  }
-
-  /** Called with every report as it lands (the settings snapshot adopts its revision). */
-  onReport(listener: (report: CardReport) => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
   }
 
   /** The report for `requestId`, or null once `timeoutMs` passed without one. */

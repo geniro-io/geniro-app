@@ -7,6 +7,7 @@ import {
 } from '../chats/agent-activity';
 import { SettingsGroup } from '../components/settings-group';
 import { ToolUsageTables } from '../components/tool-usage-tables';
+import { Skeleton } from '../components/ui/skeleton';
 import {
   VALUE_ROW_CLASS,
   ValueRow,
@@ -201,7 +202,8 @@ export function UsageDetailRows({
   phone,
   onOpen,
 }: {
-  data: UsageStatsDto;
+  /** Null while the first read is on its way: the rows name their pages and open nothing. */
+  data: UsageStatsDto | null;
   pages: readonly UsagePageId[];
   phone: boolean;
   onOpen: (page: UsagePageId) => void;
@@ -210,15 +212,27 @@ export function UsageDetailRows({
     <div data-slot="usage-details" className="flex flex-col gap-[8px]">
       <SettingsGroup title="Details">
         <ValueRows>
-          {pages.map((page) => (
-            <ValueRow
-              key={page}
-              data-page={page}
-              label={USAGE_PAGE_LABEL[page]}
-              value={rowFigure(page, data, phone)}
-              onClick={() => onOpen(page)}
-            />
-          ))}
+          {pages.map((page) =>
+            data === null ? (
+              <div key={page} data-page={page} className={VALUE_ROW_CLASS}>
+                <ValueRowBody
+                  label={USAGE_PAGE_LABEL[page]}
+                  value={
+                    <Skeleton className="w-[96px] animate-fade-in-late max-sm:w-[56px]" />
+                  }
+                  opens="page"
+                />
+              </div>
+            ) : (
+              <ValueRow
+                key={page}
+                data-page={page}
+                label={USAGE_PAGE_LABEL[page]}
+                value={rowFigure(page, data, phone)}
+                onClick={() => onOpen(page)}
+              />
+            ),
+          )}
         </ValueRows>
       </SettingsGroup>
       <p className="px-[4px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">

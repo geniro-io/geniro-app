@@ -3,12 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  BlockRequest,
-  BlockShell,
-  BlockToolFooter,
-  WorkRow,
-} from './block-shell';
+import { BlockRequest, BlockShell, WorkRow } from './block-shell';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -137,37 +132,6 @@ describe('the clamped panel', () => {
     expect(box).not.toBeNull();
     expect(box?.className).toContain('overflow-clip');
     expect(box?.className).not.toContain('overflow-hidden');
-  });
-});
-
-describe('BlockToolFooter on a narrow card', () => {
-  // jsdom computes no layout, so the wrap itself is unobservable here; the
-  // CLASSES are the whole mechanism. Reported on a phone as `4453 tools`
-  // broken across two lines while the context reading ran off the card.
-  it('wraps whole figures to a new line rather than breaking one', () => {
-    act(() =>
-      root.render(
-        <BlockToolFooter
-          count={4453}
-          tokens={162_900}
-          costUsd={1.5}
-          action={<button type="button">Message Engineer</button>}
-        />,
-      ),
-    );
-    const footer = container.querySelector('[data-slot="block-footer"]')!;
-    expect(footer.className.split(/\s+/)).toContain('flex-wrap');
-    for (const slot of [
-      'block-footer-count',
-      'block-footer-tokens',
-      'block-footer-cost',
-    ]) {
-      const figure = container.querySelector(`[data-slot="${slot}"]`)!;
-      expect(figure.className.split(/\s+/)).toContain('whitespace-nowrap');
-    }
-    expect(
-      container.querySelector('[data-slot="block-footer-count"]')!.textContent,
-    ).toBe('4453 tools');
   });
 });
 

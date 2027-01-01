@@ -46,7 +46,6 @@ const projectsApi = vi.hoisted(() => ({
   startProjectChat: vi.fn(),
   listProjectChats: vi.fn(),
   reopenProjectChat: vi.fn(),
-  discardProjectChat: vi.fn(),
   getProjectChat: vi.fn(),
 }));
 const agentsApi = vi.hoisted(() => ({

@@ -721,5 +721,3 @@ export function useProjectFace({
 
   return { projectFace, shownBlockId: view.blockId };
 }
-
-export type ProjectFacePart = ReturnType<typeof useProjectFace>;

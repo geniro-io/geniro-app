@@ -2,20 +2,14 @@ import {
   AppWindow,
   Bot as SubagentIcon,
   Cpu,
-  Download,
   ExternalLink,
   FileText,
   FileWarning,
-  GitCommitVertical,
   IdCard,
-  Lightbulb,
   Link2,
   MessageSquare,
-  NotebookPen,
   Plug,
-  Search,
   SlidersHorizontal,
-  Sparkles,
   Terminal as TerminalIcon,
   Timer,
   X,
@@ -184,8 +178,6 @@ import { useModelDisplayName } from './use-model-display-name';
 import { useModelPrice } from './use-model-price';
 import type { RunProcessesState } from './use-run-processes';
 import type { RunWaterfallState } from './use-run-waterfall';
-import type { ThreadAnalysisMark } from './use-thread-analysis';
-import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 import {
   rankByUrgency,
   waitsOnUser,
@@ -359,185 +351,6 @@ function OpenInCliButton({
   );
 }
 
-/**
- * "Open a terminal here": a new tab of the app's terminal panel, running the
- * user's login shell in the folder this run works in.
- *
- * NOT {@link OpenInCliButton}, which is the handoff — that one resolves an
- * invocation from the daemon and reopens the agent's own conversation in the
- * user's terminal app, and it belongs to a THREAD. This belongs to the RUN and
- * runs nothing but a shell.
- *
- * It is the panel's own control rather than a card's, which is why it sits in
- * the heading row where the word `Agents` used to: the panel is one column
- * about one run, and a per-card copy would offer the same folder N times.
- * Drawn on the RAIL as well, so folding the panel away does not take it with
- * it — one component for both, or the two would drift.
- */
-export function OpenFolderTerminalButton({
-  onOpen,
-  className,
-}: {
-  onOpen: () => void;
-  className?: string;
-}): React.JSX.Element {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label="Open a terminal in this chat’s folder"
-      title="Open a terminal in this chat’s folder"
-      onClick={onOpen}
-      className={cn('shrink-0 text-muted-foreground', className)}>
-      <TerminalIcon className="size-4" />
-    </Button>
-  );
-}
-
-/**
- * "Export this thread": the whole conversation written to a file — every
- * transcript item with its tool calls verbatim, the settings the turns ran
- * under, the per-node state and the spend.
- *
- * A panel control for the same reason {@link OpenFolderTerminalButton} is one:
- * it acts on the RUN rather than on an agent within it, so a per-card copy
- * would offer the same file N times. Drawn on the rail too, through the same
- * one component, or the folded and unfolded halves would drift.
- *
- * It began as a hover control on the sidebar ROW, which reached every chat
- * rather than only the open one. Moving it here trades that reach for a
- * permanent, labelled control on the column that is already about this run —
- * exporting a thread is something you decide while reading it, not while
- * scanning a list.
- */
-export function ExportChatButton({
-  onExport,
-  className,
-}: {
-  onExport: () => void;
-  className?: string;
-}): React.JSX.Element {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label="Export this chat to a file"
-      title="Export this chat to a file"
-      onClick={onExport}
-      className={cn('shrink-0 text-muted-foreground', className)}>
-      <Download className="size-4" />
-    </Button>
-  );
-}
-
-/**
- * "Save lessons now": a hidden reflection that proposes lessons from this thread,
- * which land as a card in it. Disabled with nothing new since the last one,
- * and while one is working (a pulsing dot).
- */
-export function ReflectNowButton({
-  onReflect,
-  mark,
-  className,
-}: {
-  onReflect: () => void;
-  mark: ThreadLessonsMark;
-  className?: string;
-}): React.JSX.Element {
-  const { label, title, disabled } = LESSONS_BUTTON[mark];
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label={label}
-      title={title}
-      data-lessons={mark}
-      disabled={disabled}
-      onClick={onReflect}
-      className={cn('relative shrink-0 text-muted-foreground', className)}>
-      <Lightbulb className="size-4" />
-      {mark === 'reflecting' ? (
-        <span
-          aria-hidden
-          className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-info"
-        />
-      ) : null}
-    </Button>
-  );
-}
-
-/** What the Analyze button says about the thread's analysis, by its mark. */
-const ANALYSIS_BUTTON: Record<
-  ThreadAnalysisMark,
-  { label: string; title: string }
-> = {
-  none: {
-    label: 'Analyze chat',
-    title: 'Analyze chat — where the time went, and what to change',
-  },
-  idle: {
-    label: 'Open the analysis',
-    title: "Open this chat's analysis",
-  },
-  working: {
-    label: 'Open the analysis (working)',
-    title: "Open this chat's analysis — it is working",
-  },
-  waiting: {
-    label: 'Open the analysis (waiting on you)',
-    title: "Open this chat's analysis — it is waiting on you",
-  },
-};
-
-/**
- * "Analyze thread": opens the thread's analysis in its popup, or the setup
- * dialog when it has none — where the time went, and what to change. A panel
- * control beside Export for Export's reason: it acts on the whole run, not on
- * one agent. The analysis is never on the sidebar, so this is where it says it
- * exists (tinted) and that it is working or waiting on you (a dot), the way
- * the notes button marks written notes.
- */
-export function AnalyzeThreadButton({
-  onAnalyze,
-  mark,
-  className,
-}: {
-  onAnalyze: () => void;
-  mark: ThreadAnalysisMark;
-  className?: string;
-}): React.JSX.Element {
-  const { label, title } = ANALYSIS_BUTTON[mark];
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label={label}
-      title={title}
-      data-analysis={mark}
-      onClick={onAnalyze}
-      className={cn(
-        'relative shrink-0',
-        mark === 'none' ? 'text-muted-foreground' : 'text-primary',
-        className,
-      )}>
-      <Sparkles className="size-4" />
-      {mark === 'working' || mark === 'waiting' ? (
-        <span
-          aria-hidden
-          className={cn(
-            'absolute top-1 right-1 size-1.5 rounded-full',
-            mark === 'working' ? 'animate-pulse bg-info' : 'bg-attention',
-          )}
-        />
-      ) : null}
-    </Button>
-  );
-}
-
 /** A terminal a member's card asks the owner to open: its name, folder and tint. */
 export interface AgentTerminalTarget {
   label: string;
@@ -619,91 +432,6 @@ function PopupTitle({
       <Glyph aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       {children}
     </span>
-  );
-}
-
-/**
- * The way to the thread's notes, in the control row and on the folded rail:
- * opens them in a popup with the field focused. Tinted when the thread
- * already has notes, so the row still says there is something written there.
- */
-export function ThreadNotesButton({
-  hasNotes,
-  onOpen,
-  className,
-}: {
-  hasNotes: boolean;
-  onOpen: () => void;
-  className?: string;
-}): React.JSX.Element {
-  const label = hasNotes ? 'Open chat notes' : 'Add chat notes';
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label={label}
-      title={label}
-      data-has-notes={hasNotes || undefined}
-      onClick={onOpen}
-      className={cn(
-        'shrink-0',
-        hasNotes ? 'text-primary' : 'text-muted-foreground',
-        className,
-      )}>
-      <NotebookPen className="size-4" />
-    </Button>
-  );
-}
-
-/**
- * Find a message inside this conversation.
- *
- * A panel control on the same reading as the two above — it acts on the RUN
- * rather than on an agent within it. It lived in the chat header until both
- * navigation controls were moved here on report, which is also what freed that
- * header's right end for the figures alone.
- */
-export function TimelineButton({
-  onOpen,
-  className,
-}: {
-  onOpen: () => void;
-  className?: string;
-}): React.JSX.Element {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label="History"
-      aria-haspopup="dialog"
-      title="History — what happened in this chat"
-      onClick={onOpen}
-      className={cn('shrink-0 text-muted-foreground', className)}>
-      <GitCommitVertical className="size-4" />
-    </Button>
-  );
-}
-
-export function SearchChatButton({
-  onSearch,
-  className,
-}: {
-  onSearch: () => void;
-  className?: string;
-}): React.JSX.Element {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label="Search this conversation"
-      title="Search this conversation"
-      onClick={onSearch}
-      className={cn('shrink-0 text-muted-foreground', className)}>
-      <Search className="size-4" />
-    </Button>
   );
 }
 

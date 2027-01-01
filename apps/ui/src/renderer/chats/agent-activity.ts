@@ -653,7 +653,7 @@ export function membersWorkingOnlyInCalls(
  * both drawn `pending` while the daemon's `node_state` said `running`.
  *
  * The window still WINS whenever it holds a status row for the node, and that
- * is what keeps a snapshot fetched once (`useNodeDurableReadings` reads on open
+ * is what keeps a snapshot fetched once (`useNodeDurableReadingsState` reads on open
  * and reconnect) from going stale: the node's next transition arrives as a
  * status row, and from then on the transcript answers. Two further limits:
  * - a `running` row is ignored once the RUN row has settled — a daemon that
@@ -1080,9 +1080,9 @@ export function formatTokens(count: number): string {
 }
 
 /**
- * Money — the app's sanctioned formats are `formatUsd`, `formatExactUsd` and
- * `formatShortUsd` here, plus `formatUsdAxis` (`stats/stats-format.ts`) for chart ticks only,
- * and every dollar on screen comes from one of them. The first two agree
+ * Money — the app's sanctioned formats are `formatUsd` and
+ * `formatExactUsd` here, plus `formatUsdAxis` (`stats/stats-format.ts`) for chart ticks only,
+ * and every dollar on screen comes from one of them. The two agree
  * everywhere above a cent (`$0.24`, `$21,547.80`) and differ only below it,
  * where a bare 2-decimal rounding would print `$0.00` and claim a turn cost
  * nothing. Neither is willing to say that; they refuse it differently, and
@@ -1141,13 +1141,6 @@ export function formatExactUsd(amount: number): string {
     return `$${USD_SUBCENT.format(amount)}`;
   }
   return `$${USD_DIGITS.format(amount)}`;
-}
-
-/** A figure with no room to spare, as a phone header has: `$12.3k`. */
-export function formatShortUsd(amount: number): string {
-  return amount < 1_000
-    ? formatUsd(amount)
-    : `$${formatTokens(Math.round(amount))}`;
 }
 
 const USD_RATE = new Intl.NumberFormat('en-US', {

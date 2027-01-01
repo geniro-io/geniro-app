@@ -63,9 +63,4 @@ export class ConfigDirPinService {
     this.cache.set(key, { at: now, pin });
     return pin;
   }
-
-  /** Forget every memoized answer — the caches-clear route's share of this. */
-  clear(): void {
-    this.cache.clear();
-  }
 }

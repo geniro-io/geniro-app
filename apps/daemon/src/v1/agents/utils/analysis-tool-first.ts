@@ -1,14 +1,6 @@
 import type { FailureGroup } from './failure-groups';
 import type { FailureRetry } from './failure-retry';
 
-/** Whether a text names a tool by its bare name, as a word. */
-export function namesTool(text: string, tool: string): boolean {
-  return new RegExp(
-    `(?:^|[^\\w]|__)${tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`,
-    'i',
-  ).test(text);
-}
-
 /** How a failed call's retry left part of it undone, in words. */
 export function undoneBy(retry: FailureRetry | null): string {
   return retry === null

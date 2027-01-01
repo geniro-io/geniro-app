@@ -1056,7 +1056,7 @@ describe('pullRequestsAfterDone', () => {
     unread: [],
   });
   const done = (at: string) => [
-    { seq: 5, at, source: 'done_check' as const, memberId: 'senior' },
+    { seq: 5, at, source: 'record_outcome' as const, memberId: 'senior' },
   ];
 
   it('skips a count the reading left unread instead of averaging it in as zero', () => {

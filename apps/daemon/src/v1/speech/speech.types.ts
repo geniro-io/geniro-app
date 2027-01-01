@@ -38,7 +38,6 @@ export const SpeechConfigSchema = z
 export type SpeechConfig = z.infer<typeof SpeechConfigSchema>;
 
 export const SPEECH_STATES = ['off', 'no-model', 'ready'] as const;
-export type SpeechState = (typeof SPEECH_STATES)[number];
 
 /** A recording is read once through, and then what may have lost some words is checked. */
 export const SPEECH_STEPS = ['reading', 'checking'] as const;
@@ -61,7 +60,6 @@ export const SpeechStatusSchema = z.object({
 export type SpeechStatus = z.infer<typeof SpeechStatusSchema>;
 
 export const SPEECH_LANGUAGES = ['auto', 'ru', 'en'] as const;
-export type SpeechLanguage = (typeof SPEECH_LANGUAGES)[number];
 
 /**
  * The limits are the service's to apply, not this schema's: a refused field is

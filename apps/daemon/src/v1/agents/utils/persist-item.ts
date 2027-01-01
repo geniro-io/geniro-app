@@ -22,6 +22,7 @@ import type { ItemCallIndexService } from '../services/item-call-index.service';
 import type { ItemSeqAllocator } from '../services/item-seq.allocator';
 import {
   chatTeamSizeOf,
+  leadMemberIdOf,
   readJoinedAgents,
   readPendingCalls,
   readTeamDepartures,
@@ -308,6 +309,7 @@ export function runToWire(
       run.teamId === null || run.teamSnapshot === null
         ? null
         : runTeamHashOf(run.teamSnapshot),
+    leadMemberId: leadMemberIdOf(run),
     cwd: run.cwd,
     startSha: run.startSha,
     startDirty: run.startDirty,

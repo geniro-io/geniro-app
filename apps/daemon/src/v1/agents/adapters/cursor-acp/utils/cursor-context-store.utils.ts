@@ -162,7 +162,7 @@ export function parseCursorContextBlob(
  * hostile blob can present arbitrarily deep nesting, and the walk is
  * synchronous on a request path.
  *
- * A RangeError would be CAUGHT: `readCursorContextUsage` wraps this whole call
+ * A RangeError would be CAUGHT: `readCursorContextCheckpoint` wraps this whole call
  * and answers null. So the cap is not the difference between a crash and a
  * degrade — it bounds the work spent reaching that degrade, on a path the panel
  * opens on demand.
@@ -311,14 +311,6 @@ export function readCursorContextCheckpoint(
     const usage = parseCursorContextBlob(root);
     return usage === null ? null : { usage, checkpoint };
   });
-}
-
-/** Read one session's breakdown off disk, or null for every way that can fail. */
-export function readCursorContextUsage(
-  storePath: string,
-  warn?: (message: string) => void,
-): AgentContextUsage | null {
-  return readCursorContextCheckpoint(storePath, warn)?.usage ?? null;
 }
 
 /** One blob of an open store, or null when it is missing or not bytes. */

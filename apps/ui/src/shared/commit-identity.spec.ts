@@ -7,7 +7,6 @@ import {
   type CommitAttributionSettings,
   type CommitIdentity,
   commitIdentity,
-  commitIdentityEnv,
   type CommitMemberFacts,
 } from './commit-identity';
 
@@ -16,7 +15,6 @@ interface IdentityCase {
   settings: CommitAttributionSettings;
   facts: CommitMemberFacts;
   identity: CommitIdentity | null;
-  env: Record<string, string>;
 }
 
 const CASES = JSON.parse(
@@ -30,8 +28,7 @@ const CASES = JSON.parse(
 ) as IdentityCase[];
 
 describe('commitIdentity (twin of the daemon)', () => {
-  it.each(CASES)('$title', ({ settings, facts, identity, env }) => {
+  it.each(CASES)('$title', ({ settings, facts, identity }) => {
     expect(commitIdentity(settings, facts)).toEqual(identity);
-    expect(commitIdentityEnv(settings, facts)).toEqual(env);
   });
 });

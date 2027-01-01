@@ -123,7 +123,6 @@ function digestThread(
       outcome: null,
       unmetGoals: 0,
       refusedApprovals: 0,
-      corrections: 0,
       analysisRefusals: 0,
       failedToolCalls: 0,
       ...over,
@@ -933,7 +932,7 @@ describe('SystemAnalysisPage', () => {
 
   it('lists the chats of the period with their signals in words, and filters them by kind', async () => {
     const threads = [
-      digestThread('t1', 'Fix the parser', 'chat', { corrections: 2 }),
+      digestThread('t1', 'Fix the parser', 'chat', { disagreementFlags: 2 }),
       digestThread('t2', 'Reflect on the build', 'lessons', {
         failedToolCalls: 4,
       }),
@@ -949,7 +948,7 @@ describe('SystemAnalysisPage', () => {
       dialog().querySelector('[data-slot="system-analysis-totals"]')
         ?.textContent,
     ).toContain('2 chats with problems · 3 flags · 4 failed tool calls');
-    expect(dialog().textContent).toContain('2 corrections');
+    expect(dialog().textContent).toContain('2 disagreement flags');
 
     await choose('Kind of chat', 'Lessons', dialog());
 

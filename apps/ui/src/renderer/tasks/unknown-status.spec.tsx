@@ -84,7 +84,7 @@ function fromANewerDaemon(): TaskDto {
 
 describe('a keyboard move from a status this build does not know', () => {
   it('still draws the card, and refuses the move rather than sliding it to the first column', async () => {
-    // `BOARD_COLUMNS.indexOf(status)` is -1 for an unrecognised status, so
+    // An unrecognised status has index -1 among the known ones, so
     // `-1 + 1` indexes column 0 — an Alt+Right that looks like a nudge one
     // column right silently reclassifies the card as Backlog, and the daemon
     // is told the card came from a column it was never in.

@@ -7464,7 +7464,7 @@ describe('McpServerService — the team-note tools', () => {
         after: [['mode', ['sync']]],
         present: [],
         annotated: ['agent'],
-        required: ['message'],
+        required: ['message', 'title'],
       },
     ];
     for (const c of cases) {

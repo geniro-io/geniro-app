@@ -1,9 +1,10 @@
 import type { Team, TeamMember } from '../teams.types';
 
 /** The member that handles the first message, or null for a team without a usable trigger. */
-export function triggerMemberId(
-  team: Pick<Team, 'members' | 'triggers'>,
-): string | null {
+export function triggerMemberId(team: {
+  members: readonly Pick<TeamMember, 'id'>[];
+  triggers: readonly Pick<Team['triggers'][number], 'member'>[];
+}): string | null {
   const id = team.triggers[0]?.member;
   return id !== undefined && team.members.some((member) => member.id === id)
     ? id
@@ -61,21 +62,4 @@ export function callMapOf(
       ),
     ]),
   );
-}
-
-/**
- * Every member a member may call: all the others. A team of one has nobody
- * to call, so it maps no caller and runs no call runtime.
- */
-export function calleesOf(
-  members: readonly TeamMember[],
-): Map<string, readonly TeamMember[]> {
-  return members.length < 2
-    ? new Map<string, readonly TeamMember[]>()
-    : new Map(
-        members.map((member) => [
-          member.id,
-          members.filter((other) => other.id !== member.id),
-        ]),
-      );
 }

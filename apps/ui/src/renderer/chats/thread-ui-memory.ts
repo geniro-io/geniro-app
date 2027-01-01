@@ -8,6 +8,7 @@ import {
 } from 'react';
 
 import { useLatestCallback } from '../components/use-latest-callback';
+import { dropFromDevice, keepOnDevice, keptOnDevice } from '../device-storage';
 import { forgetArtifactAnswers } from './artifact-answers-outbox';
 import { forgetCallDrafts } from './call-draft';
 import { forgetStoredComposerDrafts } from './composer-draft-store';
@@ -73,7 +74,7 @@ function storageKey(runId: string): string {
 }
 
 function flagsOf(runId: string): Map<string, boolean> {
-  const raw = localStorage.getItem(storageKey(runId));
+  const raw = keptOnDevice(storageKey(runId));
   if (raw === null) {
     parsed.delete(runId);
     return new Map();
@@ -121,7 +122,7 @@ function subscribe(runId: string, notify: () => void): () => void {
 
 function readIndex(): string[] {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(INDEX_KEY) ?? '[]');
+    const value: unknown = JSON.parse(keptOnDevice(INDEX_KEY) ?? '[]');
     return Array.isArray(value)
       ? value.filter((id): id is string => typeof id === 'string')
       : [];
@@ -137,12 +138,12 @@ function touchIndex(runId: string): void {
   while (index.length > MAX_REMEMBERED_THREADS) {
     const evicted = index.shift();
     if (evicted !== undefined) {
-      localStorage.removeItem(storageKey(evicted));
+      dropFromDevice(storageKey(evicted));
       parsed.delete(evicted);
       announce(evicted);
     }
   }
-  localStorage.setItem(INDEX_KEY, JSON.stringify(index));
+  keepOnDevice(INDEX_KEY, JSON.stringify(index));
 }
 
 /** What the user last chose for `key` in this thread, or null for never. */
@@ -180,10 +181,7 @@ function writeThreadFlags(
     }
     flags.delete(oldest);
   }
-  localStorage.setItem(
-    storageKey(runId),
-    JSON.stringify(Object.fromEntries(flags)),
-  );
+  keepOnDevice(storageKey(runId), JSON.stringify(Object.fromEntries(flags)));
   touchIndex(runId);
   announce(runId);
 }
@@ -211,10 +209,10 @@ export function forgetThread(runId: string): void {
   forgetHeldNotes(runId);
   const kept = [runId, reviewFoldsOf(runId)];
   for (const id of kept) {
-    localStorage.removeItem(storageKey(id));
+    dropFromDevice(storageKey(id));
     parsed.delete(id);
   }
-  localStorage.setItem(
+  keepOnDevice(
     INDEX_KEY,
     JSON.stringify(readIndex().filter((id) => !kept.includes(id))),
   );

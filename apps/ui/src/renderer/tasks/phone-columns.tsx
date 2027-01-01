@@ -8,6 +8,7 @@ import { showInTopLayer, TOP_LAYER_PANEL } from '../components/ui/top-layer';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { prefersReducedMotion } from '../components/use-prefers-reduced-motion';
+import { keepOnDevice, keptOnDevice } from '../device-storage';
 import { groupsOf } from './board-views';
 import { shortDay } from './due-date';
 import { CardPills } from './task-card';
@@ -46,7 +47,7 @@ export interface ColumnsPlace {
 /** The place a project's board opens at; null is every project's. */
 export function readColumnsPlace(projectId: string | null): ColumnsPlace {
   return {
-    column: localStorage.getItem(`${COLUMN_KEY}${projectId ?? ''}`),
+    column: keptOnDevice(`${COLUMN_KEY}${projectId ?? ''}`),
     tops: {},
   };
 }
@@ -261,7 +262,7 @@ export function PhoneColumns({
     if (id !== undefined && id !== place.column) {
       standing.current = index;
       place.column = id;
-      localStorage.setItem(`${COLUMN_KEY}${projectId ?? ''}`, id);
+      keepOnDevice(`${COLUMN_KEY}${projectId ?? ''}`, id);
     }
   };
 

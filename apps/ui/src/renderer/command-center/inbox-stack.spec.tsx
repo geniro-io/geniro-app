@@ -1,12 +1,21 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import {
   inboxStoreOf,
   inboxViewOf,
   type InboxViewOverrides,
 } from '../__fixtures__/inbox-store';
+import { fillStorage } from '../__tests__/full-storage';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { InboxStack } from './inbox-stack';
 import type { InboxStore } from './inbox-store';
@@ -91,6 +100,14 @@ const press = async (el: HTMLElement | null | undefined): Promise<void> => {
 };
 
 describe('InboxStack', () => {
+  it('still draws its card on a device whose storage is full', () => {
+    onTestFinished(fillStorage());
+
+    const el = draw(inboxStoreOf(WAITS));
+
+    expect(slot(el, 'inbox-stack-card')).not.toBeNull();
+  });
+
   it('draws the first card with its question and the number of everything that needs you', () => {
     const el = draw(inboxStoreOf(WAITS));
 

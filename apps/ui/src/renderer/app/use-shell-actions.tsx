@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import type { NotificationActivation } from '../../shared/contracts';
 import { matchesShortcut, type MenuCommand } from '../../shared/shortcuts';
 import type { ChatCommand } from '../chats/Chats';
 import { useNextWaitingShortcut } from '../chats/use-next-waiting-shortcut';
@@ -29,6 +30,7 @@ import {
 import { useCliLogin } from '../use-cli-login';
 import { useLeaveWindows } from '../use-leave-windows';
 import type { AppPagesPart } from './use-app-pages';
+import type { AppPracticePart } from './use-app-practice';
 import type { ShellDataPart } from './use-shell-data';
 import type { WayAroundPart } from './use-way-around';
 import type { WindowStatePart } from './use-window-state';
@@ -45,11 +47,13 @@ export function useShellActions({
   windowState,
   wayAround,
   shellData,
+  practiceParts,
 }: {
   appPages: AppPagesPart;
   windowState: WindowStatePart;
   wayAround: WayAroundPart;
   shellData: ShellDataPart;
+  practiceParts: AppPracticePart;
 }) {
   const {
     view,
@@ -62,7 +66,9 @@ export function useShellActions({
     setThreadDraft,
     setSettingsSection,
     setKnowledgeRequest,
+    setScheduleRequest,
   } = appPages;
+  const { openManager } = practiceParts;
   const {
     handle,
     setChatSearchSignal,
@@ -222,6 +228,40 @@ export function useShellActions({
     navSlot: 'main-menu',
     onLeave: (go) => go(),
   });
+  // A run's banner brings the chat view with it — main has already raised the
+  // window. Which thread it opens is `Chats`' own listener on the same channel;
+  // it is split that way because the view is app state and the active run is
+  // not. A search-model banner opens Settings on its Search page.
+  const openFromNotification = useLatestCallback(
+    (activation: NotificationActivation): void => {
+      noteFocus();
+      leaveFor(() => {
+        inbox.opening.set(null);
+        if (activation.kind === 'run') {
+          setView('chats');
+          return;
+        }
+        if (activation.kind === 'manager') {
+          openManager();
+          return;
+        }
+        if (activation.kind === 'schedule') {
+          noteJump('scheduled', activation.scheduleId);
+          setScheduleRequest({ scheduleId: activation.scheduleId });
+          setView('scheduled');
+          return;
+        }
+        setSettingsSection(activation.section);
+        setSettingsSectionOpen(true);
+        setView('settings');
+      });
+    },
+    [],
+  );
+  useEffect(
+    () => window.geniro.onNotificationActivated(openFromNotification),
+    [openFromNotification],
+  );
   const sendChatCommand = (kind: ChatCommand['kind']): void =>
     setChatCommand((current) => ({ kind, seq: (current?.seq ?? 0) + 1 }));
   const menu = useMainMenu();

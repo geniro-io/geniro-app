@@ -37,7 +37,6 @@ import type { AppPagesPart } from './use-app-pages';
 import type { AppPracticePart } from './use-app-practice';
 import type { AppStartPart } from './use-app-start';
 import type { ShellDataPart } from './use-shell-data';
-import type { WayAroundPart } from './use-way-around';
 import type { WindowStatePart } from './use-window-state';
 
 /** In the order the menu and the tabs name them. */
@@ -69,14 +68,12 @@ function nudgeAutopilotOn(event: ProjectsChangedEvent): void {
 export function useDaemonConnection({
   appPages,
   windowState,
-  wayAround,
   shellData,
   practiceParts,
   startParts,
 }: {
   appPages: AppPagesPart;
   windowState: WindowStatePart;
-  wayAround: WayAroundPart;
   shellData: ShellDataPart;
   practiceParts: AppPracticePart;
   startParts: AppStartPart;
@@ -91,8 +88,6 @@ export function useDaemonConnection({
     setView,
     setThreadRequest,
     setChatLaunch,
-    setScheduleRequest,
-    setSettingsSection,
     settingsSection,
   } = appPages;
   const {
@@ -108,12 +103,10 @@ export function useDaemonConnection({
     startError,
     handle,
     reconnecting,
-    setSettingsSectionOpen,
     setDebugOpen,
   } = windowState;
-  const { noteJump } = wayAround;
-  const { clientRef, remote, setGuideOpen, apis, inbox } = shellData;
-  const { setPracticeQueued, openManager } = practiceParts;
+  const { clientRef, remote, setGuideOpen, apis } = shellData;
+  const { setPracticeQueued } = practiceParts;
   const { phaseRef } = startParts;
 
   const [startingAfterRetry, setStartingAfterRetry] = useState(false);
@@ -418,34 +411,6 @@ export function useDaemonConnection({
     [connected],
   );
 
-  // A run's banner brings the chat view with it — main has already raised the
-  // window. Which thread it opens is `Chats`' own listener on the same channel;
-  // it is split that way because the view is app state and the active run is
-  // not. A search-model banner opens Settings on its Search page.
-  useEffect(
-    () =>
-      window.geniro.onNotificationActivated((activation) => {
-        inbox.opening.set(null);
-        if (activation.kind === 'run') {
-          setView('chats');
-          return;
-        }
-        if (activation.kind === 'manager') {
-          openManager();
-          return;
-        }
-        if (activation.kind === 'schedule') {
-          noteJump('scheduled', activation.scheduleId);
-          setScheduleRequest({ scheduleId: activation.scheduleId });
-          setView('scheduled');
-          return;
-        }
-        setSettingsSection(activation.section);
-        setSettingsSectionOpen(true);
-        setView('settings');
-      }),
-    [],
-  );
   useSearchModelFailureNotice(
     view === 'settings' && settingsSection === 'knowledge',
   );

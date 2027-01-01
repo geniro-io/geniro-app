@@ -3310,8 +3310,14 @@ export interface GeniroApi {
    * threads routinely share repositories, and the resolve is grouped by
    * repository — so one call for every thread on screen costs one `gh` query
    * per distinct repository instead of one per thread.
+   *
+   * `background` marks a read nobody waits on: a paired device sends those one
+   * at a time, so they never hold back what the person there asked for.
    */
-  getPullRequestsByRef(refs: PullRequestRef[]): Promise<PullRequestRefResult[]>;
+  getPullRequestsByRef(
+    refs: PullRequestRef[],
+    options?: { background?: boolean },
+  ): Promise<PullRequestRefResult[]>;
   /** One entry per ref, in order; never rejects. */
   getPullRequestChanges(
     refs: readonly PullRequestRef[],

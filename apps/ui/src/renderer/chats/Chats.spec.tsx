@@ -7732,9 +7732,10 @@ describe('Chats — the changes chip', () => {
     await flushChats();
     await flushChats();
 
-    expect(getPullRequestsByRef).toHaveBeenCalledWith([
-      expect.objectContaining({ number: 87, url: mergedUrl }),
-    ]);
+    expect(getPullRequestsByRef).toHaveBeenCalledWith(
+      [expect.objectContaining({ number: 87, url: mergedUrl })],
+      { background: true },
+    );
     expect(chipOf(container)?.textContent).toContain('+10');
   });
 });
@@ -34849,6 +34850,39 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     // The composer's section is the page NOT on show.
     const composer = container.querySelector('textarea')!.closest('section')!;
     expect(composer.classList.contains('hidden')).toBe(true);
+  });
+
+  it('reloaded on a chat, shows a header that leads back and what loads, then the chat’s messages', async () => {
+    stubNarrowMatchMedia(true);
+    const listed = Promise.withResolvers<ChatRun[]>();
+    const read = Promise.withResolvers<unknown[]>();
+    api.listChats.mockImplementation(() => listed.promise);
+    api.listRunItems.mockImplementation(() => read.promise);
+    const container = await mount(makeClient().client, undefined, {
+      openRunId: 'r1',
+    });
+    const waiting = (): Element | null =>
+      container.querySelector('[data-slot="thread-loading"]');
+
+    expect(listHidden(container)).toBe(true);
+    expect(backButton(container)).not.toBeNull();
+    expect(waiting()?.querySelectorAll('[role="status"]')).toHaveLength(1);
+
+    await act(async () => listed.resolve([run1]));
+    await flushChats();
+    expect(
+      container.querySelector('[data-slot="chat-header"]')?.textContent,
+    ).toContain('My chat');
+    expect(waiting()).not.toBeNull();
+
+    await act(async () =>
+      read.resolve([msg(0, 'user', 'question'), msg(1, 'assistant', 'done')]),
+    );
+    await flushChats();
+    expect(waiting()).toBeNull();
+    expect(
+      container.querySelector('[data-slot="transcript"]')?.textContent,
+    ).toContain('done');
   });
 
   it('turns the list’s + into the composer PAGE, and its back button returns to the list', async () => {

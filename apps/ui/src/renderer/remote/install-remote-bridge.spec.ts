@@ -171,8 +171,9 @@ describe('installRemoteBridge', () => {
     const lost = held.catch(() => 'lost');
     const fresh = window.geniro.detectClis();
     const freshToo = window.geniro.detectClis();
-    void window.geniro.getPullRequestsByRef([pullRequest(1)]);
-    void window.geniro.getPullRequestsByRef([pullRequest(2)]);
+    const background = { background: true };
+    void window.geniro.getPullRequestsByRef([pullRequest(1)], background);
+    void window.geniro.getPullRequestsByRef([pullRequest(2)], background);
     void window.geniro.getSettings();
     await settle();
 
@@ -198,6 +199,38 @@ describe('installRemoteBridge', () => {
     expect(of(IPC.getPullRequestsByRef)).toHaveLength(2);
     of(IPC.getPullRequestsByRef)[1]!.answer([]);
     await settle();
+  });
+
+  it('reads the pull requests an archive waits for while the chat list’s own read is still out', async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            answers.push((value) => resolve(jsonResponse(200, { value })));
+          }),
+      ),
+    );
+    installRemoteBridge();
+    const refOf = (number: number) => ({
+      owner: 'o',
+      repo: 'r',
+      number,
+      url: `https://github.com/o/r/pull/${number}`,
+    });
+
+    const listed = window.geniro.getPullRequestsByRef([refOf(1)], {
+      background: true,
+    });
+    const archived = window.geniro.getPullRequestsByRef([refOf(2)]);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    // A press is sent at once, a background read a tick later.
+    answers[0]!(['the archived chat']);
+
+    expect(await archived).toEqual(['the archived chat']);
+    answers[1]!(['the list']);
+    expect(await listed).toEqual(['the list']);
   });
 
   it('points the daemon a Retry brought up at the GATEWAY, never at the Mac’s loopback', async () => {

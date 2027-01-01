@@ -622,10 +622,11 @@ export function installRemoteBridge(): void {
       invoke(IPC.editsSaved, [requestId, unsaved]) as ReturnType<
         GeniroApi['editsSaved']
       >,
-    getPullRequestsByRef: (refs) =>
-      invokeInTurn(IPC.getPullRequestsByRef, [refs]) as ReturnType<
-        GeniroApi['getPullRequestsByRef']
-      >,
+    getPullRequestsByRef: (refs, options) =>
+      (options?.background === true ? invokeInTurn : invoke)(
+        IPC.getPullRequestsByRef,
+        [refs],
+      ) as ReturnType<GeniroApi['getPullRequestsByRef']>,
     getPullRequestChanges: (refs) =>
       invoke(IPC.getPullRequestChanges, [refs]) as ReturnType<
         GeniroApi['getPullRequestChanges']

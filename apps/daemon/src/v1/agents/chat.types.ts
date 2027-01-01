@@ -10252,6 +10252,12 @@ export const AgentMcpServerWireSchema = z
       .describe(
         'Whether Geniro ever saw it work on this account, so a lost sign-in is told from one never made',
       ),
+    offOnly: z
+      .boolean()
+      .optional()
+      .describe(
+        'Listed only because it is off for every agent: nothing read of this account names it',
+      ),
   })
   .meta({ id: 'AgentMcpServer' });
 

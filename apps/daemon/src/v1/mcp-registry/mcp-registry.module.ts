@@ -11,7 +11,7 @@ import { ProjectsModule } from '../projects/projects.module';
 import { McpOAuthCallbackController } from './controllers/mcp-oauth-callback.controller';
 import { McpRegistryController } from './controllers/mcp-registry.controller';
 import { MCP_REGISTRY_COMMAND_RUNNER } from './mcp-registry.types';
-import { AccountConnectionsListService } from './services/account-connections-list.service';
+import { AccountConnectionSwitchService } from './services/account-connection-switch.service';
 import { McpAgentToolsService } from './services/mcp-agent-tools.service';
 import { McpClientPool } from './services/mcp-client-pool.service';
 import { McpDiscoveryService } from './services/mcp-discovery.service';
@@ -62,7 +62,7 @@ import { standKeychain } from './utils/stand-keychain';
     },
     McpSecretsService,
     McpDiscoveryService,
-    AccountConnectionsListService,
+    AccountConnectionSwitchService,
     McpServerProcesses,
     McpClientPool,
     McpOAuthService,

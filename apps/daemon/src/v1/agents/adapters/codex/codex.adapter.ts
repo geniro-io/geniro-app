@@ -76,6 +76,7 @@ import { matchSessions } from '../utils/session-search.utils';
 import {
   CODEX_ACCOUNT_ENV_KEYS,
   CODEX_APP_SERVER_ARGS,
+  CODEX_APPS_LABEL,
   CODEX_APPS_SERVER_NAME,
   CODEX_AUTO_COMPACT_KEY,
   CODEX_CONFIG_FILE_NAME,
@@ -365,7 +366,8 @@ export class CodexAdapter extends AgentAdapter {
         accountConnectorPrefix: null,
         accountConnections: {
           account: 'ChatGPT',
-          single: { server: CODEX_APPS_SERVER_NAME, label: 'Apps in ChatGPT' },
+          connectors: CODEX_APPS_LABEL,
+          single: { server: CODEX_APPS_SERVER_NAME, label: CODEX_APPS_LABEL },
         },
         interactiveOnlyNote: null,
         userDisabledReason:

@@ -3,15 +3,10 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
 import { McpSwitchScope } from './mcp-switch-scope';
 
-const noop = (): void => undefined;
-
 function Lines(): React.JSX.Element {
   return (
     <div className="flex flex-col gap-[8px]">
-      <McpSwitchScope
-        switches={{ app: 'Example', reach: 'repository' }}
-        onOpenConnections={noop}
-      />
+      <McpSwitchScope switches={{ app: 'Example', reach: 'repository' }} />
       <McpSwitchScope switches={{ app: 'Example', reach: 'everywhere' }} />
     </div>
   );

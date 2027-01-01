@@ -20,8 +20,6 @@ import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import {
-  AccountConnectionsDto,
-  AccountConnectionsQueryDto,
   AccountConnectionSwitchDto,
   McpDiscoveredListDto,
   McpDiscoverRequestDto,
@@ -50,7 +48,6 @@ import {
   TrackerKindParamDto,
 } from '../dto/mcp-registry.dto';
 import type {
-  AccountConnectionsList,
   McpDiscoveredList,
   McpMatchingCopies,
   McpMoveResult,
@@ -59,7 +56,7 @@ import type {
   McpSignInStart,
   McpSignInState,
 } from '../mcp-registry.types';
-import { AccountConnectionsListService } from '../services/account-connections-list.service';
+import { AccountConnectionSwitchService } from '../services/account-connection-switch.service';
 import { McpDiscoveryService } from '../services/mcp-discovery.service';
 import { McpOAuthService } from '../services/mcp-oauth.service';
 import { McpRegistryService } from '../services/mcp-registry.service';
@@ -77,7 +74,7 @@ export class McpRegistryController {
     private readonly registry: McpRegistryService,
     private readonly discovery: McpDiscoveryService,
     private readonly oauth: McpOAuthService,
-    private readonly accounts: AccountConnectionsListService,
+    private readonly accounts: AccountConnectionSwitchService,
   ) {}
 
   @Get('servers')
@@ -341,23 +338,12 @@ export class McpRegistryController {
     return this.registry.moveProjectToGlobal(projectId);
   }
 
-  /** What the agent apps' accounts bring, and which of it is off for every agent. */
-  @Get('account-connections')
-  @ApiOperation({ operationId: 'listAccountConnections' })
-  @ZodResponse({ status: 200, type: AccountConnectionsDto })
-  accountConnections(
-    @Query() query: AccountConnectionsQueryDto,
-  ): AccountConnectionsList {
-    return this.accounts.list(query.refresh);
-  }
-
+  /** Keeps what an agent app's account brings out of every agent, or lets it in again. */
   @Put('account-connections')
+  @HttpCode(204)
   @ApiOperation({ operationId: 'switchAccountConnection' })
-  @ZodResponse({ status: 200, type: AccountConnectionsDto })
-  switchAccountConnection(
-    @Body() body: AccountConnectionSwitchDto,
-  ): AccountConnectionsList {
-    return this.accounts.set(body.agent, body.name, body.off);
+  switchAccountConnection(@Body() body: AccountConnectionSwitchDto): void {
+    this.accounts.set(body.agent, body.name, body.off);
   }
 
   @Put('projects/:projectId/disabled')

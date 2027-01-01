@@ -51,7 +51,11 @@ class FakeAdapter {
       kind: AgentKind.Claude,
       promptCacheWarmupUnavailableReason: this.unavailableReason,
       mcp: {
-        accountConnections: { account: 'Claude', single: null },
+        accountConnections: {
+          account: 'Claude',
+          connectors: 'claude.ai connectors',
+          single: null,
+        },
         accountConnectorPrefix: 'claude.ai ',
       },
     };

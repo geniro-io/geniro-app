@@ -1,6 +1,8 @@
 import * as React from 'react';
 
+import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { useLatestCallback } from '../use-latest-callback';
+import { tabStops } from './focus-trap';
 import { swallowHeldKey } from './held-key';
 
 interface OpenOverlay {
@@ -111,6 +113,69 @@ export function resumeRetryFocus(
     button.focus({ preventScroll: true });
   }
   wait.end();
+}
+
+let endHold: (() => void) | null = null;
+
+/**
+ * For a press in a dialog whose result takes its own control off the page, at
+ * once or when a read lands: until the user presses again, focus that falls to
+ * nothing goes back into the dialog, so Tab never reaches what is behind it. It
+ * takes the control of the same row or bar while that stands, else the nearest
+ * one left, what followed the pressed one before what preceded it.
+ */
+export function holdFocusNear(from: HTMLElement | null): void {
+  const dialog = from?.closest<HTMLElement>('[role="dialog"]') ?? null;
+  if (from === null || dialog === null) {
+    return;
+  }
+  endHold?.();
+  const stops = tabStops(dialog);
+  const at = stops.indexOf(from);
+  const nearby = [...stops.slice(at + 1), ...stops.slice(0, at).reverse()];
+  const around: HTMLElement[] = [];
+  for (let at = from; at !== dialog; at = at.parentElement!) {
+    around.push(at);
+  }
+  const settle = (): void => {
+    if (!dialog.isConnected) {
+      end();
+      return;
+    }
+    if (!focusOnNothing(document.activeElement)) {
+      return;
+    }
+    const near = around.find((element) => element.isConnected);
+    const beside = near?.closest('li, header') ? tabStops(near)[0] : undefined;
+    const there = beside ?? nearby.find((element) => element.isConnected);
+    const target =
+      there === undefined || focusRaisesKeyboard(there)
+        ? dialogCardOf(dialog)
+        : there;
+    target?.focus({ preventScroll: true });
+  };
+  const moveOn = (event: Event): void => {
+    if (!(event instanceof KeyboardEvent && event.repeat)) {
+      end();
+    }
+  };
+  const watch = new MutationObserver(settle);
+  const end = (): void => {
+    watch.disconnect();
+    clearTimeout(timer);
+    document.removeEventListener('focusin', settle);
+    document.removeEventListener('keydown', moveOn, true);
+    document.removeEventListener('pointerdown', moveOn, true);
+    if (endHold === end) {
+      endHold = null;
+    }
+  };
+  const timer = setTimeout(end, RETRY_WAIT_MS);
+  endHold = end;
+  watch.observe(dialog, { childList: true, subtree: true });
+  document.addEventListener('focusin', settle);
+  document.addEventListener('keydown', moveOn, true);
+  document.addEventListener('pointerdown', moveOn, true);
 }
 
 /**

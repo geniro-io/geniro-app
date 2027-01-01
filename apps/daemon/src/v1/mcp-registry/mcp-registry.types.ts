@@ -278,14 +278,34 @@ export type McpRegistryServer = z.infer<typeof McpRegistryServerSchema>;
 export const AccountConnectionsOffSchema = z
   .object({
     agent: AgentKindSchema,
-    names: z
-      .array(z.string())
-      .describe('The connections switched off by themselves'),
-    allPrefix: z
+    account: z.string().describe('The account in the user’s words'),
+    connectors: z
+      .string()
+      .describe(
+        'What the switch for every agent reaches, as the user knows it: `claude.ai connectors`',
+      ),
+    prefix: z
       .string()
       .nullable()
       .describe(
-        'Set while every connection of the account is off: the prefix of their names',
+        'What the names of the account’s connections start with; null where `single` carries them all',
+      ),
+    single: z
+      .strictObject({ name: z.string(), label: z.string() })
+      .nullable()
+      .describe(
+        'The one server that carries every connection of the account, switched only together; null where each is its own',
+      ),
+    all: z
+      .boolean()
+      .describe('Every connection is off, one connected later included'),
+    names: z
+      .array(z.string())
+      .describe('The connections switched off by themselves'),
+    unreadable: z
+      .boolean()
+      .describe(
+        'The record of what is off cannot be read, so every one is off until a switch writes a new one',
       ),
   })
   .meta({ id: 'AccountConnectionsOff' });
@@ -306,7 +326,7 @@ export const McpRegistryListSchema = z.object({
   accountConnections: z
     .array(AccountConnectionsOffSchema)
     .describe(
-      'What is off for every agent, one entry per agent app whose account connections Geniro can keep off',
+      'The accounts whose connections Geniro can keep off, one entry per agent app, with what is off for every agent',
     ),
 });
 export type McpRegistryList = z.infer<typeof McpRegistryListSchema>;
@@ -668,75 +688,6 @@ export const MCP_REGISTRY_COMMAND_RUNNER = Symbol(
 );
 
 export type { CliProfileDirs };
-
-const AccountConnectionWireSchema = z
-  .object({
-    name: z.string().describe('As the agent app names it; what a switch sends'),
-    label: z.string().describe('The same name without the account before it'),
-    off: z.boolean().describe('Switched off by itself for every agent'),
-    status: AgentMcpServerWireSchema.shape.status,
-    detail: AgentMcpServerWireSchema.shape.detail,
-  })
-  .meta({ id: 'AccountConnection' });
-
-const AccountConnectionGroupSchema = z
-  .object({
-    agent: AgentKindSchema,
-    account: z.string().describe('The account in the user’s words'),
-    single: z
-      .boolean()
-      .describe(
-        'The account’s connections share one switch, so there is one entry and no switch for all',
-      ),
-    allOff: z
-      .boolean()
-      .describe(
-        'Every connection is off for every agent, one connected later included',
-      ),
-    connections: z.array(AccountConnectionWireSchema),
-    read: z
-      .boolean()
-      .describe(
-        'Whether a turn or a listing has said what is connected; false, the list may miss some',
-      ),
-    pending: z
-      .boolean()
-      .describe('The agent app is still being asked; ask again'),
-    unavailableReason: z
-      .string()
-      .nullable()
-      .describe('Why the agent app could not list its connections; else null'),
-  })
-  .meta({ id: 'AccountConnectionGroup' });
-export type AccountConnectionGroup = z.infer<
-  typeof AccountConnectionGroupSchema
->;
-
-export const AccountConnectionsSchema = z.object({
-  unreadable: z
-    .boolean()
-    .describe(
-      'The record of what is off cannot be read, so every one is off until a switch writes a new one',
-    ),
-  accounts: z
-    .array(AccountConnectionGroupSchema)
-    .describe(
-      'One entry per installed agent app whose account brings connections Geniro can keep off',
-    ),
-  notSwitchable: z
-    .array(z.string())
-    .describe(
-      'Installed agent apps, by name, whose own connections Geniro can neither list nor switch off',
-    ),
-});
-export type AccountConnectionsList = z.infer<typeof AccountConnectionsSchema>;
-
-export const AccountConnectionsQuerySchema = z.object({
-  refresh: z
-    .stringbool()
-    .optional()
-    .describe('Ask the agent apps, which starts the user’s own servers'),
-});
 
 export const AccountConnectionSwitchSchema = z.strictObject({
   agent: AgentKindSchema,

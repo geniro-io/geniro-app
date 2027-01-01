@@ -15,6 +15,7 @@ import {
 } from '../components/connections-window';
 import { ErrorText } from '../components/error-text';
 import type { CliCopy } from '../components/mcp-section';
+import { useLatestCallback } from '../components/use-latest-callback';
 import type { McpSignInClient } from '../components/use-mcp-sign-in';
 import {
   type DaemonApis,
@@ -36,6 +37,7 @@ import {
   type RegistryServers,
   registryWarningOf,
   serversHere,
+  turningOn,
 } from './node-mcp-switches';
 import type { MemberMcpSignIn } from './use-member-mcp-sign-in';
 import { useNodeMcps } from './use-node-mcp';
@@ -142,6 +144,7 @@ export function MemberConnections({
     }
   }, [signIn.settledToken, signIn.account, refresh]);
 
+  const { switchRefusal = null } = registryState;
   const offInProject = offInProjectOf(registryState);
   const profiles = accounts.map((account): ConnectionProfile => {
     const { listing, loading } = mcp.of(account);
@@ -174,36 +177,39 @@ export function MemberConnections({
   const accountOf = (key: string): (typeof accounts)[number] =>
     accounts.find((account) => account.key === key) ?? accounts[0]!;
 
-  const onSwitch = (
-    parts: readonly ConnectionPart[],
-    on: boolean,
-    everywhere: boolean,
-  ): void => {
-    const places = parts.map(({ profile, server }) => ({
-      account: profile,
-      name: server.name,
-    }));
-    onSwitches(
-      withConnection(member, 'mcpDisabled', places, on, {
-        everywhere,
-        otherwise: ({ account, name }: ConnectionPlace) => {
-          const listing = mcp.of({
-            agent: account.agent,
-            configDir: account.configDir ?? null,
-          }).listing;
-          if (
-            listing === undefined ||
-            listing.pending ||
-            listing.unavailableReason !== null
-          ) {
-            // Nobody knows whose the name is there: turning on takes nothing for granted.
-            return on;
-          }
-          return listing.servers.some((server) => server.name === name);
-        },
-      }),
-    );
-  };
+  const onSwitch = useLatestCallback(
+    (
+      parts: readonly ConnectionPart[],
+      on: boolean,
+      everywhere: boolean,
+    ): void => {
+      const places = parts.map(({ profile, server }) => ({
+        account: profile,
+        name: server.name,
+      }));
+      onSwitches(
+        withConnection(member, 'mcpDisabled', places, on, {
+          everywhere,
+          otherwise: ({ account, name }: ConnectionPlace) => {
+            const listing = mcp.of({
+              agent: account.agent,
+              configDir: account.configDir ?? null,
+            }).listing;
+            if (
+              listing === undefined ||
+              listing.pending ||
+              listing.unavailableReason !== null
+            ) {
+              // Nobody knows whose the name is there: turning on takes nothing for granted.
+              return on;
+            }
+            return listing.servers.some((server) => server.name === name);
+          },
+        }),
+      );
+    },
+    [],
+  );
 
   const servers = serversHere(registryState.servers);
   const offBelow = (field: 'mcpDisabled' | 'mcpRegistryDisabled') =>
@@ -319,7 +325,16 @@ export function MemberConnections({
           </>
         )
       }
-      unsaved={unsaved}
+      unsaved={
+        <>
+          {switchRefusal === null ? null : (
+            <ErrorText className="text-xs break-words">
+              {switchRefusal}
+            </ErrorText>
+          )}
+          {unsaved}
+        </>
+      }
       warning={
         warned === undefined
           ? null
@@ -354,6 +369,7 @@ export function MemberConnections({
           : keys.forEach((key) => refresh(accountOf(key)))
       }
       onSwitch={onSwitch}
+      onForEveryAgent={turningOn(registryState.switchForEveryAgent, mcp.reread)}
       onSignIn={({ profile, server }) =>
         signIn.start(profile.agent, server.name, profile.configDir)
       }

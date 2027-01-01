@@ -537,6 +537,7 @@ export const CODEX_PROJECT_TOGGLE_REASON =
  * entirely rather than listing it disabled.
  */
 export const CODEX_APPS_SERVER_NAME = 'codex_apps';
+export const CODEX_APPS_LABEL = 'Apps in ChatGPT';
 export const CODEX_FEATURES_TABLE = 'features';
 export const CODEX_APPS_FEATURE = 'apps';
 export const CODEX_APPS_FEATURE_KEY = `${CODEX_FEATURES_TABLE}.${CODEX_APPS_FEATURE}`;

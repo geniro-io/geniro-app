@@ -51,7 +51,7 @@ export function segmentFigures(segment: ChatTimelineSegment): string[] {
 /** The same figures spelled out, for the hover title. */
 export function segmentDetail(segment: ChatTimelineSegment): string {
   const lines = [
-    `${segment.aiMessages} agent message${segment.aiMessages === 1 ? '' : 's'}, helpers included`,
+    `${segment.aiMessages} agent message${segment.aiMessages === 1 ? '' : 's'}, sub-agents included`,
   ];
   lines.push(
     segment.elapsedMs === null

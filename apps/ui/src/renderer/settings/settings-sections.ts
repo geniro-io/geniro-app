@@ -78,7 +78,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] =
   SETTINGS_NAV.flatMap((group) => group.sections);
 
 export const SECTION_LABEL: Record<SettingsSection, string> = {
-  agents: 'Agent apps',
+  agents: 'CLIs',
   instructions: 'Instructions',
   'fast-actions': 'Saved prompts',
   plugins: 'Plugins',

@@ -111,14 +111,14 @@ export function checkMcpServerDefinitions(value: unknown): McpDefinitionsCheck {
     return {
       ok: false,
       reason:
-        'the connections must be a JSON object mapping each name to its settings',
+        'the MCP servers must be a JSON object mapping each name to its settings',
     };
   }
   const entries = Object.entries(map);
   if (entries.length > MAX_MCP_SERVER_DEFINITIONS) {
     return {
       ok: false,
-      reason: `at most ${MAX_MCP_SERVER_DEFINITIONS} connections`,
+      reason: `at most ${MAX_MCP_SERVER_DEFINITIONS} MCP servers`,
     };
   }
   const servers: AgentMcpServerDefinitions = {};
@@ -244,7 +244,7 @@ export function mcpServerJsonEntry(
 
 /** The sentence every CLI answers a stale document with. */
 export const MCP_CONFIG_MOVED_REASON =
-  'the connections changed since the editor opened them — reopen it and make the edit again';
+  'the MCP servers changed since the editor opened them — reopen it and make the edit again';
 
 /** The sentence every CLI answers a name already in use with. */
 export function mcpServerExistsReason(name: string): string {

@@ -23,7 +23,7 @@ export const STORAGE_SETTINGS = defineSettings('storage', {
     desktopOnly: true,
   },
   finishedCopies: {
-    label: 'Separate copies of finished tasks',
+    label: 'Worktrees of finished tasks',
     words: 'task worktrees checkouts remove git branch',
     desktopOnly: true,
   },
@@ -34,7 +34,7 @@ export const STORAGE_SETTINGS = defineSettings('storage', {
   },
   unusedChatFiles: {
     label: 'Unused chat files',
-    words: 'orphaned chat folders pictures pages uploads delete',
+    words: 'orphaned chat folders pictures artifacts pages uploads delete',
     desktopOnly: true,
   },
   unusedTaskFiles: {
@@ -74,7 +74,7 @@ export const STORAGE_SETTINGS = defineSettings('storage', {
   chatFiles: {
     label: 'Files from chats',
     description: 'Deleted with their chat.',
-    words: 'chat files pictures pages uploads',
+    words: 'chat files pictures artifacts pages uploads',
     desktopOnly: true,
   },
   taskFiles: {
@@ -84,7 +84,7 @@ export const STORAGE_SETTINGS = defineSettings('storage', {
     desktopOnly: true,
   },
   otherCopies: {
-    label: 'Other separate copies',
+    label: 'Other worktrees',
     description: 'Of open tasks, scheduled runs and the rest.',
     words: 'task worktrees checkouts remove',
     desktopOnly: true,
@@ -109,7 +109,7 @@ export const STORAGE_SETTINGS = defineSettings('storage', {
   },
   appFiles: {
     label: 'App files',
-    description: 'Window cache, teams, connections and more.',
+    description: 'Window cache, teams, MCP servers and more.',
     words:
       'teams and app plugins mcp servers connections agent caches app state window data logs clear cache',
     desktopOnly: true,
@@ -133,7 +133,7 @@ export const STORAGE_SETTINGS = defineSettings('storage', {
     desktopOnly: true,
   },
   connections: {
-    label: 'Connections',
+    label: 'MCP servers',
     description: 'Your servers and their approved copies.',
     words: 'mcp servers',
     desktopOnly: true,

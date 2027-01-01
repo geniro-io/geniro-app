@@ -666,7 +666,7 @@ describe('a pending server the turn already has through Geniro', () => {
 
     const notice = noticeOf(g.events);
     expect(notice.severity).toBe('info');
-    expect(notice.caption).toBe('Connections still starting');
+    expect(notice.caption).toBe('MCP servers still starting');
     expect(notice.caption).toBe(CLAUDE_MCP_NOT_READY_CAPTION);
   });
 });

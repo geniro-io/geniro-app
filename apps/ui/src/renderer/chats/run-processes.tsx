@@ -94,9 +94,9 @@ function processTitle(
         ? 'the shell of an agent’s monitor'
         : detached
           ? 'left running by this chat’s agents, which hold it no more; stop it here or archive the chat'
-          : 'the agent app Geniro started'
+          : 'the CLI Geniro started'
       : process.link === 'group'
-        ? 'outlived the shell that started it — kept by the agent app’s process group'
+        ? 'outlived the shell that started it — kept by the CLI’s process group'
         : `started under pid ${process.ppid}`;
   const { folder, ports } = groupPlace([process], places);
   const where = [folder, ports].filter((part) => part !== null).join(' · ');

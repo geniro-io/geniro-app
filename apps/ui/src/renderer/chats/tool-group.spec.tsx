@@ -295,7 +295,7 @@ describe('ToolGroup', () => {
 });
 
 describe('ToolGroup — delegated work', () => {
-  it('says on screen that a group is a helper’s', () => {
+  it('says on screen that a group is a sub-agent’s', () => {
     // The user-visible half of the sub-agent fix. The grouping is pinned in
     // transcript-groups.spec.ts, but the reported complaint was "rows nobody
     // asked for, with nothing explaining where they came from" — that part
@@ -310,7 +310,7 @@ describe('ToolGroup — delegated work', () => {
         }),
       ]),
     );
-    expect(container.textContent).toContain('helper');
+    expect(container.textContent).toContain('sub-agent');
   });
 });
 

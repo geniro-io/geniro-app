@@ -654,7 +654,7 @@ export function useBoard(
     notice.show({
       id: `worktree-kept:${taskId}`,
       icon: createElement(FolderGit2),
-      title: `Separate copy kept: ${title ?? 'a finished task'}`,
+      title: `Worktree kept: ${title ?? 'a finished task'}`,
       detail: why,
       detailHint: `${why}. Settings → Storage lists it.`,
     });

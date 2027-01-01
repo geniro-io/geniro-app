@@ -20,6 +20,6 @@
 
 ### Fixed
 
-- **Agents in a chat:** an agent that can never start, such as one whose app is not installed, says so once instead of trying again without end
+- **Agents in a chat:** an agent that can never start, such as one whose CLI is not installed, says so once instead of trying again without end
 - **Manager:** the text Geniro writes when you press a card no longer counts as your own words
 - **Agents in a chat:** a Stop pressed earlier no longer takes back agents started after it

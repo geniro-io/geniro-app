@@ -2393,7 +2393,7 @@ export class ClaudeAdapter extends AgentAdapter {
         ...failed(
           'failed',
           dialogue.servers === null
-            ? 'Claude did not say which connections it has'
+            ? 'Claude did not say which MCP servers it has'
             : stdout === null
               ? 'Claude gave no answer in time'
               : 'Claude stopped before it answered',
@@ -2761,7 +2761,7 @@ export class ClaudeAdapter extends AgentAdapter {
     let refusal: string | null = null;
     const changed = await this.rewriteHomeConfig(
       file,
-      'editing its connections',
+      'editing its MCP servers',
       (config) => {
         const section = readMcpServersKey(config, CLAUDE_MCP_SERVERS_KEY, file);
         if (!section.ok) {

@@ -14,4 +14,4 @@
 
 - **Setup:** running setup again and choosing Make a team opens the New team window at once, also when a team was left open on the Teams page
 - **Needs you:** the list in the title bar names a project's own chat instead of calling it Untitled chat
-- **Teams:** approving a new instruction for one project no longer switches on a model kept for another app, when the shared team has taken over an agent the project had added
+- **Teams:** approving a new instruction for one project no longer switches on a model kept for another CLI, when the shared team has taken over an agent the project had added

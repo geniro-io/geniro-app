@@ -169,7 +169,7 @@ describe('prepareFireWorktree', () => {
       writeFileSync(join(path, 'stranger.txt'), 'x');
 
       await expect(prepareFireWorktree(fire())).rejects.toThrow(
-        /not this run's separate copy/,
+        /not this run's worktree/,
       );
       expect(existsSync(join(path, 'stranger.txt'))).toBe(true);
     },

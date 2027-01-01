@@ -6,15 +6,15 @@
 - **Knowledge:** a new document made on the Knowledge page is readable by every chat unless you choose otherwise, and you no longer type a short name: it is made from the title, and a move picks a free one when its own is taken
 - **Knowledge:** **When to read** grows with what you type
 - **Knowledge:** the list, its search and its filter stay in place when there is nothing to show, and an empty page says so in its middle
-- **Knowledge and Connections:** a filter that is on shows a dot instead of looking pressed
-- **Connections:** in the full list, everything that needs you is in one group on top, a connection that doesn't answer included, and the number on the tab counts them all
-- **Connections:** each one says its state once, in plain words, and where Geniro can help, with one button for the next step; open it for where it works, its address and the rest
-- **Connections:** an error reads as a sentence, and the technical text is there to copy
-- **Connections:** adding one asks plain questions: where it is, how agents sign in and where it works
-- **Phone:** connections open as a page of their own, long names show whole, and the page says what only your Mac can do
-- An agent's own list of connections uses the same rows and plain words as the Connections page
+- **Knowledge and MCP servers:** a filter that is on shows a dot instead of looking pressed
+- **MCP servers:** in the full list, everything that needs you is in one group on top, a server that doesn't answer included, and the number on the tab counts them all
+- **MCP servers:** each one says its state once, in plain words, and where Geniro can help, with one button for the next step; open it for where it works, its address and the rest
+- **MCP servers:** an error reads as a sentence, and the technical text is there to copy
+- **MCP servers:** adding one asks plain questions: where it is, how agents sign in and where it works
+- **Phone:** MCP servers open as a page of their own, long names show whole, and the page says what only your Mac can do
+- An agent's own list of MCP servers uses the same rows and plain words as the MCP servers page
 
 ### Fixed
 
 - When a server kept in Geniro repeats its key in an error message, the key is hidden before Geniro logs, stores, shows or copies that message
-- **Connections:** the panel of a connection stays in place when you open another one, instead of sliding in again
+- **MCP servers:** the panel of a server stays in place when you open another one, instead of sliding in again

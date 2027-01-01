@@ -185,7 +185,7 @@ function ProjectMcpServersPick({
   if (servers === null) {
     return (
       <p>
-        Its connections could not be counted. Any it holds are deleted with the
+        Its MCP servers could not be counted. Any it holds are deleted with the
         project.
       </p>
     );
@@ -194,9 +194,9 @@ function ProjectMcpServersPick({
   return (
     <div data-slot="mcp-server-fate" className="flex flex-col">
       <FateRow
-        what={count === 1 ? '1 connection' : `${count} connections`}
+        what={count === 1 ? '1 MCP server' : `${count} MCP servers`}
         names={servers.names}
-        label="Connections"
+        label="MCP servers"
         fates={connectionFatesOf(count === 1)}
         value={value}
         onChange={onChange}
@@ -209,7 +209,7 @@ function ProjectMcpServersPick({
           {servers.taken.length === 1 ? 'is a name' : 'are names'} every project
           already has, so {count === 1 ? 'it cannot' : 'none of them can'} be
           kept. Rename or delete{' '}
-          {servers.taken.length === 1 ? 'that one' : 'those'} in Connections
+          {servers.taken.length === 1 ? 'that one' : 'those'} in MCP servers
           first, or delete {count === 1 ? 'it' : 'them'} with the project.
         </p>
       ) : null}
@@ -266,7 +266,7 @@ export function ProjectDeleteDialog({
           });
         if (skipped.length > 0) {
           setDeleteError(
-            `Not deleted — these connections could not be kept for every project: ${skipped.map((item) => item.reason).join(' ')}`,
+            `Not deleted — these MCP servers could not be kept for every project: ${skipped.map((item) => item.reason).join(' ')}`,
           );
           setDeleting(false);
           return;

@@ -220,7 +220,7 @@ describe('PluginMessageCard', () => {
     });
     await draw();
 
-    await press('Open Connections');
+    await press('Open MCP servers');
 
     expect(host.onOpenMcpServers).toHaveBeenCalledTimes(1);
   });

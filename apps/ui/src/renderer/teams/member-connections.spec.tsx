@@ -253,7 +253,7 @@ describe('MemberConnections', () => {
 
     await act(async () =>
       document
-        .querySelector<HTMLElement>('[aria-label="Whose connections to show"]')!
+        .querySelector<HTMLElement>('[aria-label="Whose MCP servers to show"]')!
         .click(),
     );
     await act(async () =>
@@ -418,7 +418,7 @@ describe('MemberConnections', () => {
     expect(bar.querySelector('[data-slot="connection-row"]')).toBeNull();
     expect(
       [
-        ...document.querySelectorAll('[aria-label="Show connections"] button'),
+        ...document.querySelectorAll('[aria-label="Show MCP servers"] button'),
       ].map(({ textContent }) => textContent),
     ).toEqual(['All3', 'Needs you1', 'On1', 'Off0']);
     await act(async () => bar.querySelector('button')!.click());
@@ -760,7 +760,7 @@ describe('MemberConnections', () => {
     expect(words(page.row('linear'))).toBe('Off in this project');
     const change = page
       .row('linear')
-      .querySelector('[aria-label="Change linear in Connections"]')!;
+      .querySelector('[aria-label="Change linear in MCP servers"]')!;
     expect(change.parentElement!.className).toContain('col-span-2');
 
     await act(async () =>

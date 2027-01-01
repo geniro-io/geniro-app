@@ -137,15 +137,15 @@ function failedLine(
     default: {
       const exited = EXITED.exec(reason);
       if (exited !== null) {
-        return `Agent app exited with code ${exited[1]}${afterColon(exited[2])}`;
+        return `CLI exited with code ${exited[1]}${afterColon(exited[2])}`;
       }
       const early = ENDED_EARLY.exec(reason);
       if (early !== null) {
-        return `Agent app ended before it finished the turn${afterColon(early[1])}`;
+        return `CLI ended before it finished the turn${afterColon(early[1])}`;
       }
       const silent = SILENT.exec(first);
       if (silent !== null) {
-        return `Timed out — nothing from the agent app for ${silent[1]} minutes`;
+        return `Timed out — nothing from the CLI for ${silent[1]} minutes`;
       }
       return NETWORK.test(first) ? `Network error — ${first}` : null;
     }
@@ -174,7 +174,7 @@ function plainLineOf({
         : failedLine(failureClass, reason);
     }
     case 'CALLEE_BLOCKED':
-      return 'Its agent app does not trust this folder yet';
+      return 'Its CLI does not trust this folder yet';
     case 'CALLEE_ENDED_ASKING':
       return 'Ended with a question nobody could answer';
     default:

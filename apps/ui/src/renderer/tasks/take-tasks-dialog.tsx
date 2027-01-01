@@ -747,7 +747,7 @@ function ProblemMessage({
         heading={sentence}
         action={
           remedy === 'connections'
-            ? { words: 'Open Connections', onPress: onOpenConnections }
+            ? { words: 'Open MCP servers', onPress: onOpenConnections }
             : remedy === 'retry'
               ? { words: 'Try again', onPress: onRetry }
               : undefined

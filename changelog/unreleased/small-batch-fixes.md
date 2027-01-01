@@ -1,7 +1,7 @@
 ### Fixed
 
 - **Schedules:** a Run now card says Not applied, with the reason, when the run could not start, instead of staying at Run requested
-- **Connections:** a server over SSE that fails to connect is no longer retried in the background for as long as Geniro runs
+- **MCP servers:** a server over SSE that fails to connect is no longer retried in the background for as long as Geniro runs
 
 ### Internal
 

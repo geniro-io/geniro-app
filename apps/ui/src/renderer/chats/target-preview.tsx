@@ -19,7 +19,7 @@ import { type TeamLoad, TeamPreviewPane } from './team-preview-pane';
 import { useModelDisplayName } from './use-model-display-name';
 
 export const CLI_PREVIEW_NOTE =
-  'The agent app as it is: no name, role or instructions. It can still call your agents.';
+  'The CLI as it is: no name, role or instructions. It can still call your agents.';
 
 /** The width of the details pane beside a "who works" list. */
 export const PREVIEW_PANE_WIDTH = 272;
@@ -190,7 +190,7 @@ export function AgentPreviewFacts({
     <div className="px-[9px] pb-[9px]">
       <ValueRows className="border border-border">
         <ValueRowFact
-          label="Agent app"
+          label="CLI"
           value={agentShortName(identities, agent.agent.agent)}
         />
         <ValueRowFact label="Model" value={model ?? 'Default model'} />
@@ -205,7 +205,7 @@ export function AgentPreviewFacts({
           />
         )}
         <ValueRowFact
-          label="Connections"
+          label="MCP servers"
           value={connectionsWords(agent.agent)}
         />
       </ValueRows>

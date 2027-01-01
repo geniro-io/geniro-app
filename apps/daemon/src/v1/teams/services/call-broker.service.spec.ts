@@ -7877,7 +7877,7 @@ describe('CallBroker — agent pool', () => {
             member: 2,
             preferred_member: 1,
             preferred_member_note: expect.stringMatching(
-              /^member 1 could not sign in — name member: 1 on the call to try it now, or see its profile in Geniro's Settings → Agent apps; otherwise it is tried again from .+\.$/,
+              /^member 1 could not sign in — name member: 1 on the call to try it now, or see its profile in Geniro's Settings → CLIs; otherwise it is tried again from .+\.$/,
             ),
           },
         });

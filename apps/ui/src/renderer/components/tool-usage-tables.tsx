@@ -97,7 +97,7 @@ function ToolList({
   }
   return (
     <div data-slot="tool-usage" className="flex min-w-0 flex-col">
-      <ul aria-label="Tools and connections" className="flex min-w-0 flex-col">
+      <ul aria-label="Tools and MCP servers" className="flex min-w-0 flex-col">
         {shown.map((row) => (
           <li
             key={`${row.mcpServer ?? ''}:${row.tool}`}
@@ -146,7 +146,7 @@ export function ToolUsageTables({
   tools,
   mcpServers,
   emptyLabel,
-  emptyConnectionsLabel = 'No connection was called.',
+  emptyConnectionsLabel = 'No MCP server was called.',
   variant = 'table',
   framed = false,
 }: {
@@ -185,9 +185,9 @@ export function ToolUsageTables({
           </p>
         ) : null}
       </Section>
-      <Section title="Connections" framed={framed}>
+      <Section title="MCP servers" framed={framed}>
         <FigureTable
-          ariaLabel="Connections"
+          ariaLabel="MCP servers"
           emptyLabel={emptyConnectionsLabel}
           template={template}
           columns={columns(SERVER_NAME, compact)}

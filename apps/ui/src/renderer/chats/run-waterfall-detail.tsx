@@ -376,7 +376,7 @@ function describe(
         : {
             memberId: delegate.memberId,
             eyebrow: `${laneName(delegate.memberId)} · ${at(delegate.startedAt)}`,
-            title: 'A helper',
+            title: 'A sub-agent',
             rows: [
               { label: 'launched by', value: laneName(delegate.memberId) },
               {
@@ -418,7 +418,7 @@ function describeTurn(
     title: `A reply${outcome}`,
     note:
       turn.timingSource === 'derived'
-        ? 'This agent app reports no timing, so the stretch is measured from the messages it wrote.'
+        ? 'This CLI reports no timing, so the stretch is measured from the messages it wrote.'
         : undefined,
     rows: [
       {
@@ -461,7 +461,7 @@ function describeTurn(
       turn.delegateToolCalls === 0
         ? null
         : {
-            label: 'by helpers',
+            label: 'by sub-agents',
             value: formatCount(turn.delegateToolCalls),
           },
       turn.inputTokens === null

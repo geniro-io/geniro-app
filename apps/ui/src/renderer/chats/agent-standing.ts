@@ -84,7 +84,7 @@ const WAIT_NAME: Record<AgentWait['kind'], (wait: AgentWait) => string> = {
   question: () => 'an answer from its caller',
   'user-question': () => 'your answer',
   approval: () => 'your approval',
-  'sub-agents': ({ count }) => counted(count, 'helper'),
+  'sub-agents': ({ count }) => counted(count, 'sub-agent'),
   commands: ({ count, names }) =>
     names === undefined ? counted(count, 'command') : names.join(', '),
   'usage-limit': () => 'its usage limit to reset',
@@ -393,7 +393,7 @@ function openCallWaits(block: CallBlockEntry): readonly AgentWait[] {
     ? [
         {
           kind: 'sub-agents',
-          what: `${subagents} helpers`,
+          what: `${subagents} sub-agents`,
           count: subagents,
         },
       ]

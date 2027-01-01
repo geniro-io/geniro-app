@@ -299,7 +299,7 @@ export function SubagentRows({
   if (threads.length === 0) {
     return (
       <p className="text-[12px] max-sm:text-[13px] text-muted-foreground">
-        No helpers yet — this chat&rsquo;s agent has delegated nothing.
+        No sub-agents yet — this chat&rsquo;s agent has delegated nothing.
       </p>
     );
   }

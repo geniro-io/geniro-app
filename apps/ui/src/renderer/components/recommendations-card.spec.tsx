@@ -673,7 +673,7 @@ describe('RecommendationsCard — a tool item', () => {
       el.querySelector('[data-slot="recommendation-tool-data"]')?.textContent ??
       '';
     expect(data).toContain('memory_read · Geniro tool');
-    expect(data).toContain('412 (38 by helpers)');
+    expect(data).toContain('412 (38 by sub-agents)');
     expect(data).toContain('Refused47');
     expect(data).toContain('Offered in sessions1,290');
     expect(data).toContain('From the counters as of');

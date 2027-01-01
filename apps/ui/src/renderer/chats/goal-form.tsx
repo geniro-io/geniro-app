@@ -52,7 +52,7 @@ export function MarkSwitch({
 const KIND_OPTIONS: { id: GoalCheckKind; label: string }[] = [
   { id: GoalCheckKind.Command, label: 'Command' },
   { id: GoalCheckKind.Picture, label: 'Picture' },
-  { id: GoalCheckKind.Page, label: 'Page' },
+  { id: GoalCheckKind.Page, label: 'Artifact' },
   { id: GoalCheckKind.Person, label: 'You' },
 ];
 
@@ -61,7 +61,7 @@ const DECIDED_WORDS: Record<Exclude<GoalCheckKind, 'command'>, string> = {
   [GoalCheckKind.Picture]:
     'The agent shows you a picture when it says the goal is met.',
   [GoalCheckKind.Page]:
-    'The agent shows you a page when it says the goal is met.',
+    'The agent shows you an artifact when it says the goal is met.',
   [GoalCheckKind.Person]: 'The agent tells you when it says the goal is met.',
 };
 

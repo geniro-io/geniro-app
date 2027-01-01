@@ -632,7 +632,7 @@ export function Dialog({
           className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
           <span className="inline-flex h-[32px] items-center gap-[8px] rounded-full bg-popover px-[12px] text-[12.5px] text-foreground shadow-panel-md">
             <Spinner className="size-[14px] text-info" />
-            Closing the page…
+            Closing…
           </span>
         </div>
       ) : null}

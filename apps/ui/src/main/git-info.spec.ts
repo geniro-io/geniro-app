@@ -1174,9 +1174,7 @@ describe('carryChangesToBranch', () => {
     const result = await carryChangesToBranch(dir, 'feat/elsewhere');
 
     expect(result.ok).toBe(false);
-    expect(result.error).toContain(
-      'checked out in another copy of this repository',
-    );
+    expect(result.error).toContain('checked out in another worktree');
     expect(run(['stash', 'list'])).toBe('');
     expect(run(['status', '--porcelain'])).toContain('README.md');
   });

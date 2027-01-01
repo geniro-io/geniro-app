@@ -63,8 +63,8 @@ export function trackerProblem(
       return {
         sentence: `${tracker} refused this.`,
         detail: remote
-          ? 'Sign in again in Connections on your Mac.'
-          : 'Sign in again in Connections.',
+          ? 'Sign in again in MCP servers on your Mac.'
+          : 'Sign in again in MCP servers.',
         remedy: connections,
       };
     case 'TRACKER_BUSY':

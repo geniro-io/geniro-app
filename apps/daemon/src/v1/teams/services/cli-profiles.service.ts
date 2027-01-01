@@ -240,7 +240,7 @@ function keyOf(agent: AgentKind | null, configDir: string): string {
 function unknownProfile(configDir: string): CliProfileRefusal {
   return refused(
     'CONFIG_DIR_UNKNOWN',
-    `configDir "${configDir}" is no CLI profile Geniro knows: pass one board_vocabulary lists under \`profiles\`, or leave it out; the user adds a new one in Settings → Agent apps`,
+    `configDir "${configDir}" is no CLI profile Geniro knows: pass one board_vocabulary lists under \`profiles\`, or leave it out; the user adds a new one in Settings → CLIs`,
   );
 }
 

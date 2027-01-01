@@ -21,6 +21,7 @@ import {
 } from '../components/thread-labels';
 import { Button } from '../components/ui/button';
 import { Menu } from '../components/ui/menu';
+import { Skeleton } from '../components/ui/skeleton';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
@@ -233,6 +234,60 @@ function HeaderIconButton({
   );
 }
 
+const PHONE_HEADER_CLASS =
+  'flex h-[56px] shrink-0 items-center gap-[12px] border-b border-border px-[12px]';
+
+function BackButton({
+  label = 'chats',
+  onPress,
+}: {
+  label?: string;
+  onPress: () => void;
+}): React.JSX.Element {
+  return (
+    <HeaderIconButton
+      icon={ChevronLeft}
+      label={`Back to ${label}`}
+      slot="chat-back"
+      onPress={onPress}
+    />
+  );
+}
+
+/** The phone's header of a chat still being read: the way back and the title it is known by, grey where the rest comes. */
+export function WaitingChatHeader({
+  title = null,
+  onBack,
+  backLabel,
+  waiting,
+}: {
+  title?: string | null;
+  onBack?: (() => void) | null;
+  backLabel?: string;
+  waiting?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <header data-slot="waiting-chat-header" className={PHONE_HEADER_CLASS}>
+      {onBack ? <BackButton label={backLabel} onPress={onBack} /> : null}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-[22px] min-w-0 items-center">
+          {title === null ? (
+            <Skeleton className="h-[14px] w-[160px] max-w-full" />
+          ) : (
+            <h2 className="min-w-0 truncate text-[16px]/[22px] font-semibold text-foreground">
+              {title}
+            </h2>
+          )}
+        </div>
+        <div className="flex h-[20px] items-center">
+          <Skeleton className="w-[84px]" />
+        </div>
+      </div>
+      {waiting}
+    </header>
+  );
+}
+
 interface ChatHeaderProps extends HeaderActionProps {
   label: string;
   /** The DISPLAY status — wider than `RunStatus` because `needs-input` is derived. */
@@ -315,19 +370,12 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
 
   const backButton =
     onBack === undefined ? null : (
-      <HeaderIconButton
-        icon={ChevronLeft}
-        label={`Back to ${backLabel}`}
-        slot="chat-back"
-        onPress={onBack}
-      />
+      <BackButton label={backLabel} onPress={onBack} />
     );
 
   if (phone) {
     return (
-      <header
-        data-slot="chat-header"
-        className="flex h-[56px] shrink-0 items-center gap-[12px] border-b border-border px-[12px]">
+      <header data-slot="chat-header" className={PHONE_HEADER_CLASS}>
         {backButton}
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-w-0 items-center gap-[6px]">

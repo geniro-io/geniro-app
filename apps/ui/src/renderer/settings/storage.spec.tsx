@@ -739,6 +739,87 @@ describe('Storage', () => {
     expect(figureOf('Chat history')).toBe('9.0 GB');
   });
 
+  it('stands as the page while the first measurement is on its way, with one spinner', async () => {
+    const first = deferred<StorageUsageDto>();
+    const api = {
+      getStorageUsage: vi.fn(() => first.promise),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} />));
+
+    expect(groupOf('Can be freed')).not.toBeNull();
+    expect(namesIn('Everything else')).toEqual([
+      'Chat history',
+      'Agent conversations',
+      'Files from chats',
+      'Task files',
+      'App files',
+    ]);
+    expect(container.querySelectorAll('[data-slot="spinner"]')).toHaveLength(1);
+    expect(buttonNamed('Measure again').disabled).toBe(true);
+
+    await act(async () => first.resolve(usage()));
+    await flush();
+
+    expect(figureOf('Chat history')).toBe('9.0 GB');
+    expect(container.querySelector('[data-slot="loading-state"]')).toBeNull();
+  });
+
+  it('keeps the card as tall in a narrow window whatever its words say', async () => {
+    const first = deferred<StorageUsageDto>();
+    const api = {
+      getStorageUsage: vi.fn(() => first.promise),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} />));
+    const stateLine = (slot: string): string[] => [
+      ...container.querySelector(`[data-slot="${slot}"]`)!.classList,
+    ];
+    const reserved = '@max-[600px]/total:min-h-[2lh]';
+
+    expect(stateLine('storage-waiting-card')).toContain('@container/total');
+    expect(stateLine('loading-state')).toContain(reserved);
+
+    await act(async () => first.resolve(usage()));
+    await flush();
+
+    expect(stateLine('storage-total-card')).toContain('@container/total');
+    expect(stateLine('storage-measured-at')).toContain(reserved);
+  });
+
+  it('wraps a waiting row of Can be freed where the measured row wraps', async () => {
+    const first = deferred<StorageUsageDto>();
+    const api = {
+      getStorageUsage: vi.fn(() => first.promise),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} />));
+    const waiting = [
+      ...container.querySelectorAll('[data-slot="storage-row-skeleton"]'),
+    ].map((row) => ({
+      oneLine: row.classList.contains('flex-nowrap'),
+      nameColumn: row.firstElementChild!.className,
+    }));
+
+    await act(async () => first.resolve(usage()));
+    await flush();
+
+    const measured = container.querySelector(
+      '[data-slot="storage-row"] > div > div',
+    )!;
+    const basis = [...measured.classList].find((name) =>
+      name.startsWith('basis-'),
+    )!;
+    // Archived chats has no size beside its button, so it never wraps.
+    expect(waiting.map((row) => row.oneLine)).toEqual([true, false, false]);
+    for (const row of waiting) {
+      expect(row.nameColumn).toContain(basis);
+    }
+  });
+
   it('joins a measurement still under way instead of starting another', async () => {
     const first = deferred<StorageUsageDto>();
     const api = {

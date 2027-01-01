@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 
 import { cn } from '../../components/ui/utils';
+import { WaitingChatHeader } from '../chat-header';
 import { proofCount } from '../goal-state';
 import { awaitingKindOf } from '../pinned-requests';
 import { lastActivityOf } from '../run-order';
@@ -200,6 +201,13 @@ export function ThreadPane({
           }
           proof={proofCount(runGoals?.goals ?? [])}
           onOpenGoals={openGoalsView}
+        />
+      ) : threadOpen.threadOpening && phoneViewport && !hosted?.hideHeader ? (
+        <WaitingChatHeader
+          title={hosted?.title}
+          onBack={narrowViewport ? phoneBack : hostedChrome.onBack}
+          backLabel={wayBack?.label}
+          waiting={narrowViewport ? phoneNeedsYou : hostedChrome.waiting}
         />
       ) : null}
       {activeRunId === null || !searchOpen ? null : (

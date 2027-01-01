@@ -41,6 +41,8 @@ paths:
   - "apps/ui/src/renderer/chats/screen/use-thread-loaders*"
   - "apps/ui/src/renderer/chats/screen/use-transcript-*"
   - "apps/ui/src/renderer/chats/screen/use-window-fill*"
+  - "apps/ui/src/renderer/chats/waiting-conversation*"
+  - "apps/ui/src/renderer/remote/install-remote-bridge*"
   - "apps/ui/src/renderer/thread-read-batching*"
 ---
 # Chats — the transcript
@@ -54,7 +56,8 @@ paths:
 
 ## Opening a thread
 
-- A read the first frame of a thread waits for goes out in the press itself, ahead of the room join and every other read (`readPageAhead`, `readStateAhead`, `readTeamAhead`). The gateway's browser sends six requests at a time, so one of them left behind keeps the whole frame waiting.
+- On a phone no state of an opening chat is blank, the manager's chat included: its header, grey rows and "Loading conversation…" stand until it is drawn.
+- A read the first frame of a thread waits for goes out in the press itself, ahead of the room join and every other read (`readPageAhead`, `readStateAhead`, `readTeamAhead`). The gateway's browser sends six requests at a time, so one of them left behind keeps the whole frame waiting. A bridge call the Mac answers by running other programs takes seconds, so `detectClis` and the `background` reads of `getPullRequestsByRef` each hold one of the six (`invokeInTurn`); a read a person waits on is never marked `background`.
 
 ## New messages and scrolling (user decision)
 

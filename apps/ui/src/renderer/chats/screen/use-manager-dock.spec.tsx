@@ -286,7 +286,7 @@ describe('useManagerDock', () => {
       expect(openCard()).toBe('own');
     });
 
-    it('never approves by a key or a tap meant for the card before it', () => {
+    it('never approves by a key or a tap meant for the card before it', async () => {
       const { redraw, openCard, all } = atOpenCard(
         question('c'),
         question('b'),
@@ -295,7 +295,7 @@ describe('useManagerDock', () => {
       respond.mockResolvedValue(undefined);
       const arrow = all('[aria-label="Previous request"]')[0]!;
       arrow.focus();
-      act(() => arrow.click());
+      await act(async () => arrow.click());
       wait(LEFT_ALONE_MS);
 
       redraw(OWN_PERMISSION, question('c'), question('b'));

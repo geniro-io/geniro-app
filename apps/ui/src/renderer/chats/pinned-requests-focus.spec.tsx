@@ -4,7 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { watchHardwareKeyboard } from '../components/hardware-keyboard';
+import { ApprovalCard } from './approval-card';
 import { type DockCard, PinnedRequests } from './pinned-requests';
+import { useOneShotVerdict } from './use-one-shot-verdict';
 import { PRESS_ON_ITS_WAY_MS } from './use-unasked-card';
 
 (
@@ -31,6 +33,15 @@ const card = (id: string): DockCard => ({
   payload: { questions: [{ question: `Question ${id}` }] },
 });
 
+function Submit({ id }: { id: string }): React.JSX.Element {
+  const { respond } = useOneShotVerdict(null, false, async () => undefined);
+  return (
+    <button type="button" onClick={() => respond(true)}>
+      Submit {id}
+    </button>
+  );
+}
+
 function draw(cards: DockCard[]): void {
   act(() => {
     root.render(
@@ -38,9 +49,7 @@ function draw(cards: DockCard[]): void {
         {cards.length > 0 ? (
           <PinnedRequests
             requests={cards}
-            renderCard={(request) => (
-              <button type="button">Submit {request.id}</button>
-            )}
+            renderCard={(request) => <Submit id={request.id} />}
             askerOf={() => null}
           />
         ) : null}
@@ -56,7 +65,7 @@ const submitOf = (id: string): HTMLButtonElement =>
   )!;
 
 describe('PinnedRequests keeps the keyboard’s place', () => {
-  it('moves focus to the card shown next when the answered one leaves', () => {
+  it('moves focus to the card shown next when the answered one leaves', async () => {
     draw([card('a'), card('b')]);
     act(() => {
       container
@@ -64,7 +73,7 @@ describe('PinnedRequests keeps the keyboard’s place', () => {
         .click();
     });
     submitOf('a').focus();
-    act(() => submitOf('a').click());
+    await act(async () => submitOf('a').click());
 
     draw([card('b')]);
 
@@ -163,6 +172,135 @@ describe('PinnedRequests keeps the keyboard’s place', () => {
       stop();
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('a docked card that came by itself', () => {
+  const respond = vi.fn<(...answered: unknown[]) => Promise<void>>();
+  const asks = (id: string, ...questions: string[]): DockCard => ({
+    id,
+    kind: 'request',
+    payload: {
+      questions: questions.map((question) => ({
+        question,
+        header: question,
+        options: [{ label: `${question} yes` }, { label: `${question} no` }],
+      })),
+    },
+  });
+  const first = asks('first', 'Fix', 'Scope');
+  const next = asks('next', 'Team');
+  const show = (...cards: DockCard[]): void =>
+    act(() => {
+      root.render(
+        <div>
+          {cards.length === 0 ? null : (
+            <PinnedRequests
+              requests={cards}
+              renderCard={({ id, kind, payload }) =>
+                kind === 'request' ? (
+                  <ApprovalCard
+                    toolName="AskUserQuestion"
+                    input={{}}
+                    requestId={id}
+                    questions={(payload as { questions: unknown }).questions}
+                    verdict={null}
+                    onRespond={respond}
+                  />
+                ) : (
+                  <p>Nothing to answer</p>
+                )
+              }
+              askerOf={() => null}
+            />
+          )}
+        </div>,
+      );
+    });
+  const press = (label: string): void => {
+    const found = [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-dock-card]:not([hidden]) button',
+      ),
+    ].find(({ textContent }) => textContent?.startsWith(label) === true);
+    if (found === undefined) {
+      throw new Error(`no button ${label}`);
+    }
+    found.focus();
+    act(() => found.click());
+  };
+  const wait = (ms: number): void => act(() => void vi.advanceTimersByTime(ms));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    respond.mockReset();
+    respond.mockResolvedValue(undefined);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('takes no answer meant for a card another device closed right after a pick on it', () => {
+    show(next, first);
+    press('Fix yes');
+    expect(respond).not.toHaveBeenCalled();
+
+    show(next);
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-dock-card="next"]'),
+    );
+    press('Team yes');
+    expect(respond).not.toHaveBeenCalled();
+    wait(PRESS_ON_ITS_WAY_MS);
+    press('Team yes');
+    expect(respond).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes an answer at once after the user answered the card before', async () => {
+    show(next, asks('first', 'Fix'));
+    press('Fix yes');
+    await act(async () => undefined);
+    show(next);
+    press('Team yes');
+    expect(respond).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes an answer at once when the next question came right after the only one was answered', async () => {
+    show(asks('first', 'Fix'));
+    press('Fix yes');
+    await act(async () => undefined);
+    show();
+    show(next);
+    press('Team yes');
+    expect(respond).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts an answer that was refused as none', async () => {
+    respond.mockRejectedValueOnce(new Error('refused'));
+    show(next, asks('first', 'Fix'));
+    press('Fix yes');
+    await act(async () => undefined);
+    show(next);
+    press('Team yes');
+    expect(respond).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes no answer meant for a card that went with the whole dock a moment ago', () => {
+    show(first);
+    show();
+    wait(PRESS_ON_ITS_WAY_MS / 2);
+    show(next);
+    press('Team yes');
+    expect(respond).not.toHaveBeenCalled();
+    wait(PRESS_ON_ITS_WAY_MS);
+    press('Team yes');
+    expect(respond).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes no press meant for a card that asked nothing when a question comes over it', () => {
+    const report: DockCard = { id: 'report', kind: 'recommendations' };
+    show(report);
+    show(report, next);
+    press('Team yes');
+    expect(respond).not.toHaveBeenCalled();
   });
 });
 

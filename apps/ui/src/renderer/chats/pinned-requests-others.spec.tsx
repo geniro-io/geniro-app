@@ -9,6 +9,7 @@ import {
   PinnedRequests,
   useDockSelection,
 } from './pinned-requests';
+import { useOneShotVerdict } from './use-one-shot-verdict';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -71,6 +72,15 @@ function Dock({
       />
       <textarea data-slot="composer-field" />
     </div>
+  );
+}
+
+function AnswerButton({ id }: { id: string }): React.JSX.Element {
+  const { respond } = useOneShotVerdict(null, false, async () => undefined);
+  return (
+    <button type="button" onClick={() => respond(true)}>
+      {id}
+    </button>
   );
 }
 
@@ -141,7 +151,7 @@ describe('PinnedRequests over the requests of other chats', () => {
             shownId: ids[0],
             onShow: () => undefined,
           }}
-          renderCard={(card) => <button type="button">{card.id}</button>}
+          renderCard={(card) => <AnswerButton id={card.id} />}
           askerOf={() => null}
         />
         <textarea data-slot="composer-field" />
@@ -152,7 +162,7 @@ describe('PinnedRequests over the requests of other chats', () => {
       el.querySelector(`[data-dock-card="${id}"] button`)!;
 
     answerIn('a').focus();
-    act(() => answerIn('a').click());
+    await act(async () => answerIn('a').click());
     await dropByDisabling(answerIn('a'));
     redraw(dock(['b']));
     expect(document.activeElement).toBe(answerIn('b'));

@@ -93,8 +93,7 @@ export function useOwnCardFirst(
     /** The cards of other chats while they have the place; null while they do not. */
     others: readonly string[] | null;
     shownId: string | undefined;
-    /** `answered`: the card in hand went with its answer, rather than being left. */
-    onYield: (answered: boolean) => void;
+    onYield: () => void;
   },
 ): void {
   const open = others !== null;
@@ -109,11 +108,11 @@ export function useOwnCardFirst(
     if (others === null || own.length === 0) {
       setWaitsFor(null);
     } else if (waitsFor !== null && !others.includes(waitsFor)) {
-      giveWay(true);
+      giveWay();
     } else if (arrived && inUse()) {
       setWaitsFor((card) => card ?? shownId ?? null);
     } else if (arrived) {
-      giveWay(false);
+      giveWay();
     }
   }, [own.join(' '), others?.join(' '), waitsFor]);
 
@@ -123,7 +122,7 @@ export function useOwnCardFirst(
     }
     const look = setInterval(() => {
       if (!inUse()) {
-        giveWay(false);
+        giveWay();
       }
     }, LOOK_AGAIN_MS);
     return () => clearInterval(look);

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { useLatestCallback } from '../../components/use-latest-callback';
@@ -121,12 +121,15 @@ export function useManagerDock({
       show(arrived);
     }
   }, [open]);
+  const bringing = useRef(false);
   const answerBelow = useLatestCallback(
     (cardId: string): void => {
+      bringing.current = true;
       flushSync(() => {
         setOpen(true);
         show(cardId);
       });
+      bringing.current = false;
       const field = [
         ...document.querySelectorAll<HTMLElement>('[data-dock-card]'),
       ]
@@ -161,6 +164,7 @@ export function useManagerDock({
         open,
         onOpenChange: setOpen,
         shownId,
+        bringing,
         onYield: () => setOverOwn(false),
         onShow: (id) => {
           const shown = relayed.find((card) => card.id === id);

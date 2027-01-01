@@ -27729,6 +27729,23 @@ describe('Chats — the composer’s context readout', () => {
     expect(panel?.style.bottom).not.toBe('');
     expect(panel?.style.top).toBe('');
   });
+
+  it('on a phone, keeps the ring on a one-agent chat with no reading, saying why', async () => {
+    stubPhoneViewport();
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(
+      container
+        .querySelector('[data-slot="context-meter"] button[aria-expanded]')
+        ?.getAttribute('aria-label'),
+    ).toBe('No context reading yet: the agent has not reported one');
+  });
 });
 
 describe('Chats — signing a server in', () => {

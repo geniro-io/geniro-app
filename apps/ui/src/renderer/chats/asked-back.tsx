@@ -1,5 +1,6 @@
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { splitName } from '../teams/member-person';
 import type { AskedBack } from './asked-back-payload';
 import {
   ClampedBlock,
@@ -16,12 +17,12 @@ const TOGGLE_CLASS = cn(
 
 /** What the user asked instead of answering, and what the agent says to it, above the question they still have to answer. */
 export function AskedBackNote({
-  askedBack: { words, reply },
+  askedBack: { words, reply, by },
   requester,
   memoryKey,
 }: {
   askedBack: AskedBack;
-  /** Who answers, as the card names it. */
+  /** Who the card says asks, which in another chat's card is the team: a member is named by `by`. */
   requester: string;
   /** Where Show full reply is remembered within the thread. */
   memoryKey?: string;
@@ -44,7 +45,9 @@ export function AskedBackNote({
         </div>
       )}
       <div className="min-w-0">
-        <p className="m-0 text-[12px] leading-[18px] text-hint">{requester}</p>
+        <p className="m-0 text-[12px] leading-[18px] text-hint">
+          {by === null ? requester : splitName(by).name}
+        </p>
         <ClampedMarkdown
           text={reply}
           lines={REPLY_LINES}

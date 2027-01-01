@@ -1406,8 +1406,8 @@ class FakeAdapter {
   questionFrom(input: unknown): AdapterQuestion | null {
     return this.projectsNoQuestion ? null : this.real.questionFrom(input);
   }
-  withAnswer(input: unknown, answer: string): unknown {
-    return this.real.withAnswer(input, answer);
+  withAnswer(input: unknown, answer: string, note?: string): unknown {
+    return this.real.withAnswer(input, answer, note);
   }
   resolveApprovalMode(
     requested: AgentApprovalMode,
@@ -33859,6 +33859,62 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     requiresUserInteraction: true,
   };
 
+  it('tells a member how to answer a question the user put back on its CLI’s own card, and never a callee its caller answered', async () => {
+    const { service, claude, approvals, callBroker } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a'), member('callee')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+      mode: 'async',
+    });
+    await drain();
+    const [lead, callee] = claude.starts;
+    const asked = {
+      ...LATE_QUESTION,
+      questions: [
+        {
+          question: 'Which color?',
+          header: null,
+          options: [{ label: 'Red', description: null, preview: null }],
+          multiSelect: false,
+        },
+      ],
+    };
+    lead!.emit({ ...asked, id: 'q-lead' });
+    callee!.emit({ ...asked, id: 'q-callee' });
+    await drain();
+
+    approvals.resolve(
+      run.id,
+      cardIdFor(approvals, run.id, 'q-lead'),
+      true,
+      'What is red?',
+    );
+    await callBroker.answerAgent(run.id, 'a', {
+      call_id: 'call-1',
+      answer: 'What is red?',
+    });
+    await drain();
+
+    const sent = (turn: typeof lead): unknown =>
+      turn!.respondApproval.mock.calls[0]![2];
+    expect(JSON.stringify(sent(lead))).toContain('ask_user_question');
+    expect(sent(callee)).toEqual({
+      ...LATE_QUESTION.input,
+      answers: { 'Which color?': 'What is red?' },
+      response: 'What is red?',
+    });
+    await service.cancel(run.id);
+    await drain();
+  });
+
   it('refuses a member’s own CLI question once Stop was pressed, without a card', async () => {
     const { service, claude, approvals, itemDao } = questionSetup();
     const run = await service.startRun({
@@ -34059,7 +34115,10 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       questionSetup();
     const run = await service.startRun({
       slug: 'q',
-      team: teamOf([member('a'), member('callee')], { name: 'q' }),
+      team: teamOf(
+        [member('a', { name: 'Nick Fury · Manager' }), member('callee')],
+        { name: 'q' },
+      ),
       cwd: dir,
       prompt: 'go',
     });
@@ -34088,6 +34147,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       .map((i) => JSON.parse(i.payload) as Record<string, unknown>);
     expect(cards.at(-1)).toMatchObject({
       askedBack: {
+        by: 'Nick Fury · Manager',
         reply: 'It keeps the orders.',
         words: 'What is it for?',
         requestId: first,

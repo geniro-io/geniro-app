@@ -1,7 +1,7 @@
 import { HOST_QUESTION_TOOL } from '../../../agents/chat.types';
 import type { QuestionAttachmentsService } from '../../../agents/services/question-attachments.service';
 import type { UserQuestionBroker } from '../../../agents/services/user-question.broker';
-import { picksOnly } from '../../../agents/utils/asked-back';
+import { ownWordsNote } from '../../../agents/utils/asked-back';
 import {
   hostCardQuestions,
   hostQuestionReply,
@@ -10,7 +10,6 @@ import {
 } from '../../../agents/utils/host-question';
 import { MAX_QUESTION_ATTACHMENTS } from '../../../agents/utils/question-attachments';
 import { rowOriginOf } from '../../../agents/utils/row-origin';
-import { isReturnedQuestion } from '../../../agents/utils/thread-message-text';
 import { callerKey } from '../../../teams/utils/caller-key';
 import type {
   McpCallContext,
@@ -20,7 +19,6 @@ import type {
 import { BaseMcpTool } from '../base-mcp-tool';
 import { askUserQuestionInstructions } from './ask-user-question.instructions';
 import {
-  ASKED_BACK_NOTE,
   earlierAnswerText,
   hostQuestionResultText,
   namedPagesLeftOutText,
@@ -141,15 +139,20 @@ export class AskUserQuestionTool extends BaseMcpTool {
     // and flagging them as errors is how a model comes to retry a
     // question the user has already declined.
     const answer = this.answerTo(outcome, hostQuestionResultText(outcome));
-    return outcome.status !== 'answered' ||
-      // In a call the agent that made it answers, not the user.
-      context.conversationId !== null ||
-      isReturnedQuestion(outcome.answer) ||
-      picksOnly(outcome.answer, hostCardQuestions(questions))
+    // In a call the agent that made it answers, not the user.
+    const note =
+      outcome.status === 'answered' && context.conversationId === null
+        ? ownWordsNote(
+            outcome.answer,
+            hostCardQuestions(questions),
+            'this tool',
+          )
+        : null;
+    return note === null
       ? answer
       : {
           ...answer,
-          content: [...answer.content, { type: 'text', text: ASKED_BACK_NOTE }],
+          content: [...answer.content, { type: 'text', text: note }],
         };
   }
 }

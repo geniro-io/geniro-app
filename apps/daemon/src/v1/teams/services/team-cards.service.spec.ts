@@ -32,7 +32,9 @@ import type { ResourceCardService } from '../../agents/services/resource-card.se
 import { QUESTION_ALREADY_STANDING } from '../../agents/utils/pending-question';
 import { readMemberQuestions } from '../../agents/utils/team-member-questions';
 import { serializeTeamProjectCard } from '../../agents/utils/team-project-card';
+import { member, teamOf } from '../__tests__/team-builders';
 import type { MemberQuestionCards } from '../teams.types';
+import { teamSnapshotOf } from '../utils/team-snapshot';
 import type { StageWakeService } from './stage-wake.service';
 import { TeamCardsService } from './team-cards.service';
 import type { TeamExecutorService } from './team-executor.service';
@@ -40,6 +42,7 @@ import type { TeamExecutorService } from './team-executor.service';
 interface FakeRun {
   id: string;
   teamId: string | null;
+  teamSnapshot?: string;
   archivedAt: Date | null;
   pendingTeamProjectCard: string | null;
   pendingMemberQuestions: string | null;
@@ -85,6 +88,11 @@ function harness(
       {
         id: RUN,
         teamId: 'team',
+        teamSnapshot: teamSnapshotOf(
+          teamOf([member('worker', { name: 'Peter Parker · Engineer' })], {
+            name: 'team',
+          }),
+        ),
         archivedAt: null,
         pendingTeamProjectCard: null,
         pendingMemberQuestions: null,
@@ -773,6 +781,7 @@ describe('TeamCardsService — a member’s own question', () => {
       payload: {
         questions: [{ question: 'Which database?' }],
         askedBack: {
+          by: 'Peter Parker · Engineer',
           reply: 'It keeps the orders.',
           words: 'What is it for?',
           requestId: first,

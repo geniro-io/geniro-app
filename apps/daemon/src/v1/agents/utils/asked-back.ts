@@ -6,6 +6,10 @@ import type { ItemDao } from '../dao/item.dao';
 import { cardIdsOf } from './answered-cards';
 import { answersByQuestion, storedCardQuestions } from './card-questions';
 import { asRecord, asString, parseJsonColumn } from './json-util';
+import { isReturnedQuestion } from './thread-message-text';
+
+const AGAIN_WITH_REPLY =
+  'with the questions and options word for word as before, and your whole answer to them in `reply`, not in the question. The card then comes back with your answer and the options, also where they answered from another chat.';
 
 /** How many of the run's newest answers are searched for the one that asked back. */
 const VERDICTS_READ = 20;
@@ -20,6 +24,8 @@ const VERDICTS_READ = 20;
 export interface AskedBack {
   /** What the agent says to what the user asked. */
   reply: string;
+  /** The team member who says it; absent in a chat of one agent. */
+  by?: string;
   /** What the user asked; absent when it was not said on an earlier card of this question. */
   words?: string;
   /** That earlier card, which was therefore never answered. */
@@ -39,11 +45,13 @@ export async function askedBackFields(
   memberId: string | null,
   questions: readonly HostQuestion[],
   reply: string | null,
+  by: string | null,
   em?: EntityManager,
 ): Promise<{ askedBack?: AskedBack }> {
   if (reply === null) {
     return {};
   }
+  const said = { reply, ...(by === null ? {} : { by }) };
   const verdicts = await itemDao.newestRowsOfKinds(
     runId,
     ['approval_verdict'],
@@ -84,15 +92,42 @@ export async function askedBackFields(
     (newest.words !== null && picksOnly(newest.words, cards.get(newest.id)!)) ||
     (await wroteAfter(itemDao, runId, newest.seq, em))
   ) {
-    return { askedBack: { reply } };
+    return { askedBack: said };
   }
   return {
     askedBack: {
-      reply,
+      ...said,
       ...(newest.words === null ? {} : { words: newest.words }),
       requestId: newest.id,
     },
   };
+}
+
+/**
+ * What puts a question again with the agent's answer beside it: the tool that
+ * asked it, Geniro's when the CLI's own did, or the CLI's own where Geniro's
+ * cannot be called.
+ */
+export type AsksAgainWith = 'this tool' | 'geniro' | 'cli';
+
+const ASK_AGAIN: Record<AsksAgainWith, string> = {
+  'this tool': `call this tool again ${AGAIN_WITH_REPLY}`,
+  geniro: `call Geniro’s \`ask_user_question\`, not this tool, ${AGAIN_WITH_REPLY}`,
+  cli: 'ask it again with this tool, the options word for word as before and your whole answer to them at the start of the question text.',
+};
+
+/**
+ * Follows an answer the USER gave in words of their own; null for any other. It
+ * is never part of their text, so none of it reads as theirs.
+ */
+export function ownWordsNote(
+  answer: string,
+  questions: readonly CardQuestion[],
+  again: AsksAgainWith,
+): string | null {
+  return isReturnedQuestion(answer) || picksOnly(answer, questions)
+    ? null
+    : `(Geniro: these are the user’s own words, not one of your options. If they decide it, go on. If they ask you something or want it explained, the question is still open: ${ASK_AGAIN[again]} An explanation in your reply text or your reasoning alone may never reach them.)`;
 }
 
 /** Whether an answer picks options alone: a word of the user's own in it may be a question back. */

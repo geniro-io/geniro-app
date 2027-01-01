@@ -1378,8 +1378,8 @@ function fakeAdapter(
       approvalProbe: () => real.approvalProbe(),
       // The answer fold is the adapter's too: the double must not decide
       // where a verdict's free text lands inside a CLI's tool input.
-      withAnswer: (input: unknown, answer: string) =>
-        real.withAnswer(input, answer),
+      withAnswer: (input: unknown, answer: string, note?: string) =>
+        real.withAnswer(input, answer, note),
       // Mirrors the real adapters: only claude can stream partial text.
       // A test seam for the claim→register window: the real adapter probes the
       // installed CLI here, so this is where a concurrent delete lands.
@@ -17699,6 +17699,64 @@ describe('ChatService — approval modes (parity M1)', () => {
     await drain();
     expect(approvals.listByRun(run.id)).toEqual([]);
   });
+
+  it.each([
+    ['names geniro’s question tool', 'auto', 'ask_user_question'],
+    ['names none in plan mode', 'plan', 'ask it again with this tool'],
+  ] as const)(
+    'tells claude how to answer a question the user put back on its own card, and %s',
+    async (_what, approval, named) => {
+      const { service, claude, approvals } = setup();
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        approval,
+      });
+      await service.sendMessage(run.id, 'hi');
+      const ask = {
+        type: 'approval_request' as const,
+        toolName: 'AskUserQuestion',
+        input: QUESTION_INPUT,
+        requiresUserInteraction: true,
+        questions: [
+          {
+            question: 'Which color?',
+            header: null,
+            options: [{ label: 'Blue', description: null, preview: null }],
+            multiSelect: false,
+          },
+        ],
+      };
+      claude.emit({ ...ask, id: 'q-1' });
+      await drain();
+      approvals.resolve(
+        run.id,
+        cardIdFor(approvals, run.id, 'q-1'),
+        true,
+        'What is blue?',
+      );
+      claude.finish();
+      await drain();
+      const respond = vi.fn(() => true);
+      claude.sessions[0]!.onHeldApproval!({ ...ask, id: 'q-off' }, respond);
+      await drain();
+      approvals.resolve(
+        run.id,
+        cardIdFor(approvals, run.id, 'q-off'),
+        true,
+        'What is blue?',
+      );
+
+      for (const sent of [
+        claude.handles[0]!.respondApproval.mock.calls[0]![2],
+        (respond.mock.calls as unknown[][])[0]![1],
+      ]) {
+        expect(sent).toMatchObject({ response: 'What is blue?' });
+        expect(JSON.stringify(sent)).toContain(named);
+      }
+      await drain();
+    },
+  );
 
   describe('the CLI’s own question once Stop was pressed', () => {
     const ASKED = {

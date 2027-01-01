@@ -10,6 +10,8 @@ import { recordOf } from './tool-result-text';
 export interface AskedBack {
   /** What the agent says to what the user asked. */
   reply: string;
+  /** The team member who says it, by its stored name; null in a chat of one agent. */
+  by: string | null;
   /** What the user asked; null when no earlier card of this question holds it. */
   words: string | null;
   /** That earlier card, by its id in its own thread. */
@@ -28,6 +30,7 @@ export function askedBackOf(record: unknown): AskedBack | null {
     ? null
     : {
         reply,
+        by: readText(fields?.by),
         words: readText(fields?.words),
         requestId: readText(fields?.requestId),
       };

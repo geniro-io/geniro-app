@@ -9383,6 +9383,9 @@ export class TeamExecutorService
                   ? send(allow, input)
                   : send(allow, input, option),
               optionId,
+              this.userQuestions?.canAsk(runId, caller) === true
+                ? 'geniro'
+                : 'cli',
             );
             if (delivered) {
               enqueue(async () => {
@@ -9620,6 +9623,7 @@ export class TeamExecutorService
                 node.id,
                 questions,
                 reply,
+                node.name,
                 em,
               );
               if (askingStopped()) {

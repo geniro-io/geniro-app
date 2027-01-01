@@ -51,12 +51,19 @@ describe('askedBackFields', () => {
   }
 
   const back = (memberId: string | null = null, questions = ASKED) =>
-    askedBackFields(items, RUN, memberId, questions, 'It compares texts.');
+    askedBackFields(
+      items,
+      RUN,
+      memberId,
+      questions,
+      'It compares texts.',
+      null,
+    );
 
   it('adds nothing to a question asked with no reply', async () => {
     await card('q1', 1, ASKED, { allow: true, answer: 'What is it?' });
     await expect(
-      askedBackFields(items, RUN, null, ASKED, null),
+      askedBackFields(items, RUN, null, ASKED, null, null),
     ).resolves.toEqual({});
   });
 

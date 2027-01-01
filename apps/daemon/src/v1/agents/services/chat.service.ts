@@ -150,7 +150,7 @@ import {
   isUserQuestion,
 } from '../utils/approval-answer';
 import { archivedCutoff } from '../utils/archived-cutoff';
-import { askedBackFields } from '../utils/asked-back';
+import { askedBackFields, type AsksAgainWith } from '../utils/asked-back';
 import {
   AUTO_COMPACT_COMMAND,
   autoCompactDue,
@@ -3119,6 +3119,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       null,
       questions,
       reply,
+      null,
       em,
     );
     if (stopped()) {
@@ -5770,6 +5771,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     ) => boolean,
     /** False once the process asking was closed, as a Stop does at once. */
     stillKept: () => boolean,
+    asksAgainWith: () => AsksAgainWith,
   ): boolean {
     const mapped = mapEventToItem(event);
     if (!mapped) {
@@ -5853,6 +5855,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 ? respond(allow, input)
                 : respond(allow, input, option),
             optionId,
+            asksAgainWith(),
           );
           this.announceAwaiting(runId);
           // Answering IS acting in this thread, and the sidebar orders by the
@@ -8919,6 +8922,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 null,
                 questions,
                 reply,
+                null,
                 em,
               );
               if (askingStopped()) {
@@ -9030,6 +9034,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         );
       };
       const askingStopped = (): boolean => this.userQuestions.stopped(askUser);
+      // claude refuses every MCP call in plan mode.
+      const asksAgainWith = (): AsksAgainWith =>
+        approvalMode !== 'plan' &&
+        this.userQuestions.canAsk(runId, SINGLE_AGENT_NODE)
+          ? 'geniro'
+          : 'cli';
       /**
        * A card whose Apply runs a write: put on screen as an
        * `approval_request`, parked until the press, the write run behind
@@ -10278,10 +10288,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                     questions: event.questions,
                     hostQuestionToolReason:
                       adapter.getConfig().hostQuestionToolReason,
-                    // claude refuses every MCP call in plan mode.
-                    hostToolCallable:
-                      approvalMode !== 'plan' &&
-                      this.userQuestions.canAsk(runId, SINGLE_AGENT_NODE),
+                    hostToolCallable: asksAgainWith() === 'geniro',
                   })
                 : null;
               if (typeof refusal === 'string') {
@@ -10390,6 +10397,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                             option,
                           ),
                     optionId,
+                    asksAgainWith(),
                   );
                   // The entry is already out of the registry by the time this
                   // runs (resolve() deletes before responding), so re-reading it
@@ -10674,8 +10682,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // decide is shown rather than held — see {@link raiseHeldApproval} for
         // the run that was lost to holding one.
         (event, respond) =>
-          this.raiseHeldApproval(runId, adapter, event, respond, () =>
-            this.ownsSession(runId, owningSession),
+          this.raiseHeldApproval(
+            runId,
+            adapter,
+            event,
+            respond,
+            () => this.ownsSession(runId, owningSession),
+            asksAgainWith,
           ),
         (session) => {
           owningSession = session;

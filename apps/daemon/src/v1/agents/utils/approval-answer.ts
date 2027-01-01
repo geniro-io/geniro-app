@@ -1,6 +1,7 @@
 import { maskWhile, registerSecret } from '../../diagnostics/utils/redact';
 import type { ApprovalOption, CardQuestion } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
+import { type AsksAgainWith, ownWordsNote } from './asked-back';
 import { asksForSecret, secretAnswerParts } from './card-questions';
 
 /**
@@ -115,6 +116,10 @@ export function pickedApprovalOption(
  * Only a card a CLI's own question tool produced can be marked secret: the
  * host `ask_user_question` tool has no such flag, and its answers go through
  * the chat service's own host-question writers.
+ *
+ * `again` is given only where the USER answers: their own words then go out with
+ * the note that says how to answer a question of theirs. A secret gets none,
+ * since the tool it names cannot mask one.
  */
 export function deliverApprovalAnswer(
   adapter: AgentAdapter,
@@ -128,6 +133,7 @@ export function deliverApprovalAnswer(
   answer: string | undefined,
   deliver: (input: unknown, option?: ApprovalOption) => boolean,
   optionId?: string,
+  again: AsksAgainWith | null = null,
 ): {
   delivered: boolean;
   record: { answer?: string; option?: VerdictOptionRecord };
@@ -145,10 +151,18 @@ export function deliverApprovalAnswer(
       },
     };
   }
-  const input = adapter.withAnswer(request.input, answer);
   if (!asksForSecret(request.questions)) {
-    return { delivered: deliver(input), record: { answer } };
+    const note =
+      again === null
+        ? null
+        : ownWordsNote(answer, request.questions ?? [], again);
+    const noted =
+      note === null
+        ? adapter.withAnswer(request.input, answer)
+        : adapter.withAnswer(request.input, answer, note);
+    return { delivered: deliver(noted), record: { answer } };
   }
+  const input = adapter.withAnswer(request.input, answer);
   const short: string[] = [];
   // As typed, and as it sits inside the JSON frame that carries it to the CLI:
   // escaping rewrites a quote, a backslash or a line break, and the stdio

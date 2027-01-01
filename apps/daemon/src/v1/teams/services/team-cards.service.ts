@@ -96,6 +96,7 @@ import {
 } from '../../agents/utils/team-project-card';
 import type { Run } from '../../runs/entity/run.entity';
 import type { ItemKind } from '../../runs/runs.types';
+import { readTeamSnapshot } from '../utils/team-snapshot';
 import { StageWakeService } from './stage-wake.service';
 import { TeamExecutorService } from './team-executor.service';
 
@@ -771,6 +772,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
           memberId,
           questions,
           reply,
+          reply === null ? null : await this.memberName(runId, memberId),
         );
         if (stopped?.() === true) {
           return ASKED_AFTER_STOP;
@@ -819,6 +821,18 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
         : failedInside('the question card could not be written');
     }
     return { status: 'posted' };
+  }
+
+  private async memberName(
+    runId: string,
+    memberId: string,
+  ): Promise<string | null> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    return (
+      readTeamSnapshot(run?.teamSnapshot ?? null)?.members.find(
+        ({ id }) => id === memberId,
+      )?.name ?? null
+    );
   }
 
   /** {@link MemberQuestionCards.standing}. */

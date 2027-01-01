@@ -19,10 +19,7 @@ export function PairingPage({
   return (
     <div className="flex min-h-full w-full flex-col items-center bg-background px-[24px] pt-[calc(env(safe-area-inset-top)+48px)] pb-[24px] text-center sm:justify-center sm:pt-[24px] [@media(max-height:480px)]:pt-[calc(env(safe-area-inset-top)+12px)]">
       <div className="flex w-full max-w-[340px] flex-col">
-        <Logo
-          size="nav"
-          className="h-[40px] self-center [@media(max-height:480px)]:h-[24px]"
-        />
+        <Logo className="h-[40px] self-center [@media(max-height:480px)]:h-[24px]" />
         <h1 className="type-phone-title m-0 mt-[28px] [@media(max-height:480px)]:mt-[10px]">
           {title}
         </h1>

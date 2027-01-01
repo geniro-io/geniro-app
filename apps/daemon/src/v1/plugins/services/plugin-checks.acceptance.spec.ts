@@ -470,50 +470,17 @@ describe('a plugin that writes to the manager', () => {
       ).toBe(true);
     });
 
-    it('presses nothing on words the user did not say, or that name another item or none', async () => {
-      const say = (text: string) => {
-        world.manager.said = [{ text, saidAt: Date.now() + 1_000 }];
-      };
+    it('presses nothing on words the user did not say', async () => {
       const refusal = { code: 'NOT_USERS_WORDS' };
       expect(await act({ words: undefined })).toMatchObject(refusal);
       expect(await act({ words: 'item 2' })).toMatchObject(refusal);
-      expect(await act({ number: 1 })).toMatchObject(refusal);
-      say('how is the billing thread doing?');
-      expect(await act({ words: 'the billing thread' })).toMatchObject(refusal);
       expect((await newest()).items.map(({ answer }) => answer)).toEqual([
         null,
         null,
       ]);
     });
 
-    it('presses nothing on words about something else, even when the message has one item', async () => {
-      await approve([item('a')]);
-      await check();
-      const say = (words: string, action = 'done') => {
-        world.manager.said = [{ text: words, saidAt: Date.now() + 1_000 }];
-        return act({ message: 'p2', number: 1, action, words });
-      };
-
-      for (const words of [
-        'how does a rainbow differ from fog?',
-        'это что за радуга?',
-        'всё понятно, спасибо',
-        'Leave it',
-      ]) {
-        expect(await say(words)).toMatchObject({ code: 'NOT_USERS_WORDS' });
-      }
-      expect((await newest()).items[0]?.answer).toBeNull();
-
-      expect(await say('do it', 'start')).toMatchObject({
-        status: 'card_shown',
-      });
-      expect(world.starts).toEqual([]);
-      expect(await say('Item 1: not needed')).toMatchObject({
-        status: 'done',
-      });
-    });
-
-    it('asks which message is meant while two plugins have one open', async () => {
+    it('presses the item the manager read in the user’s words, however they name it or its message', async () => {
       await world.approve(
         'other',
         summary({ name: 'Mail digest' }),
@@ -521,18 +488,21 @@ describe('a plugin that writes to the manager', () => {
       );
       await world.runner.check('other', { runId: 'chat' });
       world.manager.said = [
-        { text: 'do the second one', saidAt: Date.now() + 1_000 },
+        { text: 'последнее в почте не нужно', saidAt: Date.now() + 1_000 },
       ];
-      expect(await act()).toMatchObject({ code: 'WHICH_MESSAGE' });
 
-      world.manager.said = [
-        {
-          text: 'the second one of the mail digest',
-          saidAt: Date.now() + 1_000,
-        },
-      ];
-      expect(await act()).toMatchObject({ code: 'WHICH_MESSAGE' });
-      expect(await act({ message: 'p2' })).toMatchObject({ status: 'done' });
+      const words = 'последнее в почте';
+      expect(await act({ message: 'p2', words })).toMatchObject({
+        status: 'done',
+        number: 2,
+      });
+      expect(await act({ message: 'p2', words })).toMatchObject({
+        code: 'ALREADY_ANSWERED',
+      });
+      expect((await newest()).items.map(({ answer }) => answer)).toEqual([
+        null,
+        null,
+      ]);
     });
 
     it('only raises a card for start; the user’s press starts the thread, once', async () => {

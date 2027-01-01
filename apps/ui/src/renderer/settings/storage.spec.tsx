@@ -757,6 +757,170 @@ describe('Storage', () => {
     expect(figureOf('Chat history')).toBe('9.0 GB');
   });
 
+  describe('while the worktrees are counted', () => {
+    const LISTED: AppStorageUsage = {
+      ...APP,
+      worktrees: APP.worktrees.map((worktree) => ({
+        ...worktree,
+        bytes: null,
+      })),
+    };
+    const api = (job: StorageJob | null = null) => ({
+      getStorageUsage: vi.fn(() => Promise.resolve(usage(job))),
+      getStorageJob: vi.fn(() => Promise.resolve({ job })),
+      cleanStorage: vi.fn(() => Promise.reject(new Error('not expected'))),
+    });
+    const state = (): string | null | undefined =>
+      container.querySelector('[data-slot="storage-measured-at"]')?.textContent;
+    const bar = (): Element | null =>
+      container.querySelector('[data-slot="storage-breakdown"]');
+
+    it('shows every other figure at once, and the total only as so far until they are in', async () => {
+      const counted = deferred<Record<string, number>>();
+      const countStorageWorktrees = vi.fn(() => counted.promise);
+      getAppStorage.mockResolvedValue(LISTED);
+      window.geniro = createPreloadStub({
+        getAppStorage,
+        countStorageWorktrees,
+      });
+      await act(async () => root.render(<Storage api={api()} />));
+      await flush();
+
+      expect(figureOf('Chat history')).toBe('9.0 GB');
+      expect(state()).toBe('so far · counting worktrees…');
+      expect(bar()).toBeNull();
+      expect(figureOf('Worktrees of finished tasks')).toBe('Counting…');
+
+      await act(async () => counted.resolve({ 'task-1': 1.4 * GB }));
+      await flush();
+
+      expect(countStorageWorktrees).toHaveBeenCalledWith(['task-1']);
+      expect(figureOf('Worktrees of finished tasks')).toBe('1.4 GB');
+      expect(state()).toContain('used, 1.4 GB can be freed');
+      expect(bar()).not.toBeNull();
+    });
+
+    it('holds the card at one height from the count to its end: two lines for the state, every part named', async () => {
+      const counted = deferred<Record<string, number>>();
+      getAppStorage.mockResolvedValue(LISTED);
+      window.geniro = createPreloadStub({
+        getAppStorage,
+        countStorageWorktrees: () => counted.promise,
+      });
+      const bare = usage();
+      bare.groups = bare.groups.filter((group) => group.id === 'database');
+      const client = {
+        ...api(),
+        getStorageUsage: vi.fn(() => Promise.resolve(bare)),
+      };
+      const shape = (): { twoLines: boolean; parts: string[] } => ({
+        twoLines: container
+          .querySelector('[data-slot="storage-measured-at"]')!
+          .classList.contains('@max-[600px]/total:min-h-[2lh]'),
+        parts: [
+          ...container.querySelectorAll(
+            '[data-slot="storage-total-card"] ul li',
+          ),
+        ].map((part) => part.textContent ?? ''),
+      });
+      await act(async () => root.render(<Storage api={client} />));
+      await flush();
+
+      const counting = shape();
+      expect(state()).toBe('so far · counting worktrees…');
+      await act(async () => counted.resolve({ 'task-1': 1.4 * GB }));
+      await flush();
+
+      expect(state()).toContain('used, 1.4 GB can be freed');
+      expect(shape()).toEqual(counting);
+      expect(counting).toEqual({
+        twoLines: true,
+        parts: ['Can be freed', 'Chats and tasks', 'App and models'],
+      });
+    });
+
+    it('goes on with the same count when the page is opened again', async () => {
+      const counted = deferred<Record<string, number>>();
+      const countStorageWorktrees = vi.fn(() => counted.promise);
+      getAppStorage.mockResolvedValue(LISTED);
+      window.geniro = createPreloadStub({
+        getAppStorage,
+        countStorageWorktrees,
+      });
+      const client = api();
+      await act(async () => root.render(<Storage api={client} />));
+      await flush();
+      await remount(client);
+      await flush();
+
+      expect(state()).toBe('so far · counting worktrees…');
+      await act(async () => counted.resolve({ 'task-1': 1.4 * GB }));
+      await flush();
+
+      expect(figureOf('Worktrees of finished tasks')).toBe('1.4 GB');
+      expect(client.getStorageUsage).toHaveBeenCalledTimes(1);
+      expect(countStorageWorktrees).toHaveBeenCalledTimes(1);
+    });
+
+    it('never passes a worktree it could not count off as empty or the total as whole, and counts again on the next visit', async () => {
+      getAppStorage.mockResolvedValue(LISTED);
+      const countStorageWorktrees = vi
+        .fn<() => Promise<Record<string, number>>>()
+        .mockResolvedValueOnce({})
+        .mockResolvedValue({ 'task-1': 1.4 * GB });
+      window.geniro = createPreloadStub({
+        getAppStorage,
+        countStorageWorktrees,
+      });
+      const client = api();
+      await act(async () => root.render(<Storage api={client} />));
+      await flush();
+
+      expect(figureOf('Worktrees of finished tasks')).toBe('Not counted');
+      expect(state()).toBe('so far · worktrees not counted');
+      expect(bar()).toBeNull();
+
+      await remount(client);
+      await flush();
+      expect(figureOf('Worktrees of finished tasks')).toBe('1.4 GB');
+    });
+
+    it('keeps the total a partial one when a clean-up starts before the count ends', async () => {
+      const running: StorageJob = {
+        target: 'teamBackups',
+        state: 'running',
+        startedAt: SCANNED_AT,
+        finishedAt: null,
+        removed: 0,
+        freedBytes: null,
+        error: null,
+      };
+      const counted = deferred<Record<string, number>>();
+      getAppStorage.mockResolvedValue(LISTED);
+      window.geniro = createPreloadStub({
+        getAppStorage,
+        countStorageWorktrees: () => counted.promise,
+      });
+      await act(async () =>
+        root.render(
+          <Storage
+            api={{ ...api(), cleanStorage: () => Promise.resolve(running) }}
+          />,
+        ),
+      );
+      await flush();
+      await pressTwice('Team backups', 'Delete backups');
+      await flush();
+
+      expect(state()).toBe(
+        'so far · worktrees not counted · Deleting the team backups…',
+      );
+      await act(async () => counted.resolve({ 'task-1': 1.4 * GB }));
+      await flush();
+      expect(state()).toContain('so far');
+    });
+  });
+
   it('picks a running clean-up back up when opened again, without measuring', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const running: StorageJob = {

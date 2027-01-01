@@ -28,19 +28,13 @@ import {
   storedCardQuestions,
 } from '../../agents/utils/card-questions';
 import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
-import {
-  comparable,
-  isBareAssent,
-  speaksOfIrreversible,
-  wordsWithin,
-} from '../../agents/utils/users-words';
+import { comparable, wordsWithin } from '../../agents/utils/users-words';
 import { AnswerImagesService } from '../../teams/services/answer-images.service';
 
 /** How long a call waits for the thread's agent to take the answer before saying it has not yet. */
 const HAND_OVER_WAIT_MS = 30_000;
 /** How many uses of a chat's words are remembered. */
 const USED_WORDS_KEPT = 100;
-const RECOMMENDED = /\(\s*(?:recommended|рекоменд[^)]*)\s*\)/i;
 
 export interface AnsweredThread {
   handle: string;
@@ -71,9 +65,8 @@ function refused(
 /**
  * Answers a thread's question with what the user said to the manager. The
  * agent only points at the words: whether the user said them, after the
- * question and in this turn, is read off the chat's own rows, and an act that
- * cannot be taken back, or words that could answer more than one question, are
- * refused until the user has answered the agent's own question about it.
+ * question and in this turn, is read off the chat's own rows. What they mean,
+ * and whether to ask the user first, is the agent's to judge.
  */
 @Injectable()
 export class AnswerForUserService {
@@ -114,7 +107,6 @@ export class AnswerForUserService {
             options: options.map(({ label, description }) => ({
               label,
               description,
-              recommended: RECOMMENDED.test(label) ? true : null,
             })),
           })),
         })),
@@ -125,7 +117,6 @@ export class AnswerForUserService {
   async answer(
     chatRunId: string,
     thread: AnsweredThread,
-    threadRunIds: readonly string[],
     input: AnswerQuestionInput,
   ): Promise<AnswerQuestionAnswer> {
     const open = await this.requestsOf(thread.runId);
@@ -147,11 +138,12 @@ export class AnswerForUserService {
       return refused('INVALID_ANSWER', composed.problem);
     }
     const said = await this.words.saidInOpenTurn(chatRunId);
-    const quoted = said.flatMap((words) => {
+    const since = said.filter(
+      ({ saidAt }) => saidAt > request.askedAt.getTime(),
+    );
+    const quoted = since.flatMap((words) => {
       const at = wordsWithin(words.text, input.user_words);
-      return at !== null && words.saidAt > request.askedAt.getTime()
-        ? [{ words, at }]
-        : [];
+      return at === null ? [] : [{ words, at }];
     });
     const quote = quoted[0];
     if (quote === undefined) {
@@ -162,18 +154,22 @@ export class AnswerForUserService {
           : 'Those words are not in what the user wrote to you this turn. Quote them exactly, or ask the user.',
       );
     }
-    const askFirst = this.whyAskFirst(
-      chatRunId,
-      thread,
-      threadRunIds,
-      request,
-      composed.answer,
-      composed.chosen,
-      input.user_words,
-      quote,
+    const unsaid = input.answers.find(
+      ({ text }) =>
+        (text ?? '') !== '' &&
+        !since.some((words) => wordsWithin(words.text, text!) !== null),
     );
-    if (askFirst !== null) {
-      return refused('ASK_FIRST', askFirst);
+    if (unsaid !== undefined) {
+      return refused(
+        'NOT_USERS_WORDS',
+        `The \`text\` of question ${unsaid.question} is not in what the user wrote after the thread asked. Copy their words exactly, or leave it out.`,
+      );
+    }
+    if (this.alreadySpent(chatRunId, thread, request, quote)) {
+      return refused(
+        'ASK_FIRST',
+        `The same words already answered another question. Ask them with your own question that names the thread "${thread.title}"; their answer to it goes through.`,
+      );
     }
     return this.send(chatRunId, thread, request, composed.answer, input, quote);
   }
@@ -246,52 +242,30 @@ export class AnswerForUserService {
     }
   }
 
-  /** Why the user must be asked before this answer goes out, or null. */
-  private whyAskFirst(
+  /** Whether these words answered another question, unless they answer the chat's own one that names this thread. */
+  private alreadySpent(
     chatRunId: string,
     thread: AnsweredThread,
-    threadRunIds: readonly string[],
-    { entry, askedAt, questions }: OpenRequest,
-    answer: string,
-    chosen: readonly CardQuestion['options'][number][],
-    userWords: string,
-    { words, at }: { words: UsersWords; at: { from: number; to: number } },
-  ): string | null {
-    const irreversible = speaksOfIrreversible(
-      ...questions.flatMap(({ header, question }) => [header, question]),
-      ...chosen.flatMap(({ label, description }) => [label, description]),
-      answer,
-      userWords,
-    );
-    const { card } = words;
-    if (
+    { entry, askedAt }: OpenRequest,
+    {
+      words: { rowId, card },
+      at,
+    }: { words: UsersWords; at: { from: number; to: number } },
+  ): boolean {
+    const namedHere =
       card !== null &&
       card.askedAt > askedAt.getTime() &&
-      wordsWithin(card.text, thread.title) !== null &&
-      (!irreversible || speaksOfIrreversible(card.text))
-    ) {
-      return null;
-    }
-    const ask = `Ask them with your own question that names the thread "${thread.title}" and what will be done; their answer to it goes through.`;
-    if (irreversible) {
-      return `This cannot be taken back, so the user confirms it first. ${ask}`;
-    }
-    const spent = (this.used.get(chatRunId) ?? []).some(
-      (used) =>
-        used.rowId === words.rowId &&
-        used.request !== entry.requestId &&
-        used.from < at.to &&
-        at.from < used.to,
+      wordsWithin(card.text, thread.title) !== null;
+    return (
+      !namedHere &&
+      (this.used.get(chatRunId) ?? []).some(
+        (used) =>
+          used.rowId === rowId &&
+          used.request !== entry.requestId &&
+          used.from < at.to &&
+          at.from < used.to,
+      )
     );
-    if (spent) {
-      return `The same words already answered another question. ${ask}`;
-    }
-    const open = threadRunIds.flatMap((runId) =>
-      this.approvals.listByRun(runId).filter(({ question }) => question),
-    );
-    return open.length > 1 && isBareAssent(userWords)
-      ? `${open.length} questions are open and these words name none of them. ${ask}`
-      : null;
   }
 
   private onlyUserAnswers(
@@ -375,9 +349,7 @@ export class AnswerForUserService {
 function composeAnswer(
   questions: readonly CardQuestion[],
   { answers }: AnswerQuestionInput,
-):
-  | { answer: string; chosen: CardQuestion['options'][number][] }
-  | { problem: string } {
+): { answer: string } | { problem: string } {
   const byQuestion = new Map(
     answers.map((answer) => [answer.question, answer]),
   );
@@ -390,7 +362,6 @@ function composeAnswer(
     };
   }
   const values: string[] = [];
-  const chosen: CardQuestion['options'][number][] = [];
   for (const [index, question] of questions.entries()) {
     const given = byQuestion.get(index + 1);
     const picked = (given?.choose ?? []).map((label) =>
@@ -413,11 +384,10 @@ function composeAnswer(
     if (value === '') {
       return { problem: `Question ${index + 1} has no answer.` };
     }
-    chosen.push(...known);
     values.push(value);
   }
   const answer = combinedAnswer(values, questions);
   return answer.length > MAX_ANSWER_LENGTH
     ? { problem: 'The answer is too long.' }
-    : { answer, chosen };
+    : { answer };
 }

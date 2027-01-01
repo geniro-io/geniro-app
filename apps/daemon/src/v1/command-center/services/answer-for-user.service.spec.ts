@@ -152,8 +152,27 @@ describe('AnswerForUserService', () => {
       { role: 'user' },
     );
 
+  async function answerCard(toolName: string): Promise<void> {
+    await db.seedItem(MANAGER, seq++, at(6), 'approval_request', {
+      id: 'own',
+      toolName,
+      questions: [
+        {
+          ...BACKOFF,
+          question: 'Exponential in “Webhook retries” and “Docs”?',
+          options: [option('Yes, both')],
+        },
+      ],
+    });
+    await db.seedItem(MANAGER, seq++, at(7), 'approval_verdict', {
+      id: 'own',
+      allow: true,
+      answer: 'Yes, both',
+    });
+  }
+
   const answer = (over: Partial<AnswerQuestionInput> = {}) =>
-    service.answer(MANAGER, THREAD, [THREAD.runId, 'thread-2'], {
+    service.answer(MANAGER, THREAD, {
       thread: 't1',
       request: 'card-1',
       answers: [{ question: 1, choose: ['Exponential (Recommended)'] }],
@@ -309,6 +328,32 @@ describe('AnswerForUserService', () => {
       await refusal(answer(), 'NOT_USERS_WORDS');
     });
 
+    it.each([
+      ['the user never wrote', 'and delete the orders table too', 5],
+      ['the user wrote before the thread asked', 'only on weekdays', 0],
+    ])('for an answer in text %s', async (_, text, minute) => {
+      await userSays('only on weekdays', minute);
+      await asks('card-1', [BACKOFF]);
+      await userSays('take exponential');
+
+      await refusal(
+        answer({
+          answers: [
+            { question: 1, choose: ['Exponential (Recommended)'], text },
+          ],
+        }),
+        'NOT_USERS_WORDS',
+      );
+    });
+
+    it('for words the user put on another thread’s own card', async () => {
+      await asks('card-1', [BACKOFF]);
+      await userSays('hm');
+      await answerCard(HOST_THREAD_QUESTION_CARD);
+
+      await refusal(answer({ user_words: 'Yes, both' }), 'NOT_USERS_WORDS');
+    });
+
     it('for an option that is not there, two of one, or a question left out', async () => {
       await asks('card-1', [BACKOFF]);
       await userSays('take exponential');
@@ -322,43 +367,6 @@ describe('AnswerForUserService', () => {
         await refusal(answer({ answers }), 'INVALID_ANSWER');
       }
     });
-
-    it('for a bare yes while two questions are open', async () => {
-      await asks('card-1', [{ ...BACKOFF, options: [option('Yes')] }]);
-      await asks('card-2', [BACKOFF], { runId: 'thread-2' });
-      await userSays('yes');
-
-      await refusal(
-        answer({
-          answers: [{ question: 1, choose: ['Yes'] }],
-          user_words: 'yes',
-        }),
-        'ASK_FIRST',
-      );
-    });
-
-    it.each([
-      ['yes', 'Force-push?', 'Yes'],
-      ['delete it', 'What about the old branch?', 'Go on'],
-      ['да, публикуй', 'Что дальше?', 'Продолжить'],
-      ['the second', 'What next?', 'Merge to main'],
-    ])(
-      'for "%s" to "%s" → %s, which cannot be taken back',
-      async (words, question, label) => {
-        await asks('card-1', [
-          { ...BACKOFF, question, options: [option(label)] },
-        ]);
-        await userSays(words);
-
-        await refusal(
-          answer({
-            answers: [{ question: 1, choose: [label] }],
-            user_words: words,
-          }),
-          'ASK_FIRST',
-        );
-      },
-    );
   });
 
   it('answers the question of a chat on a server that did not take the same answer before, and says it is delivered only then', async () => {
@@ -413,7 +421,7 @@ describe('AnswerForUserService', () => {
       images: [{ id: 'pic-1', mediaType: 'image/png' }],
     });
     const give = () =>
-      manager.answer(MANAGER, THREAD, [THREAD.runId], {
+      manager.answer(MANAGER, THREAD, {
         thread: 't1',
         request: 'card-1',
         answers: [{ question: 1, choose: ['Exponential (Recommended)'] }],
@@ -440,6 +448,29 @@ describe('AnswerForUserService', () => {
     );
   });
 
+  it.each([
+    ['yes', 'Force-push?', 'Yes'],
+    ['да, публикуй', 'Что дальше?', 'Продолжить'],
+    ['the second', 'What next?', 'Merge to main'],
+  ])(
+    'sends "%s" to "%s" → %s as the manager understood it, with another question open',
+    async (words, question, label) => {
+      await asks('card-1', [
+        { ...BACKOFF, question, options: [option(label)] },
+      ]);
+      await asks('card-2', [BACKOFF], { runId: 'thread-2' });
+      await userSays(words);
+
+      await expect(
+        answer({
+          answers: [{ question: 1, choose: [label] }],
+          user_words: words,
+        }),
+      ).resolves.toMatchObject({ status: 'answered', answer: label });
+      expect(received).toEqual([{ requestId: 'card-1', answer: label }]);
+    },
+  );
+
   it('answers one question with the same words, never a second', async () => {
     await asks('card-1', [BACKOFF]);
     await asks('card-2', [BACKOFF], { minute: 2 });
@@ -453,66 +484,31 @@ describe('AnswerForUserService', () => {
     expect(received).toHaveLength(1);
   });
 
-  describe("once the user answered the manager's own question", () => {
-    const PUSH = {
-      ...BACKOFF,
-      question: 'Force-push?',
-      options: [option('Yes')],
-    };
-    const confirm = () =>
-      answer({
-        answers: [{ question: 1, choose: ['Yes'] }],
-        user_words: 'Yes, do it',
-      });
+  it('gives one answer to two threads when the card it was given on names both', async () => {
+    await asks('card-1', [BACKOFF]);
+    await asks('card-2', [BACKOFF], { runId: 'thread-2' });
+    await userSays('hm');
+    await answerCard('ask_user_question');
 
-    async function managerAsked(
-      question: string,
-      { minute = 6, toolName = 'ask_user_question' } = {},
-    ): Promise<void> {
-      await db.seedItem(MANAGER, seq++, at(minute), 'approval_request', {
-        id: 'own',
-        toolName,
-        questions: [{ ...BACKOFF, question, options: [option('Yes, do it')] }],
-      });
-      await db.seedItem(MANAGER, seq++, at(minute + 1), 'approval_verdict', {
-        id: 'own',
-        allow: true,
-        answer: 'Yes, do it',
-      });
-    }
-
-    beforeEach(async () => {
-      await asks('card-1', [PUSH]);
-      await userSays('yes');
-    });
-
-    it('sends an answer that cannot be taken back when the card named the thread and the act', async () => {
-      await managerAsked('Force-push in “Webhook retries”?');
-
-      await expect(confirm()).resolves.toMatchObject({ status: 'answered' });
-      expect(received).toHaveLength(1);
-    });
-
-    it.each([
-      ['another thread', 'Force-push in “Docs”?', {}],
-      ['no act', 'Go on with “Webhook retries”?', {}],
-      [
-        'the thread itself, relayed',
-        'Force-push in “Webhook retries”?',
-        { toolName: HOST_THREAD_QUESTION_CARD },
-      ],
-    ])(
-      'still sends nothing when the card named %s',
-      async (_, question, over) => {
-        await managerAsked(question, over);
-
-        await expect(confirm()).resolves.toMatchObject({ status: 'refused' });
-        expect(received).toEqual([]);
+    await answer({ user_words: 'Yes, both' });
+    await service.answer(
+      MANAGER,
+      { handle: 't2', runId: 'thread-2', title: 'Docs' },
+      {
+        thread: 't2',
+        request: 'card-2',
+        answers: [{ question: 1, choose: ['Linear'] }],
+        user_words: 'Yes, both',
       },
     );
+
+    expect(received).toEqual([
+      { requestId: 'card-1', answer: 'Exponential (Recommended)' },
+      { requestId: 'card-2', answer: 'Linear' },
+    ]);
   });
 
-  it('lists what each thread waits for, with its options and which one it recommends', async () => {
+  it('lists what each thread waits for, with its options as the thread worded them', async () => {
     await asks('card-1', [BACKOFF]);
     await asks('permission', [], { question: false, toolName: 'Bash' });
 
@@ -531,12 +527,8 @@ describe('AnswerForUserService', () => {
             question: BACKOFF.question,
             multiSelect: false,
             options: [
-              { label: 'Linear', description: null, recommended: null },
-              {
-                label: 'Exponential (Recommended)',
-                description: null,
-                recommended: true,
-              },
+              { label: 'Linear', description: null },
+              { label: 'Exponential (Recommended)', description: null },
             ],
           },
         ],

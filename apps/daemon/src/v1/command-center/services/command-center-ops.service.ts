@@ -430,12 +430,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     );
     const found = await this.resolve(input.thread, roster);
     return 'thread' in found
-      ? this.answers.answer(
-          managerRunId,
-          found.thread,
-          roster.map(({ runId }) => runId),
-          input,
-        )
+      ? this.answers.answer(managerRunId, found.thread, input)
       : { status: 'unresolved', ...found };
   }
 

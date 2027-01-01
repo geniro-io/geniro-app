@@ -1,8 +1,9 @@
 import { Search } from 'lucide-react';
 
-import { TITLEBAR_CONTENT_INSET } from '../../shared/contracts';
+import { MENU_WIDTH } from '../../shared/contracts';
 import { primaryKeys } from '../../shared/shortcuts';
 import type { FooterUpdate } from '../updates/update-status';
+import { Logo } from './logo';
 import { Kbd } from './ui/kbd';
 import { UpdateControl } from './update-control';
 
@@ -15,16 +16,13 @@ export const CHAT_SEARCH_KEYS = primaryKeys('chat-search');
 export const TITLE_BAR_CONTROL =
   'app-no-drag rounded-md text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent hover:text-foreground focus-outline';
 
-/** The menu's button after the window buttons, with the room it takes. */
-const MENU_BUTTON_ROOM = 36;
-
 /**
- * The bar's tracks: the clearance for the window buttons and the menu's, the search field
+ * The bar's tracks: the window buttons, the logo and the menu's button over the menu, the search field
  * (at most 380px and 40% of the bar) and the right cluster. The outer two share
  * what the field leaves, so it stands on the window's centre until the cluster
  * needs more than its share, and then moves aside instead of running under it.
  */
-const TITLEBAR_COLUMNS = `minmax(${TITLEBAR_CONTENT_INSET + MENU_BUTTON_ROOM}px,1fr) minmax(0,min(380px,40%)) minmax(max-content,1fr)`;
+const TITLEBAR_COLUMNS = `minmax(${MENU_WIDTH}px,1fr) minmax(0,min(380px,40%)) minmax(max-content,1fr)`;
 
 /**
  * The desktop window's title bar: one 38px band on the window surface above
@@ -72,8 +70,12 @@ export function TitleBar({
       // by, and the cluster carries its own spacing.
       className="app-drag relative grid h-titlebar shrink-0 items-center bg-window"
       style={{ gridTemplateColumns: TITLEBAR_COLUMNS }}>
-      {/* Beside the window buttons, which full screen takes away. */}
-      <div className="col-start-1 row-start-1 ml-[max(var(--window-controls-inset,0px),10px)] flex">
+      {/* The window buttons stand before the logo; full screen takes them away. */}
+      <div
+        data-slot="brand"
+        className="col-start-1 row-start-1 flex h-full items-center justify-between pr-[7px] pl-[max(var(--window-controls-inset,0px),10px)]"
+        style={{ width: MENU_WIDTH }}>
+        <Logo size="bar" />
         {menu}
       </div>
       {onOpenSearch === undefined ? null : (

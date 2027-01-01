@@ -34,7 +34,12 @@ import {
   type StorageJob,
   type StorageUsage,
 } from '../storage.types';
-import { listNames, measurePath, newSeenInodes } from '../utils/disk-usage';
+import {
+  listNames,
+  mapBatched,
+  measurePath,
+  newSeenInodes,
+} from '../utils/disk-usage';
 import {
   COMPACTION_MARKER_FILE,
   RUN_FILE_DIRS,
@@ -487,15 +492,15 @@ export class StorageService {
         .map((entry) => entry.name),
       em,
     );
-    for (const card of cards) {
+    const unnamed = await mapBatched(cards, async (card) => {
       const listed = new Set(
         parseTaskFiles(card.attachments).map((row) => row.path),
       );
       const named = (path: string): boolean =>
         listed.has(path) || cardTextShows(card, path);
-      paths.push(...(await this.unnamedIn(join(dir, card.id), named)).paths);
-    }
-    return this.measured(paths);
+      return (await this.unnamedIn(join(dir, card.id), named)).paths;
+    });
+    return this.measured([...paths, ...unnamed.flat()]);
   }
 
   /**
@@ -558,11 +563,10 @@ export class StorageService {
 
   private async measured(paths: readonly string[]): Promise<Doomed[]> {
     const seen: SeenInodes = newSeenInodes();
-    const out: Doomed[] = [];
-    for (const path of paths) {
-      out.push({ path, bytes: await measurePath(path, seen) });
-    }
-    return out;
+    return mapBatched(paths, async (path) => ({
+      path,
+      bytes: await measurePath(path, seen),
+    }));
   }
 }
 

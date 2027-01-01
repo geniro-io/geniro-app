@@ -640,6 +640,10 @@ export function createPreloadStub(
         speechModel: null,
       });
     },
+    countStorageWorktrees: () => {
+      note('countStorageWorktrees');
+      return Promise.resolve({});
+    },
     removeStorageWorktree: () => {
       note('removeStorageWorktree');
       return Promise.resolve({ removed: true, reason: null });

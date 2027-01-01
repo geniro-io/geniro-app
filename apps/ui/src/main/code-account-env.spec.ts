@@ -12,6 +12,7 @@ import {
 const WORK = {
   __GENIRO_CODE_ACCOUNT_FOLDER: '/data/work',
   GH_CONFIG_DIR: '/data/work',
+  GH_PATH: '/data/work/bin/gh',
   GH_TOKEN: '',
   GITHUB_TOKEN: '',
   GIT_CONFIG_COUNT: '1',

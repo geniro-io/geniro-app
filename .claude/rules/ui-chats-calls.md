@@ -43,6 +43,7 @@ paths:
 - A call ends by the daemon's word (`withDaemonCallEndings`). A call waiting under the active-turn cap reads `queued`, never running.
 - A title is the one the daemon serves (`startedCallTitle`); the renderer never writes one from the brief.
 - A member working only in calls never opens a block of its own; the transcript's tail is the lead's.
+- The lead's own turns are never drawn in a block, whatever has loaded or failed (user, 2027-01-01): who leads is read from the run's row (`leadMemberId`) first, never only from the team copy, whose read can be out or fail.
 - A stopped call is the quiet Stopped line with who stopped it and its bill, never the red failure.
 - A call an update or a restart cut off again (`wasCutOffAgain`) is said by its row alone: no ending card, and a wake for it is left out of the fold (`withQuietEndings`), though its caller is still given the report. A call that failed for a reason of its own keeps its card.
 - Never time a wait from the agent's last row.

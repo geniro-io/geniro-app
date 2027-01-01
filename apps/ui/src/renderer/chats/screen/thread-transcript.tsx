@@ -172,7 +172,7 @@ export function ThreadTranscript({
   } = requestCards;
   const { threadOpening, shownCatchUp } = threadOpen;
   const { activeRunOutcomes, markedAnswers, stoppedBills } = threadChanges;
-  const { wfNodes, insertRequest } = vocabulary;
+  const { shownLead, insertRequest } = vocabulary;
   const { nodeMeta } = teamSnapshot;
   const {
     dockedIds,
@@ -437,7 +437,7 @@ export function ThreadTranscript({
                     nodes={nodeMeta}
                     chatAgentName={chatAgentName}
                     soloAgent={soloAgent}
-                    soloNodeId={wfNodes.rootId}
+                    soloNodeId={shownLead}
                   />,
                 );
               }

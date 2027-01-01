@@ -142,9 +142,7 @@ export function ShellTop({
                 onOpenThread={(runId) =>
                   leaveFor(() => openThreadFromTitleBar(runId))
                 }
-                onOpenCard={(key) =>
-                  leaveFor(() => inbox.opening.set({ key, option: null }))
-                }
+                onOpenCard={(key) => leaveFor(() => inbox.opening.set({ key }))}
               />
             )
           }

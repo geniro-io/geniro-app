@@ -13546,7 +13546,8 @@ export interface TellThreadsAnswer {
     to: string;
     runId: string;
     title: string;
-    outcome: ThreadMessageOutcome | 'refused';
+    /** `unknown`: its machine went silent, and the thread may have the message. */
+    outcome: ThreadMessageOutcome | 'refused' | 'unknown';
     code: string | null;
   }[];
   unresolved: {

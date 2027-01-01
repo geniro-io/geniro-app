@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
+import { MachineAnswerLost } from '../../machines/services/machine-client.service';
 import { threadInboxDb } from '../__tests__/thread-inbox-db';
 import type { HostWakeOwner, ThreadPermission } from '../chat.types';
 import { ThreadMessageDao } from '../dao/thread-message.dao';
@@ -568,11 +569,62 @@ describe('ThreadInboxService — a permission of the user', () => {
       await expect(reminded()).resolves.toContain('вливайте сами');
     });
 
+    it('given anew is not ended by the late end of the one before', async () => {
+      at(1);
+      const newer = {
+        ...STANDS,
+        words: 'вливайте и миграцию',
+        givenAt: '2026-12-31T22:00:00.000Z',
+      };
+      const message = await give(newer);
+
+      await expect(
+        db.service.permissionEnded(from, 'target', STANDS, 'user'),
+      ).resolves.toBeNull();
+      await expect(db.service.takeForTurn('target')).resolves.toMatchObject([
+        { permission: { words: newer.words } },
+      ]);
+      await db.service.markDelivered('target', [message.id]);
+      await expect(reminded()).resolves.toContain(newer.words);
+
+      await db.service.permissionEnded(from, 'target', newer, 'user');
+      await expect(reminded()).resolves.toBeNull();
+    });
+
     it('is not said again once it was ended', async () => {
       await db.service.permissionEnded(from, 'target', STANDS, 'user');
 
       await expect(reminded()).resolves.toBeNull();
     });
+  });
+
+  it.each([
+    [
+      'may have got it is known to have it',
+      new MachineAnswerLost('Dev server'),
+      true,
+    ],
+    ['refused it is not', new Error('no such thread'), false],
+  ])('a thread of a server that %s', async (_, failure, known) => {
+    await expect(
+      db.service.sendElsewhere(
+        {
+          from,
+          fromMember: null,
+          toRunId: 'target',
+          text: 'go on',
+          permission: STANDS,
+        },
+        () => Promise.reject(failure),
+      ),
+    ).rejects.toThrow(failure);
+    const end = await db.service.permissionEnded(
+      from,
+      'target',
+      STANDS,
+      'user',
+    );
+    expect(end !== null).toBe(known);
   });
 
   it('ended before the thread read it is gone from the message, and no more is said', async () => {

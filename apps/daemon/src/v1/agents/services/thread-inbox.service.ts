@@ -8,6 +8,7 @@ import {
 
 import { overLimit } from '../../../utils/over-limit';
 import { redactSecrets } from '../../diagnostics/utils/redact';
+import { MachineAnswerLost } from '../../machines/services/machine-client.service';
 import type { Run } from '../../runs/entity/run.entity';
 import type { ThreadMessage } from '../../runs/entity/thread-message.entity';
 import type {
@@ -116,7 +117,12 @@ export class ThreadInboxService {
       this.announceSent(row);
       return answer;
     } catch (error) {
-      await this.messages.hardDeleteById(row.id, em);
+      // The thread may have it all the same, and work by what it allows.
+      if (error instanceof MachineAnswerLost) {
+        this.announceSent(row);
+      } else {
+        await this.messages.hardDeleteById(row.id, em);
+      }
       throw error;
     }
   }
@@ -248,7 +254,8 @@ export class ThreadInboxService {
 
   /**
    * What the user allowed this thread is over: no message says it any more, and
-   * the thread is owed the word, unless it never knew of the permission.
+   * the thread is owed the word, unless it never knew of the permission. The
+   * word may come late, and a permission given since stands on.
    */
   async permissionEnded(
     from: HostWakeOwner,
@@ -256,7 +263,7 @@ export class ThreadInboxService {
     permission: ThreadPermission,
     ended: PermissionOver,
   ): Promise<ThreadMessage | null> {
-    return (await this.messages.dropPermissions(toRunId))
+    return (await this.messages.dropPermissions(toRunId, permission.givenAt))
       ? this.messages.create({
           fromRunId: from.runId,
           // The manager that gave it may run in another Geniro.

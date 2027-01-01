@@ -94,7 +94,7 @@ export const BROUGHT = {
  * `holdCopy` keeps the next copy back until it is let go; `facts` stands in
  * for what the server says it speaks; `loseStart` breaks the next answer to a
  * start off after its headers, and with `cut` takes the way there with it, and
- * `loseMessage` the same of the next message;
+ * `loseMessage` the same of the next message, a person's or a thread's;
  * `failStart` answers the next start with an error once the server made it.
  */
 export class Gateway {
@@ -166,7 +166,9 @@ export class Gateway {
           incoming.method === 'POST' && path === '/v1/machine-exchange/chats';
         const isMessage =
           path.endsWith('/ask') &&
-          Buffer.concat(chunks).toString().includes('"kind":"message"');
+          /"kind":"(?:message|threadMessage)"/u.test(
+            Buffer.concat(chunks).toString(),
+          );
         const onward = request(
           {
             host,

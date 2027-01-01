@@ -203,6 +203,20 @@ describe('tellThreadsResultText', () => {
     expect(text).not.toContain('Each thread above got the message');
   });
 
+  it('does not claim a thread got the message when its computer went silent, nor that what the user allowed is gone', () => {
+    const text = tellThreadsResultText({
+      sent: [
+        { ...SENT.sent[0]!, outcome: 'unknown', code: 'MACHINE_ANSWER_LOST' },
+      ],
+      unresolved: [],
+      permission: { status: 'given', until: '2027-01-01T09:19:00.000Z' },
+    });
+    expect(text).toContain('No word from t1');
+    expect(text).toContain('stands until 2027-01-01T09:19:00.000Z');
+    expect(text).not.toContain('got the user');
+    expect(text).not.toContain('Each thread above got the message');
+  });
+
   it('says a refused thread keeps its watch, and names only the delivered threads as watched', () => {
     const mixed: TellThreadsAnswer = {
       sent: [

@@ -2162,6 +2162,69 @@ describe('a chat of this Mac on the user’s server', () => {
     );
   });
 
+  it('keeps a permission the server may have taken where the user can end it, and ends it there once it answers', async () => {
+    const manager = await ask(mac, 'POST', '/v1/command-center/chat', {
+      agentKind: 'claude',
+    });
+    const runId = await start('Hello');
+    await settled(runId);
+    const standing = async () => {
+      const { body } = await ask(mac, 'GET', '/v1/command-center/permissions');
+      return (
+        body.permissions as { id: string; threads: { runId: string }[] }[]
+      ).filter(({ threads }) => threads.some((one) => one.runId === runId));
+    };
+    const allowedThere = () =>
+      rowsOf<{ permission: string | null; permission_ended: string | null }>(
+        'server',
+        'thread_messages',
+        runId,
+      ).filter(
+        (row) => row.permission !== null && row.permission_ended === null,
+      );
+    expect(
+      (await say(manager.body.id, 'They may merge by themselves')).status,
+    ).toBe(201);
+    await vi.waitFor(() =>
+      expect(
+        rowsOf<{ status: string }>('mac', 'runs', manager.body.id)[0]!.status,
+      ).toBe('failed'),
+    );
+    // Its CLI here fails at once, and the user's words are passed on in an open turn alone.
+    const database = new DatabaseSync(join(root, 'mac', 'geniro.db'));
+    database
+      .prepare(
+        "delete from items where run_id = ? and kind in ('turn_complete', 'turn_cancelled', 'error')",
+      )
+      .run(manager.body.id);
+    database.close();
+
+    gateway.loseMessage(true);
+    const told = await toolCall(manager.body.id, 'tell_threads', {
+      to: [runId],
+      message: 'Go on by yourself.',
+      expect_reply: false,
+      permission: { give: true },
+    });
+    expect(JSON.stringify(told)).toContain('unknown');
+    await push('no-answer');
+    await vi.waitFor(() => expect(allowedThere()).toHaveLength(1));
+
+    const [permission] = await standing();
+    await ask(
+      mac,
+      'POST',
+      `/v1/command-center/permissions/${permission!.id}/end`,
+      { runId },
+    );
+    expect(await standing()).toEqual([]);
+
+    gateway.mend();
+    await push();
+    await vi.waitFor(() => expect(allowedThere()).toEqual([]));
+    await settled(runId);
+  });
+
   it('tells the manager of a finish it never saw start: a chat there done before and done again', async () => {
     const finish = (summary: string) =>
       `TOOL record_outcome ${JSON.stringify({ outcome: 'success', summary, needs_you: '' })}`;

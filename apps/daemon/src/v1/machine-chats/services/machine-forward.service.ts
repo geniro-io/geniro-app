@@ -30,6 +30,7 @@ import {
   type OpenLink,
 } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
+import { isMachineSilence } from '../../machines/utils/machine-refusals';
 import { overMachine } from '../../machines/utils/machine-state';
 import { ChatPermits } from './chat-permits.service';
 import { MachineCodeService } from './machine-code.service';
@@ -267,7 +268,10 @@ export class MachineForwardService implements OnModuleInit {
         throw error;
       }
       // Under the id it went out with, the machine answers with what it already did.
-      answer = await this.act(request);
+      answer = await this.act(request).catch((again: unknown) => {
+        // Silent now, it may have done what it was asked before.
+        throw isMachineSilence(again) ? error : again;
+      });
     }
     if (ask.kind === 'cardSettings') {
       await this.permits.cardSet(runId, ask);

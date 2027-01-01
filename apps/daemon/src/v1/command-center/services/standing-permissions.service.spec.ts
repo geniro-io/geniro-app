@@ -29,6 +29,7 @@ import { UsersWordsService } from '../../agents/services/users-words.service';
 import { THREAD_MESSAGE_MAX_CHARS } from '../../agents/utils/thread-message-text';
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
 import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
+import { MachineAnswerLost } from '../../machines/services/machine-client.service';
 import { AnswerImagesService } from '../../teams/services/answer-images.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import type { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
@@ -88,6 +89,7 @@ describe('a permission the user gave the manager', () => {
   let toldEnded: string[];
   let broughtBehind: string[];
   let refuseSend: boolean;
+  let losesAnswer: boolean;
   let joins: boolean;
   let inbox: ThreadInboxService;
   let notices: object[];
@@ -127,6 +129,11 @@ describe('a permission the user gave the manager', () => {
       send: async (draft: ThreadMessageDraft) => {
         if (refuseSend) {
           throw new Error('gone');
+        }
+        if (losesAnswer) {
+          return inbox.sendElsewhere({ ...draft, fromMember: null }, () =>
+            Promise.reject(new MachineAnswerLost('Dev server')),
+          );
         }
         sent.push(draft);
         const { id } = await inbox.accept({ ...draft, fromMember: null });
@@ -244,6 +251,7 @@ describe('a permission the user gave the manager', () => {
     toldEnded = [];
     broughtBehind = [];
     refuseSend = false;
+    losesAnswer = false;
     joins = true;
     notices = [];
     seq = 0;
@@ -568,6 +576,22 @@ describe('a permission the user gave the manager', () => {
       expect(toldEnded.sort()).toEqual([]);
 
       await permissions.endGroup(groups[1]!.id, THREAD);
+      expect((await standing()).map(({ runId }) => runId)).toEqual([OTHER]);
+    });
+
+    it('takes its place when the thread may have got it, and can be ended', async () => {
+      losesAnswer = true;
+      await expect(tell(GIVE, ['t1'])).resolves.toMatchObject({
+        sent: [{ outcome: 'unknown', code: 'MACHINE_ANSWER_LOST' }],
+        permission: { status: 'given' },
+      });
+      const group = (await permissions.list()).find(({ threads }) =>
+        threads.some(({ runId }) => runId === THREAD),
+      )!;
+
+      await permissions.endGroup(group.id, THREAD);
+
+      expect(toldEnded).toEqual([`${THREAD} user`]);
       expect((await standing()).map(({ runId }) => runId)).toEqual([OTHER]);
     });
 

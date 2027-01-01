@@ -3,7 +3,11 @@ import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
 import { ThreadMessage } from '../../runs/entity/thread-message.entity';
-import type { ThreadContact, ThreadMessageReason } from '../chat.types';
+import type {
+  ThreadContact,
+  ThreadMessageReason,
+  ThreadPermission,
+} from '../chat.types';
 
 /** What a turn still owes and a wake may open one for. */
 const OWED = {
@@ -251,16 +255,33 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
       );
   }
 
-  /** No message of the thread says any more what was allowed; true when it knew of one. */
-  async dropPermissions(toRunId: string): Promise<boolean> {
+  /**
+   * No message of the thread says any more what was allowed at `givenAt` or
+   * before it. True when the thread knew of it and nothing later stands.
+   */
+  async dropPermissions(toRunId: string, givenAt: string): Promise<boolean> {
     const em = this.em.fork();
-    const known = await this.count({ toRunId, ...KNOWN }, em);
+    const allowing = await this.getRepo(em).find(
+      { toRunId, ...ALLOWS },
+      { disableIdentityMap: true },
+    );
+    const over = allowing.filter(
+      ({ permission }) =>
+        Date.parse((JSON.parse(permission!) as ThreadPermission).givenAt) <=
+        Date.parse(givenAt),
+    );
     await em.nativeUpdate(
       ThreadMessage,
-      { toRunId, ...ALLOWS },
+      { id: { $in: over.map(({ id }) => id) } },
       { permission: null },
     );
-    return known > 0;
+    return (
+      over.length === allowing.length &&
+      over.some(
+        ({ status, permissionRead }) =>
+          status === 'delivered' || permissionRead,
+      )
+    );
   }
 
   /** The newest permission the thread knows of, null once it was ended. */

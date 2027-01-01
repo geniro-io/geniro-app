@@ -34,6 +34,7 @@ import { isProjectChat } from '../../agents/utils/project-chat';
 import { UNTITLED_THREAD } from '../../agents/utils/thread-message-text';
 import { isMessageableThread } from '../../agents/utils/thread-runs';
 import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineAnswerLost } from '../../machines/services/machine-client.service';
 import { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
 import {
   type CommandCenterCard,
@@ -326,14 +327,18 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         code: answer.reason ?? null,
       };
     } catch (error) {
+      const mayHaveIt = error instanceof MachineAnswerLost;
       if (given !== null) {
-        await this.permissions.withdraw(given);
+        // One the thread may work by stays in the list, where the user can end it.
+        await (mayHaveIt
+          ? this.permissions.settle(given)
+          : this.permissions.withdraw(given));
       }
       return {
         to,
         runId: thread.runId,
         title: thread.title,
-        outcome: 'refused',
+        outcome: mayHaveIt ? 'unknown' : 'refused',
         code:
           error instanceof BaseException ? error.errorCode : 'DELIVERY_FAILED',
       };

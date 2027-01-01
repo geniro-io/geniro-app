@@ -1,3 +1,4 @@
+import { ConflictException } from '@packages/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { MachineActs } from '../../machines/services/machine-acts.service';
@@ -131,6 +132,44 @@ describe('the settings a card puts on a chat of the machine', () => {
 
     await expect(there.ask('chat', asked)).resolves.toEqual({ set: true });
     expect(cardSet).toHaveBeenCalledExactlyOnceWith('chat', asked);
+  });
+});
+
+describe('an ask the machine may have done', () => {
+  it.each([
+    [
+      'is not called refused because the way there is still closed',
+      new ConflictException('MACHINE_UNREACHABLE', 'not answering'),
+      'MACHINE_ANSWER_LOST',
+    ],
+    [
+      'is answered by what the machine says of it then',
+      new MachineRefusal(404, 'THREAD_NOT_FOUND', 'no thread'),
+      'THREAD_NOT_FOUND',
+    ],
+  ])('%s', async (_, again, code) => {
+    const json = vi
+      .fn<() => Promise<unknown>>()
+      .mockRejectedValueOnce(new MachineAnswerLost('Dev server'))
+      .mockRejectedValueOnce(again);
+    let there!: Parameters<MachineActs['use']>[0];
+    new MachineForwardService(
+      { open: () => ({ id: 'dev', name: 'Dev server' }) } as never,
+      { json } as never,
+      { machineOf: () => 'dev' } as never,
+      { catchUpSoon: vi.fn() } as never,
+      { runWiresOf: async () => [] } as never,
+      { resume: async () => undefined } as never,
+      { use: (given: typeof there) => (there = given) } as never,
+      { textFor: async (...[, , text]: string[]) => text } as never,
+      { before: async () => () => undefined, after: vi.fn() } as never,
+      { hold: vi.fn() } as never,
+    ).onModuleInit();
+
+    await expect(
+      there.ask('chat', { kind: 'questionReturns' }),
+    ).rejects.toMatchObject({ errorCode: code });
+    expect(json).toHaveBeenCalledTimes(2);
   });
 });
 

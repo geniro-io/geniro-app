@@ -1523,7 +1523,7 @@ const STAND_BACKGROUND_COMMANDS = [
   },
   {
     command:
-      'node scripts/watch-agent-rules.mjs --watch .claude/rules --out .agents/skills --verbose',
+      'node scripts/watch-agent-rules.mjs --watch .claude/rules --out .cursor/rules --verbose',
     description: 'Regenerate the agent rules on every change',
   },
   {

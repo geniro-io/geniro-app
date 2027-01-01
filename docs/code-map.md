@@ -105,6 +105,6 @@ Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structu
 | A changelog fragment, a release note, a release | `changelog/unreleased/`, `scripts/release/` | `changelog.md` |
 | Packaging, signing, the DMG | `scripts/build-mac.mjs` | `packaging-config.md` |
 | A local stand, seeds, screenshots | `scripts/stand/boot.mjs` | `scripts/stand/README.md` |
-| A rule, a guide, the files generated from them | `scripts/sync-agent-rules.mjs` | `AGENTS.md` → Repository rules |
+| A rule or a guide, the rules' copies for Cursor | `scripts/sync-agent-rules.mjs` | `AGENTS.md` → Repository rules |
 | A redesigned screen's reference | `docs/redesign/README.md` | `renderer-design-system.md` |
 | Vendored packages | `packages/` | `vendored-packages.md` |

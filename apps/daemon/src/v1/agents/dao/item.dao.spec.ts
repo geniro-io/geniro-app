@@ -2415,33 +2415,33 @@ describe('ItemDao (in-memory sqlite)', () => {
     ]);
   });
 
-  it("reads each run's push-back rows apart and in seq order, without agent text or a turn's payload", async () => {
-    await dao.create({
-      runId: 'run-a',
-      seq: 3,
-      kind: 'message',
-      role: 'user',
-      payload: '{"text":"no"}',
-    });
-    await insert('run-a', 2, 'turn_complete', '{"usage":{}}');
+  it("reads each run's approval verdicts apart and in seq order, and no other row", async () => {
     await insert('run-a', 1);
     await insert('run-a', 4, 'approval_verdict', '{"allow":false}');
+    await insert('run-a', 2, 'approval_verdict', '{"allow":true}');
     await insert('run-b', 1, 'turn_complete', '{}');
 
-    const rows = await dao.pushBackRowsOf(['run-a', 'run-b', 'run-c']);
+    const rows = await dao.approvalVerdictsOf(['run-a', 'run-b']);
 
-    expect(rows.get('run-a')).toEqual([
-      { seq: 2, kind: 'turn_complete', role: null, payload: '{}' },
-      { seq: 3, kind: 'message', role: 'user', payload: '{"text":"no"}' },
-      {
-        seq: 4,
-        kind: 'approval_verdict',
-        role: null,
-        payload: '{"allow":false}',
-      },
+    expect([...rows]).toEqual([
+      [
+        'run-a',
+        [
+          {
+            seq: 2,
+            kind: 'approval_verdict',
+            role: null,
+            payload: '{"allow":true}',
+          },
+          {
+            seq: 4,
+            kind: 'approval_verdict',
+            role: null,
+            payload: '{"allow":false}',
+          },
+        ],
+      ],
     ]);
-    expect(rows.get('run-b')).toHaveLength(1);
-    expect(rows.has('run-c')).toBe(false);
   });
 
   describe('existingSeqs', () => {
@@ -2833,22 +2833,24 @@ describe('ItemDao (in-memory sqlite)', () => {
     /**
      * Without ANALYZE statistics SQLite breaks a cost tie by the order the
      * indexes were made, so they are made here in a long-used profile's order:
-     * `(runId, seq)` before `(runId, kind, seq)`.
+     * `(runId, seq)`, then `(runId, kind, seq)`, then the two on `inCall`.
      */
     beforeAll(async () => {
       const schema = orm.em.getKysely<ChatTextDatabase>().schema;
-      await schema.dropIndex('items_run_id_seq_index').execute();
-      await schema.dropIndex('items_run_id_kind_seq_index').execute();
-      await schema
-        .createIndex('items_run_id_seq_index')
-        .on('items')
-        .columns(['run_id', 'seq'])
-        .execute();
-      await schema
-        .createIndex('items_run_id_kind_seq_index')
-        .on('items')
-        .columns(['run_id', 'kind', 'seq'])
-        .execute();
+      for (const columns of [
+        ['run_id', 'seq'],
+        ['run_id', 'kind', 'seq'],
+        ['run_id', 'in_call', 'kind', 'seq'],
+        ['run_id', 'in_call', 'seq'],
+      ] as const) {
+        const name = `items_${columns.join('_')}_index`;
+        await schema.dropIndex(name).execute();
+        await schema
+          .createIndex(name)
+          .on('items')
+          .columns([...columns])
+          .execute();
+      }
     });
 
     /** The plan SQLite picks for the one statement `read` sends, its values bound as MikroORM runs it. */
@@ -3037,6 +3039,192 @@ describe('ItemDao (in-memory sqlite)', () => {
       expect(plan.map((step) => step.detail).join(' | ')).toMatch(
         /^SEARCH items USING INDEX items_run_id_kind_seq_index /,
       );
+    });
+
+    it.each<[string, (read: ItemDao) => Promise<unknown>]>([
+      ['the commands a run started', (read) => read.shellRows('run-a')],
+      ['its turn endings', (read) => read.turnEndingsAfter('run-a', -1)],
+      [
+        'the newest turn ending',
+        (read) =>
+          read.openTurnToolCalls('run-a', { memberId: null, inCall: null }),
+      ],
+      ['its members’ turns', (read) => read.memberTurnReadings(['run-a'])],
+      ['the rows of two calls', (read) => read.callRowsOf('run-a', ['a', 'b'])],
+      [
+        'a page of a continued call',
+        (read) =>
+          read.getByRun('run-a', -1, undefined, { limit: 5 }, ['a', 'b']),
+      ],
+      [
+        'an older page of one call',
+        (read) =>
+          read.getByRun('run-a', -1, undefined, { limit: 5, beforeSeq: 9 }, [
+            'a',
+          ]),
+      ],
+      [
+        'a delegate’s rows',
+        (read) =>
+          read.getByRun(
+            'run-a',
+            -1,
+            undefined,
+            { limit: 5 },
+            undefined,
+            'toolu_1',
+          ),
+      ],
+      [
+        'one kind between two seqs',
+        (read) =>
+          read.ownFlowRows([
+            { runId: 'run-a', kind: 'error', after: 0, before: 9, oldest: 1 },
+          ]),
+      ],
+      [
+        'a member’s clock rows',
+        (read) =>
+          read.nodeWallClockRows('run-a', 'lead', undefined, {
+            after: 0,
+            through: 2_000,
+          }),
+      ],
+      [
+        'a chat’s clock rows',
+        (read) =>
+          read.chatWallClockRows('run-a', undefined, {
+            after: 0,
+            through: 2_000,
+          }),
+      ],
+    ])(
+      'finds %s without walking every row of a long thread, which froze the app',
+      async (_what, read) => {
+        await insert('run-a', 0, 'call_started', '{"callId":"a"}');
+        const { sent, stop } = await recordSentStatements(orm);
+        await read(dao);
+        stop();
+
+        const plans: string[] = [];
+        for (const { sql, params } of sent) {
+          const plan = await orm.em
+            .getConnection()
+            .execute<{ detail: string }[]>(`explain query plan ${sql}`, params);
+          plans.push(...plan.map((step) => step.detail));
+        }
+        expect(plans.some((step) => step.includes('USING INDEX items_'))).toBe(
+          true,
+        );
+        expect(
+          plans.filter((step) => step.includes('items_run_id_seq_index')),
+        ).toEqual([]);
+      },
+    );
+
+    it.each<[string, (read: ItemDao) => Promise<unknown>, unknown]>([
+      [
+        'a message by its words',
+        async (read) =>
+          (await read.searchByText('run-a', ['bloom'], 2)).map((r) => r.seq),
+        [4_500, 0],
+      ],
+      [
+        'a member’s newest row',
+        (read) => read.maxSeq('run-a', undefined, 'rare'),
+        0,
+      ],
+      [
+        'a member’s recent work',
+        async (read) =>
+          (await read.nodePoolContextRows('run-a', 'rare')).map((r) => r.seq),
+        [0],
+      ],
+      [
+        'the newest row by a time',
+        (read) =>
+          read.newestSeqAtOrBefore('run-a', {
+            afterSeq: -1,
+            maxSeq: 9_000,
+            at: new Date(1_000),
+          }),
+        0,
+      ],
+      [
+        'a filtered page of an analysis',
+        async (read) =>
+          (
+            await read.analysisPage('run-a', {
+              afterSeq: -1,
+              maxSeq: 9_000,
+              limit: 2,
+              kinds: ['message'],
+            })
+          ).map((r) => r.seq),
+        [0, 4_500],
+      ],
+    ])(
+      'looks for %s one stretch of a long thread at a time, so the app answers meanwhile',
+      async (_what, read, expected) => {
+        for (const [seq, memberId] of [
+          [0, 'rare'],
+          [2_100, 'lead'],
+          [4_500, 'lead'],
+        ] as const) {
+          await dao.create({
+            runId: 'run-a',
+            seq,
+            kind: seq === 2_100 ? 'status' : 'message',
+            memberId,
+            payload: '{}',
+            searchText: seq === 2_100 ? '' : 'bloom',
+            createdAt: new Date(1_000 + seq),
+          });
+        }
+        const { sent, stop } = await recordSentStatements(orm);
+
+        expect(await read(dao)).toEqual(expected);
+        stop();
+
+        const walks: string[] = [];
+        for (const { sql, params } of sent) {
+          const plan = await orm.em
+            .getConnection()
+            .execute<{ detail: string }[]>(`explain query plan ${sql}`, params);
+          walks.push(
+            ...plan
+              .map((step) => step.detail)
+              .filter((step) => step.includes('items_run_id_seq_index')),
+          );
+        }
+        const [newestSeq, ...windows] = walks;
+        expect(newestSeq).toMatch(/\(run_id=\?\)$/);
+        expect(windows.length).toBeGreaterThan(1);
+        expect(
+          windows.filter((step) => !step.endsWith('AND seq>? AND seq<?)')),
+        ).toEqual([]);
+      },
+    );
+
+    it('pages a conversation of several calls across all of them, newest or oldest first', async () => {
+      const calls = ['a', 'b', 'c', 'b', 'a', 'a', 'b'];
+      for (const [seq, inCall] of calls.entries()) {
+        await dao.create({
+          runId: 'run-a',
+          seq,
+          kind: 'message',
+          inCall,
+          payload: '{}',
+        });
+      }
+      const page = async (window: HistoryWindow, afterSeq = -1) =>
+        (
+          await dao.getByRun('run-a', afterSeq, undefined, window, ['a', 'b'])
+        ).map((row) => row.seq);
+
+      expect(await page({ limit: 3 })).toEqual([4, 5, 6]);
+      expect(await page({ limit: 3, beforeSeq: 4 })).toEqual([0, 1, 3]);
+      expect(await page({ limit: 3, take: 'oldest' }, 0)).toEqual([1, 3, 4]);
     });
 
     it('answers a single kind without repeating a row', async () => {

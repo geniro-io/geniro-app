@@ -222,6 +222,8 @@ export interface MemorySaveInput {
   scope?: MemoryScopeChoice;
   /** Handles the writer has seen and says this entry is not a copy of. */
   notDuplicateOf?: string[];
+  /** The writer's word on whether the entry is a rule agents must keep; left out, an update keeps what stood. */
+  isRule?: boolean;
 }
 
 /** One entry as an agent or the UI sees it. */
@@ -464,8 +466,8 @@ export type MemoryReviewWarnings = (typeof MEMORY_REVIEW_WARNINGS)[number];
 
 /**
  * Why an entry carries the "looks like a rule" warning: its type is a
- * correction or about the user, the user wrote it, its text states a limit,
- * or it was not read for one yet.
+ * correction or about the user, the user wrote it, its writer said it is a
+ * rule, or nobody said whether it is one.
  */
 export const MEMORY_REVIEW_WARNING_KINDS = [
   'feedback',

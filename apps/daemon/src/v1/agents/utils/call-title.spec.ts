@@ -7,7 +7,6 @@ import {
   briefHasText,
   callStartedTitle,
   callTitleFromMessage,
-  readableCallTitle,
 } from './call-title';
 
 interface TitleCase {
@@ -22,19 +21,6 @@ const CASES = JSON.parse(
     'utf8',
   ),
 ) as TitleCase[];
-
-/** What a call stored before setup lines were skipped carries: its message's first line, cut to 80. */
-function storedByOlderCalls(message: string): string {
-  const chars = [
-    ...message
-      .split('\n')
-      .find((line) => line.trim() !== '')!
-      .trim(),
-  ];
-  return chars.length > 80
-    ? `${chars.slice(0, 79).join('').trimEnd()}…`
-    : chars.join('');
-}
 
 describe('callTitleFromMessage', () => {
   it.each(CASES)('$name', ({ message, title }) => {
@@ -61,56 +47,56 @@ describe('briefHasText', () => {
 });
 
 describe('callStartedTitle', () => {
-  it('reads the title, the message and the mark off a payload', () => {
+  it('serves the title the call was stored with, whoever wrote it', () => {
     expect(
       callStartedTitle({
-        title: 'stale',
-        message: 'Review PR #12.',
+        title: 'Screenshots for the presentation',
+        message: 'Language: Russian. Work: screenshots for the presentation.',
         titleFromMessage: true,
       }),
-    ).toBe('Review PR #12');
+    ).toBe('Screenshots for the presentation');
     expect(callStartedTitle({ title: 'Mine', message: 'Review PR #12.' })).toBe(
       'Mine',
     );
-    expect(callStartedTitle(null)).toBeNull();
   });
-});
 
-describe('readableCallTitle', () => {
-  it.each(CASES)(
-    'reads an older call stored with its first line: $name',
-    ({ message, title }) => {
-      expect(readableCallTitle(storedByOlderCalls(message), message)).toBe(
-        title,
-      );
+  it.each([
+    [
+      '**Язык:** русский',
+      '**Язык:** русский\nПроверь заголовки вызовов',
+      'Язык: русский',
+    ],
+    [
+      '/Users/x/repo/.claude/worktrees/qa-1055',
+      '/Users/x/repo/.claude/worktrees/qa-1055\nCheck the call rows on the phone',
+      'Check the call rows on the phone',
+    ],
+    [
+      '## Task',
+      '## Task\nFix the login bug on the phone',
+      'Fix the login bug on the phone',
+    ],
+    [
+      `${'word '.repeat(15)}word…`,
+      'word '.repeat(40),
+      `${'word '.repeat(15)}word…`.replace(/^w/, 'W'),
+    ],
+  ])(
+    'titles an old call stored with its raw first line by its first sentence: %s',
+    (title, message, read) => {
+      expect(callStartedTitle({ title, message })).toBe(read);
     },
   );
 
-  it('keeps a title its caller wrote, whatever it says', () => {
+  it('is null for an old call whose brief is only code', () => {
     expect(
-      readableCallTitle(
-        'Language: Russian — a title the caller chose',
-        'Language: Russian. Work: fix it.',
-      ),
-    ).toBe('Language: Russian — a title the caller chose');
+      callStartedTitle({ title: '```sh', message: '```sh\nls\n```' }),
+    ).toBeNull();
   });
 
-  it('writes a title marked as written from the message again, whatever an older rule stored', () => {
-    const message =
-      'Независимая проверка PR #1055 (draft, fix/retry-strip-waiting-count-autopilot-start, SHA 6b763d2a03ad4b3bfa0352c3cf0e1a49f5b8acd4, база develop 9c156f8fd).';
-    expect(
-      readableCallTitle(
-        'Независимая проверка PR (draft,, SHA, база develop )',
-        message,
-        true,
-      ),
-    ).toBe('Независимая проверка PR #1055 …');
-    expect(readableCallTitle('', '```sh\nls\n```', true)).toBeNull();
-  });
-
-  it('keeps a title with no message to compare it with, and none without a title', () => {
-    expect(readableCallTitle('Fix the header', null)).toBe('Fix the header');
-    expect(readableCallTitle(null, 'Fix the header')).toBeNull();
-    expect(readableCallTitle('', 'Language: Russian')).toBeNull();
+  it('is null for a call stored with no title', () => {
+    expect(callStartedTitle({ title: '', message: 'Fix it' })).toBeNull();
+    expect(callStartedTitle({ message: 'Fix it' })).toBeNull();
+    expect(callStartedTitle(null)).toBeNull();
   });
 });

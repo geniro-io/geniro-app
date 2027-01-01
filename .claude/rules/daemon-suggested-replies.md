@@ -23,6 +23,7 @@ paths:
 ## When a model is asked
 
 - One request for each answer of the agent and each writer of it (`writerKey`: model, effort, parameters, account), keyed by the run and the newest row of its own conversation, shared by every device and held in memory, "nothing" and a failure included. A reason that can go by itself (no model yet, near the limit, a pause, the day's cap, no free slot in time) is not held.
+- What the model answers is held to its format, its length and its marks alone (`utils/suggested-reply.ts`). What a good suggestion says is the prompt's to ask for, never a list of words (user decision 2027-01-01).
 - The thread is read again right before the request and right before the answer goes out: a suggestion never outlives a new message, turn or card.
 - A run is only read: `updatedAt`, the unread mark and the list order never move for it.
 - An ask with an effort waits `EFFORT_ASK_TIMEOUT_MS`. The wait for a slot and the ask end within `ANSWER_WITHIN_MS`, under the phone gateway's `suggestedReplyMs` and the renderer's `SUGGESTED_REPLY_TIMEOUT_MS`. Clients are told of every settings change, the status the same, so a reply written the old way comes down.

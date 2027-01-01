@@ -172,7 +172,7 @@ export function ThreadTranscript({
   } = requestCards;
   const { threadOpening, shownCatchUp } = threadOpen;
   const { activeRunOutcomes, markedAnswers, stoppedBills } = threadChanges;
-  const { wfNodes, insertRequest } = vocabulary;
+  const { shownLead, insertRequest } = vocabulary;
   const { nodeMeta } = teamSnapshot;
   const {
     dockedIds,
@@ -437,7 +437,7 @@ export function ThreadTranscript({
                     nodes={nodeMeta}
                     chatAgentName={chatAgentName}
                     soloAgent={soloAgent}
-                    soloNodeId={wfNodes.rootId}
+                    soloNodeId={shownLead}
                   />,
                 );
               }
@@ -454,13 +454,14 @@ export function ThreadTranscript({
                   ? (nodeMeta.get(item.memberId)?.name ?? item.memberId)
                   : chatAgentName) ?? 'agent';
               const requestId = payloadString(item.payload, 'id');
-              // An answered card is a line of its own; an open one names its asker.
+              // An answered card is a line of its own; an open one names its asker, the lead apart.
               const answered =
                 requestId !== null &&
                 verdicts.has(requestId) &&
                 unsentAnswerOf(item) === undefined;
+              const asksAsLead = (item.memberId ?? shownLead) === shownLead;
               return wrap(
-                soloAgent || answered ? (
+                soloAgent || answered || asksAsLead ? (
                   body
                 ) : (
                   <SenderRow

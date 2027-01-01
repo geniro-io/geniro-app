@@ -673,6 +673,7 @@ const run1: ChatRun = {
   chatTeamSize: null,
   departedMembers: [],
   teamHash: null,
+  leadMemberId: null,
   cwd: '/proj',
   startSha: null,
   startDirty: null,
@@ -10021,6 +10022,7 @@ describe('Chats team runs', () => {
     chatTeamSize: null,
     departedMembers: [],
     teamHash: null,
+    leadMemberId: null,
     cwd: '/proj',
     startSha: null,
     startDirty: null,
@@ -13400,6 +13402,166 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
     }
   }, 20_000);
 
+  describe('the lead’s own turns stand without a block', () => {
+    const LEAD_PAGE: ChatItem[] = [
+      teamRow(1, 'message', { role: 'user', payload: { text: 'brief' } }),
+      teamRow(2, 'reasoning', {
+        memberId: 'mgr',
+        payload: { text: 'Lead thinking.' },
+      }),
+      teamRow(3, 'message', {
+        memberId: 'mgr',
+        role: 'assistant',
+        payload: { text: 'Lead opening.' },
+      }),
+      teamRow(4, 'message', {
+        memberId: 'eng',
+        role: 'assistant',
+        payload: { text: 'Meanwhile, my part.' },
+      }),
+      teamRow(5, 'message', {
+        memberId: 'mgr',
+        role: 'assistant',
+        payload: { text: 'Lead closing.' },
+      }),
+      teamRow(6, 'turn_complete', { memberId: 'mgr' }),
+    ];
+    const led: ChatRun = {
+      ...run1,
+      id: 'w9',
+      title: 'Dev team',
+      teamId: 'dev-team',
+      teamHash: 'before',
+      leadMemberId: 'mgr',
+      agentKind: null,
+    };
+    const blocks = (container: HTMLElement): (string | null)[][] =>
+      [
+        ...container.querySelectorAll<HTMLElement>(
+          '[data-slot="transcript"] [data-role="turn-block"]',
+        ),
+      ].map((block) => [
+        block.getAttribute('data-solo'),
+        block.textContent?.match(/Lead opening|Lead closing|my part/)?.[0] ??
+          null,
+      ]);
+    const LEAD_BARE = [
+      ['true', 'Lead opening'],
+      [null, 'my part'],
+      ['true', 'Lead closing'],
+    ];
+    const open = async (client: DaemonClient): Promise<HTMLElement> => {
+      Object.assign(client, { onUsageRecorded: () => () => undefined });
+      const container = await mount(client);
+      await clickRun(container, 'Dev team');
+      await flushChats();
+      return container;
+    };
+
+    beforeEach(() => {
+      api.listChats.mockResolvedValue([]);
+      api.listRunItems.mockResolvedValue(LEAD_PAGE);
+      teamApi.listTeamRuns.mockResolvedValue([led]);
+      teamApi.getTeam.mockResolvedValue({
+        slug: 'dev-team',
+        team: {
+          name: 'Dev team',
+          members: [
+            { id: 'mgr', agent: 'claude', approval: 'auto', name: 'Manager' },
+            { id: 'eng', agent: 'claude', approval: 'auto', name: 'Engineer' },
+          ],
+          triggers: [{ kind: 'first-message', member: 'mgr' }],
+          instructionBlocks: [],
+        },
+      });
+    });
+
+    it('when the run’s team copy could not be read', async () => {
+      teamApi.getTeamRunSnapshot.mockRejectedValue(new Error('timed out'));
+      const container = await open(makeClient().client);
+
+      expect(blocks(container)).toEqual(LEAD_BARE);
+      expect(transcriptOf(container)).toContain('Lead thinking.');
+    });
+
+    it('when a later read of the team copy fails, which also keeps the members’ names', async () => {
+      const { client, emitRunsChanged } = makeClient();
+      const container = await open(client);
+      expect(transcriptOf(container)).toContain('Engineer');
+
+      teamApi.getTeamRunSnapshot.mockRejectedValue(new Error('timed out'));
+      await act(async () => {
+        emitRunsChanged([{ ...led, teamHash: 'after' }]);
+      });
+      await flushChats();
+
+      expect(teamApi.getTeamRunSnapshot).toHaveBeenCalledTimes(2);
+      expect(blocks(container)).toEqual(LEAD_BARE);
+      expect(transcriptOf(container)).toContain('Engineer');
+    });
+
+    it('nor does a card of the lead’s own that no words of it stand beside, while another member’s keeps its frame', async () => {
+      const asks = (seq: number, memberId: string | null): ChatItem =>
+        teamRow(seq, 'approval_request', {
+          memberId,
+          payload: {
+            id: `req-${seq}`,
+            toolName: 'Bash',
+            input: { command: `echo card-${seq}` },
+          },
+        });
+      const says = (seq: number): ChatItem =>
+        teamRow(seq, 'message', { role: 'user', payload: { text: 'go on' } });
+      teamApi.listTeamRuns.mockResolvedValue([{ ...led, status: 'cancelled' }]);
+      api.listRunItems.mockResolvedValue([
+        says(1),
+        asks(2, null),
+        says(3),
+        asks(4, 'mgr'),
+        says(5),
+        asks(6, 'eng'),
+        says(7),
+        ...[2, 4, 6].map((seq) =>
+          teamRow(seq + 6, 'unanswerable', {
+            payload: { id: `req-${seq}`, cause: 'withdrawn' },
+          }),
+        ),
+      ]);
+      const container = await open(makeClient().client);
+
+      for (const seq of [2, 4, 6]) {
+        expect(transcriptOf(container)).toContain(`card-${seq}`);
+      }
+      const framed = [
+        ...container.querySelectorAll<HTMLElement>(
+          '[data-slot="transcript"] [data-slot="sender-row"]',
+        ),
+      ].map((row) => row.textContent?.match(/card-\d/)?.[0]);
+      expect(framed).toEqual(['card-6']);
+    });
+
+    it('in a thread opened by its id, before its row lands and while its team copy is out', async () => {
+      const held = Promise.withResolvers<ChatRun[]>();
+      teamApi.listTeamRuns.mockReturnValue(held.promise);
+      teamApi.getTeamRunSnapshot.mockReturnValue(new Promise(() => {}));
+      const { client } = makeClient();
+      Object.assign(client, { onUsageRecorded: () => () => undefined });
+      const container = await mount(client, undefined, { openRunId: 'w9' });
+      await flushChats();
+
+      const leadOnly = (): (string | null)[][] =>
+        blocks(container).filter(([, text]) => text?.startsWith('Lead'));
+      expect(leadOnly()).toEqual([LEAD_BARE[0], LEAD_BARE[2]]);
+
+      await act(async () => {
+        held.resolve([led]);
+      });
+      await flushChats();
+      expect(teamApi.getTeamRunSnapshot).toHaveBeenCalled();
+      expect(blocks(container)).toEqual(LEAD_BARE);
+    });
+  });
+
   it('never takes a drawn thread back to the placeholder when its run row later names a team', async () => {
     api.listRunItems.mockResolvedValue([
       msg(1, 'user', 'question'),
@@ -13743,6 +13905,7 @@ describe('Chats — handing a conversation to the user', () => {
       chatTeamSize: null,
       departedMembers: [],
       teamHash: null,
+      leadMemberId: null,
       cwd: '/proj',
       startSha: null,
       startDirty: null,

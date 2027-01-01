@@ -22,7 +22,20 @@ export interface LinePlace {
   standing: Standing;
   /** The first line now; null where the diff does not say. */
   start: number | null;
+  /** Outdated for good: made before its surroundings were kept, and a copy of its lines is there. */
+  twin?: true;
 }
+
+/** Kept for a comment that is Outdated for good: no diff has this hash, and `same` lets no place stand. */
+export const TWIN_CONTEXT: ReviewCommentContext = {
+  diff: -1,
+  blob: null,
+  above: [],
+  below: [],
+  base: { from: 0, to: 0 },
+  removed: 0,
+  copies: 'same',
+};
 
 /** A comment, or a field being written, as far as its lines go. */
 export type PlacedLines = Pick<
@@ -39,6 +52,7 @@ const NEIGHBOUR_LINES = 3;
 const NOTHING_REVEALED: ReadonlyMap<number, string> = new Map();
 
 const OUTDATED: LinePlace = { standing: 'outdated', start: null };
+export const TWIN: LinePlace = { ...OUTDATED, twin: true };
 const UNKNOWN: LinePlace = { standing: 'unchecked', start: null };
 
 /** Both sides of a diff by line number, the unchanged lines no hunk shows included. */
@@ -377,9 +391,32 @@ function placeOfAdded({
 }
 
 /**
+ * How many places but `start` the diff shows the quote at; for a line of the
+ * file as it is now, a removed one counts too, since it may be the one meant.
+ */
+function twinsOf(
+  side: PlacedLines['side'],
+  quote: string,
+  start: number,
+  hunks: readonly DiffHunk[],
+  lines: DiffLines,
+): number {
+  const old = quoteStarts(quote, 'old', hunks);
+  if (side === 'old') {
+    return old.filter((at) => at !== start).length;
+  }
+  const now = new Set(quoteStarts(quote, 'new', hunks)).add(start);
+  const gone = old.filter((at) => {
+    const place = lines.newOf(at);
+    return place === null || !now.has(place);
+  });
+  return now.size - 1 + gone.length;
+}
+
+/**
  * A comment made before its surroundings were kept. Nothing tells its lines from
- * a copy, so it stands at its own number or nowhere; the review screen then keeps
- * what stands around it.
+ * a copy, so it stands at its own number while they have none, or nowhere; the
+ * review screen then keeps what stands around it.
  */
 function placeAtNumber(
   { side, folder, startLine, quote }: PlacedLines,
@@ -397,6 +434,10 @@ function placeAtNumber(
     (row, offset) =>
       row !== undefined && !quoteMatches([row.text], wanted[offset]!),
   );
+  const twins = twinsOf(side, quote, startLine, hunks, lines);
+  if (twins > (otherText ? 1 : 0)) {
+    return TWIN;
+  }
   if (otherText) {
     return OUTDATED;
   }

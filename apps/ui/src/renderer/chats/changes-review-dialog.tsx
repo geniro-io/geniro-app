@@ -94,6 +94,7 @@ import {
   contextOf,
   type LinePlace,
   PULL_REQUEST_PLACE,
+  TWIN_CONTEXT,
 } from './review-line-place';
 import {
   readReviewMemory,
@@ -901,7 +902,7 @@ function ReviewScreen({
   const draftPlaces = () => placesOfComments(nextReview);
   const findPlaces = useLatestCallback(draftPlaces, []);
   const contextsAsked = useRef(new Set<string>());
-  /** Keeps what stands around the comments an older version made, while they still stand at their own numbers. */
+  /** Keeps what stands around the comments an older version made, while they still stand at their own numbers, or that a copy makes them Outdated for good. */
   const keepContexts = useLatestCallback(async (): Promise<void> => {
     const bare = review.comments.filter(
       ({ id, context, side }) =>
@@ -911,6 +912,9 @@ function ReviewScreen({
     const contexts = bare
       .flatMap(({ id, side, quote }) => {
         const place = places.get(id);
+        if (place?.twin && !contextsAsked.current.has(id)) {
+          return [{ id, context: TWIN_CONTEXT }];
+        }
         const diff = place?.change?.diff;
         return side === 'file' ||
           place?.standing !== 'stands' ||

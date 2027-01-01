@@ -7,7 +7,13 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import type { GitChange } from '../../shared/contracts';
 import { parseFileDiff } from './review-diff-model';
-import { contextOf, type PlacedLines, placeInDiff } from './review-line-place';
+import {
+  contextOf,
+  type PlacedLines,
+  placeInDiff,
+  TWIN,
+  TWIN_CONTEXT,
+} from './review-line-place';
 
 const repo = mkdtempSync(join(tmpdir(), 'review-line-place-'));
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
@@ -621,16 +627,40 @@ describe('a comment made before its surroundings were kept', () => {
     context: null,
   });
 
-  it('stands at its own number, among copies too', () => {
-    expect(placed(old(2), changeOf(null, rows))).toEqual(at(2));
-    expect(placed(old(5), changeOf(null, rows))).toEqual(at(5));
+  it('stands at its own number while no other line reads the same', () => {
+    expect(placed(old(3), changeOf(null, rows))).toEqual(at(3));
+    expect(placed(old(3), changeOf(rows, rows.with(3, 'edited')))).toEqual(
+      at(3),
+    );
+  });
+
+  it('is Outdated while a copy of its line is there, since either may hold its number', () => {
+    expect(placed(old(2), changeOf(null, rows))).toEqual(TWIN);
+    expect(placed(old(5), changeOf(null, rows))).toEqual(TWIN);
+  });
+
+  it('is Outdated when the line at its number could be what is left of a removed copy', () => {
+    const twice = ['one', 'total();', 'total();', 'two'];
+    const comment = { ...old(2), quote: 'total();' };
+
+    expect(placed(comment, changeOf(twice, twice.toSpliced(1, 1)))).toEqual(
+      TWIN,
+    );
   });
 
   it('is Outdated, not moved onto the only line that reads the same, once its number holds another', () => {
     expect(placed(old(2), changeOf(null, rows.toSpliced(1, 1)))).toEqual(
       OUTDATED,
     );
-    expect(placed(old(2), changeOf(null, ['x', ...rows]))).toEqual(OUTDATED);
+  });
+
+  it('once Outdated for a copy, stays so when the copy is all that is left', () => {
+    const left = changeOf(null, rows.toSpliced(4, 1));
+
+    expect(placed(old(2), left)).toEqual(at(2));
+    expect(placed({ ...old(2), context: TWIN_CONTEXT }, left)).toEqual(
+      OUTDATED,
+    );
   });
 
   it('is left to the file where no hunk shows its number, and Outdated on a diff its host sent', () => {
@@ -638,16 +668,22 @@ describe('a comment made before its surroundings were kept', () => {
 
     expect(placed(old(2), now)).toEqual({ standing: 'unchecked', start: 2 });
     expect(
+      placed(old(2), changeOf(rows, [...rows.slice(0, -1), 'total();'])),
+    ).toEqual(TWIN);
+    expect(
       placed({ ...old(2), folder: 'pull-request:acme/web#1' }, now),
     ).toEqual(OUTDATED);
   });
 
   it('on a removed line stands while that very line is removed', () => {
-    expect(placed(old(2, 'old'), changeOf(rows, rows.toSpliced(1, 1)))).toEqual(
-      at(2),
+    const other = changeOf(rows, rows.toSpliced(7, 1));
+
+    expect(placed(old(3, 'old'), changeOf(rows, rows.toSpliced(2, 1)))).toEqual(
+      at(3),
     );
-    expect(placed(old(2, 'old'), changeOf(rows, rows.toSpliced(4, 1)))).toEqual(
-      OUTDATED,
+    expect(placed(old(3, 'old'), other)).toEqual(OUTDATED);
+    expect(placed(old(2, 'old'), changeOf(rows, rows.toSpliced(1, 1)))).toEqual(
+      TWIN,
     );
   });
 });

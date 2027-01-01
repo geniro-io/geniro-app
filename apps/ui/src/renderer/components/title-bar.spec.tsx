@@ -33,6 +33,7 @@ function bar(
       onRelaunch?: () => void;
     };
     onOpenSearch?: () => void;
+    menu?: ReactNode;
     waiting?: ReactNode;
     activity?: ReactNode;
   } = {},
@@ -52,6 +53,7 @@ function bar(
         onInstallUpdate={options.update?.onInstall}
         onRelaunchUpdate={options.update?.onRelaunch}
         onOpenSearch={options.onOpenSearch}
+        menu={options.menu}
         waiting={options.waiting}
         activity={options.activity}
       />,
@@ -111,6 +113,17 @@ describe('TitleBar', () => {
     expect(TITLEBAR_CONTENT_INSET).toBeGreaterThanOrEqual(
       TRAFFIC_LIGHT_INSET.x + TRAFFIC_LIGHT_WIDTH,
     );
+  });
+
+  it('shows the logo ahead of the menu button, as no control, so the strip still drags the window', () => {
+    const el = bar({ menu: <button type="button">Collapse menu</button> });
+
+    const logo = el.querySelector('img[alt="Geniro"]')!;
+    const toggle = el.querySelector('button')!;
+    expect(
+      logo.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(logo.closest('button, a, [role="button"], .app-no-drag')).toBeNull();
   });
 
   it('opens the chat search when the field is pressed', () => {

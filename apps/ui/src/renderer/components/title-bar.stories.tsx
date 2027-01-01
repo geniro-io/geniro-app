@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { inboxStoreOf } from '../__fixtures__/inbox-store';
 import { WaitingStatus } from '../chats/waiting-status';
 import type { FooterUpdate } from '../updates/update-status';
+import { MenuToggle } from './nav-menu';
 import { TitleBar } from './title-bar';
 
 const NO_UPDATE: FooterUpdate = { kind: 'none' };
@@ -35,6 +36,7 @@ const meta = {
   args: {
     onOpenSearch: () => undefined,
     update: NO_UPDATE,
+    menu: <MenuToggle wide place="title-bar" onToggle={() => undefined} />,
   },
   decorators: [
     (story) => (

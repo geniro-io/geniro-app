@@ -298,6 +298,7 @@ export function NavRail({
   onNavigate,
   counts = {},
   details = {},
+  head,
   foot,
 }: {
   view: AppView;
@@ -306,6 +307,8 @@ export function NavRail({
   counts?: NavCounts;
   /** What a count is made of, by destination: the count's announcement and title. */
   details?: NavDetails;
+  /** Over the tiles: the logo where no title bar holds it. */
+  head?: React.ReactNode;
   /** Under Settings: the menu's own button where no title bar holds it. */
   foot?: React.ReactNode;
 }): React.JSX.Element {
@@ -324,8 +327,12 @@ export function NavRail({
       data-slot="nav-rail"
       className="flex shrink-0 flex-col items-center gap-[4px] bg-window pt-[2px] pb-[10px]"
       style={{ width: RAIL_WIDTH }}>
-      {NAV_TOP.map(button)}
-      <div className="mt-auto flex flex-col items-center gap-[4px]">
+      {head}
+      {/* The padding, paid back by the margin, keeps a tile's focus ring unclipped. */}
+      <div className="-my-[4px] flex min-h-0 scroll-py-[4px] flex-col items-center gap-[4px] self-stretch overflow-y-auto py-[4px] [scrollbar-width:none]">
+        {NAV_TOP.map(button)}
+      </div>
+      <div className="mt-auto flex shrink-0 flex-col items-center gap-[4px]">
         {NAV_BOTTOM.map(button)}
         {foot}
       </div>

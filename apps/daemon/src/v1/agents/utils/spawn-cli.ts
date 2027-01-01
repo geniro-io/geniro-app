@@ -1,4 +1,5 @@
 import { spawn as nodeSpawn } from 'node:child_process';
+import { basename } from 'node:path';
 
 import { awakeTimeout, type AwakeTimer } from '../../../utils/sleep-watch';
 import type {
@@ -1729,7 +1730,9 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
    */
   const pendingApprovals: ApprovalRequestEvent[] = [];
   /** The one sentence {@link pendingNotices} carries for a held request. */
-  const heldNotice = `${opts.command} asked this between turns — kept for you rather than answered on your behalf.`;
+  /** The CLI as an error names it: a pinned one is started by its whole path. */
+  const cliName = basename(opts.command);
+  const heldNotice = `${cliName} asked this between turns — kept for you rather than answered on your behalf.`;
   /**
    * Take one request out of {@link pendingApprovals}, and the sentence
    * explaining the hold with it once nothing is held any more — a notice that
@@ -2068,7 +2071,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       // outcome and cannot contradict a `result` line that arrives beside it.
       emit({
         type: 'error',
-        message: `${opts.command} produced nothing for ${Math.round(
+        message: `${cliName} produced nothing for ${Math.round(
           (deadlineMs * (turn.commandWaitWindows + 1)) / 60_000,
         )} minutes — giving up on the turn`,
       });
@@ -3888,7 +3891,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     // — the whole closure is abandoned for a stand-in. The failure still
     // reaches the caller the way every other terminal condition does: as an
     // `error` event on the first turn's own handle, never as a throw.
-    return deadSession(`failed to spawn ${opts.command}: ${errorMessage(err)}`);
+    return deadSession(`failed to spawn ${cliName}: ${errorMessage(err)}`);
   }
 
   // The whole group, not the direct child: a single-PID SIGTERM would orphan
@@ -4114,7 +4117,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       emitProcessEnded(current);
       emit({
         type: 'error',
-        message: `${opts.command} process error: ${err.message}`,
+        message: `${cliName} process error: ${err.message}`,
       });
     }
     endProcess();
@@ -4152,7 +4155,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         const detail = stderrTail.trim();
         emit({
           type: 'error',
-          message: `${opts.command} was terminated by ${signal}${detail ? `: ${detail}` : ''}`,
+          message: `${cliName} was terminated by ${signal}${detail ? `: ${detail}` : ''}`,
           // The same facts as the sentence, in fields — the sentence is what
           // the user reads, these are what a report can be built from without
           // parsing English back apart.
@@ -4162,7 +4165,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         const detail = stderrTail.trim();
         emit({
           type: 'error',
-          message: `${opts.command} exited with code ${code}${detail ? `: ${detail}` : ''}`,
+          message: `${cliName} exited with code ${code}${detail ? `: ${detail}` : ''}`,
           detail: { exitCode: code },
         });
       } else if (current.deferredTerminal ?? current.supersededTerminal) {
@@ -4186,7 +4189,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         const detail = stderrTail.trim();
         emit({
           type: 'error',
-          message: `${opts.command} exited without completing the turn${detail ? `: ${detail}` : ''}`,
+          message: `${cliName} exited without completing the turn${detail ? `: ${detail}` : ''}`,
         });
       }
     }
@@ -4361,7 +4364,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       stdinEnded = true;
       const failure: AgentEvent = {
         type: 'error',
-        message: `${opts.command} stdin error: ${err.message}`,
+        message: `${cliName} stdin error: ${err.message}`,
       };
       if (!current) {
         // No turn at all — the between-turns break a SESSION lifetime makes
@@ -4572,7 +4575,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         if (!turn.terminalEmitted) {
           emit({
             type: 'error',
-            message: `failed to write ${opts.command} stdin: ${errorMessage(err)}`,
+            message: `failed to write ${cliName} stdin: ${errorMessage(err)}`,
           });
         }
         endProcess();
@@ -5030,7 +5033,8 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         return;
       }
       const turn = current;
-      if (turn) {
+      // A process that ended by itself has its own ending, which this close did not cause.
+      if (turn && !processExited) {
         turn.cancelRequested = true;
       }
       // A driver that learns something only from the turn's own end

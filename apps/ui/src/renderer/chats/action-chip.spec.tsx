@@ -11,7 +11,7 @@ import { KEPT_PRESS_PREFIX } from './kept-presses';
 import {
   ACTION_DONE_MS,
   ACTION_RETRY_MS,
-  type ActionApi,
+  type ActionApis,
   pressStartsTurn,
   useChatActions,
 } from './use-chat-actions';
@@ -57,6 +57,16 @@ const openRoot = mountRoots();
  * The shelf over the real hook, with run state held here the way `useRunState`
  * holds it: `refresh` re-reads `server`, which the fake press route edits.
  */
+const unasked = () => Promise.reject(new Error('the other route was asked'));
+const NO_TEAM: ActionApis['teams'] = {
+  pressTeamAction: unasked,
+  dismissTeamAction: unasked,
+};
+const NO_CHAT: ActionApis['chats'] = {
+  pressChatAction: unasked,
+  dismissChatAction: unasked,
+};
+
 function harness(
   initial: LiveAction[],
   beforePress?: (action: LiveAction) => Promise<unknown>,
@@ -103,7 +113,14 @@ function harness(
     const [state, set] = useState({ ...server });
     setState = set;
     const refresh = useLatestCallback(() => set({ ...server }), []);
-    const chat = useChatActions(api, 'run', state, refresh, hooks);
+    const chat = useChatActions(
+      { chats: api, teams: NO_TEAM },
+      false,
+      'run',
+      state,
+      refresh,
+      hooks,
+    );
     return (
       <ChatActionChips
         actions={chat.actions}
@@ -513,14 +530,20 @@ describe('a press and a reload', () => {
       key.startsWith(KEPT_PRESS_PREFIX),
     );
 
-  type Live = Parameters<typeof useChatActions>[2];
+  type Live = Parameters<typeof useChatActions>[3];
 
-  function probe(api: ActionApi) {
+  function probe(chats: ActionApis['chats']) {
     const seen: { chat: ReturnType<typeof useChatActions> | null } = {
       chat: null,
     };
     function Probe({ live }: { live: Live }): null {
-      seen.chat = useChatActions(api, 'run', live, () => {});
+      seen.chat = useChatActions(
+        { chats, teams: NO_TEAM },
+        false,
+        'run',
+        live,
+        () => {},
+      );
       return null;
     }
     const opened = openRoot().root;
@@ -618,7 +641,13 @@ describe('useChatActions on a team run', () => {
     };
     let chat: ReturnType<typeof useChatActions> | null = null;
     function Probe(): null {
-      chat = useChatActions(api, 'run', state, () => {});
+      chat = useChatActions(
+        { chats: NO_CHAT, teams: api },
+        true,
+        'run',
+        state,
+        () => {},
+      );
       return null;
     }
     const container = document.createElement('div');
@@ -642,6 +671,41 @@ describe('useChatActions on a team run', () => {
       runId: 'run',
       seq: 1,
     });
+  });
+
+  it('presses and dismisses once in a chat that started agents before this window heard of them', async () => {
+    const notAChat = () => Promise.reject(daemonError(409, 'NOT_A_CHAT_RUN'));
+    const taken = vi.fn(async () => ({}) as never);
+    const apis: ActionApis = {
+      chats: { pressChatAction: notAChat, dismissChatAction: notAChat },
+      teams: { pressTeamAction: taken, dismissTeamAction: taken },
+    };
+    const state = {
+      actions: [action(2, 'Merged'), action(1, 'Ping')],
+      turnStartedAt: null,
+      throughSeq: 100,
+    };
+    let chat: ReturnType<typeof useChatActions> | null = null;
+    function Probe(): null {
+      chat = useChatActions(apis, false, 'run', state, () => {});
+      return null;
+    }
+    root = openRoot(document.createElement('div')).root;
+    await act(async () => root!.render(<Probe />));
+
+    await act(async () => chat!.press(action(2, 'Merged')));
+    await act(async () => chat!.dismiss(action(1, 'Ping')));
+
+    expect(taken.mock.calls).toEqual([
+      [
+        {
+          runId: 'run',
+          seq: 2,
+          pressActionDto: { clientMessageId: expect.any(String) as string },
+        },
+      ],
+      [{ runId: 'run', seq: 1 }],
+    ]);
   });
 
   it('counts only a message press as starting a turn', () => {

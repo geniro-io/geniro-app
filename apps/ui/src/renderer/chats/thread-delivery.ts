@@ -7,6 +7,7 @@ import {
 import type { DaemonClient } from '../daemon-client';
 import { settleReleasesQueue } from './follow-up-delivery';
 import { readRunById } from './read-run';
+import { sendToRun } from './run-route';
 import { isSettledRunStatus } from './run-status';
 import { QUEUED_BUSY_RECHECK_MS } from './use-message-queue';
 
@@ -88,10 +89,7 @@ export function deliverToThread(
       sending = true;
       settledMeanwhile = null;
       attempts += 1;
-      (target.isTeam
-        ? apis.teams.sendTeamRunMessage(request)
-        : apis.chats.sendChatMessage(request)
-      ).then(
+      sendToRun(apis, target.isTeam, request).then(
         () => {
           sending = false;
           finish();

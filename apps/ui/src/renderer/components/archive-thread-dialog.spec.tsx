@@ -124,6 +124,19 @@ describe('stillRunningLines', () => {
     expect(stillRunningLines(RUNNING_TEAM, null)).toEqual(['The run']);
     expect(stillRunningLines(RUNNING_TEAM, [])).toEqual(['The run']);
   });
+
+  it('names the agents a chat started, and calls what works a turn, not a run', () => {
+    const chat = { ...RUNNING_TEAM, isTeam: false, leadsAgents: true };
+
+    expect(stillRunningLines(chat, ['rules', 'tests'])).toEqual([
+      'Working: rules, tests',
+    ]);
+    expect(stillRunningLines(chat, null)).toEqual(['Its turn']);
+    expect(archiveDialogCopy(chat)).toEqual({
+      title: 'Archive this chat?',
+      confirmLabel: 'Archive',
+    });
+  });
 });
 
 describe('archiveProcessesOf', () => {

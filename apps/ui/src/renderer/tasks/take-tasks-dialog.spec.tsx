@@ -1,9 +1,18 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
+import { fillStorage } from '../__tests__/full-storage';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import type {
@@ -516,6 +525,21 @@ describe('the Take tasks window', () => {
     await type('147');
     await press(button('Add 1 task'));
     expect(sent()).toEqual(['id-ENG-147']);
+  });
+
+  it('finishes an Add on a device whose storage is full', async () => {
+    onTestFinished(fillStorage());
+    api.takeTrackerIssues.mockResolvedValue(
+      taken({
+        added: [{ id: 'id-ENG-142', taskId: 't12', issueKey: 'ENG-142' }],
+      }),
+    );
+    await open();
+    await press(box('ENG-142')!);
+    await press(button('Add 1 task'));
+
+    expect(added).toHaveBeenCalledWith(1);
+    expect(dialog()).toBeNull();
   });
 
   it('counts a task another device put on the board apart from the ones it added', async () => {

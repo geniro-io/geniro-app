@@ -5,9 +5,9 @@ import { useLatestCallback } from '../../components/use-latest-callback';
 import { daemonAnswerLost, isRunBusyError } from '../../daemon-api';
 import { stripFailureOf } from '../../strip-failure';
 import { withCleanup } from '../../with-cleanup';
-import { cancelRun } from '../cancel-run';
 import { followUpDelivery } from '../follow-up-delivery';
 import { readRunById } from '../read-run';
+import { cancelRun } from '../run-route';
 import {
   holdsCopyOfSent,
   textHeldUnder,

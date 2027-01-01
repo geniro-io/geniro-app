@@ -36,6 +36,13 @@ export class TaskDao extends BaseDao<Task> {
     return new Set(rows.map((task) => task.id));
   }
 
+  async getByIdIncludingDeleted(
+    id: string,
+    txEm?: EntityManager,
+  ): Promise<Task | null> {
+    return this.getRepo(txEm).findOne({ id }, { filters: false });
+  }
+
   /** The named cards' file list, description and report, soft-deleted rows included. */
   async fileReferences(ids: readonly string[], txEm?: EntityManager) {
     if (ids.length === 0) {

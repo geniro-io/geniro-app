@@ -12,6 +12,7 @@ import type { SettingsSection } from '../settings/Settings';
 import type { TaskAddress } from '../tasks/Tasks';
 import { teamRequestOf, viewOf } from './app-shared';
 import type { AppPagesPart } from './use-app-pages';
+import type { ShellActionsPart } from './use-shell-actions';
 import type { ShellDataPart } from './use-shell-data';
 import type { WayAroundPart } from './use-way-around';
 import type { WindowStatePart } from './use-window-state';
@@ -116,11 +117,13 @@ export function useAddressBar({
   windowState,
   wayAround,
   shellData,
+  shellActions,
 }: {
   appPages: AppPagesPart;
   windowState: WindowStatePart;
   wayAround: WayAroundPart;
   shellData: ShellDataPart;
+  shellActions: ShellActionsPart;
 }) {
   const {
     view,
@@ -153,6 +156,8 @@ export function useAddressBar({
     setSettingOpensAt,
   } = windowState;
   const { noteJump, returnTo } = wayAround;
+  const leaveWindows = useLatestCallback(shellActions.leaveFor, []);
+  const noteFocus = useLatestCallback(shellActions.noteFocus, []);
   const isShown = useLatestCallback(
     (projectId: string, taskId: string): boolean =>
       shownTask?.projectId === projectId && shownTask.taskId === taskId,
@@ -216,26 +221,10 @@ export function useAddressBar({
   // last wrote: `replaceState` does not itself raise `hashchange`, but the
   // comparison keeps this listener inert even if that ever stopped holding.
   useEffect(() => {
-    const onHashChange = (): void => {
-      const hash = window.location.hash;
-      const written = lastWrittenHashRef.current;
-      if (hash === written) {
-        inbox.opening.set(null);
-        return;
-      }
-      if (keepsHeldAddress(written)) {
-        return;
-      }
-      const route = parseRoute(hash);
-      if (!route) {
-        // Unrecognised — leave the app on whatever view it is already on
-        // rather than blanking it.
-        return;
-      }
+    const follow = (route: Route, followed: boolean): void => {
       inbox.opening.set(null);
       const linkedId = itemOf(route);
-      // A followed link makes an entry with no state; a Back lands on one the phone's pages marked.
-      if (linkedId !== null && !history.state) {
+      if (linkedId !== null && followed) {
         // Both pages of the board keep their way back under `tasks`.
         noteJump(
           route.view === 'initiatives' ? 'tasks' : viewOf(route.view),
@@ -282,7 +271,7 @@ export function useAddressBar({
           }
         } else if (route.projectId) {
           const { projectId, taskId } = route;
-          if (!history.state) {
+          if (followed) {
             setBoardProjectRequest({ projectId, taskId });
             history.replaceState({ [LINKED_CARD]: true }, '');
           } else if (
@@ -301,11 +290,39 @@ export function useAddressBar({
           if (route.setting !== undefined) {
             setSettingOpensAt(INTEGRATIONS_SETTINGS[route.setting]);
           }
-        } else if (!history.state) {
+        } else if (followed) {
           setSettingsSectionOpen(false);
         }
       }
       setLinkArrivals((count) => count + 1);
+    };
+    const onHashChange = (): void => {
+      const hash = window.location.hash;
+      const written = lastWrittenHashRef.current;
+      if (hash === written) {
+        inbox.opening.set(null);
+        return;
+      }
+      if (keepsHeldAddress(written)) {
+        return;
+      }
+      const route = parseRoute(hash);
+      if (!route) {
+        // Unrecognised — leave the app on whatever view it is already on
+        // rather than blanking it.
+        return;
+      }
+      // A followed link makes an entry with no state; a Back lands on one the
+      // phone's pages marked, and those close what stands over them themselves.
+      const followed = !history.state;
+      if (!followed) {
+        follow(route, followed);
+        return;
+      }
+      noteFocus();
+      if (leaveWindows(() => follow(route, followed)) && written !== null) {
+        history.replaceState(history.state, '', written);
+      }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);

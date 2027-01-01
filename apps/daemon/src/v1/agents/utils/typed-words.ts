@@ -27,6 +27,23 @@ export function newestTyped<T extends { payload: string }>(
   return null;
 }
 
+/**
+ * When a person typed the message a retry sends again, so it still proves what
+ * they asked for; undefined once anything in it was not typed, or its words
+ * have started agents already.
+ */
+export function retypedAt(
+  asked: readonly { id: string; payload: string }[],
+  spent: readonly { rowId: string }[],
+): string | undefined {
+  const times = asked.map(({ payload }) => typedAt(parseJsonColumn(payload)));
+  return times.length === 0 ||
+    times.includes(null) ||
+    asked.some(({ id }) => spent.some(({ rowId }) => rowId === id))
+    ? undefined
+    : new Date(Math.max(...times.map(Number))).toISOString();
+}
+
 /** Whether Geniro wrote this user row itself, for a card the user pressed. */
 export function isGeniroWritten(row: { payload: string }): boolean {
   return asRecord(parseJsonColumn(row.payload))?.byGeniro === true;

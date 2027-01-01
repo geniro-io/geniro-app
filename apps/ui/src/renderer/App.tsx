@@ -72,7 +72,6 @@ export function App(): React.JSX.Element {
   const daemonParts = useDaemonConnection({
     appPages,
     windowState,
-    wayAround,
     shellData,
     practiceParts,
     startParts,
@@ -82,6 +81,7 @@ export function App(): React.JSX.Element {
     windowState,
     wayAround,
     shellData,
+    practiceParts,
   });
   const shellStatus = useShellStatus({
     appPages,
@@ -92,7 +92,13 @@ export function App(): React.JSX.Element {
     daemonParts,
     shellActions,
   });
-  useAddressBar({ appPages, windowState, wayAround, shellData });
+  useAddressBar({
+    appPages,
+    windowState,
+    wayAround,
+    shellData,
+    shellActions,
+  });
   const {
     phase,
     statusError,

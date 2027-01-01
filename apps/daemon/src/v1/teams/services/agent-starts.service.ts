@@ -27,6 +27,7 @@ import { KeyedChain } from '../../agents/utils/keyed-chain';
 import type { TeamRun } from '../../agents/utils/run-kind';
 import { typedAt } from '../../agents/utils/typed-words';
 import type { Run } from '../../runs/entity/run.entity';
+import { isTerminalRunStatus } from '../../runs/runs.types';
 import {
   type AgentStartOutcome,
   CALLS_PER_MESSAGE,
@@ -105,6 +106,11 @@ export class AgentStartsService implements OnModuleInit {
 
   onModuleInit(): void {
     this.chatTeams.useStartAnswers((answer) => this.answered(answer));
+    this.bus.allStatuses().subscribe(({ runId, status }) => {
+      if (status !== null && isTerminalRunStatus(status)) {
+        this.grants.forgetUnasked(runId);
+      }
+    });
     this.bus.all().subscribe((event) => {
       const at = typedHere(event);
       if (at !== null) {
@@ -216,6 +222,7 @@ export class AgentStartsService implements OnModuleInit {
           patch: { agentStarts: spending(run, words) },
         },
       );
+      await this.proposals.closeReplacedStart(runId);
       return {
         status: 'starting',
         agents: accepted.map(({ launchId, name }) => ({
@@ -407,12 +414,7 @@ export class AgentStartsService implements OnModuleInit {
           }),
         ),
         {
-          ...(note === ''
-            ? {}
-            : {
-                leadNote: `The user pressed Start and wrote: ${note}`,
-                remark: true,
-              }),
+          ...(note === '' ? {} : { userNote: note }),
           patch: {
             pendingTeamProposal: null,
             ...(proposal.words === null || run === null

@@ -299,17 +299,18 @@ function callActivityKeyOf(
   shells: RunStateDto['shells'],
 ): string {
   const readings = new Map<string, DaemonCallActivity>();
-  for (const { callId, activity, line } of calls) {
+  for (const { callId, activity, line, status } of calls) {
     const daemonWait =
       activity?.state === 'waiting'
         ? { since: activity.since, waitsFor: activity.waitsFor }
         : undefined;
     const lastOutputAt = activity?.lastOutputAt ?? undefined;
-    if (daemonWait || lastOutputAt || line) {
+    const reported = line || (line === null && status === 'completed');
+    if (daemonWait || lastOutputAt || reported) {
       readings.set(callId, {
         daemonWait,
         lastOutputAt,
-        ...(line ? { resultLine: line } : {}),
+        ...(reported ? { resultLine: line } : {}),
       });
     }
   }

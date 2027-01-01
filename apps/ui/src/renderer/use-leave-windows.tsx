@@ -24,7 +24,8 @@ export function useLeaveWindows<T>({
   /** The `data-slot` of the navigation pressed: focus never goes back into it. */
   navSlot: string;
 }): {
-  leaveFor: (to: T) => void;
+  /** True where it asked first, so nothing has been left yet. */
+  leaveFor: (to: T) => boolean;
   /** Takes note of where focus was, before the press moves it. */
   noteFocus: () => void;
   question: React.JSX.Element;
@@ -74,10 +75,11 @@ export function useLeaveWindows<T>({
       const loss = lossOf(overlaysTypedWords());
       if (loss === null) {
         leave(to);
-      } else {
-        withdrawBackQuestions();
-        setPending({ to, loss });
+        return false;
       }
+      withdrawBackQuestions();
+      setPending({ to, loss });
+      return true;
     },
     noteFocus: () => {
       focusBefore.current = document.activeElement;

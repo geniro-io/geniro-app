@@ -178,7 +178,7 @@ export function ChatListSections({
                         showingAll ? 'Show fewer' : `Show ${folded.hidden} more`
                       }
                       slot="section-fold"
-                      className="pr-[16px] pl-[38px]"
+                      className="gap-[9px] px-[16px] max-sm:gap-[13px]"
                       onToggle={() => handleToggleSectionAll(sectionKey)}
                     />
                   </li>

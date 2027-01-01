@@ -37,6 +37,7 @@ import {
   ThreadReplyContext,
   type ThreadReplySender,
 } from '../chats/thread-reply';
+import { isSavedTeamThread } from '../chats/thread-row-parts';
 import {
   ThreadIdentityContext,
   ThreadOpenContext,
@@ -653,7 +654,8 @@ export function InboxHost({
       label:
         threadIdentities.get(runId)?.title ?? card.run.title ?? 'Untitled chat',
       work: archiveWorkOf(card.run),
-      isTeam: card.run.teamId !== null && card.run.teamId !== undefined,
+      isTeam: isSavedTeamThread(card.run),
+      leadsAgents: Boolean(card.run.teamId),
       taskId: card.run.taskId,
       taskIdentifier: card.run.taskIdentifier,
     });

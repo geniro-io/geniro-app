@@ -593,7 +593,7 @@ describe("the user's own startup files", () => {
       );
       writeFileSync(
         gh,
-        `#!/bin/sh\nif [ "$2" = token ]; then [ -e '${token}' ] || { echo 'no oauth token found for github.com' >&2; exit 1; }; exit; fi\nprintf '%s|%s|%s' "$GH_CONFIG_DIR" "$GH_TOKEN" "$GITHUB_TOKEN"\n`,
+        `#!/bin/sh\nif [ "$2" = token ]; then [ -e '${token}' ] || { echo 'no oauth token found for github.com' >&2; exit 1; }; exit; fi\nprintf '%s|%s|%s|%s' "$GH_CONFIG_DIR" "$GH_PATH" "$GH_TOKEN" "$GITHUB_TOKEN"\n`,
         program,
       );
       writeFileSync(token, '');
@@ -606,7 +606,7 @@ describe("the user's own startup files", () => {
         writeFileSync(join(folder, name), text, program);
       }
       const startup = [
-        'export GH_TOKEN=theirs GITHUB_TOKEN=theirs GH_CONFIG_DIR=/theirs',
+        'export GH_TOKEN=theirs GITHUB_TOKEN=theirs GH_CONFIG_DIR=/theirs GH_PATH=/theirs/gh',
         'export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=Sam',
         `export PATH='${theirs}':"$PATH"`,
         '',
@@ -631,7 +631,11 @@ describe("the user's own startup files", () => {
       const work = codeAccountEnv({ folder }, {});
       const git = toolPath('git');
       try {
-        expect(shell('gh api user', work).stdout).toBe(`${folder}||`);
+        for (const program of ['gh', `'${gh}'`]) {
+          expect(shell(`${program} api user`, work).stdout).toBe(
+            `${folder}|${folder}/bin/gh||`,
+          );
+        }
         expect(
           shell(
             `${git} config user.name; ${git} ls-remote --get-url ssh://git@github.com:22/acme/app`,

@@ -176,6 +176,9 @@ export interface AgentCallThread {
  */
 export const CHAT_AGENT_KEY = '\u0000chat';
 
+/** The member id of an ordinary chat's own agent once it leads others. TWIN: `SINGLE_AGENT_NODE` in the daemon. */
+export const CHAT_LEAD_ID = 'agent';
+
 /**
  * What one agent has WORKED and how many tools it used — carried as a side map
  * keyed by {@link AgentDisplay.id} rather than as fields on it, so the three

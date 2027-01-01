@@ -141,6 +141,7 @@ export function PlanCard({
         fold={settledFold}
         outcome={verdict === true}
         summary={settledSummary(verb, plan.title)}
+        note={note}
         time={verdictTime}
         icon={<ListChecks aria-hidden="true" />}
         title={`${requester ?? 'Agent'} proposes a plan`}

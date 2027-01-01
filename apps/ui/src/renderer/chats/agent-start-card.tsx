@@ -277,9 +277,10 @@ export function AgentStartCard({
       <SettledCardHeader
         fold={settledFold}
         time={verdictTime}
-        outcome={verdict === true && failure === null}
+        outcome={passedBy ? null : verdict === true && failure === null}
         summary={settledSummary(verb, failure ?? names)}
         summaryWhole={failure !== null}
+        note={note}
         icon={
           members.length === 1 ? (
             <Bot aria-hidden="true" />
@@ -308,19 +309,20 @@ export function AgentStartCard({
           <SettingsList
             aria-label="Agents to start"
             className="overflow-hidden rounded-lg bg-background">
-            {shown.map((entry) => {
+            {shown.map((entry, index) => {
               const { memberId, agent, model } = entry.member;
+              const row = `member:${index}:${memberId}`;
               return (
                 <StartAgentRow
-                  key={memberId}
+                  key={row}
                   entry={entry}
                   face={faces.get(memberId)}
                   modelName={
                     model === null ? 'default model' : modelNameOf(agent, model)
                   }
                   ownApproval={mixed}
-                  open={rows.isOpen(`member:${memberId}`)}
-                  onToggle={() => rows.toggle(`member:${memberId}`)}
+                  open={rows.isOpen(row)}
+                  onToggle={() => rows.toggle(row)}
                 />
               );
             })}
@@ -368,7 +370,7 @@ export function AgentStartCard({
             />
           )}
           {passedBy ? (
-            <CardVerdict outcome={false} verb={verb} />
+            <CardVerdict outcome={null} verb={verb} />
           ) : expired && verdict === null ? (
             <ExpiredFoot
               className="px-0 pb-0"

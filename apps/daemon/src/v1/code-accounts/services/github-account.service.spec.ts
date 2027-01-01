@@ -939,3 +939,122 @@ printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
     ).toBe('git@gitlab.com:acme/storefront.git\n');
   });
 });
+
+/**
+ * A stand-in `gh` that answers as cli/cli does: `auth token --secure-storage`
+ * without a name gives the active account's token, an extension is started with
+ * GH_PATH at this `gh` unless it is set, and `setup-git` names the same path.
+ */
+describe('a gh extension under a chosen account', () => {
+  function world() {
+    const root = tempDir('code-account-extension-');
+    const gh = join(root, 'gh');
+    const extension = join(root, 'gh-whoami');
+    writeFileSync(
+      extension,
+      '#!/bin/sh\nexec "$GH_PATH" auth token --secure-storage --hostname github.com\n',
+      { mode: 0o700 },
+    );
+    writeFileSync(
+      gh,
+      `#!/bin/sh
+case "$1 $2" in
+  'auth token')
+    shift 2; host=github.com; user=active
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --hostname|-h) host=$2; shift ;;
+        --hostname=*) host=${'$'}{1#*=} ;;
+        --user|-u) user=$2; shift ;;
+      esac
+      shift
+    done
+    [ "$user" = "$(cat '${root}/signed-out' 2>/dev/null)" ] && { echo 'no oauth token found for github.com' >&2; exit 1; }
+    echo "of-$user on $host" ;;
+  'auth setup-git') echo "${'$'}{GH_PATH:-$0}" ;;
+  'auth git-credential') echo "${'$'}{GH_CONFIG_DIR:-the settings of the user}" ;;
+  'whoami '*) GH_PATH="${'$'}{GH_PATH:-$0}" exec '${extension}' ;;
+esac
+`,
+      { mode: 0o700 },
+    );
+    const folder = join(root, 'Application Support', 'arivera-acme');
+    mkdirSync(join(folder, 'bin'), { recursive: true });
+    for (const [name, text] of Object.entries(
+      codeAccountFiles(
+        { login: 'arivera-acme', folder },
+        { gh, usable: true, keychainWaitMs: 60_000 },
+      ),
+    )) {
+      writeFileSync(join(folder, name), text, { mode: 0o700 });
+    }
+    const own = { PATH: process.env.PATH };
+    const run = (
+      program: string,
+      args: string[],
+      env: NodeJS.ProcessEnv = { ...own, ...codeAccountEnv({ folder }, {}) },
+    ) => {
+      const { stdout, stderr } = spawnSync(program, args, {
+        env,
+        encoding: 'utf8',
+      });
+      return { stdout: stdout.trim(), stderr };
+    };
+    return {
+      gh,
+      wrapper: join(folder, 'bin', 'gh'),
+      folder,
+      own,
+      run,
+      signOut: () => writeFileSync(join(root, 'signed-out'), 'arivera-acme'),
+    };
+  }
+
+  it.each(['wrapper', 'gh'] as const)(
+    'gets the token of that account and of no other, started by %s',
+    (program) => {
+      const { run, signOut, ...paths } = world();
+      expect(run(paths[program], ['whoami']).stdout).toBe(
+        'of-arivera-acme on github.com',
+      );
+      signOut();
+      const refused = run(paths[program], ['whoami']);
+      expect(refused.stdout).toBe('');
+      expect(refused.stderr).toContain('arivera-acme is signed out');
+    },
+  );
+
+  it('gets it also where a script named another gh for extensions', () => {
+    const { run, wrapper, gh, folder, own } = world();
+    expect(
+      run(wrapper, ['whoami'], {
+        ...own,
+        ...codeAccountEnv({ folder }, {}),
+        GH_PATH: gh,
+      }).stdout,
+    ).toBe('of-arivera-acme on github.com');
+  });
+
+  it.each([
+    [['--secure-storage'], 'of-arivera-acme on github.com'],
+    [['--hostname=github.com'], 'of-arivera-acme on github.com'],
+    [['-h', 'github.com', '-u', 'alex-rivera'], 'of-alex-rivera on github.com'],
+    [['-h', 'ghe.acme.com'], 'of-active on ghe.acme.com'],
+  ])(
+    'names the account for github.com alone, and not over a name given: auth token %j',
+    (args, answer) => {
+      const { run, wrapper } = world();
+      expect(run(wrapper, ['auth', 'token', ...args]).stdout).toBe(answer);
+    },
+  );
+
+  it('keeps the account out of what gh writes into the user’s own git settings', () => {
+    const { run, wrapper, gh, folder, own } = world();
+    expect(run(wrapper, ['auth', 'setup-git']).stdout).toBe(gh);
+    const credential = ['auth', 'git-credential', 'get'];
+    expect(run(wrapper, credential).stdout).toBe(folder);
+    expect(run(wrapper, credential, own).stdout).toBe(
+      'the settings of the user',
+    );
+  });
+});

@@ -332,7 +332,8 @@ export function useRequestCards({
             runId: activeRunId,
             api: chatApi,
             known: knownSurfaceOf,
-            teamPress: activeTeamId === null ? null : teamApi,
+            teams: teamApi,
+            teamRun: activeTeamId !== null,
             versions: surfaceVersions,
             turnOpen: runState.turnStartedAt !== null,
             beforePress: pressGuarded
@@ -360,13 +361,15 @@ export function useRequestCards({
         onPressSettled: hostedPressSettled,
       }
     : { replyTo };
-  useEffect(
-    () => connectPresses({ chats: chatApi, teams: teamApi }, client),
-    [chatApi, teamApi, client],
+  const pressApis = useMemo(
+    () => ({ chats: chatApi, teams: teamApi }),
+    [chatApi, teamApi],
   );
+  useEffect(() => connectPresses(pressApis, client), [pressApis, client]);
   /** The agents' buttons on this chat, and their press — see `useChatActions`. */
   const pressableActions = useChatActions(
-    activeTeamId === null ? chatApi : teamApi,
+    pressApis,
+    activeTeamId !== null,
     activeRunId,
     runState,
     refreshRunState,

@@ -9,6 +9,7 @@ import {
 } from '@packages/common';
 
 import {
+  type DeferredCard,
   type DeferredCardResponder,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_READ_TEAMS_TOOL,
@@ -64,10 +65,12 @@ import {
 } from '../teams.types';
 import { appliedEditsOf } from '../utils/card-edits';
 import {
+  configDirToken,
   firstLineOf,
   nameConfigDirLines,
   profilesOf,
   redactConfigDirText,
+  swapConfigDirs,
 } from '../utils/config-dir-redaction';
 import { editTeam, TEAM_FILE_EDIT_COPY } from '../utils/edit-team';
 import { fromLegacyPendingProposal } from '../utils/legacy-proposal';
@@ -443,7 +446,7 @@ export class TeamProposalService {
       await cards.raiseOwnedCard(
         runId,
         requestId,
-        { toolName: cardToolOf(proposal), input: proposal },
+        cardOf(proposal),
         this.responderFor(runId, requestId, proposal),
         origin,
       );
@@ -503,10 +506,7 @@ export class TeamProposalService {
         await cards.trackOwnedCard(
           runId,
           done.standing.requestId,
-          {
-            toolName: cardToolOf(done.standing.proposal),
-            input: done.standing.proposal,
-          },
+          cardOf(done.standing.proposal),
           this.responderFor(
             runId,
             done.standing.requestId,
@@ -594,7 +594,7 @@ export class TeamProposalService {
     await cards.trackOwnedCard(
       runId,
       pending.requestId,
-      { toolName: cardToolOf(pending.proposal), input: pending.proposal },
+      cardOf(pending.proposal),
       this.responderFor(runId, pending.requestId, pending.proposal),
     );
     return true;
@@ -623,13 +623,30 @@ export class TeamProposalService {
     if (card === undefined || card.createdAt.getTime() >= typedAt) {
       return;
     }
-    const cards = await this.cardsOf(runId);
-    await cards.retireOwnedCard(
-      runId,
-      standing.requestId,
-      cardToolOf(standing.proposal),
-      'moved-on',
+    await this.takeDown(runId, standing, 'moved-on');
+  }
+
+  /** Take down a card asking to start agents once the user's own words started them without one. */
+  async closeReplacedStart(runId: string): Promise<void> {
+    const standing = readPending(
+      (await this.runDao.getById(runId, this.em.fork()))?.pendingTeamProposal ??
+        null,
     );
+    if (
+      standing?.proposal.mode === 'run-start' &&
+      !this.answering.has(standing.requestId)
+    ) {
+      await this.takeDown(runId, standing);
+    }
+  }
+
+  private async takeDown(
+    runId: string,
+    { requestId, proposal }: PendingTeamProposal,
+    cause?: 'moved-on',
+  ): Promise<void> {
+    const cards = await this.cardsOf(runId);
+    await cards.retireOwnedCard(runId, requestId, cardToolOf(proposal), cause);
     await this.runDao.setPendingTeamProposal(runId, null, this.em.fork());
   }
 
@@ -1959,4 +1976,19 @@ function cardToolOf(proposal: TeamProposal): string {
   return isRunTeamProposal(proposal)
     ? HOST_RUN_TEAM_TOOL
     : HOST_PROPOSE_TEAM_TOOL;
+}
+
+/** The card as its row keeps it: a chat's agents name their accounts, never the folders behind them. */
+function cardOf(proposal: TeamProposal): DeferredCard {
+  return {
+    toolName: cardToolOf(proposal),
+    input: isRunTeamProposal(proposal)
+      ? {
+          ...proposal,
+          team: swapConfigDirs(proposal.team, (_agent, configDir) =>
+            configDirToken(configDir),
+          ),
+        }
+      : proposal,
+  };
 }

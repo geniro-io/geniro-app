@@ -45,6 +45,7 @@ import {
   userDeliveryId,
 } from '../not-sent-messages';
 import { memberSettingsSource } from '../run-member-settings';
+import { sendToRun } from '../run-route';
 import { isSystemChat, systemChatKindOf } from '../system-chat';
 import { payloadString } from '../transcript-item';
 import { useNodeDurableReadingsState } from '../use-node-context';
@@ -543,9 +544,11 @@ export function useThreadOpening({
         },
       };
       try {
-        await ((runRowOf(runId)?.teamId ?? null) === null
-          ? chatApi.sendChatMessage(request)
-          : teamApi.sendTeamRunMessage(request));
+        await sendToRun(
+          { chats: chatApi, teams: teamApi },
+          (runRowOf(runId)?.teamId ?? null) !== null,
+          request,
+        );
       } catch (err) {
         if (activeRunIdRef.current === runId) {
           setError(stripFailureOf(err, { action: 'send the message again' }));

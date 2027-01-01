@@ -196,6 +196,8 @@ export function ScheduleProposalCard({
   const detail = notApplied
     ? [result, answer].filter((part) => part !== null).join(' — ')
     : result;
+  // The answer of a change that could not be applied is the reason, not the user's words.
+  const note = notApplied ? null : answer;
   const settledFold = useSettledFold(foldKey, verdict, fold);
   const fields: ScheduleField[] = scheduleFields(proposed);
   const worked = verdict === true && !notApplied;
@@ -223,6 +225,7 @@ export function ScheduleProposalCard({
           phone ? (result ?? verb) : settledSummary(verb, detail, proposed.name)
         }
         summaryWhole={phone}
+        note={note}
         time={verdictTime}
         icon={<CalendarClock aria-hidden />}
         title={proposalTitle(action)}
@@ -340,7 +343,7 @@ export function ScheduleProposalCard({
                 verb={verb}
                 detail={result}
                 time={verdictTime}
-                note={verdict === false ? answer : null}>
+                note={note}>
                 {notApplied && answer !== null ? (
                   <p
                     data-slot="schedule-not-applied-reason"

@@ -3,19 +3,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CardQuestion } from '../../agents/adapters/adapter.types';
 import {
   HOST_THREAD_QUESTION_CARD,
+  type HostWakeOwner,
+  type PermissionOver,
   type RunWire,
   type TellPermission,
   type ThreadPermission,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import { ThreadMessageDao } from '../../agents/dao/thread-message.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { ChatService } from '../../agents/services/chat.service';
 import { CommandCenterOpsBroker } from '../../agents/services/command-center-ops.broker';
 import type { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import {
+  ThreadInboxService,
+  type ThreadMessageDraft,
+} from '../../agents/services/thread-inbox.service';
 import type { UserQuestionBroker } from '../../agents/services/user-question.broker';
 import { UsersWordsService } from '../../agents/services/users-words.service';
 import { THREAD_MESSAGE_MAX_CHARS } from '../../agents/utils/thread-message-text';
@@ -79,6 +87,8 @@ describe('a permission the user gave the manager', () => {
   let toldEnded: string[];
   let broughtBehind: string[];
   let refuseSend: boolean;
+  let joins: boolean;
+  let inbox: ThreadInboxService;
   let notices: object[];
   let roster: { handle: string; runId: string; title: string }[];
   let seq: number;
@@ -88,6 +98,14 @@ describe('a permission the user gave the manager', () => {
     const words = new UsersWordsService(db.em, items);
     approvals = new ApprovalRegistry();
     const chats = {} as ChatService;
+    inbox = new ThreadInboxService(
+      db.em,
+      new ThreadMessageDao(db.em),
+      new RunDao(db.em),
+      bus,
+      {} as AgentSessionRegistry,
+      { warn: async () => undefined } as unknown as RunNoticeWriter,
+    );
     const answers = new AnswerImagesService(
       db.em,
       new RunDao(db.em),
@@ -103,23 +121,29 @@ describe('a permission the user gave the manager', () => {
       } as unknown as AnswerOutbox,
     );
     const delivery = {
-      send: async (draft: {
-        toRunId: string;
-        permission?: ThreadPermission;
-      }) => {
+      send: async (draft: ThreadMessageDraft) => {
         if (refuseSend) {
           throw new Error('gone');
         }
         sent.push(draft);
-        return { outcome: 'joined', title: draft.toRunId };
+        const { id } = await inbox.accept({ ...draft, fromMember: null });
+        if (joins) {
+          await inbox.markDelivered(draft.toRunId, [id]);
+        }
+        return {
+          outcome: joins ? 'joined' : 'waiting',
+          title: draft.toRunId,
+        };
       },
       tellPermissionEnded: async (
-        _from: unknown,
+        from: HostWakeOwner,
         runId: string,
-        _permission: unknown,
-        by: string,
+        permission: ThreadPermission,
+        by: PermissionOver,
       ) => {
-        toldEnded.push(`${runId} ${by}`);
+        if (await inbox.permissionEnded(from, runId, permission, by)) {
+          toldEnded.push(`${runId} ${by}`);
+        }
       },
       deliverBehindAnswer: async (runId: string) => {
         broughtBehind.push(runId);
@@ -147,6 +171,7 @@ describe('a permission the user gave the manager', () => {
           notices.push({ runId, ...(fields as object) });
         },
       } as unknown as RunNoticeWriter,
+      inbox,
     );
     ops = new CommandCenterOpsService(
       db.em,
@@ -214,6 +239,7 @@ describe('a permission the user gave the manager', () => {
     toldEnded = [];
     broughtBehind = [];
     refuseSend = false;
+    joins = true;
     notices = [];
     seq = 0;
     build();
@@ -630,17 +656,70 @@ describe('a permission the user gave the manager', () => {
       expect(toldEnded.sort()).toEqual([`${THREAD} time`, `${OTHER} time`]);
     });
 
-    it('with the archived thread and with the deleted manager', async () => {
+    const nextTurnOf = async (runId: string) => {
+      const taken = await inbox.takeForTurn(runId);
+      return {
+        ends: taken.filter(({ permission }) => permission?.ended).length,
+        allows:
+          taken.some(({ permission }) => permission && !permission.ended) ||
+          (await inbox.permissionReminder(runId, taken)) !== null,
+      };
+    };
+
+    it('by archiving the thread is the first thing it reads once it is restored', async () => {
       bus.publishRunsChanged([
         { id: THREAD, archivedAt: now().toISOString() } as RunWire,
       ]);
-      await vi.waitFor(async () =>
-        expect((await standing()).map(({ runId }) => runId)).toEqual([OTHER]),
+      await vi.waitFor(() => expect(toldEnded).toEqual([`${THREAD} user`]));
+      await inbox.cancelFor(THREAD, 'archived');
+
+      expect((await standing()).map(({ runId }) => runId)).toEqual([OTHER]);
+      expect(await nextTurnOf(THREAD)).toEqual({ ends: 1, allows: false });
+      expect(await nextTurnOf(OTHER)).toEqual({ ends: 0, allows: true });
+    });
+
+    it('by starting the manager over reaches every thread it was given to', async () => {
+      bus.publishRunDeleted(MANAGER);
+      await vi.waitFor(() =>
+        expect(toldEnded.sort()).toEqual([`${THREAD} user`, `${OTHER} user`]),
       );
 
-      bus.publishRunDeleted(MANAGER);
-      await vi.waitFor(async () => expect(await standing()).toEqual([]));
-      expect(toldEnded.sort()).toEqual([]);
+      await expect(permissions.list()).resolves.toEqual([]);
+      for (const runId of [THREAD, OTHER]) {
+        expect(await nextTurnOf(runId)).toEqual({ ends: 1, allows: false });
+      }
+    });
+  });
+
+  describe('a thread whose CLI takes no message in a running turn', () => {
+    beforeEach(async () => {
+      joins = false;
+      await asks(THREAD, [MERGE]);
+      await userTypes(WORDS);
+      await tell(GIVE, ['t1', 't2']);
+      expect(received).toHaveLength(1);
+    });
+
+    it('hears of the end when it read the permission with its returned question alone', async () => {
+      vi.setSystemTime(Date.now() + HOUR);
+      await permissions.endForThreads([THREAD, OTHER]);
+
+      expect(toldEnded).toEqual([`${THREAD} user`]);
+      expect(await inbox.takeForTurn(THREAD)).toMatchObject([
+        { text: 'Доделывайте сами.' },
+        { permission: { ended: 'user', words: WORDS } },
+      ]);
+    });
+
+    it('hears of it also when a newer permission still waited behind the first', async () => {
+      await db.seedItem(MANAGER, seq++, now(), 'turn_complete');
+      vi.setSystemTime(Date.now() + HOUR);
+      await userTypes('t1 пусть закончит, но не вливает.');
+      await tell(GIVE);
+
+      await permissions.endForThreads([THREAD]);
+
+      expect(toldEnded).toEqual([`${THREAD} user`]);
     });
   });
 });

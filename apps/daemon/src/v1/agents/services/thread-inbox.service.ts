@@ -200,7 +200,7 @@ export class ThreadInboxService {
 
   /**
    * What the user allowed this thread is over: no message says it any more, and
-   * the thread is owed the word, unless it never read the permission.
+   * the thread is owed the word, unless it never knew of the permission.
    */
   async permissionEnded(
     from: HostWakeOwner,
@@ -221,6 +221,11 @@ export class ThreadInboxService {
           permissionEnded: ended,
         })
       : null;
+  }
+
+  /** The thread read what it may do in a question given back to it, ahead of the message. */
+  permissionRead(toRunId: string): Promise<void> {
+    return this.messages.markPermissionRead(toRunId);
   }
 
   listWaitingEnds(runId: string): Promise<ThreadMessage[]> {
@@ -480,7 +485,10 @@ export class ThreadInboxService {
   /** The thread is shelved or going: nothing it holds will be read. */
   async cancelFor(runId: string, why: 'archived' | 'deleted'): Promise<void> {
     const em = this.em.fork();
-    const waiting = await this.messages.listWaiting(runId, em);
+    // The word that a permission is over outlives an archive: the thread still holds the permission when it is restored.
+    const waiting = (await this.messages.listWaiting(runId, em)).filter(
+      (row) => row.permissionEnded === null,
+    );
     if (waiting.length > 0) {
       await this.messages.cancel(
         waiting.map((row) => row.id),
@@ -489,7 +497,7 @@ export class ThreadInboxService {
       const target = await this.runDao.getById(runId, em);
       await this.tellSenders(
         runId,
-        waiting.filter((row) => row.permissionEnded === null),
+        waiting,
         redactSecrets(target?.title ?? UNTITLED_THREAD),
         why,
       );

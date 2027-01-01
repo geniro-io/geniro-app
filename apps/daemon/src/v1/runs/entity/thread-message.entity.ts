@@ -66,6 +66,10 @@ export class ThreadMessage extends TimestampsEntity {
   @Property({ type: 'text', nullable: true })
   permission: string | null = null;
 
+  /** The thread has {@link permission} already, with a question it was given back, whatever became of this message. */
+  @Property({ type: 'boolean', default: false })
+  permissionRead: boolean = false;
+
   /** Set on the word that {@link permission} is over; it waits for the next turn and opens none. */
   @Property({ type: 'string', nullable: true })
   permissionEnded: PermissionOver | null = null;

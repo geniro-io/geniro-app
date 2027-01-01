@@ -23,6 +23,12 @@ const ALLOWS = {
   permissionEnded: null,
 } satisfies FilterQuery<ThreadMessage>;
 
+/** {@link ALLOWS}, and the thread knows it. */
+const KNOWN = {
+  ...ALLOWS,
+  $or: [{ status: 'delivered' }, { permissionRead: true }],
+} satisfies FilterQuery<ThreadMessage>;
+
 /** `thread_messages` — the mailbox between threads. */
 @Injectable()
 export class ThreadMessageDao extends BaseDao<ThreadMessage> {
@@ -221,33 +227,41 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
   ): Promise<void> {
     await (txEm ?? this.em.fork()).nativeUpdate(
       ThreadMessage,
-      { toRunId, status: 'waiting', ...ALLOWS },
+      { toRunId, status: 'waiting', permissionRead: false, ...ALLOWS },
       { permission: null },
     );
   }
 
-  /** No message of the thread says any more what was allowed; true when it had read one. */
+  /** The thread got what its waiting message allows by another way. */
+  async markPermissionRead(toRunId: string): Promise<void> {
+    await this.em
+      .fork()
+      .nativeUpdate(
+        ThreadMessage,
+        { toRunId, status: 'waiting', ...ALLOWS },
+        { permissionRead: true },
+      );
+  }
+
+  /** No message of the thread says any more what was allowed; true when it knew of one. */
   async dropPermissions(toRunId: string): Promise<boolean> {
     const em = this.em.fork();
-    const read = await this.count(
-      { toRunId, status: 'delivered', ...ALLOWS },
-      em,
-    );
+    const known = await this.count({ toRunId, ...KNOWN }, em);
     await em.nativeUpdate(
       ThreadMessage,
       { toRunId, ...ALLOWS },
       { permission: null },
     );
-    return read > 0;
+    return known > 0;
   }
 
-  /** The newest permission the thread has read, null once it was ended. */
+  /** The newest permission the thread knows of, null once it was ended. */
   async readPermission(
     toRunId: string,
     txEm?: EntityManager,
   ): Promise<string | null> {
     const row = await this.getRepo(txEm ?? this.em.fork()).findOne(
-      { toRunId, status: 'delivered', ...ALLOWS },
+      { toRunId, ...KNOWN },
       {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         disableIdentityMap: true,

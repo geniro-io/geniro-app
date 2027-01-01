@@ -24,6 +24,7 @@ import {
   type PendingApproval,
 } from '../../agents/services/approval-registry';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { UserQuestionBroker } from '../../agents/services/user-question.broker';
 import { UsersWordsService } from '../../agents/services/users-words.service';
 import {
@@ -99,6 +100,7 @@ export class StandingPermissionsService
     private readonly agents: AgentEventBus,
     private readonly events: CommandCenterEventBus,
     private readonly notices: RunNoticeWriter,
+    private readonly inbox: ThreadInboxService,
   ) {}
 
   onModuleInit(): void {
@@ -344,6 +346,7 @@ export class StandingPermissionsService
       return false;
     }
     this.questions.forgetRunAnswers(runId);
+    await this.inbox.permissionRead(runId);
     try {
       this.answers.answer(
         runId,
@@ -386,13 +389,16 @@ export class StandingPermissionsService
       ended.map(({ threadRunId }) => threadRunId),
       'permission',
     );
+    if (by === 'replaced') {
+      return;
+    }
+    await this.tellThreads(ended, by === 'time' ? 'time' : 'user');
     if (by === 'user' || by === 'time') {
-      await this.tell(ended, by);
+      await this.tellManagers(ended, by);
     }
   }
 
-  /** The threads, and the manager's chat, hear that what the user allowed is over. */
-  private async tell(
+  private async tellThreads(
     rows: readonly StandingPermission[],
     by: PermissionOver,
   ): Promise<void> {
@@ -412,6 +418,12 @@ export class StandingPermissionsService
         ),
       );
     }
+  }
+
+  private async tellManagers(
+    rows: readonly StandingPermission[],
+    by: PermissionOver,
+  ): Promise<void> {
     const titles = await this.titlesOf(rows);
     for (const managerRunId of new Set(rows.map((row) => row.managerRunId))) {
       const ended = rows.filter((row) => row.managerRunId === managerRunId);

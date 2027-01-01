@@ -15,67 +15,30 @@ function item(
 }
 
 describe('foldLessonSignals', () => {
-  it('finds a user correction after the agent finished a turn', () => {
-    const signals = foldLessonSignals([
-      item(1, 'message', { text: 'run the tests' }, 'user'),
-      item(2, 'message', { text: 'Done, all green.' }, 'assistant'),
-      item(3, 'turn_complete', {}),
-      item(
-        4,
-        'message',
-        { text: 'No — only through pnpm --filter, plain vitest crashes' },
-        'user',
-      ),
-    ]);
-
-    expect(signals).toEqual([
+  it('takes a correction from the disagreement the agent flagged, in any language and words', () => {
+    expect(
+      foldLessonSignals([], {
+        disagreements: [
+          { seq: 4, summary: 'The user wants the old layout back' },
+        ],
+      }),
+    ).toEqual([
       {
         kind: 'user_correction',
         seq: 4,
-        excerpt: 'No — only through pnpm --filter, plain vitest crashes',
+        excerpt: 'The user wants the old layout back',
       },
     ]);
   });
 
-  it('reads a Russian push-back as a correction', () => {
+  it.each([
+    'No, now add the README section',
+    'Почему бы ещё раз не прогнать тесты',
+    'great, do it again for the daemon',
+  ])('reads no correction off the words of a message: %s', (text) => {
     const signals = foldLessonSignals([
       item(1, 'turn_complete', {}),
-      item(2, 'message', { text: 'не запускай vitest напрямую' }, 'user'),
-    ]);
-
-    expect(signals.map((signal) => signal.kind)).toEqual(['user_correction']);
-  });
-
-  it('does not count a user message that only continues the work', () => {
-    const signals = foldLessonSignals([
-      item(1, 'turn_complete', {}),
-      item(2, 'message', { text: 'great, now add the README section' }, 'user'),
-    ]);
-
-    expect(signals).toEqual([]);
-  });
-
-  it('does not count push-back that arrives before the agent finished anything', () => {
-    const signals = foldLessonSignals([
-      item(1, 'message', { text: 'no, start with the daemon' }, 'user'),
-    ]);
-
-    expect(signals).toEqual([]);
-  });
-
-  it('counts a correction that opens a stretch after a finished turn, when told the stretch follows one', () => {
-    const items = [item(7, 'message', { text: 'No, that is wrong' }, 'user')];
-
-    expect(foldLessonSignals(items)).toEqual([]);
-    expect(foldLessonSignals(items, { afterFinishedTurn: true })).toEqual([
-      { kind: 'user_correction', seq: 7, excerpt: 'No, that is wrong' },
-    ]);
-  });
-
-  it('ignores a host-started turn, which is a system row, not a user message', () => {
-    const signals = foldLessonSignals([
-      item(1, 'turn_complete', {}),
-      item(2, 'system', { text: 'no output for 5 minutes' }),
+      item(2, 'message', { text }, 'user'),
     ]);
 
     expect(signals).toEqual([]);
@@ -296,8 +259,7 @@ describe('foldLessonSignals', () => {
 
   it('cuts a long excerpt to 200 characters', () => {
     const [signal] = foldLessonSignals([
-      item(1, 'turn_complete', {}),
-      item(2, 'message', { text: `no ${'x'.repeat(400)}` }, 'user'),
+      item(1, 'team_note', { kind: 'pitfall', text: 'x'.repeat(400) }),
     ]);
 
     expect([...signal!.excerpt]).toHaveLength(200);

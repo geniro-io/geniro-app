@@ -51,21 +51,6 @@ const PULL_REQUESTS_IN_TEXT = [
 const BARE_NUMBER = /(?<![\w/&#])#(\d{1,9})(?!\w)/g;
 const TICKETS_IN_TEXT = /(?<![\w-])([A-Z][A-Z0-9]{1,9})-(\d{1,9})(?![\w]|-\d)/g;
 
-/** Standards and model names that are shaped like a ticket key and never are one. */
-const NOT_A_TICKET: ReadonlySet<string> = new Set([
-  'AES',
-  'CVE',
-  'GPT',
-  'HTTP',
-  'ISO',
-  'RFC',
-  'RSA',
-  'SHA',
-  'TLS',
-  'UTF',
-  'WCAG',
-]);
-
 interface PullRequestSubject {
   /** `owner/repo` or `host/group/project`, lower-cased; null when nobody said. */
   repo: string | null;
@@ -268,8 +253,8 @@ export function replacesSubject(
 }
 
 /**
- * The pull requests and tickets a text names by number, in the stored form and
- * in the order it names them. Literal mentions only, never a guess.
+ * The pull requests a text names by number and every word in it written as a
+ * ticket key, in the stored form and in the order it names them.
  */
 export function subjectsNamedIn(
   text: string,
@@ -297,9 +282,7 @@ export function subjectsNamedIn(
     }
   }
   for (const match of text.matchAll(TICKETS_IN_TEXT)) {
-    if (!NOT_A_TICKET.has(match[1]!)) {
-      named.add(`ticket:${match[0]}`);
-    }
+    named.add(`ticket:${match[0]}`);
   }
   return [...named];
 }
@@ -343,15 +326,21 @@ export function subjectsOfNote(
 }
 
 /**
- * What a call's brief is about: the pull requests and tickets it names, and
- * every other subject of `notes` whose name it says.
+ * What a call's brief is about: the pull requests it names, and every other
+ * subject of `notes` whose name it says. A ticket counts only once a note was
+ * filed about it, so `SHA-256` in a brief is no ticket.
  */
 export function taskSubjects(
   brief: string,
   notes: readonly { subject: string | null }[],
   pullRequests: readonly PullRequestIdentity[],
 ): string[] {
-  const named = new Set(subjectsNamedIn(brief, pullRequests));
+  const filed = new Set(notes.map((note) => note.subject));
+  const named = new Set(
+    subjectsNamedIn(brief, pullRequests).filter(
+      (subject) => !subject.startsWith('ticket:') || filed.has(subject),
+    ),
+  );
   for (const { subject } of notes) {
     if (
       subject !== null &&

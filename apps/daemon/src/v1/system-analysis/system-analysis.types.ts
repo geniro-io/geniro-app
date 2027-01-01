@@ -18,7 +18,7 @@ import {
 
 /** Most of geniro's own threads (thread and team analyses, lessons reflections and checks, earlier system analyses) one system analysis reads, beside the user's. */
 export const SYSTEM_DIGEST_SYSTEM_THREADS = 10;
-/** Candidates whose transcripts a digest reads for corrections and refused approvals. */
+/** Candidates whose transcripts a digest reads for refused approvals. */
 export const SYSTEM_DIGEST_PAYLOAD_CANDIDATES = 200;
 /** Flags of deleted threads a digest still lists. */
 export const SYSTEM_DIGEST_GONE_FLAGS = 20;
@@ -133,7 +133,8 @@ export const DigestSignalsSchema = z
     outcome: z.enum(['failed', 'partial']).nullable(),
     unmetGoals: z.number().int(),
     refusedApprovals: z.number().int(),
-    corrections: z.number().int(),
+    /** Only on a digest built before the user's disagreements were counted from flags alone. */
+    corrections: z.number().int().optional(),
     analysisRefusals: z.number().int(),
     failedToolCalls: z.number().int(),
     /** Absent from a digest built before failures were split. */

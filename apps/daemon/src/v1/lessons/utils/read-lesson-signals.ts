@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 
+import type { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import type { GoalDao } from '../../agents/dao/goal.dao';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
@@ -17,6 +18,7 @@ const SIGNAL_PAGE_SIZE = 500;
 export interface LessonSignalSources {
   itemDao: ItemDao;
   goalDao: GoalDao;
+  flagDao: AgentFlagDao;
 }
 
 /** The learning signals of a run after `afterSeq`, up to and including `maxSeq`, paged off the store. */
@@ -28,7 +30,7 @@ export async function readLessonSignals(
   em: EntityManager,
 ): Promise<LessonSignal[]> {
   const slice = eventLoopSlicer();
-  const fold = new LessonSignalFold(afterSeq >= 0);
+  const fold = new LessonSignalFold();
   let cursor = afterSeq;
   for (;;) {
     const page = await sources.itemDao.analysisPage(
@@ -50,6 +52,9 @@ export async function readLessonSignals(
   }
   return fold.finish(
     await placeUnmetGoals(sources, runId, afterSeq, maxSeq, em),
+    (await sources.flagDao.forRun(runId, maxSeq, em)).filter(
+      (flag) => flag.cost === 'disagreement' && flag.seq > afterSeq,
+    ),
   );
 }
 

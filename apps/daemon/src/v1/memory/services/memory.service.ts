@@ -117,11 +117,7 @@ import {
 } from '../utils/memory-marks-fold';
 import { NEAR_DUPLICATE_PREFIX } from '../utils/memory-outcome';
 import { memoryTextHash } from '../utils/memory-pairs';
-import {
-  referencedPathsOf,
-  statesRule,
-  storedPaths,
-} from '../utils/memory-references';
+import { referencedPathsOf, storedPaths } from '../utils/memory-references';
 import {
   type MemorySearchCandidate,
   rankSearchCandidates,
@@ -166,7 +162,7 @@ class MergeRefused extends Error {
 /** What a write stores, whoever writes it. */
 type MemoryText = Pick<
   MemorySaveInput,
-  'title' | 'body' | 'type' | 'notDuplicateOf'
+  'title' | 'body' | 'type' | 'notDuplicateOf' | 'isRule'
 >;
 
 interface WriteOptions {
@@ -1377,7 +1373,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       const previous = { title: row.title, body: row.body };
       row.title = change.title.trim();
       row.body = change.body.trim();
-      markText(row);
+      markPaths(row);
       row.rev += 1;
       await em.flush();
       this.embeddings?.enqueue('memory', [row.id]);
@@ -1409,7 +1405,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       }
       row.title = previous.title;
       row.body = previous.body;
-      markText(row);
+      markPaths(row);
       row.rev += 1;
       await em.flush();
       this.embeddings?.enqueue('memory', [row.id]);
@@ -1805,7 +1801,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
         row.handle = handle++;
         row.title = note.title.trim();
         row.body = note.body.trim();
-        markText(row);
+        markPaths(row);
         row.type = note.type;
         row.projectId = note.projectId;
         row.status = 'active';
@@ -1961,8 +1957,9 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     }
     row.title = input.title.trim();
     row.body = input.body.trim();
-    markText(row);
+    markPaths(row);
     row.type = input.type ?? existing?.type ?? 'project';
+    row.statesRule = input.isRule ?? existing?.statesRule ?? null;
     row.projectId = target.projectId;
     row.teamSlug = target.teamSlug;
     row.status = status;
@@ -2461,9 +2458,8 @@ function targetPlace(
   );
 }
 
-/** Read the text for a stated limit and the repo paths it names. */
-function markText(row: Memory): void {
-  row.statesRule = statesRule(row.title, row.body);
+/** Read the text for the repo paths it names. */
+function markPaths(row: Memory): void {
   row.referencedPaths = storedPaths(referencedPathsOf(row.title, row.body));
   row.referencesGone = null;
   row.referencesCheckedAt = null;

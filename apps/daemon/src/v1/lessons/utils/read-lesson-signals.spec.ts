@@ -16,8 +16,10 @@ import {
 import mikroOrmConfig from '../../../db/mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import type { GoalStatus } from '../../agents/chat.types';
+import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
+import { AgentFlag } from '../../runs/entity/agent-flag.entity';
 import { Goal } from '../../runs/entity/goal.entity';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
@@ -34,7 +36,7 @@ describe('readLessonSignals (in-memory sqlite)', () => {
       defineConfig({
         ...GENIRO_ORM_RUNTIME,
         dbName: ':memory:',
-        entities: [Run, Item, Goal],
+        entities: [Run, Item, Goal, AgentFlag],
         allowGlobalContext: true,
         namingStrategy: UnderscoreNamingStrategy,
         discovery: { checkDuplicateFieldNames: false },
@@ -90,7 +92,11 @@ describe('readLessonSignals (in-memory sqlite)', () => {
   function read(afterSeq: number, maxSeq: number) {
     const em = orm.em.fork();
     return readLessonSignals(
-      { itemDao: new ItemDao(em), goalDao: new GoalDao(em) },
+      {
+        itemDao: new ItemDao(em),
+        goalDao: new GoalDao(em),
+        flagDao: new AgentFlagDao(em),
+      },
       'run-1',
       afterSeq,
       maxSeq,
@@ -132,7 +138,11 @@ describe('readLessonSignals (in-memory sqlite)', () => {
     });
 
     const signals = await readLessonSignals(
-      { itemDao: items, goalDao: new GoalDao(em) },
+      {
+        itemDao: items,
+        goalDao: new GoalDao(em),
+        flagDao: new AgentFlagDao(em),
+      },
       'run-1',
       -1,
       1_099,
@@ -144,6 +154,35 @@ describe('readLessonSignals (in-memory sqlite)', () => {
       { kind: 'error_then_success', seq: 10, excerpt: 'Bash: exit 1' },
     ]);
     expect(answeredBefore).toEqual([false, true, true]);
+  });
+
+  it('reads the disagreements flagged inside the stretch, and no other flag', async () => {
+    await rows([1, 'message'], [5, 'message'], [9, 'message']);
+    const fork = orm.em.fork();
+    for (const [seq, cost] of [
+      [1, 'disagreement'],
+      [4, 'work'],
+      [5, 'disagreement'],
+      [9, 'disagreement'],
+    ] as const) {
+      fork.persist(
+        Object.assign(new AgentFlag(), {
+          handle: `F-00000${seq}`,
+          runId: 'run-1',
+          seq,
+          occurredAt: at(seq),
+          runKind: 'chat',
+          cost,
+          category: 'agent',
+          summary: `flag at ${seq}`,
+        }),
+      );
+    }
+    await fork.flush();
+
+    expect(await read(1, 8)).toEqual([
+      { kind: 'user_correction', seq: 5, excerpt: 'flag at 5' },
+    ]);
   });
 
   it('places a goal on the newest row of any kind written by its close, a sub-agent row included', async () => {

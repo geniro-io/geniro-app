@@ -4,6 +4,7 @@ import {
   type CheckedCallAgentArgs,
   validateCallAgentArgs,
 } from './call-agent.reader';
+import { callAgentSchema } from './call-agent.schema';
 
 const LEAD =
   'INVALID_ARGS: call call_agent({agent: "<member id>", message: "<the task>", title: "<what the callee does, in plain words>", mode: "async"}).';
@@ -86,28 +87,22 @@ describe('validateCallAgentArgs', () => {
     expect(error).toContain("'timeout_seconds'");
   });
 
-  it('takes the title from the first sentence of the message that says what the call does when none is sent', () => {
+  it('takes the title from the first sentence of the message when none is sent', () => {
     expect(
       acceptedOf({ agent: 'helper', message: '\n  \nReview PR #12\nthe rest' })
         .title,
     ).toBe('Review PR #12');
-    expect(
-      acceptedOf({
-        agent: 'helper',
-        message: 'Language: Russian. Work: fix the login bug. Branch: main.',
-      }).title,
-    ).toBe('Fix the login bug');
     expect(
       acceptedOf({ agent: 'helper', message: 'Fix the bug', title: '   ' })
         .title,
     ).toBe('Fix the bug');
   });
 
-  it('accepts a brief of setup lines only with no title, so the call is named by its agent', () => {
+  it('accepts a brief that is only a code block with no title, so the call is named by its agent', () => {
     expect(
       acceptedOf({
         agent: 'helper',
-        message: 'Language: Russian\nBranch: main',
+        message: '```sh\nls\n```',
       }).title,
     ).toBe('');
   });
@@ -146,5 +141,12 @@ describe('validateCallAgentArgs', () => {
       LEAD,
       "'message' must be a non-empty string",
     ]);
+  });
+
+  it('asks every caller for a title, and still takes a call without one', () => {
+    expect(callAgentSchema().required).toContain('title');
+    expect(
+      acceptedOf({ agent: 'helper', message: 'Fix the bug' }).title,
+    ).toBe('Fix the bug');
   });
 });

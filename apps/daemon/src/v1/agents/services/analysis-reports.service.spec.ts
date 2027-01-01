@@ -3049,10 +3049,8 @@ describe('AnalysisReportsService — tool first in a thread analysis', () => {
 
   function threadAnalysis({
     undone = [],
-    live = [],
   }: {
     undone?: { tool: string; seq: number; retry: unknown }[];
-    live?: { name: string; folder: string; description: string | null }[];
   } = {}) {
     const written: unknown[] = [];
     const items = {
@@ -3112,7 +3110,6 @@ describe('AnalysisReportsService — tool first in a thread analysis', () => {
       } as unknown as ThreadReaderService,
       {
         projectOfRun: () => Promise.resolve({ id: 'p-acme' }),
-        liveProjects: () => Promise.resolve(live),
         liveFolders: () => Promise.resolve(new Set([process.cwd()])),
       } as unknown as ProjectScopeService,
     );
@@ -3161,7 +3158,7 @@ describe('AnalysisReportsService — tool first in a thread analysis', () => {
     };
   }
 
-  it('refuses a card that files nothing for a tool call whose retry dropped input, and takes one with an X- item naming the tool', async () => {
+  it('refuses a card that files nothing for a tool call whose retry dropped input, and takes one that says which of its X- items fixes it', async () => {
     const { send } = threadAnalysis({ undone: [DROPPED_PR] });
 
     expect(await send([], { hotspots: [] })).toMatchObject({
@@ -3170,29 +3167,41 @@ describe('AnalysisReportsService — tool first in a thread analysis', () => {
         'TOOL_FAILURE_UNADDRESSED — record_outcome failed at seq 32 and was made again at seq 37 without pr',
       ),
     });
-    expect(
-      await send([
-        {
-          id: 'X-1',
-          target: 'external',
-          kind: 'instruction',
-          location: process.cwd(),
-          title: 'record_outcome names how to record a pull request',
-          change: 'Its refusal says which call records the pull request',
-          rootCause: 'the retry dropped pr',
-        },
-      ]),
-    ).not.toMatchObject({
+    const fix = {
+      id: 'X-1',
+      target: 'external' as const,
+      kind: 'instruction' as const,
+      location: process.cwd(),
+      title: 'record_outcome names how to record a pull request',
+      change: 'Its refusal says which call records the pull request',
+      rootCause: 'the retry dropped pr',
+    };
+    const filed = (item: string) => ({
+      toolFailuresLeft: [
+        { tool: 'record_outcome', seq: 32, why: 'filed' as const, item },
+      ],
+    });
+    expect(await send([fix])).toMatchObject({
       reason: expect.stringContaining('TOOL_FAILURE_UNADDRESSED'),
     });
+    expect(await send([fix], filed('X-2'))).toMatchObject({
+      reason: expect.stringContaining('X-2 is no such item here'),
+    });
+    expect(
+      await send(
+        [
+          {
+            ...fix,
+            title: 'Say which call records a pull request',
+            change: 'Its refusal names that call',
+          },
+        ],
+        filed('X-1'),
+      ),
+    ).toMatchObject({ status: 'recorded' });
   });
 
-  it('takes a reason left in toolFailuresLeft only when the daemon can confirm it', async () => {
-    const holder = {
-      name: 'geniro-app',
-      folder: '/work/geniro-app',
-      description: 'Source of the Geniro app: record_outcome, show_artifact',
-    };
+  it('takes made_good and nothing_left only when the daemon can confirm them', async () => {
     const reasonOf = async (
       entry: Record<string, unknown>,
       options: Parameters<typeof threadAnalysis>[0] = { undone: [DROPPED_PR] },
@@ -3205,17 +3214,6 @@ describe('AnalysisReportsService — tool first in a thread analysis', () => {
 
     expect(await reasonOf({ why: 'no_tool_project' })).toMatchObject({
       status: 'recorded',
-    });
-    expect(
-      await reasonOf(
-        { why: 'no_tool_project' },
-        { undone: [DROPPED_PR], live: [holder] },
-      ),
-    ).toMatchObject({
-      status: 'refused',
-      reason: expect.stringContaining(
-        'the local project geniro-app says it holds record_outcome — file an external item (X-) with location /work/geniro-app',
-      ),
     });
     expect(await reasonOf({ why: 'nothing_left' })).toMatchObject({
       status: 'refused',

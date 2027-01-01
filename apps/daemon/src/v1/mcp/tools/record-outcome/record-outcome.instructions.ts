@@ -35,6 +35,7 @@ export function recordOutcomeInstructions(): string {
     'While a monitor runs the thread does not show `needs_you`, so raise that request with `notify_user` ' +
     'too, where it is offered. ' +
     'A pull request outcome: `pr_number`, `pr_url`, `draft` and `acceptance`, plus `review_rounds` when you know it, ' +
+    'first as you call the pull request done, since an analysis counts what happened to it from that moment, then ' +
     'only when something changed: the draft state, the review rounds or the acceptance. A call ' +
     'repeating the newest outcome of that pull request writes nothing and answers "Unchanged". One ' +
     'call per pull request; a later call for the same pull request replaces its earlier outcome, so ' +

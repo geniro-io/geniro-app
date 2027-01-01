@@ -488,10 +488,10 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     }
     rows.push(
       runRow('lessons-run', { analysisPurpose: 'lessons' }),
-      itemRow('lessons-run', 0, { kind: 'turn_complete', payload: '{}' }),
       itemRow('lessons-run', 1, {
-        role: 'user',
-        payload: JSON.stringify({ text: 'no, that is wrong' }),
+        kind: 'approval_verdict',
+        role: null,
+        payload: JSON.stringify({ allow: false }),
       }),
     );
     await db.persistAll(rows);
@@ -501,26 +501,21 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
 
     expect(
       digest.threads.find((thread) => thread.runId === 'lessons-run')?.signals
-        .corrections,
+        .refusedApprovals,
     ).toBe(1);
   });
 
-  it('counts no correction in a command center thread, whose user messages are new requests, and still counts its refused approvals', async () => {
-    const request = 'Создай карточку, но не запускай её';
-    for (const [runId, commandCenter] of [
-      ['command-center', true],
-      ['plain-chat', null],
-    ] as const) {
-      await db.seedRun(runId, { commandCenter, updatedAt: AT });
+  it('counts a disagreement its agent flagged and nothing off the words of a user message', async () => {
+    for (const runId of ['flagged', 'worded']) {
+      await db.seedRun(runId, { updatedAt: AT });
       await db.seedItem(runId, 0, AT, {
         kind: 'turn_complete',
         role: null,
         payload: '{}',
       });
       await db.seedItem(runId, 1, AT, {
-        kind: 'message',
         role: 'user',
-        payload: JSON.stringify({ text: request }),
+        payload: JSON.stringify({ text: 'no, run it again' }),
       });
       await db.seedItem(runId, 2, AT, {
         kind: 'approval_verdict',
@@ -528,22 +523,17 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
         payload: JSON.stringify({ allow: false }),
       });
     }
+    await db.seedFlag('flagged', 'disagreement', AT);
 
     const { digest } = await digests.build(PERIOD, USER_THREADS);
 
-    const signalsOf = (runId: string) =>
-      digest.threads.find((thread) => thread.runId === runId)?.signals;
-    expect(signalsOf('plain-chat')).toMatchObject({
-      corrections: 1,
-      refusedApprovals: 1,
-    });
-    expect(signalsOf('command-center')).toMatchObject({
-      corrections: 0,
-      refusedApprovals: 1,
-    });
+    expect(digest.threads.map(({ runId, score }) => [runId, score])).toEqual([
+      ['flagged', 6],
+      ['worded', 2],
+    ]);
   });
 
-  it('counts push-back and declined approvals without reading a tool row or an agent message', async () => {
+  it('counts declined approvals without reading a message or a tool row', async () => {
     await db.seedRun('busy', { updatedAt: AT });
     await db.seedFlag('busy', 'work', AT);
     const rows: Partial<Item>[] = [
@@ -558,7 +548,6 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
         payload: JSON.stringify({ id: 't1', isError: true, result: 'boom' }),
       },
       { role: 'assistant', payload: JSON.stringify({ text: 'Done.' }) },
-      { role: 'user', payload: JSON.stringify({ text: 'no, that is wrong' }) },
       {
         kind: 'approval_verdict',
         role: null,
@@ -575,7 +564,7 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
 
     expect(
       digest.threads.find((thread) => thread.runId === 'busy')?.signals,
-    ).toMatchObject({ corrections: 1, refusedApprovals: 1 });
+    ).toMatchObject({ refusedApprovals: 1 });
     const itemReads = sent.filter((statement) =>
       /from [`"]items[`"]/.test(statement.sql),
     );
@@ -583,15 +572,11 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     expect(
       itemReads.filter((statement) =>
         statement.params.some(
-          (param) => param === 'tool_call' || param === 'tool_result',
+          (param) =>
+            param === 'tool_call' ||
+            param === 'tool_result' ||
+            param === 'message',
         ),
-      ),
-    ).toEqual([]);
-    expect(
-      itemReads.filter(
-        (statement) =>
-          statement.params.includes('message') &&
-          !statement.params.includes('user'),
       ),
     ).toEqual([]);
   });
@@ -603,10 +588,6 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
       await db.seedRun(runId, { updatedAt: AT });
       const rows: Partial<Item>[] = [
         { kind: 'turn_complete', role: null, payload: '{}' },
-        {
-          role: 'user',
-          payload: JSON.stringify({ text: 'no, that is wrong' }),
-        },
         {
           kind: 'approval_verdict',
           role: null,
@@ -621,7 +602,7 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
       for (const [seq, extra] of rows.entries()) {
         await db.seedItem(runId, seq, AT, extra);
       }
-      await db.seedToolCall(runId, AT, 'call_agent', 'geniro', 3);
+      await db.seedToolCall(runId, AT, 'call_agent', 'geniro', 2);
     }
     const { sent, stop } = await recordSentStatements(db.orm);
 
@@ -629,15 +610,13 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     stop();
 
     expect(
-      gathered.candidates.map(({ runId, corrections, refusedApprovals }) => ({
+      gathered.candidates.map(({ runId, refusedApprovals }) => ({
         runId,
-        corrections,
         refusedApprovals,
       })),
     ).toEqual(
       ['r1', 'r2', 'r3'].map((runId) => ({
         runId,
-        corrections: 1,
         refusedApprovals: 1,
       })),
     );

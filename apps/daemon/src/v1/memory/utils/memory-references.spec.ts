@@ -1,39 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  REFERENCED_PATHS_MAX,
-  referencedPathsOf,
-  STATES_RULE_BODY_CHARS,
-  statesRule,
-} from './memory-references';
-
-describe('statesRule', () => {
-  it.each([['You must not push to main.'], ['Нельзя коммитить секреты.']])(
-    'reads a limit in %j',
-    (body) => {
-      expect(statesRule('Rule', body)).toBe(true);
-    },
-  );
-
-  it('reads a limit in the title too', () => {
-    expect(statesRule('Never restart colima', 'Shared daemon.')).toBe(true);
-  });
-
-  it('does not read a rule word inside a longer word', () => {
-    expect(statesRule('Notes', 'nevertheless the cache stays warm.')).toBe(
-      false,
-    );
-  });
-
-  it('reads only the first 200 characters of the body', () => {
-    expect(
-      statesRule('Notes', 'x'.repeat(STATES_RULE_BODY_CHARS) + ' never'),
-    ).toBe(false);
-    expect(
-      statesRule('Notes', 'x'.repeat(STATES_RULE_BODY_CHARS - 10) + ' never'),
-    ).toBe(true);
-  });
-});
+import { REFERENCED_PATHS_MAX, referencedPathsOf } from './memory-references';
 
 describe('referencedPathsOf', () => {
   it('finds repo paths with a slash and an extension, a line number stripped', () => {

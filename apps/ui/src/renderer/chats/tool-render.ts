@@ -4,6 +4,7 @@ import {
   SHELL_LANGUAGE,
 } from '../components/ui/code-language';
 import { editDiffOf } from './diff-view';
+import { recordOf } from './tool-result-text';
 
 /**
  * How one tool's input or result should be rendered.
@@ -36,12 +37,6 @@ export type ToolBody =
       caption: string | null;
     };
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function asText(value: unknown): string | null {
   return typeof value === 'string' && value !== '' ? value : null;
 }
@@ -66,7 +61,7 @@ function prettyJson(value: unknown): string {
  * that a search over the same conversation cannot find.
  */
 export function filePathOf(input: unknown): string | null {
-  const record = asRecord(input);
+  const record = recordOf(input);
   if (!record) {
     return null;
   }
@@ -80,7 +75,7 @@ export function filePathOf(input: unknown): string | null {
 
 /** Whether a call's one-line summary is the path of a file it names. */
 export function summaryIsFilePath(input: unknown, summary: string): boolean {
-  const record = asRecord(input);
+  const record = recordOf(input);
   return (
     record !== null &&
     summary !== '' &&
@@ -102,7 +97,7 @@ export function summaryIsFilePath(input: unknown, summary: string): boolean {
  * the command is searchable in one surface and not the other.
  */
 export function commandOf(input: unknown): string | null {
-  const record = asRecord(input);
+  const record = recordOf(input);
   if (!record) {
     return null;
   }
@@ -125,13 +120,13 @@ export function commandOf(input: unknown): string | null {
 export function toolLocations(
   payload: unknown,
 ): { path: string; line: number | null }[] {
-  const record = asRecord(payload);
+  const record = recordOf(payload);
   if (!record || !Array.isArray(record.locations)) {
     return [];
   }
   const locations: { path: string; line: number | null }[] = [];
   for (const entry of record.locations) {
-    const row = asRecord(entry);
+    const row = recordOf(entry);
     const path = row ? asText(row.path) : null;
     if (path === null) {
       continue;
@@ -193,7 +188,7 @@ export function disclosesInput(input: unknown): boolean {
   if (input === null || input === undefined) {
     return false;
   }
-  const record = asRecord(input);
+  const record = recordOf(input);
   return record === null || Object.keys(record).length > 0;
 }
 
@@ -226,7 +221,7 @@ export function toolInputBody(
   }
   const command = commandOf(input);
   if (command !== null) {
-    const record = asRecord(input);
+    const record = recordOf(input);
     return {
       kind: 'code',
       code: command,
@@ -235,7 +230,7 @@ export function toolInputBody(
     };
   }
   const path = filePathOf(input);
-  const record = asRecord(input);
+  const record = recordOf(input);
   const content = record ? asText(record.content) : null;
   if (path !== null && content !== null) {
     return {
@@ -281,7 +276,7 @@ export function toolInputBody(
 export function resultDiffsOf(
   result: unknown,
 ): { path: string | null; oldText: string | null; newText: string }[] {
-  const record = asRecord(result);
+  const record = recordOf(result);
   if (!record || !Array.isArray(record.diffs)) {
     return [];
   }
@@ -291,7 +286,7 @@ export function resultDiffsOf(
     newText: string;
   }[] = [];
   for (const entry of record.diffs) {
-    const block = asRecord(entry);
+    const block = recordOf(entry);
     const newText = block ? block.newText : null;
     if (typeof newText !== 'string') {
       continue;

@@ -112,3 +112,19 @@ export function isForEveryProject(list: string | null): boolean {
 export function mcpServerId(projectId: string | null, name: string): string {
   return projectId === null ? `global/${name}` : `project/${projectId}/${name}`;
 }
+
+/** The list and the name of a server id. */
+export function mcpServerPlaceOf(id: string): {
+  projectId: string | null;
+  name: string;
+} {
+  const parts = id.split('/');
+  return parts[0] === 'project'
+    ? { projectId: parts[1] ?? null, name: parts.slice(2).join('/') }
+    : { projectId: null, name: parts.slice(1).join('/') };
+}
+
+/** `global`, or the project id, of a server id. */
+export function mcpServerScopeOf(id: string): string {
+  return mcpServerPlaceOf(id).projectId ?? 'global';
+}

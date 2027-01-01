@@ -21,7 +21,7 @@ import {
   SubagentGlyph,
   TerminalGlyph,
 } from './shelf-glyphs';
-import { CONTROL_HOVER } from './working-card-parts';
+import { CONTROL_HOVER, pressedOwnControl } from './working-card-parts';
 
 /** Work a settled thread still has out: a held turn, background sub-agents, detached commands, monitors. */
 export interface WorkingThreadBackground {
@@ -63,13 +63,6 @@ export const WORKING_THREADS_CEILING = 'data-working-threads-ceiling';
 const LIST_MAX_PX = 480;
 const PANEL_HEAD_PX = 44;
 const CEILING_GAP_PX = 8;
-
-/** A press that lands on a control of its own inside an openable row. */
-function pressedOwnControl(event: React.MouseEvent): boolean {
-  const control =
-    event.target instanceof Element ? event.target.closest('button, a') : null;
-  return control !== null && control !== event.currentTarget;
-}
 
 function summaryParts(threads: readonly WorkingThread[]): string[] {
   const count = (status: ThreadStatus): number =>

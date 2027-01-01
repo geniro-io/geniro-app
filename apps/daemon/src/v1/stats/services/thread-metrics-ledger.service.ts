@@ -122,7 +122,6 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
   }
 
   private forget(runId: string): void {
-    this.writes.forget(runId);
     const prefix = `${runId}\u0000`;
     for (const key of this.open.keys()) {
       if (key.startsWith(prefix)) {

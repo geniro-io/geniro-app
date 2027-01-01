@@ -117,10 +117,6 @@ export class FlagBroker extends HostSinkBroker<FlagSink> {
     }
   }
 
-  forgetRun(runId: string): void {
-    this.writes.forget(runId);
-  }
-
   private async raiseAutomaticNow(
     runId: string,
     input: AutomaticFlagInput,

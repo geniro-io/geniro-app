@@ -10,6 +10,7 @@ import { hasControlCharacters } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { RunGroupDao } from '../../agents/dao/run-group.dao';
 import { checkRepeatedBlocks } from '../../agents/utils/instruction-policy';
+import { readStringList } from '../../agents/utils/json-util';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import { resolveValidDirectory } from '../../agents/utils/resolve-directory';
 import { namedPlace } from '../../machines/utils/machine-location';
@@ -159,7 +160,7 @@ export class ProjectsService {
   /** The global MCP registry servers this project's runs do not get. */
   async mcpRegistryDisabled(projectId: string): Promise<string[]> {
     const project = await this.require(projectId, this.em.fork());
-    return parseNameList(project.mcpRegistryDisabled);
+    return readStringList(project.mcpRegistryDisabled);
   }
 
   /** Every project with that list, in the order {@link list} gives them. */
@@ -170,7 +171,7 @@ export class ProjectsService {
     return projects.map((project) => ({
       id: project.id,
       name: project.name,
-      disabled: parseNameList(project.mcpRegistryDisabled),
+      disabled: readStringList(project.mcpRegistryDisabled),
     }));
   }
 
@@ -792,19 +793,4 @@ function toWire(project: Project): ProjectWire {
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString(),
   };
-}
-
-/** A JSON `string[]` column read back; anything else reads as empty. */
-function parseNameList(stored: string | null): string[] {
-  if (stored === null) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed)
-      ? parsed.filter((name): name is string => typeof name === 'string')
-      : [];
-  } catch {
-    return [];
-  }
 }

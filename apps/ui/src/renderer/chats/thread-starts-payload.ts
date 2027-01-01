@@ -111,7 +111,8 @@ export interface StartGroupsLayout {
   members: ReadonlySet<string>;
 }
 
-function startCallsOf(rows: readonly ChatItem[]): ToolPair[] {
+/** Every loaded `start_thread` call with its answer. */
+export function startCallsOf(rows: readonly ChatItem[]): ToolPair[] {
   const calls = new Map<string, ChatItem>();
   const results = new Map<string, ChatItem>();
   for (const row of rows) {

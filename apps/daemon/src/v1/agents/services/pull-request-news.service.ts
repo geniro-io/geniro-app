@@ -16,7 +16,7 @@ import {
 } from '../chat.types';
 import { PullRequestFollowDao } from '../dao/pull-request-follow.dao';
 import { RunDao } from '../dao/run.dao';
-import { parseJsonColumn } from '../utils/json-util';
+import { readStringList } from '../utils/json-util';
 import { KeyedChain } from '../utils/keyed-chain';
 import { readRunPullRequests } from '../utils/pull-request-capture';
 import { chatFixOf, type FixChoice } from '../utils/pull-request-fix';
@@ -69,10 +69,7 @@ export function chatChoiceOf(
 export function toldNamesOf(
   follow: Pick<PullRequestFollow, 'toldNames'>,
 ): string[] {
-  const names = parseJsonColumn(follow.toldNames);
-  return Array.isArray(names)
-    ? names.filter((name): name is string => typeof name === 'string')
-    : [];
+  return readStringList(follow.toldNames);
 }
 
 /** What a person's act puts back: the count, and every call geniro held back or already made. */

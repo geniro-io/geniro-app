@@ -42,6 +42,7 @@ import {
   type McpListKind,
   McpServerListsStore,
 } from './mcp-server-lists.store';
+import { mcpServerPlaceOf, mcpServerScopeOf } from './mcp-server-store.service';
 import {
   isForEveryProject,
   mcpServerId,
@@ -179,12 +180,15 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       } else {
         this.silentRetries.stop(id);
       }
-      this.events.publish({ scope: scopeOfId(id), reason: 'checked' });
+      this.events.publish({ scope: mcpServerScopeOf(id), reason: 'checked' });
       void this.settleIfRefused(id).catch(() => undefined);
       void this.askSignInOfferIfRefused(id)
         .then((asked) => {
           if (asked) {
-            this.events.publish({ scope: scopeOfId(id), reason: 'checked' });
+            this.events.publish({
+              scope: mcpServerScopeOf(id),
+              reason: 'checked',
+            });
           }
         })
         .catch(() => undefined);
@@ -633,7 +637,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
 
   /** One try of {@link SilentServerRetries}; true only while the last outcome is still no answer. */
   private async tryAgain(id: string): Promise<boolean> {
-    const { projectId, name } = partsOfId(id);
+    const { projectId, name } = mcpServerPlaceOf(id);
     const stored = await this.store.files(projectId).get(name);
     if (
       stored?.value?.kind !== 'remote' ||
@@ -769,7 +773,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   }
 
   private async askSignInOffer(id: string): Promise<boolean> {
-    const { projectId, name } = partsOfId(id);
+    const { projectId, name } = mcpServerPlaceOf(id);
     const server = (await this.store.files(projectId).get(name))?.value;
     if (
       server?.kind !== 'remote' ||
@@ -790,7 +794,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     if (running !== undefined) {
       return running;
     }
-    const { projectId, name } = partsOfId(id);
+    const { projectId, name } = mcpServerPlaceOf(id);
     const settle = this.oauth
       .settleAuth(projectId, name, 'oauth')
       .finally(() => this.settling.delete(id));
@@ -964,19 +968,6 @@ function stringsOf(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === 'string')
     : [];
-}
-
-/** The list and the name of a server id. */
-function partsOfId(id: string): { projectId: string | null; name: string } {
-  const parts = id.split('/');
-  return parts[0] === 'project'
-    ? { projectId: parts[1] ?? null, name: parts.slice(2).join('/') }
-    : { projectId: null, name: parts.slice(1).join('/') };
-}
-
-/** `global`, or the project id, of a server id. */
-function scopeOfId(id: string): string {
-  return id.startsWith('project/') ? (id.split('/')[1] ?? 'global') : 'global';
 }
 
 function missingSecrets(

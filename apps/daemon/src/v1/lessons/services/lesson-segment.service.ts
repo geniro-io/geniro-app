@@ -15,6 +15,7 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ArchiveLessonsRegistry } from '../../agents/services/archive-lessons.registry';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
@@ -61,7 +62,7 @@ const DEFAULT_LIST_STATUSES: readonly LessonSegmentStatus[] =
 @Injectable()
 export class LessonSegmentService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(LessonSegmentService.name);
-  private readonly queues = new Map<string, Promise<unknown>>();
+  private readonly queues = new KeyedChain();
   private subscription: Subscription | null = null;
 
   constructor(
@@ -110,18 +111,7 @@ export class LessonSegmentService implements OnModuleInit, OnModuleDestroy {
     runId: string,
     closedBy: LessonSegmentCloser,
   ): Promise<LessonSegment | null> {
-    const previous = this.queues.get(runId) ?? Promise.resolve();
-    const next = previous
-      .catch(() => undefined)
-      .then(() => this.closeNow(runId, closedBy));
-    const settled = next.catch(() => undefined);
-    this.queues.set(runId, settled);
-    void settled.then(() => {
-      if (this.queues.get(runId) === settled) {
-        this.queues.delete(runId);
-      }
-    });
-    return next;
+    return this.queues.run(runId, () => this.closeNow(runId, closedBy));
   }
 
   /** Whether reflections run on this thread, by the app's, its project's and its team's settings. */

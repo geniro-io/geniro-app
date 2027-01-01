@@ -70,6 +70,7 @@ import {
   resourceCardKey,
   resourceVerdict,
 } from '../../agents/utils/host-resource-card';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { literalAnswer } from '../../agents/utils/literal-answer';
 import {
   type PendingQuestionSnapshot,
@@ -134,7 +135,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     }
   >();
   /** Each run's writes of `Run.pendingMemberQuestions`, one at a time. */
-  private readonly memberQuestionWrites = new Map<string, Promise<void>>();
+  private readonly memberQuestionWrites = new KeyedChain();
   /** Member cards whose answer is being carried out — never retired meanwhile. */
   private readonly answering = new Set<string>();
   /** Answers to standing member cards that no turn has been handed yet, by card id. */
@@ -1084,21 +1085,13 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     runId: string,
     change: (entries: PendingMemberQuestion[]) => PendingMemberQuestion[],
   ): Promise<void> {
-    const write = (this.memberQuestionWrites.get(runId) ?? Promise.resolve())
-      .catch(() => {})
-      .then(async () => {
-        const em = this.em.fork();
-        await this.runDao.setPendingMemberQuestions(
-          runId,
-          serializeMemberQuestions(change(await this.memberQuestions(runId))),
-          em,
-        );
-      });
-    this.memberQuestionWrites.set(runId, write);
-    return write.finally(() => {
-      if (this.memberQuestionWrites.get(runId) === write) {
-        this.memberQuestionWrites.delete(runId);
-      }
+    return this.memberQuestionWrites.run(runId, async () => {
+      const em = this.em.fork();
+      await this.runDao.setPendingMemberQuestions(
+        runId,
+        serializeMemberQuestions(change(await this.memberQuestions(runId))),
+        em,
+      );
     });
   }
 

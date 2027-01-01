@@ -3,19 +3,12 @@ import {
   StageProgressSchema,
   type TaskStageLine,
 } from '../chat.types';
+import { readColumn } from './json-util';
 
 export function readRunStageProgress(
   stored: string | null,
 ): StageProgress | null {
-  if (stored === null) {
-    return null;
-  }
-  try {
-    const parsed = StageProgressSchema.safeParse(JSON.parse(stored));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+  return readColumn(stored, StageProgressSchema);
 }
 
 export function writeRunStageProgress(progress: StageProgress): string {

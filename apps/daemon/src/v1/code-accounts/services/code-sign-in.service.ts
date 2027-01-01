@@ -4,6 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
 
 import { environment } from '../../../environments';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import {
   firstUrlIn,
   lastProgressLine,
@@ -66,7 +67,7 @@ export class CodeSignInService {
   private readonly logger = new Logger(CodeSignInService.name);
   private readonly runs = new Map<string, SignInRun>();
   /** By server, the last token sign-in there: the next one starts from what it left. */
-  private readonly tokenSignIns = new Map<string, Promise<unknown>>();
+  private readonly tokenSignIns = new KeyedChain();
   private readonly gitlabListeners = new Set<(server: string) => void>();
 
   constructor(
@@ -142,18 +143,7 @@ export class CodeSignInService {
     if (!/^[\w.=-]{8,512}$/u.test(token)) {
       return { ok: false, message: 'That does not look like an access token.' };
     }
-    const signIn = (this.tokenSignIns.get(server) ?? Promise.resolve()).then(
-      () => this.takeToken(server, token),
-    );
-    const settled = signIn.catch(() => undefined);
-    this.tokenSignIns.set(server, settled);
-    try {
-      return await signIn;
-    } finally {
-      if (this.tokenSignIns.get(server) === settled) {
-        this.tokenSignIns.delete(server);
-      }
-    }
+    return this.tokenSignIns.run(server, () => this.takeToken(server, token));
   }
 
   private async takeToken(

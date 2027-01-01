@@ -690,7 +690,7 @@ function ToolCardDialog({
   row: ToolUsageRow;
   onClose: () => void;
 }): React.JSX.Element {
-  const { data, error, retry } = useToolUsageSubject(api, listed);
+  const { data, error, reload } = useToolUsageSubject(api, listed);
   const identities = useContext(AgentIdentityContext);
   const phone = useNarrowViewport();
   const row = data?.row ?? listed;
@@ -744,7 +744,7 @@ function ToolCardDialog({
             layout="inline"
             what="who called it"
             message={error}
-            onRetry={retry}
+            onRetry={reload}
           />
         ) : data === null ? (
           <LoadingState className="h-auto p-0">

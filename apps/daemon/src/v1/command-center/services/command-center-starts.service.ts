@@ -58,6 +58,7 @@ import { START_FAILURE_MAX_CHARS } from '../command-center.types';
 import { CommandCenterThreadStartDao } from '../dao/command-center-thread-start.dao';
 import type { CommandCenterThreadStart } from '../entity/command-center-thread-start.entity';
 import { managerWake } from '../utils/manager-wake';
+import { folded } from '../utils/resolve-target';
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterChatService } from './command-center-chat.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
@@ -106,10 +107,6 @@ function startCardId(taskId: string, requestedAt: Date): string {
 /** The card one group of starts waits on. */
 function groupCardId(groupId: string): string {
   return `command-center-starts:${groupId}`;
-}
-
-function folded(text: string): string {
-  return text.replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
 /**

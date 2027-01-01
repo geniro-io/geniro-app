@@ -46,7 +46,10 @@ import {
   McpDiscoveryService,
 } from './mcp-discovery.service';
 import { McpRegistryService } from './mcp-registry.service';
-import { McpServerStoreService } from './mcp-server-store.service';
+import {
+  mcpServerPlaceOf,
+  McpServerStoreService,
+} from './mcp-server-store.service';
 
 const KEYS_NOTICE = `The agent never sees a key: you type each one on the MCP servers page, where it goes to ${SECRETS_NOUN}.`;
 
@@ -792,7 +795,7 @@ export class MoveMcpServersCard
       const copied: string[] = [];
       if (press.answer === MCP_MOVE_COPY_KEYS_ANSWER) {
         for (const id of result.moved) {
-          const place = placeOfId(id);
+          const place = mcpServerPlaceOf(id);
           try {
             await this.registry.copySecrets(place.projectId, place.name);
             copied.push(place.name);
@@ -810,7 +813,7 @@ export class MoveMcpServersCard
         };
       }
       const note = [
-        `Moved: ${result.moved.map((id) => placeOfId(id).name).join(', ')}.`,
+        `Moved: ${result.moved.map((id) => mcpServerPlaceOf(id).name).join(', ')}.`,
         skipped.length === 0 ? null : `Not moved: ${skipped.join('; ')}.`,
         press.answer === MCP_MOVE_COPY_KEYS_ANSWER
           ? `Keys copied for: ${copied.join(', ') || 'none'}.`
@@ -823,12 +826,4 @@ export class MoveMcpServersCard
       return notSavedOf(error);
     }
   }
-}
-
-/** A registry id back into its list and name. */
-function placeOfId(id: string): { projectId: string | null; name: string } {
-  const parts = id.split('/');
-  return parts[0] === 'project'
-    ? { projectId: parts[1] ?? null, name: parts.slice(2).join('/') }
-    : { projectId: null, name: parts.slice(1).join('/') };
 }

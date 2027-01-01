@@ -142,9 +142,6 @@ export class UsageObserverService implements OnModuleInit {
     this.bus.allUsageSignals().subscribe((signal) => {
       void this.observeSignal(signal);
     });
-    this.bus.allDeleted().subscribe((runId) => {
-      this.work.forget(runId);
-    });
   }
 
   /** Handle one row; never throws. */

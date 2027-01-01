@@ -338,8 +338,10 @@ export function MessageComposer({
               attachments={attachments}
               onRemove={onRemoveAttachment}
               className={cn(
-                'order-first basis-full pt-0 pb-[4px]',
-                look === 'dock' ? 'px-[8px] pt-[4px]' : 'px-[6px]',
+                'order-first basis-full pb-[4px]',
+                look === 'dock'
+                  ? 'px-[8px] pt-[8px]'
+                  : 'px-[6px] pt-[6px] max-sm:pt-[8px]',
               )}
             />
             <span className={cn('contents', phase !== null && 'hidden')}>
@@ -385,7 +387,7 @@ export function MessageComposer({
             <AttachmentStrip
               attachments={attachments}
               onRemove={onRemoveAttachment}
-              className="px-0 pt-0 pb-[12px]"
+              className="px-0 pt-[2px] pb-[12px]"
             />
             {field}
             {voice?.textAtEnd ? (

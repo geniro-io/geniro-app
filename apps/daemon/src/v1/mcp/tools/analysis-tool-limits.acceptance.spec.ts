@@ -219,7 +219,6 @@ function candidate(runId: string): DigestCandidate {
     outcome: null,
     unmetGoals: 0,
     refusedApprovals: 0,
-    corrections: 0,
     analysisRefusals: 0,
   };
 }

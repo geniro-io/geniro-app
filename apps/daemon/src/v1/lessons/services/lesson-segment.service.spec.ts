@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunWire } from '../../agents/chat.types';
+import type { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import type { GoalDao } from '../../agents/dao/goal.dao';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
@@ -29,6 +30,8 @@ type Item = {
   role: string | null;
   payload: string;
   createdAt?: Date;
+  /** What the agent flagged the message as, when the user disagreed in it. */
+  disagreement?: string;
 };
 
 const minute = (n: number) => new Date(Date.UTC(2026, 10, 1, 12, n));
@@ -49,6 +52,14 @@ function userMessage(seq: number, text: string): Item {
   };
 }
 
+/** A message the agent flagged as the user disagreeing with it. */
+function correction(seq: number): Item {
+  return {
+    ...userMessage(seq, 'put the old layout back'),
+    disagreement: 'The user wants the old layout back',
+  };
+}
+
 function turnComplete(seq: number): Item {
   return {
     seq,
@@ -60,7 +71,7 @@ function turnComplete(seq: number): Item {
 }
 
 function correctionStretch(): Item[] {
-  return [turnComplete(1), userMessage(2, 'no, that is wrong')];
+  return [turnComplete(1), correction(2)];
 }
 
 function runOf(overrides: Partial<Run> = {}): Run {
@@ -172,6 +183,19 @@ function build(
             .slice(0, page.limit),
         ),
     ),
+    userMessageBefore: vi.fn(
+      (runId: string, range: { afterSeq: number; throughSeq: number }) =>
+        Promise.resolve(
+          itemsOf(runId)
+            .filter(
+              (item) =>
+                item.role === 'user' &&
+                item.seq > range.afterSeq &&
+                item.seq <= range.throughSeq,
+            )
+            .at(-1) ?? null,
+        ),
+    ),
     newestSeqAtOrBefore: vi.fn(
       (runId: string, range: { afterSeq: number; maxSeq: number; at: Date }) =>
         Promise.resolve(
@@ -190,6 +214,17 @@ function build(
   const goalDao = {
     listByRun: vi.fn((runId: string) =>
       Promise.resolve(options.goals?.[runId] ?? []),
+    ),
+  };
+  const flagDao = {
+    forRun: vi.fn((runId: string) =>
+      Promise.resolve(
+        itemsOf(runId).flatMap(({ seq, disagreement }) =>
+          disagreement === undefined
+            ? []
+            : [{ seq, cost: 'disagreement', summary: disagreement }],
+        ),
+      ),
     ),
   };
 
@@ -267,6 +302,7 @@ function build(
     runDao as unknown as RunDao,
     itemDao as unknown as ItemDao,
     goalDao as unknown as GoalDao,
+    flagDao as unknown as AgentFlagDao,
     bus,
     projectScope as unknown as ProjectScopeService,
     segments as unknown as LessonSegmentDao,
@@ -457,7 +493,7 @@ describe('LessonSegmentService', () => {
       h.items.set('src', [
         ...correctionStretch(),
         turnComplete(3),
-        userMessage(4, 'no, still wrong'),
+        correction(4),
       ]);
       const second = await h.service.close('src', 'archive');
 
@@ -648,7 +684,7 @@ describe('LessonSegmentService', () => {
       h.items.set('src', [
         ...correctionStretch(),
         turnComplete(3),
-        userMessage(4, 'no, still wrong'),
+        correction(4),
       ]);
 
       expect(await h.service.close('src', 'archive')).toBeNull();

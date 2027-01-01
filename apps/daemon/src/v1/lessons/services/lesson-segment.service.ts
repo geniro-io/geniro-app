@@ -9,6 +9,7 @@ import {
 import { NotFoundException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -68,6 +69,7 @@ export class LessonSegmentService implements OnModuleInit, OnModuleDestroy {
     private readonly runDao: RunDao,
     private readonly itemDao: ItemDao,
     private readonly goalDao: GoalDao,
+    private readonly flagDao: AgentFlagDao,
     private readonly bus: AgentEventBus,
     private readonly projectScope: ProjectScopeService,
     private readonly segments: LessonSegmentDao,
@@ -211,7 +213,11 @@ export class LessonSegmentService implements OnModuleInit, OnModuleDestroy {
   }
 
   private signalSources(): LessonSignalSources {
-    return { itemDao: this.itemDao, goalDao: this.goalDao };
+    return {
+      itemDao: this.itemDao,
+      goalDao: this.goalDao,
+      flagDao: this.flagDao,
+    };
   }
 
   private async closeNow(

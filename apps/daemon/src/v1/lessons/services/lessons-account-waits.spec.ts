@@ -17,6 +17,7 @@ import {
 } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import type { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import type { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -193,6 +194,7 @@ describe('lessons that wait for an account (in-memory sqlite)', () => {
       runs,
       items,
       { listByRun: async () => [] } as unknown as GoalDao,
+      { forRun: async () => [] } as unknown as AgentFlagDao,
       chats,
       bus,
       {

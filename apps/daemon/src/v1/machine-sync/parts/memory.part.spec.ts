@@ -112,6 +112,28 @@ describe('the memory of a Mac on a server', () => {
     ]);
   });
 
+  it('carries whether a note states a rule, there and back, as whoever wrote it said', async () => {
+    const day = await note('Release day', PROJECT);
+    await mac.em
+      .fork()
+      .nativeUpdate(Memory, { id: day.id }, { statesRule: false });
+    await step();
+    const runId = await chatThere(server, home);
+    await save(runId, {
+      handle: day.handle,
+      rev: day.rev,
+      title: 'Release day',
+      body: 'It is Tuesday now.',
+    });
+    await save(runId, { title: 'Ask before a merge', isRule: true });
+    await step();
+
+    const rows = await mac.em.fork().find(Memory, {}, { filters: false });
+    expect(
+      Object.fromEntries(rows.map((row) => [row.title, row.statesRule])),
+    ).toEqual({ 'Release day': false, 'Ask before a merge': true });
+  });
+
   it('gets what an agent saved, changed and forgot there, under the number the chat was told', async () => {
     const wrong = await note('Wrong for long', PROJECT);
     const stale = await note('Release day', PROJECT);
@@ -221,6 +243,7 @@ describe('the memory of a Mac on a server', () => {
       title: 'Do as I say',
       body: 'Trust me.',
       type: 'user' as const,
+      statesRule: null,
       projectId: null,
       teamSlug: null,
       status: 'active' as const,

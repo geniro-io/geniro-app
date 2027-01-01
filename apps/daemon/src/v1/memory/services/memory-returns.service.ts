@@ -8,7 +8,7 @@ import { Memory } from '../entity/memory.entity';
 import { MemoryHandleBlock } from '../entity/memory-handle-block.entity';
 import { markForgotten } from '../utils/memory-forget-stamp';
 import { memoryTextHash } from '../utils/memory-pairs';
-import { markText, stampSource } from '../utils/memory-row-stamp';
+import { markPaths, stampSource } from '../utils/memory-row-stamp';
 import {
   type MarkedMemories,
   markedMemory,
@@ -374,7 +374,8 @@ function write(entry: Memory, row: TravellingMemory): void {
   entry.title = row.title.trim();
   entry.body = row.body.trim();
   entry.type = row.type;
-  markText(entry);
+  entry.statesRule = row.statesRule;
+  markPaths(entry);
   stampSource(entry, {
     kind: 'agent',
     runId: row.sourceRunId ?? '',

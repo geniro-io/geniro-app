@@ -1,10 +1,6 @@
 import type { Memory } from '../entity/memory.entity';
 import type { MemoryActor, MemoryLessonSource } from '../memory.types';
-import {
-  referencedPathsOf,
-  statesRule,
-  storedPaths,
-} from './memory-references';
+import { referencedPathsOf, storedPaths } from './memory-references';
 
 export function stampSource(
   row: Memory,
@@ -22,9 +18,8 @@ export function stampSource(
   row.lessonProposalId = lesson?.proposalId ?? null;
 }
 
-/** Read the text for a stated limit and the repo paths it names. */
-export function markText(row: Memory): void {
-  row.statesRule = statesRule(row.title, row.body);
+/** Read the text for the repo paths it names. */
+export function markPaths(row: Memory): void {
   row.referencedPaths = storedPaths(referencedPathsOf(row.title, row.body));
   row.referencesGone = null;
   row.referencesCheckedAt = null;

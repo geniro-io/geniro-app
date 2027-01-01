@@ -62,7 +62,7 @@ function markingSection(lane: AnswerLane): string {
 const ALSO_MARKS_YOUR_ANSWER =
   ' It also marks your answer, on every turn that gives one (Marking your answer, above).';
 
-const RECORD_OUTCOME_CLAUSE = ` \`record_outcome\`: once, at the very end, how the whole thread ended — success, partial, failed or abandoned — and, for a pull request you opened, where it stands; with the thread's outcome, say in \`needs_you\` what the user must decide or do next (an empty string when nothing is needed), and leave \`main_page\` out unless you published a page they should open first.`;
+const RECORD_OUTCOME_CLAUSE = ` \`record_outcome\`: once, at the very end, how the whole thread ended — success, partial, failed or abandoned — and, for a pull request you opened, where it stands, the first time as soon as you call it done and again only when that changes; with the thread's outcome, say in \`needs_you\` what the user must decide or do next (an empty string when nothing is needed), and leave \`main_page\` out unless you published a page they should open first.`;
 
 function recordOutcomeClause(lane: AnswerLane): string {
   if (lane === 'user') {

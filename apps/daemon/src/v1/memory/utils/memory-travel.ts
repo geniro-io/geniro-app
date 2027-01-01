@@ -13,7 +13,7 @@ import {
   MEMORY_STATUSES,
   MEMORY_TYPES,
 } from '../memory.types';
-import { markText } from './memory-row-stamp';
+import { markPaths } from './memory-row-stamp';
 
 const dateSchema = z.iso.datetime().nullable();
 const nameSchema = z.string().max(500).nullable();
@@ -25,6 +25,7 @@ export const TravellingMemorySchema = z.object({
   title: z.string().max(2_000),
   body: z.string().max(100_000),
   type: z.enum(MEMORY_TYPES),
+  statesRule: z.boolean().nullable(),
   projectId: nameSchema,
   teamSlug: nameSchema,
   status: z.enum(MEMORY_STATUSES),
@@ -67,6 +68,7 @@ export function travelling(row: Memory): TravellingMemory {
     title: row.title,
     body: row.body,
     type: row.type,
+    statesRule: row.statesRule,
     projectId: row.projectId,
     teamSlug: row.teamSlug,
     status: row.status,
@@ -94,7 +96,7 @@ export function arrived(row: TravellingMemory): Memory {
     createdAt: new Date(row.createdAt),
     updatedAt: new Date(row.updatedAt),
   });
-  markText(kept);
+  markPaths(kept);
   return kept;
 }
 
@@ -115,6 +117,7 @@ export function memoryMark(row: TravellingMemory): string {
     row.handle,
     row.rev,
     row.status,
+    row.statesRule,
     row.sourceActor,
     row.approvedAt === null,
     row.promotedAt === null,

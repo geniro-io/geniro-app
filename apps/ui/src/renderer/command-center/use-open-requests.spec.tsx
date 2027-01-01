@@ -15,11 +15,7 @@ import {
   RUN_CHANGE_PROPOSAL,
   RUN_START_PROPOSAL,
 } from '../chats/__fixtures__/member-team-proposals';
-import {
-  markOption,
-  useHeldAnswer,
-  useQuestionDraft,
-} from '../chats/question-draft';
+import { useHeldAnswer, useQuestionDraft } from '../chats/question-draft';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient, VerdictAck } from '../daemon-client';
 import {
@@ -488,8 +484,9 @@ describe('useOpenRequests', () => {
       const held: { current: ReturnType<typeof useHeldAnswer> } = {
         current: null,
       };
+      let pick = (): void => undefined;
       function Card({ closed }: { closed: boolean }): null {
-        useQuestionDraft({
+        const draft = useQuestionDraft({
           runId: 'run-1',
           requestId: 'req-run-1',
           questions: question,
@@ -497,6 +494,8 @@ describe('useOpenRequests', () => {
           answer: null,
           expired: closed,
         });
+        pick = () =>
+          draft.set((kept) => ({ ...kept, picked: { 0: ['Exponential'] } }));
         held.current = useHeldAnswer({
           runId: 'run-1',
           requestId: 'req-run-1',
@@ -504,9 +503,9 @@ describe('useOpenRequests', () => {
         });
         return null;
       }
-      markOption('run-1', question, 'Exponential');
       const card = openRoot(document.createElement('div')).root;
       await act(async () => card.render(<Card closed={false} />));
+      await act(async () => pick());
       const state = await mount(apis, client, THREADS);
 
       await act(async () => card.render(<Card closed />));

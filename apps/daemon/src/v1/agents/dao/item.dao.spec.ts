@@ -2346,6 +2346,30 @@ describe('ItemDao (in-memory sqlite)', () => {
     });
   });
 
+  it('deletes a long thread a part at a time, so the daemon answers in between', async () => {
+    for (let seq = 0; seq < 250; seq += 1) {
+      await insert('run-a', seq);
+    }
+    await insert('run-b', 0);
+    const em = orm.em.fork();
+    await em.nativeUpdate(
+      Item,
+      { runId: 'run-a', seq: 7 },
+      { deletedAt: new Date() },
+    );
+    const { sent, stop } = await recordSentStatements(orm);
+
+    const deleted = await dao.hardDeleteIncludingSoftDeleted({
+      runId: 'run-a',
+    });
+    stop();
+
+    expect(deleted).toBe(250);
+    expect(sent.filter(({ sql }) => sql.startsWith('delete'))).toHaveLength(3);
+    const left = await em.find(Item, {}, { filters: { softDelete: false } });
+    expect(left.map((row) => row.runId)).toEqual(['run-b']);
+  });
+
   describe('analysisPage', () => {
     it('reads only the rows of the role asked for, so a page is not cut from every message', async () => {
       const add = (seq: number, role: string) =>

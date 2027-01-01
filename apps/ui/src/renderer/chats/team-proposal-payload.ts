@@ -11,6 +11,7 @@ import {
   memberRunsUnasked,
   runsUnasked,
 } from '../teams/member-schema';
+import { recordOf } from './tool-result-text';
 
 /**
  * The `propose_team` and `run_team` cards' payload: the `input` of their
@@ -261,12 +262,6 @@ function isNotSavedCause(value: unknown): value is NotSavedCause {
 
 type Fields = Record<string, unknown>;
 
-function record(value: unknown): Fields | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Fields)
-    : null;
-}
-
 function isString(value: unknown): value is string {
   return typeof value === 'string';
 }
@@ -299,7 +294,7 @@ function readPool(pool: unknown): boolean {
     pool === undefined ||
     (Array.isArray(pool) &&
       pool.every((entry) => {
-        const member = record(entry);
+        const member = recordOf(entry);
         return (
           member !== null &&
           readAgentFields(member) &&
@@ -311,7 +306,7 @@ function readPool(pool: unknown): boolean {
 }
 
 function isMember(value: unknown): boolean {
-  const member = record(value);
+  const member = recordOf(value);
   return (
     member !== null &&
     isString(member.id) &&
@@ -326,7 +321,7 @@ function isMember(value: unknown): boolean {
 }
 
 function isBlock(value: unknown): boolean {
-  const block = record(value);
+  const block = recordOf(value);
   return (
     block !== null &&
     isString(block.id) &&
@@ -337,7 +332,7 @@ function isBlock(value: unknown): boolean {
 }
 
 function isTrigger(value: unknown): boolean {
-  const trigger = record(value);
+  const trigger = recordOf(value);
   return (
     trigger !== null &&
     trigger.kind === 'first-message' &&
@@ -346,7 +341,7 @@ function isTrigger(value: unknown): boolean {
 }
 
 function isStage(value: unknown): boolean {
-  const stage = record(value);
+  const stage = recordOf(value);
   return (
     stage !== null &&
     isString(stage.id) &&
@@ -388,9 +383,9 @@ function readMemberTeam(team: Fields): Team | null {
  * responsible member. Null when the graph does not read.
  */
 export function teamFromLegacyGraph(value: Fields): Team | null {
-  const nodes = Array.isArray(value.nodes) ? value.nodes.map(record) : null;
+  const nodes = Array.isArray(value.nodes) ? value.nodes.map(recordOf) : null;
   const edges = Array.isArray(value.edges ?? [])
-    ? ((value.edges ?? []) as unknown[]).map(record)
+    ? ((value.edges ?? []) as unknown[]).map(recordOf)
     : null;
   if (
     !isString(value.name) ||
@@ -472,7 +467,7 @@ export function teamFromLegacyGraph(value: Fields): Team | null {
       };
     });
   const stages = Array.isArray(value.stages)
-    ? value.stages.map(record).map((stage) =>
+    ? value.stages.map(recordOf).map((stage) =>
         stage === null
           ? null
           : {
@@ -504,7 +499,7 @@ export function teamFromLegacyGraph(value: Fields): Team | null {
 }
 
 function readTeam(value: unknown): Team | null {
-  const team = record(value);
+  const team = recordOf(value);
   if (team === null) {
     return null;
   }
@@ -514,7 +509,7 @@ function readTeam(value: unknown): Team | null {
 }
 
 function readDiffField(raw: unknown): ProposalDiffField | null {
-  const field = record(raw);
+  const field = recordOf(raw);
   return field !== null &&
     isString(field.field) &&
     isString(field.before) &&
@@ -524,7 +519,7 @@ function readDiffField(raw: unknown): ProposalDiffField | null {
 }
 
 function readDiffEntry(raw: unknown): ProposalDiffEntry | null {
-  const entry = record(raw);
+  const entry = recordOf(raw);
   if (entry === null || !isString(entry.id) || !Array.isArray(entry.fields)) {
     return null;
   }
@@ -568,7 +563,7 @@ const readTeamFields = (value: unknown): ProposalTeamField[] | null =>
   });
 
 function readDiff(value: unknown): ProposalDiff | null {
-  const diff = record(value);
+  const diff = recordOf(value);
   if (diff === null || typeof diff.identical !== 'boolean') {
     return null;
   }
@@ -617,7 +612,7 @@ function readDiff(value: unknown): ProposalDiff | null {
 
 /** Read whole or not at all: a part dropped would hide what an approval writes. */
 function readOverlayView(value: unknown): ProposalOverlayView | null {
-  const raw = record(value);
+  const raw = recordOf(value);
   const team = readTeam(raw?.team);
   const diff = readDiff(raw?.diff);
   return raw === null || team === null || diff === null
@@ -626,8 +621,8 @@ function readOverlayView(value: unknown): ProposalOverlayView | null {
 }
 
 function readOverlay(value: unknown): ProposalOverlay | null {
-  const raw = record(value);
-  const document = record(raw?.overlay);
+  const raw = recordOf(value);
+  const document = recordOf(raw?.overlay);
   if (
     raw === null ||
     document === null ||
@@ -652,7 +647,7 @@ function readOverlay(value: unknown): ProposalOverlay | null {
 }
 
 function readProject(value: unknown): ProposalProject | null {
-  const raw = record(value);
+  const raw = recordOf(value);
   if (
     raw === null ||
     !isString(raw.projectId) ||
@@ -680,7 +675,7 @@ function isRunChangeField(value: unknown): value is RunChangeField {
 }
 
 function readRunMember(raw: unknown): RunCardMember | null {
-  const member = record(raw);
+  const member = recordOf(raw);
   if (member === null) {
     return null;
   }
@@ -709,7 +704,7 @@ function readRunMember(raw: unknown): RunCardMember | null {
 }
 
 function readRunStartMember(raw: unknown): RunStartMember | null {
-  const entry = record(raw);
+  const entry = recordOf(raw);
   if (entry === null || !isString(entry.task)) {
     return null;
   }
@@ -725,7 +720,7 @@ function readRunStartMember(raw: unknown): RunStartMember | null {
 }
 
 function readRunChangeValue(raw: unknown): RunChangeValue | null {
-  const value = record(raw);
+  const value = recordOf(raw);
   if (
     value === null ||
     !isRunChangeField(value.field) ||
@@ -742,7 +737,7 @@ function readRunChangeValue(raw: unknown): RunChangeValue | null {
 }
 
 function readRunChange(raw: unknown): RunChange | null {
-  const change = record(raw);
+  const change = recordOf(raw);
   if (change === null) {
     return null;
   }
@@ -805,7 +800,7 @@ function readRunProposal(
 }
 
 function readPicture(raw: unknown): ProposedPicture | null {
-  const picture = record(raw);
+  const picture = recordOf(raw);
   return picture !== null && isString(picture.memberId) && isString(picture.id)
     ? { memberId: picture.memberId, id: picture.id }
     : null;
@@ -818,7 +813,7 @@ function trimmedText(value: unknown): string | null {
 function readProfiles(raw: unknown): ProfileNames {
   return Object.fromEntries(
     (Array.isArray(raw) ? raw : []).flatMap((entry: unknown) => {
-      const profile = record(entry);
+      const profile = recordOf(entry);
       return profile !== null &&
         isString(profile.configDir) &&
         isString(profile.name)
@@ -834,7 +829,7 @@ function readProfiles(raw: unknown): ProfileNames {
  * field list under `workflowFields`.
  */
 export function readTeamProposal(input: unknown): ParsedTeamProposal | null {
-  const proposal = record(input);
+  const proposal = recordOf(input);
   if (proposal === null || !isString(proposal.slug)) {
     return null;
   }
@@ -944,12 +939,12 @@ export function teamAskWords(input: unknown): string {
 
 /** What became of an approval, or null when the verdict row carries none. */
 export function readProposalOutcome(raw: unknown): ProposalOutcome | null {
-  const outcome = record(raw);
+  const outcome = recordOf(raw);
   if (outcome === null) {
     return null;
   }
   if (outcome.kind === 'saved' && isString(outcome.slug)) {
-    const pictures = record(outcome.pictures);
+    const pictures = recordOf(outcome.pictures);
     return {
       kind: 'saved',
       slug: outcome.slug,
@@ -1158,7 +1153,7 @@ function oldPoolRunsUnasked(approval: unknown, before: string): boolean | null {
     return null;
   }
   return pool.some((member) =>
-    memberRunsUnasked(record(member)?.approval, approval),
+    memberRunsUnasked(recordOf(member)?.approval, approval),
   );
 }
 

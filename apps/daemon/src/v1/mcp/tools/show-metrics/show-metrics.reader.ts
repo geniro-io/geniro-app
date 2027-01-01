@@ -1,3 +1,4 @@
+import { cappedText } from '../../../../utils/tool-arg-synonyms';
 import {
   type HostMetric,
   type HostMetrics,
@@ -9,15 +10,6 @@ import {
   type Sentiment,
   SENTIMENTS,
 } from '../../../agents/chat.types';
-
-/** One trimmed, capped string, or null when there is nothing usable there. */
-function text(value: unknown, cap: number): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim();
-  return trimmed.length === 0 ? null : trimmed.slice(0, cap);
-}
 
 /**
  * Read one figure, or null when it carries none.
@@ -44,13 +36,13 @@ function readMetric(entry: unknown): HostMetric | null {
     sentiment?: unknown;
     note?: unknown;
   };
-  const label = text(raw.label, MAX_METRIC_LABEL_LENGTH);
-  const value = text(raw.value, MAX_METRIC_VALUE_LENGTH);
+  const label = cappedText(raw.label, MAX_METRIC_LABEL_LENGTH);
+  const value = cappedText(raw.value, MAX_METRIC_VALUE_LENGTH);
   if (label === null || value === null) {
     return null;
   }
-  const delta = text(raw.delta, MAX_METRIC_VALUE_LENGTH);
-  const note = text(raw.note, MAX_METRIC_NOTE_LENGTH);
+  const delta = cappedText(raw.delta, MAX_METRIC_VALUE_LENGTH);
+  const note = cappedText(raw.note, MAX_METRIC_NOTE_LENGTH);
   // An unrecognised sentiment falls back to ABSENT rather than to `bad`: this
   // field only colours a figure, and a misspelling must not paint a good result
   // red. `neutral` is what the card draws for an absent one anyway.
@@ -97,7 +89,7 @@ export function readHostMetrics(
   if (metrics.length === 0) {
     return null;
   }
-  const title = text(args.title, MAX_METRIC_LABEL_LENGTH);
+  const title = cappedText(args.title, MAX_METRIC_LABEL_LENGTH);
   return { ...(title === null ? {} : { title }), metrics };
 }
 

@@ -48,6 +48,10 @@ import type { UnsentMessagesPart } from './use-unsent-messages';
  */
 const NO_PARAMETER_VALUES: Record<string, string> = {};
 
+const NO_READING_REPORTED =
+  'No context reading yet: the agent has not reported one';
+const NO_TEAM_READ = 'No context reading yet: the team has not loaded';
+
 /** The chips in the composer and the header menu. */
 export function useThreadChips({
   screen,
@@ -101,6 +105,7 @@ export function useThreadChips({
   const { hosted, onOpenSettings, terminalOpen, onToggleTerminal } = screen;
   const {
     narrowViewport,
+    phoneViewport,
     composerSettingsRequest,
     agentsApi,
     chatApi,
@@ -249,6 +254,7 @@ export function useThreadChips({
           contextWindowTokens={chatContext.window}
           contextEstimated={chatContext.estimated}
           awaitingReading={awaitingReading}
+          unmeasured={phoneViewport ? NO_READING_REPORTED : null}
           live={isWorkingRunStatus(activeRunStatus)}
           runningCost={threadLiveCost}
           side="top"
@@ -257,8 +263,15 @@ export function useThreadChips({
         />
       );
     }
-    return wfNodes.triggers.length === 0 ||
-      (chatContext.tokens === null && !severalAgents) ? null : (
+    // A phone keeps the ring and says why it is empty, instead of leaving it out.
+    const teamRead = wfNodes.triggers.length > 0;
+    if (
+      !phoneViewport &&
+      (!teamRead || (chatContext.tokens === null && !severalAgents))
+    ) {
+      return null;
+    }
+    return (
       <ContextMeter
         className={className}
         runId={runLead === null ? null : activeRun.id}
@@ -266,6 +279,9 @@ export function useThreadChips({
         contextTokens={chatContext.tokens}
         contextWindowTokens={chatContext.window}
         contextEstimated={chatContext.estimated}
+        unmeasured={
+          !phoneViewport ? null : teamRead ? NO_READING_REPORTED : NO_TEAM_READ
+        }
         live={isWorkingRunStatus(activeRunStatus)}
         runningCost={
           severalAgents

@@ -361,7 +361,8 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
           working.set(discoveredKeyOf(stored.value), name);
         }
       }
-      const broken = !byUser && BROKEN.has(state.status);
+      // A failure being tried again is not told yet: the turn keeps its last lists.
+      const broken = !byUser && BROKEN.has(state.status) && !state.retrying;
       const reason = reasonOf(state);
       if (broken && !offered) {
         notes.push(
@@ -377,7 +378,8 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
         options.reach !== null &&
         offered &&
         state.outcome?.ok === false &&
-        !state.remembered;
+        !state.remembered &&
+        !state.retrying;
       if (stored.value === null) {
         continue;
       }

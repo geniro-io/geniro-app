@@ -29,6 +29,7 @@ import {
   standingProposalCardId,
   teamVerdictMessage,
 } from '../../agents/utils/host-teams';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import {
   appliedCardOf,
   appliesOf,
@@ -151,7 +152,7 @@ export class TeamProposalService {
   private readonly logger = new Logger(TeamProposalService.name);
 
   /** The proposal being raised per run, so two in one tick never both stand. */
-  private readonly raising = new Map<string, Promise<unknown>>();
+  private readonly raising = new KeyedChain();
 
   /** Cards the user has pressed whose answer is still being carried out. */
   private readonly answering = new Set<string>();
@@ -384,23 +385,14 @@ export class TeamProposalService {
     };
   }
 
-  private async raiseSerialized(
+  private raiseSerialized(
     runId: string,
     prepare: () => Promise<PreparedProposal>,
     origin: RowOrigin | undefined,
   ): Promise<ProposalOutcome> {
-    const previous = this.raising.get(runId) ?? Promise.resolve();
-    const next = previous
-      .catch(() => undefined)
-      .then(() => this.proposeNow(runId, prepare, origin));
-    this.raising.set(runId, next);
-    try {
-      return await next;
-    } finally {
-      if (this.raising.get(runId) === next) {
-        this.raising.delete(runId);
-      }
-    }
+    return this.raising.run(runId, () =>
+      this.proposeNow(runId, prepare, origin),
+    );
   }
 
   private async proposeNow(

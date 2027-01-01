@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@packages/common';
 
+import { cappedText } from '../../../utils/tool-arg-synonyms';
 import { registerSecret } from '../../diagnostics/utils/redact';
 import { UiSurface } from '../../runs/entity/ui-surface.entity';
 import {
@@ -42,6 +43,7 @@ import {
   readA2uiMessages,
 } from '../utils/a2ui/a2ui-validate';
 import { randomFenceTag } from '../utils/fence-tag';
+import { KeyedChain } from '../utils/keyed-chain';
 import { assertPressNotTaken } from '../utils/press-taken';
 import { arriving } from '../utils/run-arrivals';
 import { failedInside } from './host-sink.broker';
@@ -77,14 +79,6 @@ function parsed<T>(text: string, fallback: T): T {
   } catch {
     return fallback;
   }
-}
-
-function titleOf(raw: unknown): string | null {
-  if (typeof raw !== 'string') {
-    return null;
-  }
-  const trimmed = raw.trim();
-  return trimmed.length === 0 ? null : trimmed.slice(0, MAX_UI_TITLE_LENGTH);
 }
 
 function messagesOf(raw: unknown): unknown {
@@ -259,7 +253,7 @@ function maskSecrets(text: string, secrets: readonly string[]): string {
 @Injectable()
 export class SurfaceService {
   private readonly logger = new Logger(SurfaceService.name);
-  private readonly chains = new Map<string, Promise<unknown>>();
+  private readonly chains = new KeyedChain();
   private readonly pressedAt = new Map<string, string>();
 
   constructor(
@@ -311,13 +305,13 @@ export class SurfaceService {
       return failedInside("the card's media could not be stored");
     }
     const files = Object.keys(localized.media);
-    return this.serialize(runId, async () => {
+    return this.chains.run(runId, async () => {
       try {
         return await this.drawLocked(
           runId,
           publisher,
           surfaceId,
-          titleOf(call.title),
+          cappedText(call.title, MAX_UI_TITLE_LENGTH),
           messages,
           entries,
           localized,
@@ -517,7 +511,7 @@ export class SurfaceService {
     version: number,
     changes: Record<string, unknown>,
   ): Promise<SurfaceWire> {
-    return this.serialize(runId, async () => {
+    return this.chains.run(runId, async () => {
       const em = this.em.fork();
       const surface = await this.editable(runId, surfaceId, em);
       if (surface.version !== version) {
@@ -540,7 +534,7 @@ export class SurfaceService {
     body: SurfacePressBody,
     deliver: SurfaceDelivery,
   ): Promise<SurfaceWire> {
-    return this.serialize(runId, () =>
+    return this.chains.run(runId, () =>
       arriving(runId, async () => {
         await assertPressNotTaken(this.items, runId, body.clientMessageId);
         const em = this.em.fork();
@@ -760,22 +754,5 @@ export class SurfaceService {
       publisher: { memberId: surface.memberId, agentLabel: surface.agentLabel },
       media: parsed(surface.media, {}),
     };
-  }
-
-  private async serialize<T>(
-    runId: string,
-    work: () => Promise<T>,
-  ): Promise<T> {
-    const previous = this.chains.get(runId) ?? Promise.resolve();
-    const next = previous.then(work, work);
-    const link = next.catch(() => undefined);
-    this.chains.set(runId, link);
-    try {
-      return await next;
-    } finally {
-      if (this.chains.get(runId) === link) {
-        this.chains.delete(runId);
-      }
-    }
   }
 }

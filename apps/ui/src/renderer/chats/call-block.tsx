@@ -651,7 +651,7 @@ function CallConversationRows({
    * rows anchored above it are scattered, and are not drawn as if they joined it.
    */
   drawnFrom: number | null;
-  requestLabel: string;
+  requestLabel: React.ReactNode;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
   chatAgentName?: string | null;
 }): React.JSX.Element {

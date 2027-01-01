@@ -10,6 +10,7 @@ import { yieldToEventLoop } from '../utils/event-loop-slices';
 import { isHostExecuteCall } from '../utils/host-execute';
 import { hostMcpServerNamesOf } from '../utils/host-question';
 import { asRecord } from '../utils/json-util';
+import { KeyedChain } from '../utils/keyed-chain';
 import {
   formFolder,
   namedPathForms,
@@ -77,7 +78,7 @@ export class RunNamedPathsService {
    * paired phone at one turn end) read and write the same `RunReading` across
    * awaits, and interleaved they can record a named folder as not named.
    */
-  private readonly chains = new Map<string, Promise<unknown>>();
+  private readonly chains = new KeyedChain();
 
   constructor(
     private readonly em: EntityManager,
@@ -91,17 +92,7 @@ export class RunNamedPathsService {
     paths: readonly string[],
     calls: NamingCalls = 'all',
   ): Promise<{ named: string[] }> {
-    const previous = this.chains.get(runId) ?? Promise.resolve();
-    // A stored link never rejects (see `link`), so `previous` cannot either.
-    const next = previous.then(() => this.read(runId, paths, calls));
-    const link = next.catch(() => undefined);
-    this.chains.set(runId, link);
-    void link.then(() => {
-      if (this.chains.get(runId) === link) {
-        this.chains.delete(runId);
-      }
-    });
-    return next;
+    return this.chains.run(runId, () => this.read(runId, paths, calls));
   }
 
   private async read(

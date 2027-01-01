@@ -25,6 +25,7 @@ import type {
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { RunLiveWork } from '../../agents/services/run-live-work.service';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import {
   readModelParameters,
   writeModelParameters,
@@ -226,7 +227,7 @@ export class TasksService implements OnModuleInit {
     string,
     Pick<Task, 'id' | 'projectId' | 'status'>
   >();
-  private readonly finishChecks = new Map<string, Promise<void>>();
+  private readonly finishChecks = new KeyedChain();
 
   constructor(
     private readonly em: EntityManager,
@@ -419,8 +420,7 @@ export class TasksService implements OnModuleInit {
 
   /** Ask again whether the withheld card of this run is finished now. */
   async recheckFinish(runId: string): Promise<void> {
-    const previous = this.finishChecks.get(runId) ?? Promise.resolve();
-    const check = previous.then(async () => {
+    const check = this.finishChecks.run(runId, async () => {
       const withheld = this.finishWithheld.get(runId);
       if (withheld === undefined) {
         return;
@@ -442,16 +442,11 @@ export class TasksService implements OnModuleInit {
         this.announceFinished(task);
       }
     });
-    const settled = check.catch((error: unknown) => {
+    await check.catch((error: unknown) => {
       this.logger.warn(
         `could not re-check whether run ${runId}'s card is finished: ${error instanceof Error ? error.message : String(error)}`,
       );
     });
-    this.finishChecks.set(runId, settled);
-    await settled;
-    if (this.finishChecks.get(runId) === settled) {
-      this.finishChecks.delete(runId);
-    }
   }
 
   /**
@@ -1087,7 +1082,7 @@ export class TasksService implements OnModuleInit {
    * through {@link moveStatus}, which is conditional.
    */
   /** The blockedBy writes in flight, per project — see {@link update}. */
-  private readonly blockerWrites = new Map<string, Promise<unknown>>();
+  private readonly blockerWrites = new KeyedChain();
 
   async update(taskId: string, patch: TaskUpdatePatch): Promise<TaskWire> {
     if (patch.blockedBy === undefined) {
@@ -1101,18 +1096,8 @@ export class TasksService implements OnModuleInit {
   }
 
   /** Run a write that settles what a project's cards wait for after the ones before it. */
-  async serialized<T>(projectId: string, work: () => Promise<T>): Promise<T> {
-    const write = (this.blockerWrites.get(projectId) ?? Promise.resolve())
-      .catch(() => undefined)
-      .then(work);
-    this.blockerWrites.set(projectId, write);
-    try {
-      return await write;
-    } finally {
-      if (this.blockerWrites.get(projectId) === write) {
-        this.blockerWrites.delete(projectId);
-      }
-    }
+  serialized<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+    return this.blockerWrites.run(projectId, work);
   }
 
   private async applyUpdate(

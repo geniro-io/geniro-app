@@ -385,21 +385,6 @@ export function addToHeldAnswer({
   return true;
 }
 
-/** Marks `label` as the pick of a thread's one question, unless an answer to it was already begun. */
-export function markOption(
-  runId: string,
-  questions: readonly { secret: boolean }[],
-  label: string,
-): void {
-  const { store } = openDraftOf(
-    draftKeyOf(runId, questions),
-    !questions.some((question) => question.secret),
-  );
-  if (isEmpty(store.get())) {
-    store.set((draft) => ({ ...draft, picked: { 0: [label] } }));
-  }
-}
-
 /**
  * The answer a closed question left unsent, or null once it holds none. The same
  * questions asked again take it along, so only the newest request shown for it

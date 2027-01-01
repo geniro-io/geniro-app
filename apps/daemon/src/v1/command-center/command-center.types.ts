@@ -548,6 +548,8 @@ export interface CommandCenterChangedEvent {
 /** How long a standing permission lasts when the user named no time. */
 export const PERMISSION_DEFAULT_MS = 12 * HOUR_MS;
 export const PERMISSION_MAX_MS = 7 * 24 * HOUR_MS;
+/** How long the manager is told of each turn that a thread's permission ended. */
+export const PERMISSION_END_TOLD_MS = 24 * HOUR_MS;
 
 export type PermissionEnd =
   PermissionOver | 'replaced' | 'withdrawn' | 'archived' | 'deleted';

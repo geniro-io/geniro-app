@@ -130,7 +130,7 @@ export function ThreadTranscript({
     active,
     onDismissDecision,
   } = screen;
-  const { isHosted, apis, compactComposer, phoneViewport } = shell;
+  const { isHosted, apis, phoneViewport } = shell;
   const { attachments } = composerDrafts;
   const { collapseToolSteps, transcriptEndRef, aboveTail } = place;
   const {
@@ -556,10 +556,7 @@ export function ThreadTranscript({
             {composerLine}
             {composerShelf}
             {managerChat ? pluginStrip : null}
-            {activeRun &&
-            !compactComposer &&
-            !streaming &&
-            !activeRun.teamId ? (
+            {activeRun && !isHosted && !streaming && !activeRun.teamId ? (
               <PromptCacheNotice
                 expiresAt={activeRun.promptCacheExpiresAt}
                 ttlMs={activeRun.promptCacheTtlMs}

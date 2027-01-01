@@ -7996,7 +7996,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
     // It may have started agents since its row was read, and leads them now.
     const claimed = await this.runDao.getById(runId, this.em.fork());
-    if (claimed !== null && claimed.teamId !== null) {
+    if (claimed === null || claimed.teamId !== null) {
       this.registry.release(runId);
       assertChatRun(claimed, runId);
     }

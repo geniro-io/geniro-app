@@ -28,6 +28,7 @@ import {
 } from '../../agents/utils/thread-message-text';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
+import type { HostWord } from '../teams.types';
 import type {
   TeamExecutorService,
   ThreadMessageJoin,
@@ -278,6 +279,7 @@ function harness(
     joinThreadMessage: vi.fn(
       async (_run: string, _join: ThreadMessageJoin) => 'idle',
     ),
+    tellWorkingMembers: vi.fn((_run: string, _word: HostWord) => undefined),
     wakeLeadForThreadMessage: vi.fn(async () => 'woken'),
     threadLeadCaller: vi.fn(async () => 'lead'),
     memberNameOf: vi.fn(async () => 'Lead'),
@@ -431,6 +433,34 @@ describe('ThreadDeliveryService: a permission of the user', () => {
     await vi.waitFor(() =>
       expect(h.chats.sendMessage).toHaveBeenCalledTimes(1),
     );
+  });
+
+  it('once ended reaches the members at work while their lead has no turn to pass it on in', async () => {
+    const h = harness({ teamId: 'dev-team', status: 'running' });
+    h.inbox.permissionEnded.mockImplementation(async () =>
+      Object.assign(endNote(h), {
+        permission: JSON.stringify(permission),
+        createdAt: new Date('2026-12-31T22:28:01.000Z'),
+      }),
+    );
+
+    await h.service.tellPermissionEnded(from, TARGET, permission, 'user');
+
+    const [run, word] = h.executor.tellWorkingMembers.mock.calls[0]!;
+    expect(run).toBe(TARGET);
+    expect(word.text).toContain(permission.words);
+    expect(word.row.threadMessages).toMatchObject([
+      { permission: { ended: 'user', endedAt: '2026-12-31T22:28:01.000Z' } },
+    ]);
+    expect(h.published).toEqual([]);
+  });
+
+  it('tells no member of a permission its thread never heard of', async () => {
+    const h = harness({ teamId: 'dev-team', status: 'running' });
+
+    await h.service.tellPermissionEnded(from, TARGET, permission, 'user');
+
+    expect(h.executor.tellWorkingMembers).not.toHaveBeenCalled();
   });
 
   it('wakes a thread no message of an agent would: cold, large and over its wakes', async () => {

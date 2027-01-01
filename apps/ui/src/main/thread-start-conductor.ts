@@ -3,10 +3,12 @@ import {
   daemonPost,
   daemonRead,
   DaemonRefusal,
+  messageOf,
+} from './daemon-call';
+import {
   isCheckoutNotFree,
   isRefusedForGood,
   mayGiveBack,
-  messageOf,
   prepareRunWorktree,
   refusalTextOf,
   reportFailure,

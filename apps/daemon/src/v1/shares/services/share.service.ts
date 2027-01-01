@@ -21,6 +21,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ArtifactPageService } from '../../agents/services/artifact-page.service';
 import { ArtifactStoreService } from '../../agents/services/artifact-store.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import type { ManagedCommandResult } from '../../agents/utils/managed-command';
 import { ArtifactShareDao } from '../dao/artifact-share.dao';
 import type { ArtifactShare } from '../entity/artifact-share.entity';
@@ -124,7 +125,7 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
   /** The boot sweep came before the first settings push and waits for it. */
   private sweepOnConfig = false;
   /** One operation per share at a time, keyed by `<runId>/<artifactId>`. */
-  private readonly locks = new Map<string, Promise<unknown>>();
+  private readonly locks = new KeyedChain();
 
   constructor(
     private readonly dao: ArtifactShareDao,
@@ -203,7 +204,7 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
         if (row.status !== 'live') {
           continue;
         }
-        await this.locked(`${row.runId}/${row.artifactId}`, async () => {
+        await this.locks.run(`${row.runId}/${row.artifactId}`, async () => {
           const fresh = await this.dao.getById(row.id);
           if (fresh?.status === 'live' && fresh.agentToldAt === null) {
             await this.write(fresh, { asker: null });
@@ -250,7 +251,7 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
    * `awaiting-sign-in` with no link (`url: null`); any other failure throws.
    */
   share(input: ShareInput): Promise<{ share: Share; url: string | null }> {
-    return this.locked(`${input.runId}/${input.artifactId}`, () =>
+    return this.locks.run(`${input.runId}/${input.artifactId}`, () =>
       this.shareUnlocked(input),
     );
   }
@@ -310,7 +311,7 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
     if (found === null) {
       throw new NotFoundException('SHARE_NOT_FOUND', 'no such shared artifact');
     }
-    return this.locked(`${found.runId}/${found.artifactId}`, async () => {
+    return this.locks.run(`${found.runId}/${found.artifactId}`, async () => {
       // Read again under the lock: a revoke queued behind another one finds
       // the row already gone.
       const row = await this.dao.getById(id);
@@ -499,7 +500,7 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
     );
     const retried: string[] = [];
     for (const row of waiting) {
-      await this.locked(`${row.runId}/${row.artifactId}`, async () => {
+      await this.locks.run(`${row.runId}/${row.artifactId}`, async () => {
         const fresh = await this.dao.getById(row.id);
         if (fresh === null || fresh.status !== 'awaiting-sign-in') {
           return;
@@ -896,7 +897,7 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
     row: ArtifactShare,
     asker: ShareAsker,
   ): Promise<void> {
-    await this.locked(`${row.runId}/${row.artifactId}`, async () => {
+    await this.locks.run(`${row.runId}/${row.artifactId}`, async () => {
       const fresh = await this.dao.getById(row.id);
       if (fresh === null) {
         return;
@@ -934,7 +935,7 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
         if (!pending || ('askedByAgent' in scope && row.asker === null)) {
           continue;
         }
-        await this.locked(`${row.runId}/${row.artifactId}`, async () => {
+        await this.locks.run(`${row.runId}/${row.artifactId}`, async () => {
           const fresh = await this.dao.getById(row.id);
           if (fresh !== null) {
             await this.dropRow(fresh);
@@ -975,7 +976,7 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
         if (destinationId !== null && present.has(destinationId)) {
           continue;
         }
-        await this.locked(`${row.runId}/${row.artifactId}`, async () => {
+        await this.locks.run(`${row.runId}/${row.artifactId}`, async () => {
           const fresh = await this.dao.getById(row.id);
           if (fresh?.status === 'awaiting-sign-in') {
             await this.settleFailed(fresh, PLACE_REMOVED);
@@ -1140,20 +1141,6 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
-  }
-
-  private async locked<T>(key: string, work: () => Promise<T>): Promise<T> {
-    const previous = this.locks.get(key) ?? Promise.resolve();
-    const next = previous.then(work, work);
-    const settled = next.catch(() => undefined);
-    this.locks.set(key, settled);
-    try {
-      return await next;
-    } finally {
-      if (this.locks.get(key) === settled) {
-        this.locks.delete(key);
-      }
-    }
   }
 }
 

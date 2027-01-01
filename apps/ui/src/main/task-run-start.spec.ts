@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
+import { daemonPost, DaemonRefusal } from './daemon-call';
 import {
-  daemonPost,
-  DaemonRefusal,
   readStartPlace,
   refusalLineOf,
   refusalTextOf,

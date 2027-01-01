@@ -6,6 +6,7 @@ import { NodeState } from '../../runs/entity/node-state.entity';
 import type { AgentKind, NodeStatus } from '../../runs/runs.types';
 import { UsageEvent } from '../../stats/entity/usage-event.entity';
 import type { ContextLevel } from '../chat.types';
+import { KeyedChain } from '../utils/keyed-chain';
 import { readNodeSessions, withNodeSession } from '../utils/node-sessions';
 import { positive } from '../utils/positive-figure';
 import { withoutBreakdown } from '../utils/stored-reading';
@@ -243,7 +244,7 @@ export class NodeStateDao extends BaseDao<NodeState> {
   }
 
   /** The history append in flight per `(runId, nodeId)` — see below. */
-  private readonly historyWrites = new Map<string, Promise<void>>();
+  private readonly historyWrites = new KeyedChain();
 
   /**
    * Add a session to the member's HISTORY, which `saveSessionId` overwrites the
@@ -261,29 +262,17 @@ export class NodeStateDao extends BaseDao<NodeState> {
     txEm?: EntityManager,
   ): Promise<void> {
     const key = `${runId}\u0000${memberId}`;
-    const previous = this.historyWrites.get(key) ?? Promise.resolve();
-    const next = previous
-      .catch(() => undefined)
-      .then(async () => {
-        const repo = this.getRepo(txEm);
-        const fresh = await repo.findOne(
-          { runId, memberId },
-          { disableIdentityMap: true },
-        );
-        const history = withNodeSession(fresh?.sessionIds ?? null, sessionId);
-        if (fresh !== null && history !== null) {
-          await repo.nativeUpdate({ runId, memberId }, { sessionIds: history });
-        }
-      });
-    this.historyWrites.set(key, next);
-    void next
-      .catch(() => undefined)
-      .finally(() => {
-        if (this.historyWrites.get(key) === next) {
-          this.historyWrites.delete(key);
-        }
-      });
-    return next;
+    return this.historyWrites.run(key, async () => {
+      const repo = this.getRepo(txEm);
+      const fresh = await repo.findOne(
+        { runId, memberId },
+        { disableIdentityMap: true },
+      );
+      const history = withNodeSession(fresh?.sessionIds ?? null, sessionId);
+      if (fresh !== null && history !== null) {
+        await repo.nativeUpdate({ runId, memberId }, { sessionIds: history });
+      }
+    });
   }
 
   /**

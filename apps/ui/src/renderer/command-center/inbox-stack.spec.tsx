@@ -37,7 +37,6 @@ const QUESTION: InboxStackView = {
   line: 'Which colour do you want?',
   title: 'Billing export',
   projectColor: null,
-  options: ['Red', 'Blue'],
   urgent: true,
   still: null,
   behind: ['decision'],
@@ -50,11 +49,6 @@ const WAITS: InboxViewOverrides = {
 
 beforeEach(() => {
   localStorage.clear();
-  // jsdom lays nothing out: every option is 40px wide in a 300px row.
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
-    () => ({ width: 40, top: 0, bottom: 0, height: 0 }) as DOMRect,
-  );
-  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(300);
 });
 
 afterEach(() => {
@@ -117,28 +111,18 @@ describe('InboxStack', () => {
     expect(slot(el, 'inbox-stack-count')?.textContent).toBe('2');
   });
 
-  it('opens the Inbox on that card from a press, an option only marked for it and nothing sent', async () => {
+  it('shows a waiting question as a preview with no buttons of its own, and a press only opens its card', async () => {
     const store = inboxStoreOf(WAITS);
-    const answered = vi.fn();
-    store.controls.set({
-      retry: answered,
-      dismissFinish: answered,
-      addItem: answered,
-      closeItem: answered,
-    });
     const el = draw(store);
+    const card = slot(el, 'inbox-stack-card')!;
 
-    await press(slot(el, 'inbox-stack-open'));
-    expect(store.opening.get()).toEqual({ key: QUESTION.key, option: null });
+    expect([...card.querySelectorAll('button')]).toEqual([
+      slot(card, 'inbox-stack-open'),
+    ]);
+    expect(slot(card, 'inbox-stack-title')?.textContent).toBe('Billing export');
 
-    store.opening.set(null);
-    await press(
-      [
-        ...el.querySelectorAll<HTMLElement>('[data-slot="inbox-stack-option"]'),
-      ].at(-1),
-    );
-    expect(store.opening.get()).toEqual({ key: QUESTION.key, option: 'Blue' });
-    expect(answered).not.toHaveBeenCalled();
+    await press(slot(card, 'inbox-stack-open'));
+    expect(store.opening.get()).toEqual({ key: QUESTION.key });
   });
 
   it('is the same card under every filter: who asks, how many need the user, and the edge of the next one', () => {
@@ -157,9 +141,6 @@ describe('InboxStack', () => {
       expect(
         el.querySelectorAll('[data-slot="inbox-stack-edge"]'),
       ).toHaveLength(1);
-      expect(
-        el.querySelectorAll('[data-slot="inbox-stack-option"]'),
-      ).toHaveLength(2);
     }
   });
 
@@ -235,7 +216,7 @@ describe('InboxStack', () => {
 
     await press(slot(el, 'inbox-stack-open'));
     expect(onOpenManager).toHaveBeenCalledTimes(1);
-    expect(store.opening.get()).toEqual({ key: QUESTION.key, option: null });
+    expect(store.opening.get()).toEqual({ key: QUESTION.key });
   });
 
   it('leaves the manager alone once the last card is dealt with, but only after the window it was dealt with in closed', async () => {
@@ -249,7 +230,7 @@ describe('InboxStack', () => {
       });
     };
 
-    await pass(() => store.opening.set({ key: QUESTION.key, option: null }));
+    await pass(() => store.opening.set({ key: QUESTION.key }));
     await pass(() => store.view.set(inboxViewOf()));
     expect(slot(el, 'inbox-stack-card')).not.toBeNull();
     expect(slot(el, 'inbox-stack-count')).toBeNull();
@@ -321,7 +302,6 @@ describe('InboxStack on a decision whose thread is still working', () => {
         stack: {
           ...QUESTION,
           kind: 'decision',
-          options: [],
           line: 'Try the build.',
           still: {
             status: 'monitoring',

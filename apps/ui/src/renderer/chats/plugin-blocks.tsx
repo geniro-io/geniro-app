@@ -80,6 +80,7 @@ export function PluginBlockSection({
   return (
     <PanelSection
       label={block.name}
+      written
       count={count ?? undefined}
       open={open}
       onToggle={alone ? undefined : () => setUnfolded((current) => !current)}

@@ -361,6 +361,9 @@ function inSeqOrder<T extends Pick<Item, 'runId' | 'seq'>>(rows: T[]): T[] {
 /** Spine rows read per statement; the event loop turns between windows. */
 const SPINE_WINDOW_ROWS = 5_000;
 
+/** How many rows one statement of a whole-run delete takes. */
+const ROWS_PER_DELETE = 100;
+
 /** How far back {@link ItemDao.userMessageBefore} looks past rows Geniro wrote itself. */
 const USER_MESSAGES_BEFORE = 10;
 
@@ -4862,9 +4865,31 @@ export class ItemDao extends BaseDao<Item> {
     where: FilterQuery<Item>,
     txEm?: EntityManager,
   ): Promise<number> {
-    return this.getRepo(txEm).nativeDelete(where, {
-      filters: { softDelete: false },
-    });
+    const repo = this.getRepo(txEm);
+    const slice = eventLoopSlicer();
+    let deleted = 0;
+    let from = -1;
+    for (;;) {
+      const rows = await repo.find(
+        { $and: [where, { seq: { $gte: from } }] },
+        {
+          fields: ['id', 'seq'],
+          orderBy: { seq: 'asc' },
+          limit: ROWS_PER_DELETE,
+          filters: { softDelete: false },
+          disableIdentityMap: true,
+        },
+      );
+      if (rows.length === 0) {
+        return deleted;
+      }
+      deleted += await repo.nativeDelete(
+        { id: { $in: rows.map((row) => row.id) } },
+        { filters: { softDelete: false } },
+      );
+      from = rows.at(-1)!.seq;
+      await slice();
+    }
   }
 
   /**

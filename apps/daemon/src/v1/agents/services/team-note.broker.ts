@@ -419,7 +419,6 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     this.shown.delete(runId);
     this.sessions.delete(runId);
     this.sheetShown.delete(runId);
-    this.writes.forget(runId);
   }
 
   private async writeNow(

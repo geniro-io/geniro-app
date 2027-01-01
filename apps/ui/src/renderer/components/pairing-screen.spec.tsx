@@ -381,7 +381,28 @@ describe('PairingScreen — which device this is', () => {
     await act(async () => undefined);
   });
 
-  it('tells two phones paired on one day apart', () => {
+  const showOthers = (): Promise<void> =>
+    act(async () =>
+      buttons()
+        .find((button) => button.textContent === 'Another iPhone')!
+        .click(),
+    );
+
+  it('asks about the one used last, and shows the others on a press', async () => {
+    const rows = (): (string | null)[] =>
+      [...container.querySelectorAll('li')].map((row) => row.textContent);
+    const [asked, ...others] = rows();
+    expect(asked).toContain('Used');
+    expect(others).toEqual([]);
+
+    await showOthers();
+
+    expect(rows()).toEqual([asked, expect.stringContaining('Used')]);
+    expect(container.textContent).not.toContain('Another iPhone');
+  });
+
+  it('tells two phones paired on one day apart', async () => {
+    await showOthers();
     const [one, two] = buttons().map((button) => button.textContent);
     expect(one).not.toBe(two);
   });
@@ -426,6 +447,7 @@ describe('PairingScreen — which device this is', () => {
     expect(onPaired).not.toHaveBeenCalled();
     expect(container.textContent).toContain('Is this your iPhone?');
     answerSameDeviceMock.mockResolvedValue({ ok: true });
+    await showOthers();
     await act(async () => buttons()[1]!.click());
 
     expect(answerSameDeviceMock).toHaveBeenCalledExactlyOnceWith('two');

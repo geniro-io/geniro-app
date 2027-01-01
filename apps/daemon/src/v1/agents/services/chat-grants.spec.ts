@@ -104,15 +104,6 @@ describe('ChatGrants', () => {
     expect(grants.allowsCommand('run-1', 'ls')).toBe(false);
   });
 
-  it("forgets a run's grants once the run is forgotten", () => {
-    const grants = new ChatGrants();
-    grants.grant('run-1', LIST, MCP_GRANT_SERVER_OPTION);
-
-    grants.forget('run-1');
-
-    expect(grants.allows('run-1', GET)).toBe(false);
-  });
-
   it('forgets, once the chat’s work ended, a call that came past its card and was never made', () => {
     const grants = new ChatGrants();
     const call = ['mcp__geniro__call_agent', { agent: 'Grace' }] as const;

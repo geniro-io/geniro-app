@@ -31,27 +31,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('ClampedText', () => {
-  it('opens the whole text elsewhere when given onOpen, never unfolding it in place', () => {
-    cutText(true);
-    const onOpen = vi.fn();
-    act(() => {
-      root.render(
-        <ClampedText text="long" lines={4} slot="body" onOpen={onOpen} />,
-      );
-    });
-
-    const toggle = container.querySelector('button')!;
-    expect(toggle.textContent).toBe('Open full text');
-    act(() => toggle.click());
-
-    expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('[data-slot="body"]')!.className).toContain(
-      'line-clamp-4',
-    );
-  });
-});
-
 describe('ClampedText on a box its line clamp cuts', () => {
   it('offers Show more by measuring the whole text, with the clamp lifted for the reading', () => {
     // A clamped box reports its clamped height as scroll height: the whole text

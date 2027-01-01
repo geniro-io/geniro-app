@@ -3,7 +3,7 @@ import {
   autopilotIntakeClosed,
   autopilotResumesAt,
   INTAKE_CLOSED_SENTENCE,
-} from '../components/autopilot-mark';
+} from '../components/autopilot-state';
 import { Button } from '../components/ui/button';
 import { Switch } from '../components/ui/switch';
 import { ValueRowControl, ValueRows } from '../components/ui/value-row';

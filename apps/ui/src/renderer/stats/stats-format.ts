@@ -185,17 +185,6 @@ export function formatPercent(rate: number): string {
 }
 
 /**
- * A turn count with its noun agreeing: `1 turn`, `2 turns`, `0 turns`.
- *
- * Shared rather than restated at each site because the page renders the same
- * count in two places — the per-day hover sentence and a breakdown legend — and
- * only the first of them agreed, so a one-turn slice read "1 turns".
- */
-export function formatTurns(turns: number): string {
-  return `${turns} turn${turns === 1 ? '' : 's'}`;
-}
-
-/**
  * Money at axis size: `$0`, `$500`, `$1.5k`, `$12k`.
  *
  * The full `formatUsd` is right for a figure someone is reading, and wrong for

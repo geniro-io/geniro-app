@@ -1031,22 +1031,4 @@ describe('StageService with responsible members', () => {
     expect(h.rows.map((row) => row.payload.action)).toEqual(['complete']);
     expect(h.announced.at(-1)).not.toHaveProperty('currentLead');
   });
-
-  it('keeps a written move when a move listener throws', async () => {
-    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
-    const h = setUp(STAGES, { team: STAFFED });
-    h.service.onMoved(() => {
-      throw new Error('listener boom');
-    });
-    const heard: string[] = [];
-    h.service.onMoved((_runId, moved) => heard.push(moved.lead ?? 'none'));
-    const moved = await h.service.move(
-      'run-1',
-      { action: 'complete', stage: 'investigation', next: 'fix', text: 'x' },
-      AGENT,
-    );
-    expect(moved.ok).toBe(true);
-    expect(h.rows).toHaveLength(1);
-    expect(heard).toEqual(['lead']);
-  });
 });

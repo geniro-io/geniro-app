@@ -11,7 +11,6 @@ import {
   formatLineCount,
   formatPercent,
   formatPeriodDates,
-  formatTurns,
   formatUsdAxis,
 } from './stats-format';
 import { periodRange } from './use-stats';
@@ -88,14 +87,6 @@ describe('formatUsdAxis', () => {
     expect(formatUsdAxis(0)).toBe('$0');
     expect(formatUsdAxis(500)).toBe('$500');
     expect(formatUsdAxis(12.5)).toBe('$13');
-  });
-});
-
-describe('formatTurns', () => {
-  it('pluralizes every other count, zero included', () => {
-    expect(formatTurns(0)).toBe('0 turns');
-    expect(formatTurns(2)).toBe('2 turns');
-    expect(formatTurns(114)).toBe('114 turns');
   });
 });
 

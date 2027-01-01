@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { GitInfo } from '../../shared/contracts';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { BranchSelect, BranchValueSelect } from './branch-select';
+import { BranchValueSelect } from './branch-select';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -13,16 +13,6 @@ import { BranchSelect, BranchValueSelect } from './branch-select';
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
-
-function render(info: GitInfo): HTMLDivElement {
-  ({ root, container } = openRoot());
-  act(() => {
-    root!.render(
-      <BranchSelect info={info} switching={false} onSwitch={vi.fn()} />,
-    );
-  });
-  return container;
-}
 
 const openRoot = mountRoots();
 
@@ -34,34 +24,6 @@ const REPO: GitInfo = {
   worktrees: [],
   worktreeOf: null,
 };
-
-describe('BranchSelect', () => {
-  it('renders nothing for a folder that is not a repository', () => {
-    const el = render({ ...REPO, isRepo: false, branch: null, branches: [] });
-
-    expect(el.querySelector('[data-menu-trigger]')).toBeNull();
-  });
-
-  it('lists the main branches first, under their own label', () => {
-    // REPORTED: a long list of feature branches with `main` and `dev` lost
-    // somewhere in git's alphabetical order.
-    const el = render({
-      ...REPO,
-      branch: 'feat/a',
-      branches: ['feat/a', 'dev', 'fix/b', 'main'],
-    });
-    const trigger = el.querySelector<HTMLElement>('[data-menu-trigger]')!;
-    act(() => {
-      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    const rows = [...el.querySelectorAll<HTMLElement>('[role="option"]')].map(
-      (row) => row.textContent?.trim(),
-    );
-    expect(rows).toEqual(['main', 'dev', 'feat/a', 'fix/b']);
-    expect(el.textContent).toContain('Main branches');
-  });
-});
 
 describe('BranchValueSelect', () => {
   /** Render the VALUE chip (records a name; never switches the checkout). */

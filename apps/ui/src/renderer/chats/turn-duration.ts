@@ -136,26 +136,6 @@ export function parsedAt(iso: string | null | undefined): number | null {
 }
 
 /**
- * Per-turn durations for a run's transcript, keyed by the id of the terminal
- * item that ENDS each turn.
- *
- * Keyed by that item and not by an index, because the consumer is the row
- * renderer: a `turn_complete` row has to look up its own figure, and it knows
- * only its own id. RUN-level turns only — a team node's own `turn_complete`
- * ends that node's work, not a turn of the conversation, and its cost and
- * context already live in the agents panel.
- *
- * A turn with no start (a transcript whose history begins mid-turn, which a
- * `afterSeq` replay can produce) yields nothing rather than measuring from the
- * epoch.
- */
-export function turnDurations(
-  items: readonly ChatItem[],
-): ReadonlyMap<string, TurnDuration> {
-  return scanTurns(items).durations;
-}
-
-/**
  * The turn still IN FLIGHT at the end of the transcript, if there is one —
  * everything needed to keep measuring it as the clock moves.
  *

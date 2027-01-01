@@ -12,7 +12,6 @@ import {
   parkWhileHeld,
   scanTurns,
   threadWorkedMs,
-  turnDurations,
   withDurableChatTurn,
   withDurableOpenTurns,
 } from './turn-duration';
@@ -65,7 +64,7 @@ describe('cliTurnDurationMs', () => {
   });
 });
 
-describe('turnDurations', () => {
+describe('scanTurns durations', () => {
   it("prefers the CLI's own clock over the wall clock", () => {
     // The wall span here is 60s; the CLI says it worked 7.618s. The CLI's figure
     // wins because it excludes the waits geniro puts around a turn (the
@@ -74,7 +73,7 @@ describe('turnDurations', () => {
       userAt('2026-08-14T10:00:00.000Z'),
       cliDone('2026-08-14T10:01:00.000Z', 7618),
     ];
-    const durations = turnDurations(items);
+    const durations = scanTurns(items).durations;
     expect(durations.get(items[1]!.id)).toEqual({ ms: 7618, source: 'cli' });
   });
 
@@ -83,7 +82,7 @@ describe('turnDurations', () => {
       userAt('2026-08-14T10:00:00.000Z'),
       untimedDone('2026-08-14T10:00:09.100Z'),
     ];
-    expect(turnDurations(items).get(items[1]!.id)).toEqual({
+    expect(scanTurns(items).durations.get(items[1]!.id)).toEqual({
       ms: 9_100,
       source: 'wall',
     });
@@ -104,7 +103,7 @@ describe('turnDurations', () => {
       }),
     ];
 
-    expect(turnDurations(items).get(items[2]!.id)).toEqual({
+    expect(scanTurns(items).durations.get(items[2]!.id)).toEqual({
       ms: 120_000,
       source: 'wall',
     });
@@ -126,7 +125,7 @@ describe('turnDurations', () => {
       }),
     ];
 
-    expect(threadWorkedMs(turnDurations(items)).ms).toBe(55_000);
+    expect(threadWorkedMs(scanTurns(items).durations).ms).toBe(55_000);
   });
 
   it('subtracts time parked on an approval card from the wall clock', () => {
@@ -145,7 +144,7 @@ describe('turnDurations', () => {
       untimedDone('2026-08-14T10:30:12.000Z'),
     ];
     // 30m12s elapsed, 30m of it parked → 12s of work.
-    expect(turnDurations(items).get(items[3]!.id)).toEqual({
+    expect(scanTurns(items).durations.get(items[3]!.id)).toEqual({
       ms: 12_000,
       source: 'wall',
     });
@@ -161,7 +160,7 @@ describe('turnDurations', () => {
       }),
       untimedDone('2026-08-14T10:20:00.000Z'),
     ];
-    expect(turnDurations(items).get(items[2]!.id)?.ms).toBe(4_000);
+    expect(scanTurns(items).durations.get(items[2]!.id)?.ms).toBe(4_000);
   });
 
   it('does not restart the clock for a follow-up sent INTO a running turn', () => {
@@ -173,7 +172,7 @@ describe('turnDurations', () => {
       userAt('2026-08-14T10:00:50.000Z'),
       untimedDone('2026-08-14T10:01:00.000Z'),
     ];
-    expect(turnDurations(items).get(items[2]!.id)?.ms).toBe(60_000);
+    expect(scanTurns(items).durations.get(items[2]!.id)?.ms).toBe(60_000);
   });
 
   it('measures each turn separately across a multi-turn thread', () => {
@@ -183,7 +182,7 @@ describe('turnDurations', () => {
       userAt('2026-08-14T11:00:00.000Z'),
       untimedDone('2026-08-14T11:00:20.000Z'),
     ];
-    const durations = turnDurations(items);
+    const durations = scanTurns(items).durations;
     expect(durations.get(items[1]!.id)?.ms).toBe(10_000);
     // Crucially NOT 1h20s: the hour between turns is the user reading, and the
     // second turn's clock starts at its own message.
@@ -201,7 +200,7 @@ describe('turnDurations', () => {
         payload: { message: 'boom' },
       }),
     ];
-    const durations = turnDurations(items);
+    const durations = scanTurns(items).durations;
     expect(durations.get(items[1]!.id)?.ms).toBe(240_000);
     expect(durations.get(items[3]!.id)?.ms).toBe(30_000);
   });
@@ -217,7 +216,7 @@ describe('threadWorkedMs', () => {
       userAt('2026-08-14T11:00:00.000Z'),
       untimedDone('2026-08-14T11:00:20.000Z'),
     ];
-    expect(threadWorkedMs(turnDurations(items))).toEqual({
+    expect(threadWorkedMs(scanTurns(items).durations)).toEqual({
       ms: 30_000,
       turns: 2,
     });

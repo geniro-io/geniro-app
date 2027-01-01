@@ -1,5 +1,3 @@
-import { cn } from '../components/ui/utils';
-
 /**
  * How many lines the composer's textarea may grow to before it starts to
  * scroll.
@@ -43,34 +41,3 @@ export const COMPOSER_MAX_LINES = 7;
  */
 export const COMPOSER_TEXTAREA_GROWTH =
   'field-sizing-content max-h-[min(calc(7lh+1.375rem),max(2lh,min(var(--draft-room,100vh),var(--keyboard-room,100vh))))]';
-
-/**
- * The one Cursor-style composer shell shared by BOTH message surfaces — the
- * new-run composer and the open transcript's follow-up composer — so they
- * stay visually identical: a rounded card that ring-highlights while the
- * textarea inside has focus. Content is the caller's (textarea on top, a
- * controls row underneath).
- */
-export function ComposerCard({
-  children,
-  className,
-}: {
-  children: React.ReactNode;
-  className?: string;
-}): React.JSX.Element {
-  return (
-    <div
-      // Named, so "is this chip inside the card or above it" is answerable —
-      // which is a real distinction on this surface: the chips that describe
-      // where a run HAPPENS sit above the card and the ones that decide how the
-      // turn thinks sit inside it, and the boundary between the two is the
-      // card's own border.
-      data-slot="composer-card"
-      className={cn(
-        'rounded-2xl border border-border bg-card shadow-panel-md transition-[color,box-shadow] has-[textarea:focus]:border-ring has-[textarea:focus]:ring-[3px] has-[textarea:focus]:ring-ring/30',
-        className,
-      )}>
-      {children}
-    </div>
-  );
-}

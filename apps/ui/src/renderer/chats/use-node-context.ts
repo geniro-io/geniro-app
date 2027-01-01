@@ -63,51 +63,7 @@ export interface NodeDurableReadings {
   loaded: boolean;
 }
 
-/**
- * Every team node's last context reading, read off the DAEMON's own rows.
- *
- * The daemon files a reading on `node_state` from every `context_progress` and
- * again from the `turn_complete` that carries the window — the per-node twin of
- * `Run.contextTokens`, and for the same reason: the live plane is EPHEMERAL, so
- * a window that reloads, reconnects, or opens the run for the first time has
- * nothing to draw a ring from, and a node parked in `await_agent` emits nothing
- * for minutes on end. Until this hook existed those columns were written on the
- * run's serialized persist chain and read by NOBODY — `listTeamRunNodes`
- * had no caller outside the generated client.
- *
- * Fetched on run OPEN, on RECONNECT, and each time a turn SETTLES
- * (`settledTurns`): the context figures move with live deltas, which outrank
- * this, but the SPEND totals only ever change when a turn completes and have
- * no live twin — without that trigger an agent's cost froze at the moment the
- * run was opened. The readings are the LAST source the
- * node ring consults for exactly that reason — fresher than the transcript's
- * settled turn, older than the delta being streamed now.
- *
- * A chat run has no nodes, so it is not asked. A failure is silence: the ring
- * falls back to what it already had, and a missing figure is a state the meter
- * already draws honestly.
- */
-export function useNodeDurableReadings(
-  runId: string | null,
-  isTeamRun: boolean,
-  teamApi: TeamsApi,
-  reconnectNonce: number,
-  settledTurns = 0,
-  client: Pick<DaemonClient, 'onRunStatus'> | null = null,
-  refreshKey: number | string = 0,
-): ReadonlyMap<string, NodeDurableReading> {
-  return useNodeDurableReadingsState(
-    runId,
-    isTeamRun,
-    teamApi,
-    reconnectNonce,
-    settledTurns,
-    client,
-    refreshKey,
-  ).readings;
-}
-
-/** {@link useNodeDurableReadings} with whether the open run's first read has answered. */
+/** What the daemon last recorded of each node, and whether the open run's first read has answered. */
 export function useNodeDurableReadingsState(
   runId: string | null,
   isTeamRun: boolean,

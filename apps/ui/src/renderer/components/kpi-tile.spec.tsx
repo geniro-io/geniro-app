@@ -28,7 +28,6 @@ describe('KpiTile hero', () => {
     const onSelect = vi.fn();
     const el = render(
       <KpiTile
-        layout="hero"
         caption="Spent"
         value="$1.00"
         sub="$1.00 a day"
@@ -51,7 +50,6 @@ describe('KpiTile hero', () => {
   it('reads a figure nothing measured as a dash with its reason, not a zero', () => {
     const el = render(
       <KpiTile
-        layout="hero"
         caption="Spent"
         value={null}
         sub="$0 a day"
@@ -69,7 +67,6 @@ describe('KpiTile hero', () => {
     const onSelect = vi.fn();
     const el = render(
       <KpiTile
-        layout="hero"
         caption="Chats"
         value="3"
         help={<button type="button" aria-label="About Chats" />}

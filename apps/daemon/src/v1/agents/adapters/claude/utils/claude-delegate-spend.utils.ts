@@ -18,6 +18,7 @@ import {
   listCostUsd,
 } from './claude-delegate-cost.utils';
 import { eachJsonLine, findSessionFile } from './claude-sessions.utils';
+import { trimOldest } from './trim-oldest.utils';
 
 /**
  * One delegate's spend over every model request it made.
@@ -616,17 +617,4 @@ function positiveOrNull(value: number | null): number | null {
 
 function accountKey(sessionId: string | null, delegateId: string): string {
   return `${sessionId ?? ''}\u0000${delegateId}`;
-}
-
-function trimOldest<K>(
-  collection: Map<K, unknown> | Set<K>,
-  max: number,
-): void {
-  while (collection.size > max) {
-    const oldest = collection.keys().next();
-    if (oldest.done === true) {
-      break;
-    }
-    collection.delete(oldest.value);
-  }
 }

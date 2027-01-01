@@ -9,11 +9,8 @@ import {
 
 type Plain = Record<string, unknown>;
 
-function sameValue(a: unknown, b: unknown): boolean {
-  return canonicalJson(a) === canonicalJson(b);
-}
-
-function canonicalJson(value: unknown): string {
+/** `value` as JSON with every object's keys in one order, so two alike compare equal as text. */
+export function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, inner: unknown) =>
     inner !== null && typeof inner === 'object' && !Array.isArray(inner)
       ? Object.fromEntries(
@@ -21,6 +18,10 @@ function canonicalJson(value: unknown): string {
         )
       : inner,
   );
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return canonicalJson(a) === canonicalJson(b);
 }
 
 function idOf(value: unknown): string | null {

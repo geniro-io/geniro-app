@@ -1,3 +1,4 @@
+import { cappedText } from '../../../../utils/tool-arg-synonyms';
 import {
   type HostComparison,
   type HostComparisonCell,
@@ -12,15 +13,6 @@ import {
   type Sentiment,
   SENTIMENTS,
 } from '../../../agents/chat.types';
-
-/** One trimmed, capped string, or null when there is nothing usable there. */
-function text(value: unknown, cap: number): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim();
-  return trimmed.length === 0 ? null : trimmed.slice(0, cap);
-}
 
 /**
  * Cap PROSE, at a word boundary, saying so with an ellipsis.
@@ -57,11 +49,11 @@ function readOption(entry: unknown): HostComparisonOption | null {
     return null;
   }
   const raw = entry as { name?: unknown; note?: unknown };
-  const name = text(raw.name, MAX_COMPARISON_LABEL_LENGTH);
+  const name = cappedText(raw.name, MAX_COMPARISON_LABEL_LENGTH);
   if (name === null) {
     return null;
   }
-  const note = text(raw.note, MAX_COMPARISON_CELL_LENGTH);
+  const note = cappedText(raw.note, MAX_COMPARISON_CELL_LENGTH);
   return { name, ...(note === null ? {} : { note }) };
 }
 
@@ -79,11 +71,11 @@ function readCell(entry: unknown): HostComparisonCell {
     // A bare string is a generous reading of the commonest malformed shape —
     // cells written as plain values rather than objects — and costs nothing:
     // it carries a value and no verdict, which is exactly what it means.
-    const bare = text(entry, MAX_COMPARISON_CELL_LENGTH);
+    const bare = cappedText(entry, MAX_COMPARISON_CELL_LENGTH);
     return { value: bare ?? '' };
   }
   const raw = entry as { value?: unknown; verdict?: unknown };
-  const value = text(raw.value, MAX_COMPARISON_CELL_LENGTH);
+  const value = cappedText(raw.value, MAX_COMPARISON_CELL_LENGTH);
   // An unrecognised verdict falls back to ABSENT rather than to `bad`, on the
   // scorecard's rule: it only paints a cell, and a misspelling must not paint a
   // winning option red.
@@ -115,7 +107,7 @@ function readCriterion(
     return null;
   }
   const raw = entry as { label?: unknown; cells?: unknown };
-  const label = text(raw.label, MAX_COMPARISON_LABEL_LENGTH);
+  const label = cappedText(raw.label, MAX_COMPARISON_LABEL_LENGTH);
   if (label === null) {
     return null;
   }
@@ -142,7 +134,7 @@ function readCriterion(
 export function readHostComparison(
   args: Record<string, unknown>,
 ): HostComparison | null {
-  const title = text(args.title, MAX_COMPARISON_LABEL_LENGTH);
+  const title = cappedText(args.title, MAX_COMPARISON_LABEL_LENGTH);
   if (title === null || !Array.isArray(args.options)) {
     return null;
   }
@@ -196,9 +188,9 @@ function readRecommendation(
     return {};
   }
   const raw = value as { option?: unknown; reason?: unknown };
-  const option = text(raw.option, MAX_COMPARISON_LABEL_LENGTH);
+  const option = cappedText(raw.option, MAX_COMPARISON_LABEL_LENGTH);
   // Read UNCAPPED, then cut as prose — `text`'s own slice would land mid-word.
-  const rawReason = text(raw.reason, Number.MAX_SAFE_INTEGER);
+  const rawReason = cappedText(raw.reason, Number.MAX_SAFE_INTEGER);
   const reason =
     rawReason === null
       ? null

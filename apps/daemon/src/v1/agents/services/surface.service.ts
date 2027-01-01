@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@packages/common';
 
+import { cappedText } from '../../../utils/tool-arg-synonyms';
 import { registerSecret } from '../../diagnostics/utils/redact';
 import { UiSurface } from '../../runs/entity/ui-surface.entity';
 import {
@@ -77,14 +78,6 @@ function parsed<T>(text: string, fallback: T): T {
   } catch {
     return fallback;
   }
-}
-
-function titleOf(raw: unknown): string | null {
-  if (typeof raw !== 'string') {
-    return null;
-  }
-  const trimmed = raw.trim();
-  return trimmed.length === 0 ? null : trimmed.slice(0, MAX_UI_TITLE_LENGTH);
 }
 
 function messagesOf(raw: unknown): unknown {
@@ -317,7 +310,7 @@ export class SurfaceService {
           runId,
           publisher,
           surfaceId,
-          titleOf(call.title),
+          cappedText(call.title, MAX_UI_TITLE_LENGTH),
           messages,
           entries,
           localized,

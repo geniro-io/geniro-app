@@ -35,7 +35,11 @@ import { maskOf, type TextMask } from '../utils/mask-server-secrets';
 import { mcpServerFileText } from '../utils/mcp-server-file';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
-import { mcpServerId, McpServerStoreService } from './mcp-server-store.service';
+import {
+  mcpServerId,
+  mcpServerScopeOf,
+  McpServerStoreService,
+} from './mcp-server-store.service';
 
 /** Geniro's Client ID Metadata Document, served from the release host (`site/oauth/`). */
 export const MCP_OAUTH_CIMD_URL =
@@ -639,7 +643,7 @@ export class McpOAuthService {
       at: Date.now(),
       detail: 'The server no longer accepts this sign-in — sign in again',
     });
-    this.events.publish({ scope: scopeOfId(id), reason: 'changed' });
+    this.events.publish({ scope: mcpServerScopeOf(id), reason: 'changed' });
   }
 
   /** Stop a sign-in that has not come back yet: a late return to its page is refused. */
@@ -832,7 +836,7 @@ export class McpOAuthService {
         final,
         at: Date.now(),
       });
-      this.events.publish({ scope: scopeOfId(id), reason: 'changed' });
+      this.events.publish({ scope: mcpServerScopeOf(id), reason: 'changed' });
       throw new BadRequestException(
         final ? 'MCP_SERVER_NOT_SIGNED_IN' : 'MCP_SIGN_IN_REFRESH_FAILED',
         final
@@ -1253,10 +1257,6 @@ function sameResource(resource: string, url: string | undefined): boolean {
       configuredResource: resource,
     })
   );
-}
-
-function scopeOfId(id: string): string {
-  return id.startsWith('project/') ? (id.split('/')[1] ?? 'global') : 'global';
 }
 
 /** The status a refused code exchange leaves: a wrong client ID or secret said as such. */

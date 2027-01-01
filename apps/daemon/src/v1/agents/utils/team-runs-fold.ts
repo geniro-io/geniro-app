@@ -1,3 +1,4 @@
+import { median } from '../../../utils/median';
 import type { AgentKind } from '../../runs/runs.types';
 import {
   parseTeamSnapshot,
@@ -67,14 +68,6 @@ export function versionRef(
   };
 }
 
-function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? sorted[middle]!
-    : Math.round((sorted[middle - 1]! + sorted[middle]!) / 2);
-}
-
 /**
  * The analysed runs grouped by the team version they ran, each group's
  * figures averaged per run — what tells a change's effect from the runs on
@@ -104,7 +97,7 @@ export function versionFigures(
         ...versionRef(version, index),
         runIds: group.map((run) => run.runId),
         avgWallMs: Math.round(sum((run) => run.wallMs) / count),
-        medianWallMs: median(figures.map((run) => run.wallMs)),
+        medianWallMs: median(figures.map((run) => run.wallMs))!,
         avgActiveMs: Math.round(sum((run) => run.activeMs) / count),
         avgCriticalPathMs: Math.round(sum((run) => run.criticalPathMs) / count),
         avgTurns: Math.round((sum((run) => run.turns) / count) * 10) / 10,

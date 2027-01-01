@@ -20,7 +20,7 @@ function unfinishedFirst<T extends NameableThread>(matches: T[]): T[] {
   return unfinished.length > 0 ? unfinished : matches;
 }
 
-function folded(text: string): string {
+export function folded(text: string): string {
   return text.replace(/\s+/g, ' ').trim().toLowerCase();
 }
 

@@ -3310,7 +3310,7 @@ describe('tasks linked to Linear or Jira', () => {
     expect(mocks.refreshTrackerCards).not.toHaveBeenCalled();
   });
 
-  it('offers Take tasks beside New task only where a tracker was added, on a phone too', async () => {
+  it('offers Take tasks beside New task only where a tracker was added, and under a phone’s ⋯', async () => {
     const without = await board();
     expect(buttonNamed('Take tasks', without)).toBeUndefined();
 
@@ -3321,7 +3321,9 @@ describe('tasks linked to Linear or Jira', () => {
       ],
     });
     mocks.listTrackerConnections.mockResolvedValue({ connections: [] });
-    await pressButton('Take tasks', phone);
+    expect(buttonNamed('Take tasks', phone)).toBeUndefined();
+    await pressButton('More task actions', phone);
+    await pickRow('Take tasks from Linear or Jira');
     expect(mocks.listTrackerConnections).toHaveBeenCalledExactlyOnceWith({
       projectId: 'p1',
     });

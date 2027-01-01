@@ -29409,6 +29409,29 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     expect(classes).not.toContain('justify-end');
   });
 
+  it('makes the transcript a layer of its own beside a docked card, so a fling on the card outlives the rows that change', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      approval('r1', 1, 'req-1'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(classesOf(transcript(container))).toContain(
+      'pointer-coarse:has-[~[data-slot=pinned-request]]:will-change-transform',
+    );
+    expect(
+      [...transcript(container).parentElement!.children].indexOf(
+        pinned(container)!,
+      ),
+    ).toBeGreaterThan(
+      [...transcript(container).parentElement!.children].indexOf(
+        transcript(container),
+      ),
+    );
+  });
+
   it('lifts the open card out of the transcript and leaves only an anchor in its slot', async () => {
     // Two live copies of one card would put two sets of buttons over a
     // one-shot verdict channel; no copy at all would drop a row out of the

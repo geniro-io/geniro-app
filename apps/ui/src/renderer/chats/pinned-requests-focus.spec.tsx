@@ -254,33 +254,95 @@ describe('a docked card that came by itself', () => {
     expect(respond).toHaveBeenCalledTimes(1);
   });
 
-  it('takes an answer at once after the user answered the card before', async () => {
+  const pressedKey = (on: Element, init: KeyboardEventInit): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    act(() => void on.dispatchEvent(event));
+    return event;
+  };
+
+  it('takes no second tap when two devices answered the card before and this answer was refused', async () => {
+    let refuse = (): void => undefined;
+    respond.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          refuse = () => reject(new Error('QUESTION_CLOSED'));
+        }),
+    );
     show(next, asks('first', 'Fix'));
     press('Fix yes');
-    await act(async () => undefined);
     show(next);
+    wait(PRESS_ON_ITS_WAY_MS / 2);
     press('Team yes');
-    expect(respond).toHaveBeenCalledTimes(2);
-  });
-
-  it('takes an answer at once when the next question came right after the only one was answered', async () => {
-    show(asks('first', 'Fix'));
-    press('Fix yes');
-    await act(async () => undefined);
-    show();
-    show(next);
-    press('Team yes');
-    expect(respond).toHaveBeenCalledTimes(2);
-  });
-
-  it('counts an answer that was refused as none', async () => {
-    respond.mockRejectedValueOnce(new Error('refused'));
-    show(next, asks('first', 'Fix'));
-    press('Fix yes');
-    await act(async () => undefined);
-    show(next);
+    await act(async () => refuse());
     press('Team yes');
     expect(respond).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['another card waited', false],
+    ['the next one came after it', true],
+  ])(
+    'takes no second press right after the user’s own answer when %s, and the next one from its control',
+    async (_, alone) => {
+      const only = asks('first', 'Fix');
+      show(...(alone ? [only] : [next, only]));
+      press('Fix yes');
+      await act(async () => undefined);
+      if (alone) {
+        show();
+      }
+      show(next);
+      if (!alone) {
+        expect(document.activeElement?.tagName).toBe('BUTTON');
+      }
+      press('Team yes');
+      expect(respond).toHaveBeenCalledTimes(1);
+      wait(PRESS_ON_ITS_WAY_MS);
+      press('Team yes');
+      expect(respond).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('is never answered by an Enter still held from the card before', () => {
+    show(next, asks('first', 'Fix'));
+    press('Fix yes');
+    show(next);
+    wait(PRESS_ON_ITS_WAY_MS * 4);
+    const held = { key: 'Enter', repeat: true };
+    const control = document.activeElement!;
+    expect(control.tagName).toBe('BUTTON');
+    expect(pressedKey(control, held).defaultPrevented).toBe(true);
+    expect(pressedKey(control, { key: 'Enter' }).defaultPrevented).toBe(false);
+
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '[data-dock-card="next"] textarea',
+    )!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'Billing');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    pressedKey(field, held);
+    expect(respond).toHaveBeenCalledTimes(1);
+    pressedKey(field, { key: 'Enter' });
+    expect(respond).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives the focus to the card, never a control, when an answer that failed is not what put the one before away', async () => {
+    respond.mockRejectedValueOnce(new Error('offline'));
+    show(next, asks('first', 'Fix'));
+    press('Fix yes');
+    await act(async () => undefined);
+    show(next);
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-dock-card="next"]'),
+    );
   });
 
   it('takes no answer meant for a card that went with the whole dock a moment ago', () => {

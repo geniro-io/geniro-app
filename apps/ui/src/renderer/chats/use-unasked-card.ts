@@ -16,24 +16,23 @@ export const PRESS_ON_ITS_WAY_MS = 500;
 /** What is on screen in place of a card while the dock is folded to its line. */
 export const FOLDED = '';
 
-/** Told as the user answers the docked card on screen; what it returns takes that back when the answer did not go through. */
+/** Called while the docked card on screen holds an answer the user sent; what it returns says it no longer does. */
 export const DockAnsweredContext = createContext<(() => () => void) | null>(
   null,
 );
 
-/** When a dock went with a card the user had not answered, by the chat column it stood in: the next one there may come under the same press. */
+/** When a dock went with a card on it, by the chat column it stood in: the next one there may come under the same press. */
 const leftAt = new WeakMap<
   HTMLElement,
   { thread: string | null; at: number }
 >();
 
 /**
- * Tells a card the user brought on screen from one that took the place by
- * itself. The user did only when they answered the card before, or while
- * `bring` runs their own press of an arrow, the line or the fold; whatever
- * else they pressed, a card that changed for any other reason came by itself.
- * What was pressed for the card before must answer nothing on that one, so it
- * takes no press and no key at first.
+ * Keeps what was pressed for one card from answering the next. A card takes no
+ * press and no key for its first moment, whoever put the one before away: when
+ * two devices answer at once, which answer was taken is known only later. Only
+ * a card the user went to, by an arrow, the line, the fold or a press elsewhere
+ * in the chat, answers at once. A held key never answers.
  */
 export function useUnaskedCard(
   cards: RefObject<HTMLElement | null>,
@@ -53,7 +52,7 @@ export function useUnaskedCard(
     bringing: RefObject<boolean> | undefined;
   },
 ): {
-  /** Whether the user caused the change of card being drawn now. */
+  /** Whether the user asked for the card being drawn now, or answered the one before: a control of it takes the focus. */
   asked: () => boolean;
   /** Runs a press of the user's that changes the card. */
   bring: (press: () => void) => void;
@@ -67,7 +66,7 @@ export function useUnaskedCard(
 } {
   const thread = useContext(ThreadUiMemoryContext);
   const was = useRef(onScreen);
-  const byUser = useRef(false);
+  const cause = useRef<'brought' | 'answered' | null>(null);
   const pressing = useRef(false);
   const afterKeyboard = useRef(false);
   const answeredCards = useRef(new Set<string>());
@@ -86,7 +85,7 @@ export function useUnaskedCard(
       cameAt.current = Math.max(cameAt.current, stillOnItsWay(left.at));
     }
     return () => {
-      if (was.current !== FOLDED && !answeredCards.current.has(was.current)) {
+      if (was.current !== FOLDED) {
         leftAt.set(column, { thread, at: Date.now() });
       }
     };
@@ -98,40 +97,38 @@ export function useUnaskedCard(
       return;
     }
     was.current = onScreen;
-    const answered =
-      answeredCards.current.has(before) && !waiting.includes(before);
-    if (answered) {
-      answeredCards.current.delete(before);
-    }
     const opened = afterKeyboard.current && before === FOLDED;
     afterKeyboard.current = false;
     if (
-      answered ||
       opened ||
       pressing.current ||
       bringing?.current === true ||
       onScreen === revealed
     ) {
-      byUser.current = true;
-      // One press can change the card twice before it is painted.
-      queueMicrotask(() => {
-        byUser.current = false;
-      });
+      cause.current = 'brought';
+    } else if (answeredCards.current.has(before) && !waiting.includes(before)) {
+      cause.current ??= 'answered';
     }
-    cameAt.current = byUser.current ? Number.NEGATIVE_INFINITY : Date.now();
+    // One press can change the card twice before it is painted.
+    queueMicrotask(() => {
+      cause.current = null;
+    });
+    cameAt.current =
+      cause.current === 'brought' ? Number.NEGATIVE_INFINITY : Date.now();
   }, [onScreen]);
 
-  const tooSoon = (event: React.SyntheticEvent): boolean =>
-    Date.now() - cameAt.current < PRESS_ON_ITS_WAY_MS &&
+  const onCard = (event: React.SyntheticEvent): boolean =>
     event.target instanceof Node &&
     cards.current?.contains(event.target) === true;
+  const tooSoon = (event: React.SyntheticEvent): boolean =>
+    Date.now() - cameAt.current < PRESS_ON_ITS_WAY_MS && onCard(event);
   const drop = (event: React.SyntheticEvent): void => {
     event.preventDefault();
     event.stopPropagation();
   };
 
   return {
-    asked: useLatestCallback(() => byUser.current, []),
+    asked: useLatestCallback(() => cause.current !== null, []),
     bring: (press) => {
       pressing.current = true;
       try {
@@ -168,7 +165,12 @@ export function useUnaskedCard(
     },
     onKeyDownCapture: (event) => {
       pressedTooSoon.current = false;
-      if (tooSoon(event) && !takesTyping(event.target as Element)) {
+      const types = takesTyping(event.target as Element);
+      const enters = event.key === 'Enter' || event.key === ' ';
+      if (
+        (tooSoon(event) && (!types || event.key === 'Enter')) ||
+        (event.repeat && enters && !types && onCard(event))
+      ) {
         drop(event);
       }
     },

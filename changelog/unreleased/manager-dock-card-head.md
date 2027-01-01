@@ -7,4 +7,4 @@
 - On an iPhone, a long question keeps scrolling after you lift your finger while agents work in the chat
 - A proposal or plan from another chat no longer draws its title over that chat's name when you scroll the card in the Manager
 - A card that opens after you answer the last one starts at its top, not where you had scrolled to
-- A card that takes another's place by itself is never answered by the key or tap you meant for the one before it
+- When one question or approval leaves and the next takes its place, a second tap or a held Enter no longer answers the new one: it takes no press for its first half second

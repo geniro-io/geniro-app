@@ -19,13 +19,17 @@ const openRoot = mountRoots();
 let el: HTMLDivElement;
 let visited: AppView[];
 
-function mount(start: AppView = 'chats'): void {
+function mount(
+  start: AppView = 'chats',
+  { wide = false, footToggle = false } = {},
+): void {
   visited = [];
   function Host(): React.JSX.Element {
     const [view, setView] = useState(start);
     return (
       <MainMenu
-        wide={false}
+        wide={wide}
+        footToggle={footToggle}
         view={view}
         onNavigate={(next) => {
           visited.push(next);
@@ -158,5 +162,39 @@ describe('MainMenu folded to the rail', () => {
     key('Escape');
     expect(menu()).toBeNull();
     expect(document.activeElement).toBe(tile('agents'));
+  });
+});
+
+/** Where the logos stand: the menu kept open, the rail, or the menu over the page. */
+const logos = (): string[] =>
+  [...el.querySelectorAll('img[alt="Geniro"]')].map((logo) => {
+    expect(logo.closest('[data-nav], button')).toBeNull();
+    return logo.closest<HTMLElement>('[data-slot="menu-over"]')
+      ? 'over'
+      : el.querySelector('[data-slot="nav-rail"]')?.contains(logo)
+        ? 'rail'
+        : 'wide';
+  });
+
+describe('MainMenu and the logo', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('heads the menu, the rail and the menu over the page where no title bar is drawn', () => {
+    mount('chats', { wide: true, footToggle: true });
+    expect(logos()).toEqual(['wide']);
+
+    mount('chats', { footToggle: true });
+    expect(logos()).toEqual(['rail']);
+    press(tile('tasks'), 'touch');
+    expect(logos()).toEqual(['rail', 'over']);
+  });
+
+  it('holds no logo under a title bar, which shows it', () => {
+    mount('chats', { wide: true });
+    expect(logos()).toEqual([]);
+
+    mount('chats');
+    press(tile('tasks'), 'touch');
+    expect(logos()).toEqual([]);
   });
 });

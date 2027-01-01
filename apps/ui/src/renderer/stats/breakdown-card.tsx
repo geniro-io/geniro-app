@@ -19,6 +19,7 @@ import { Chip, ChipChevron } from '../components/ui/chip';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { Skeleton } from '../components/ui/skeleton';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { type BreakdownRow, toBreakdownRows } from './chart-data';
@@ -89,15 +90,15 @@ function RowDot({
   spec,
 }: {
   row: BreakdownRow;
-  spec: DimensionSpec;
+  spec: DimensionSpec | null;
 }): React.JSX.Element | null {
-  const dot = spec.dotOf?.(row.key) ?? null;
+  const dot = spec?.dotOf?.(row.key) ?? null;
   return dot === null ? null : <PaletteDot color={dot} size="sm" />;
 }
 
 function columnsOf(
   header: string,
-  spec: DimensionSpec,
+  spec: DimensionSpec | null,
 ): readonly FigureColumn<BreakdownRow>[] {
   return [
     {
@@ -133,6 +134,74 @@ function columnsOf(
     { header: 'Replies', align: 'end', cell: (row) => formatCount(row.turns) },
     { header: 'Worked', align: 'end', cell: workedText },
   ];
+}
+
+/** The name widths of the rows that stand in while the first read is on its way. */
+const WAITING_NAMES = ['w-[92px]', 'w-[64px]', 'w-[108px]', 'w-[76px]'];
+
+const WAITING_FIGURE_WIDTHS: Record<string, string> = {
+  Spent: 'w-[52px]',
+  Tokens: 'w-[44px]',
+  Replies: 'w-[28px]',
+  Worked: 'w-[48px]',
+};
+
+function WaitingBar({ className }: { className: string }): React.JSX.Element {
+  return <Skeleton className={cn('animate-fade-in-late', className)} />;
+}
+
+function WaitingShare(): React.JSX.Element {
+  return (
+    <span className="flex items-center gap-[8px]">
+      <WaitingBar className="h-[6px] min-w-0 grow rounded-[3px]" />
+      <span className="w-[38px] shrink-0" />
+    </span>
+  );
+}
+
+/** The table's own headers and columns over bars, keyed by each row's name width. */
+function waitingColumns(header: string): readonly FigureColumn<string>[] {
+  return columnsOf(header, null).map((column, index) => ({
+    header: column.header,
+    ...(column.align === undefined ? {} : { align: column.align }),
+    cell: (nameWidth: string) =>
+      index === 0 ? (
+        <WaitingBar className={nameWidth} />
+      ) : column.header === 'Share' ? (
+        <WaitingShare />
+      ) : (
+        <WaitingBar
+          className={cn('ml-auto', WAITING_FIGURE_WIDTHS[column.header])}
+        />
+      ),
+  }));
+}
+
+/** A phone's rows while the first read is on its way, at their height. */
+function PhoneWaitingRows(): React.JSX.Element {
+  return (
+    <ul aria-hidden="true" data-slot="breakdown-waiting">
+      {WAITING_NAMES.map((width) => (
+        <li key={width} className="border-t border-border">
+          <div className="flex w-full items-center gap-[10px] py-[10px]">
+            <span className="flex min-w-0 flex-1 flex-col gap-[6px]">
+              <Row gap={2} className="h-[1lh] text-[15px]">
+                <WaitingBar className={width} />
+                <WaitingBar className="ml-auto w-[56px]" />
+              </Row>
+              <span className="flex h-[1lh] flex-col justify-center text-[13px]">
+                <WaitingShare />
+              </span>
+            </span>
+            <ChevronRight
+              aria-hidden="true"
+              className="size-[16px] shrink-0 text-hint"
+            />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** A phone's rows: name, amount and share; a press opens the rest of the row. */
@@ -232,16 +301,20 @@ export function BreakdownCard({
   dimensions,
   phone,
 }: {
-  dimensions: Readonly<Record<DimensionId, DimensionSpec>>;
+  /** Null while the first read is on its way: the card stands with rows of bars, its switch live. */
+  dimensions: Readonly<Record<DimensionId, DimensionSpec>> | null;
   phone: boolean;
 }): React.JSX.Element {
   const [dimension, setDimension] = useState<DimensionId>('agent');
   const [picking, setPicking] = useState(false);
   const [opened, setOpened] = useState<BreakdownRow | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const spec = dimensions[dimension];
+  const spec = dimensions?.[dimension] ?? null;
   const label = DIMENSIONS.find((entry) => entry.id === dimension)!.label;
-  const rows = toBreakdownRows(spec.groups, spec.labelOf, spec.titleOf);
+  const rows =
+    spec === null
+      ? []
+      : toBreakdownRows(spec.groups, spec.labelOf, spec.titleOf);
   const { shown, expanded, setExpanded } = useShowAll(rows, TOP_ROWS);
   const detail = rows.find((row) => row.id === opened?.id) ?? opened;
   const ariaLabel = `Where it went, by ${label.toLowerCase()}`;
@@ -285,7 +358,22 @@ export function BreakdownCard({
   );
   return (
     <FigureBlock title="Where it went" control={control}>
-      {rows.length === 0 ? (
+      {spec === null ? (
+        phone ? (
+          <PhoneWaitingRows />
+        ) : (
+          <div aria-hidden="true" data-slot="breakdown-waiting">
+            <FigureTable
+              emptyLabel=""
+              ariaLabel={ariaLabel}
+              template={TEMPLATE}
+              columns={waitingColumns(label)}
+              rows={WAITING_NAMES}
+              rowKey={(width) => width}
+            />
+          </div>
+        )
+      ) : rows.length === 0 ? (
         <p className="text-[12.5px] text-muted-foreground max-sm:text-[13px]">
           {spec.emptyLabel}
         </p>

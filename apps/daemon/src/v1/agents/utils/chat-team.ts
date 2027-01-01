@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { Run } from '../../runs/entity/run.entity';
+import { triggerMemberId } from '../../teams/utils/team-roster';
 import { AgentStartHoldSchema, SINGLE_AGENT_NODE } from '../chat.types';
 import { isChatTeamRun } from './run-kind';
 
@@ -154,6 +155,10 @@ const SnapshotMembersSchema = z.object({
   members: z.array(z.object({ id: z.string() })),
 });
 
+const SnapshotLeadSchema = SnapshotMembersSchema.extend({
+  triggers: z.array(z.object({ member: z.string() })),
+});
+
 const SnapshotNamesSchema = z.object({
   members: z.array(z.object({ id: z.string(), name: z.string() })),
 });
@@ -182,6 +187,22 @@ export function agentNamesHere(
     // An unreadable copy names nobody.
   }
   return new Set(names.map((name) => name.trim().toLowerCase()));
+}
+
+/**
+ * The member that leads a team run, off the run's own copy and without the
+ * team schema `v1/teams` owns; null for a chat and for a copy kept as a node graph.
+ */
+export function leadMemberIdOf(run: Pick<Run, 'teamSnapshot'>): string | null {
+  if (run.teamSnapshot === null) {
+    return null;
+  }
+  try {
+    const parsed = SnapshotLeadSchema.safeParse(JSON.parse(run.teamSnapshot));
+    return parsed.success ? triggerMemberId(parsed.data) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

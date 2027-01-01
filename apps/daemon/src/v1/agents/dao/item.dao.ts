@@ -4668,13 +4668,18 @@ export class ItemDao extends BaseDao<Item> {
     const repo = this.getRepo(txEm);
     const slice = eventLoopSlicer();
     let deleted = 0;
+    let from = -1;
     for (;;) {
-      const rows = await repo.find(where, {
-        fields: ['id'],
-        limit: ROWS_PER_DELETE,
-        filters: { softDelete: false },
-        disableIdentityMap: true,
-      });
+      const rows = await repo.find(
+        { $and: [where, { seq: { $gte: from } }] },
+        {
+          fields: ['id', 'seq'],
+          orderBy: { seq: 'asc' },
+          limit: ROWS_PER_DELETE,
+          filters: { softDelete: false },
+          disableIdentityMap: true,
+        },
+      );
       if (rows.length === 0) {
         return deleted;
       }
@@ -4682,6 +4687,7 @@ export class ItemDao extends BaseDao<Item> {
         { id: { $in: rows.map((row) => row.id) } },
         { filters: { softDelete: false } },
       );
+      from = rows.at(-1)!.seq;
       await slice();
     }
   }

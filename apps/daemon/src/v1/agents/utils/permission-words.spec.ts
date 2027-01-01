@@ -16,6 +16,9 @@ describe('allowsMerge', () => {
     'Если проверки не прошли, не вливайте; иначе вливайте',
     'Finish it and merge it yourselves',
     "I'm off to bed, merge when green",
+    'вливайте — не ждите меня',
+    'Вливайте сами, я проверю утром',
+    'вливайте если проверки не упали',
   ])('hears it in "%s"', (words) => {
     expect(allowsMerge(words)).toBe(true);
   });
@@ -30,6 +33,15 @@ describe('allowsMerge', () => {
     'утром волью сам',
     "Finish it, I'll merge in the morning",
     "don't merge anything",
+    'Вливать пока не надо',
+    'вливать до утра нельзя',
+    'Слияние — нет, ждите меня',
+    'merging is not allowed',
+    'подождите со слиянием',
+    'hold off on merging',
+    'вливайте только после моего одобрения',
+    'Влейте, когда я проверю',
+    'merge only after I approve',
     'берите рекомендованное',
   ])('hears no leave in "%s"', (words) => {
     expect(allowsMerge(words)).toBe(false);
@@ -43,9 +55,10 @@ describe('allowsRecommended', () => {
         'пускай выбирают рекомендованные',
         'take what you recommend',
         'не берите рекомендованное без меня',
+        'рекомендованные брать не надо',
         'решайте сами',
       ].map(allowsRecommended),
-    ).toEqual([true, true, false, false]);
+    ).toEqual([true, true, false, false, false]);
   });
 });
 

@@ -2168,12 +2168,16 @@ describe('a chat of this Mac on the user’s server', () => {
       body.permissions as {
         id: string;
         words: string;
-        threads: { runId: string }[];
+        threads: { runId: string; waitsFor: string | null }[];
       }[]
     ).filter(({ threads }) => threads.some((one) => one.runId === runId));
   };
   const endFor = (id: string, runId: string) =>
     ask(mac, 'POST', `/v1/command-center/permissions/${id}/end`, { runId });
+  const saidEnded = (managerId: string) =>
+    itemsOf('mac', managerId).some(({ payload }) =>
+      payload.includes('You ended your permission'),
+    );
   const allowedThere = (runId: string) =>
     rowsOf<{ permission: string | null; permission_ended: string | null }>(
       'server',
@@ -2229,11 +2233,16 @@ describe('a chat of this Mac on the user’s server', () => {
 
     const [permission] = await standingFor(runId);
     await endFor(permission!.id, runId);
-    expect(await standingFor(runId)).toEqual([]);
+    expect(await standingFor(runId)).toMatchObject([
+      { threads: [{ waitsFor: 'Dev server' }] },
+    ]);
+    expect(saidEnded(manager.body.id)).toBe(false);
 
     gateway.mend();
     await push();
     await vi.waitFor(() => expect(allowedThere(runId)).toEqual([]));
+    await vi.waitFor(async () => expect(await standingFor(runId)).toEqual([]));
+    expect(saidEnded(manager.body.id)).toBe(true);
     await settled(runId);
   });
 
@@ -2262,10 +2271,16 @@ describe('a chat of this Mac on the user’s server', () => {
 
     await push('no-answer');
     await endFor(standing[0]!.id, runId);
-    expect(await standingFor(runId)).toHaveLength(1);
+    expect(await standingFor(runId)).toMatchObject([
+      { threads: [{ waitsFor: 'Dev server' }] },
+      { threads: [{ waitsFor: null }] },
+    ]);
     gateway.mend();
     await push();
     await vi.waitFor(() => expect(allowedThere(runId)).toEqual([]));
+    await vi.waitFor(async () =>
+      expect(await standingFor(runId)).toHaveLength(1),
+    );
     await settled(runId);
   });
 

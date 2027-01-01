@@ -222,6 +222,19 @@ describe('tellThreadsResultText', () => {
     expect(text).not.toContain('Each thread above got the message');
   });
 
+  it('says for whom an ended permission is not over yet, while its computer is silent', () => {
+    const ended = (waiting: string[]) =>
+      tellThreadsResultText({
+        sent: [],
+        unresolved: [],
+        permission: { status: 'ended', waiting },
+      });
+    expect(ended([])).toContain('allowed these threads is over');
+    expect(ended([])).not.toContain('Not over yet');
+    expect(ended(['t1'])).toContain('Not over yet for t1');
+    expect(ended(['t1'])).not.toContain('allowed these threads is over');
+  });
+
   it('says a refused thread keeps its watch, and names only the delivered threads as watched', () => {
     const mixed: TellThreadsAnswer = {
       sent: [

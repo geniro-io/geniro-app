@@ -62,7 +62,10 @@ function permissionStateOf(
   if (row === undefined) {
     return null;
   }
-  const { endedAt, expiresAt } = row;
+  const { endedAt, endAskedAt, expiresAt } = row;
+  if (endedAt === null && endAskedAt !== null && expiresAt.getTime() > now) {
+    return { endedAt: endAskedAt.toISOString(), unheard: true };
+  }
   if (endedAt === null && expiresAt.getTime() > now) {
     return { until: expiresAt.toISOString() };
   }

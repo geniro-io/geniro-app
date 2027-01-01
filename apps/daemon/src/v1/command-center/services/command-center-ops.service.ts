@@ -184,11 +184,12 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         permission: { status: 'refused', ...permission },
       };
     }
-    if (permission !== null && 'end' in permission) {
-      await this.permissions.endForThreads(
-        resolved.map(({ thread }) => thread.runId),
-      );
-    }
+    const untold =
+      permission !== null && 'end' in permission
+        ? await this.permissions.endForThreads(
+            resolved.map(({ thread }) => thread.runId),
+          )
+        : null;
     const given =
       permission !== null && 'words' in permission ? permission : null;
     const replyCreditUntil = input.expect_reply
@@ -260,7 +261,14 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       ...(permission === null
         ? {}
         : given === null
-          ? { permission: { status: 'ended' } }
+          ? {
+              permission: {
+                status: 'ended',
+                waiting: resolved.flatMap(({ to, thread }) =>
+                  untold?.has(thread.runId) === true ? [to] : [],
+                ),
+              },
+            }
           : reachedAny
             ? {
                 permission: {

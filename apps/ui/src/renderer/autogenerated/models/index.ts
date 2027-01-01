@@ -35566,6 +35566,12 @@ export interface StandingPermissionThreadsInner {
      * @memberof StandingPermissionThreadsInner
      */
     title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermissionThreadsInner
+     */
+    waitsFor: string | null;
 }
 /**
  * 

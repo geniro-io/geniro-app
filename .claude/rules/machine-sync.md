@@ -24,7 +24,7 @@ A chat on a server works with what a chat on the Mac works with (user decision):
 - Every Mac has a home of its own there, by its Geniro id: `homes/<id>.db`, an SQLite store run by the same `MemoryService` and `KnowledgeService`. A run a Mac started carries its home and its project there (`RunHomes`), and its tools, index and instructions read that home alone: never the server's own memory, nor another Mac's. Code that reads memory, knowledge or the registry for a run asks `ofRun(runId)`.
 - Only what a chat there may see goes: global entries, and those of a project or team once a chat of it is on that server.
 - What chats there wrote is never lost with a removal: the Mac takes one last look before it goes, and what it has not confirmed by then (`unreturned`) keeps the store, put away as `homes/<id>.db.left` until that Mac is let in again. From the first step of a removal its chats there write nothing more.
-- A Mac that was let go loses its home, and only its own: main names whose access ended (`x-geniro-access`, which the gateway sets and no client may), `DELETE /v1/machine-sync/homes?access=` under `MainOnlyGuard`.
+- A Mac that was let go ends first what its user allowed the chats there (`SyncIntake.endPermissions`): it can no longer say so itself. Then it loses its home, and only its own: main names whose access ended (`x-geniro-access`, which the gateway sets and no client may), `DELETE /v1/machine-sync/homes?access=` under `MainOnlyGuard`.
 
 ## Memory and knowledge
 

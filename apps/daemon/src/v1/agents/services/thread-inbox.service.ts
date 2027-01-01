@@ -255,21 +255,15 @@ export class ThreadInboxService {
   /**
    * What the user allowed this thread is over: no message says it any more, and
    * the thread is owed the word, unless it never knew of the permission. The
-   * word may come late, and a permission given since stands on. Of a thread on
-   * another machine only that machine knows which of them it has.
+   * word may come late, and a permission given since stands on.
    */
   async permissionEnded(
     from: HostWakeOwner,
     toRunId: string,
     permission: ThreadPermission,
     ended: PermissionOver,
-    isElsewhere = false,
   ): Promise<ThreadMessage | null> {
-    const isOwed = await this.messages.dropPermissions(
-      toRunId,
-      permission.givenAt,
-    );
-    return isOwed || isElsewhere
+    return (await this.messages.dropPermissions(toRunId, permission.givenAt))
       ? this.messages.create({
           fromRunId: from.runId,
           // The manager that gave it may run in another Geniro.
@@ -292,13 +286,26 @@ export class ThreadInboxService {
     return this.messages.markPermissionRead(toRunId);
   }
 
-  listWaitingEnds(runId: string): Promise<ThreadMessage[]> {
-    return this.messages.listWaitingEnds(runId);
+  /** What the user of another Geniro allows threads here, by thread: the manager that passed it on, and the words. */
+  async allowedFromElsewhere(): Promise<
+    { runId: string; managerRunId: string; permission: ThreadPermission }[]
+  > {
+    return (await this.messages.listAllowing()).flatMap(
+      ({ toRunId, fromRunId, fromElsewhere, permission }) =>
+        fromElsewhere && permission !== null
+          ? [
+              {
+                runId: toRunId,
+                managerRunId: fromRunId,
+                permission: JSON.parse(permission) as ThreadPermission,
+              },
+            ]
+          : [],
+    );
   }
 
-  /** The threads that were not told yet that a permission of theirs is over. */
-  runsWithWaitingEnds(): Promise<string[]> {
-    return this.messages.runsWithWaitingEnds();
+  listWaitingEnds(runId: string): Promise<ThreadMessage[]> {
+    return this.messages.listWaitingEnds(runId);
   }
 
   /**

@@ -1,4 +1,4 @@
-import { KeyRound, X } from 'lucide-react';
+import { KeyRound, RotateCw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import type {
@@ -39,7 +39,7 @@ type PermissionsApi = Pick<
 >;
 
 /** The end that is under way or failed: of a whole permission, or of one of its threads. */
-interface Ending {
+export interface Ending {
   permissionId: string;
   runId: string | null;
   error: string | null;
@@ -56,7 +56,7 @@ const endsThis = (
   ending.runId === runId;
 
 function PermissionThreadRow({
-  thread: { runId, title },
+  thread: { runId, title, waitsFor },
   status,
   busy,
   onOpen,
@@ -85,18 +85,35 @@ function PermissionThreadRow({
         onClick={onOpen}
         disabled={onOpen === undefined}
         className="flex min-w-0 items-center rounded-sm text-left text-[length:inherit] text-foreground transition-colors duration-fast is-hover:text-muted-foreground focus-outline max-sm:min-h-touch">
-        <span className="min-w-0 truncate">{title}</span>
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate">{title}</span>
+          {waitsFor === null ? null : (
+            <span
+              data-slot="permission-waits"
+              className="font-normal text-muted-foreground wrap-anywhere">
+              Not ended yet. Waits for {waitsFor} to answer.
+            </span>
+          )}
+        </span>
       </button>
       <Button
         type="button"
         size="icon"
         variant="ghost"
         busy={busy}
-        aria-label={`End permission for ${title}`}
-        title="End for this chat"
+        aria-label={
+          waitsFor === null
+            ? `End permission for ${title}`
+            : `Try again to end permission for ${title}`
+        }
+        title={waitsFor === null ? 'End for this chat' : 'Try again'}
         onClick={onEnd}
         className={cn(PHONE_TOUCH_REACH_CLASS, 'text-muted-foreground')}>
-        <X aria-hidden="true" />
+        {waitsFor === null ? (
+          <X aria-hidden="true" />
+        ) : (
+          <RotateCw aria-hidden="true" />
+        )}
       </Button>
     </li>
   );
@@ -224,7 +241,11 @@ export function PermissionChip({
                       busy={endsThis(ending, permission.id, null)}
                       onClick={() => onEnd(permission.id, null)}
                       className="max-sm:w-full">
-                      End permission
+                      {permission.threads.every(
+                        ({ waitsFor }) => waitsFor !== null,
+                      )
+                        ? 'Try again'
+                        : 'End permission'}
                     </Button>
                     {failed === null ? null : (
                       <ErrorText className="mt-[8px] text-[12.5px]">

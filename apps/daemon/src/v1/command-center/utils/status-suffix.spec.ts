@@ -29,6 +29,14 @@ function lastActivityPhrase(ms: number): string {
 }
 
 describe('composeStatusSuffix', () => {
+  it('says of a permission its computer has not heard the end of that the thread may still go by it', () => {
+    const endedAt = new Date(NOW).toISOString();
+    const words = (unheard: boolean) =>
+      composeStatusSuffix([line({ permission: { endedAt, unheard } })], NOW);
+    expect(words(false)).toContain(`the user's permission ended at ${endedAt}`);
+    expect(words(true)).toContain('it may still go by it');
+  });
+
   it('composes nothing for an empty roster', () => {
     expect(composeStatusSuffix([], NOW)).toBeNull();
   });

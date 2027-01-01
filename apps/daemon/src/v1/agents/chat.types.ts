@@ -13529,7 +13529,11 @@ export interface TellThreadsAnswer {
         /** How many earlier messages of the user the threads did not get, only that there were some. */
         leftOut: number;
       }
-    | { status: 'ended' }
+    | {
+        status: 'ended';
+        /** The threads whose machine did not take the word yet, as the call named them. */
+        waiting: string[];
+      }
     | { status: 'refused'; code: PermissionRefusal; reason: string };
 }
 

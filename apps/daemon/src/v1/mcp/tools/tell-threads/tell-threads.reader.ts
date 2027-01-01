@@ -58,8 +58,14 @@ function nextStepOf(answer: TellThreadsAnswer): string {
       );
     }
   } else if (answer.permission?.status === 'ended') {
+    const { waiting: untold } = answer.permission;
+    if (untold.length > 0) {
+      lines.push(
+        `Not over yet for ${untold.join(', ')}: the computer that thread runs on did not take the word, so its agents may still go by the permission, and merge. It stays above the message box as ending, and Geniro tells that computer as soon as it answers. Tell the user so, and never that it is over there.`,
+      );
+    }
     lines.push(
-      'What the user had allowed these threads is over. They and the agents at work in them are told so. Work under way at this moment may still land: do not tell the user that nothing will be merged after it.',
+      `What the user had allowed ${untold.length === 0 ? 'these threads' : 'the others, if any,'} is over. They and the agents at work in them are told so. Work under way at this moment may still land: do not tell the user that nothing will be merged after it.`,
     );
   }
   const reached = answer.sent

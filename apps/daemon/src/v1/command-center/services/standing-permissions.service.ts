@@ -7,7 +7,11 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import { ConflictException, NotFoundException } from '@packages/common';
+import {
+  BaseException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 import type { Subscription } from 'rxjs';
 
 import {
@@ -40,6 +44,8 @@ import {
 } from '../../agents/utils/thread-message-text';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { AnswerImagesService } from '../../teams/services/answer-images.service';
 import { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
 import {
@@ -75,6 +81,9 @@ export interface GivenPermission {
 }
 
 const TIMER_MAX_MS = 2 ** 31 - 1;
+/** How long a press waits to hear that its threads were told; the telling goes on. */
+const ANSWER_WAIT_MS = 5_000;
+const ASK_AGAIN_MS = 30_000;
 
 /**
  * The threads the user let go on without them, in a message they typed to the
@@ -89,6 +98,8 @@ export class StandingPermissionsService
   private readonly logger = new Logger(StandingPermissionsService.name);
   private readonly subscriptions: Subscription[] = [];
   private expiry: NodeJS.Timeout | null = null;
+  private again: NodeJS.Timeout | null = null;
+  private stopListening: (() => void) | null = null;
 
   constructor(
     private readonly em: EntityManager,
@@ -105,6 +116,8 @@ export class StandingPermissionsService
     private readonly notices: RunNoticeWriter,
     private readonly inbox: ThreadInboxService,
     private readonly acts: MachineActs,
+    private readonly machines: MachineRuns,
+    private readonly links: MachineLinks,
   ) {
     this.acts.answers('questionReturns', async (runId) => {
       this.questions.forgetRunAnswers(runId);
@@ -114,6 +127,7 @@ export class StandingPermissionsService
   }
 
   onModuleInit(): void {
+    this.stopListening = this.links.onChanged(() => void this.onMachines());
     this.subscriptions.push(
       this.agents.allChanged().subscribe((runs) => {
         for (const run of runs) {
@@ -137,6 +151,8 @@ export class StandingPermissionsService
 
   onModuleDestroy(): void {
     this.stopClock();
+    clearTimeout(this.again ?? undefined);
+    this.stopListening?.();
     for (const subscription of this.subscriptions) {
       subscription.unsubscribe();
     }
@@ -148,6 +164,7 @@ export class StandingPermissionsService
       await this.close(await this.dao.listRunOut(new Date()), 'time');
       await this.waitForNext();
     });
+    await this.tellEnds();
   }
 
   /** The user's own message of this turn, and until when what it allows holds. */
@@ -239,7 +256,7 @@ export class StandingPermissionsService
       const standing = await this.dao.listStanding(new Date(), {
         threadRunIds: [threadRunId],
       });
-      await this.close(
+      await this.drop(
         standing.filter((row) => row.id !== id),
         'replaced',
       );
@@ -297,6 +314,7 @@ export class StandingPermissionsService
         group.threads.push({
           runId: row.threadRunId,
           title: titles.get(row.threadRunId) ?? UNTITLED_THREAD,
+          waitsFor: row.endAskedAt === null ? null : this.placeOf(row),
         });
       }
       groups.set(row.groupId, group);
@@ -322,11 +340,24 @@ export class StandingPermissionsService
     );
   }
 
-  /** The user took it back in words: whatever stands for these threads ends. */
-  async endForThreads(threadRunIds: readonly string[]): Promise<void> {
+  /** The user took it back in words: whatever stands for these threads ends. Answers those not told of it yet. */
+  async endForThreads(
+    threadRunIds: readonly string[],
+  ): Promise<ReadonlySet<string>> {
     await this.close(
       await this.dao.listStanding(new Date(), { threadRunIds }),
       'user',
+    );
+    return new Set(
+      (await this.dao.listOwedEnds(threadRunIds)).map((row) => row.threadRunId),
+    );
+  }
+
+  private placeOf({ threadRunId }: StandingPermission): string {
+    const machineId = this.machines.machineOf(threadRunId);
+    return (
+      (machineId === null ? null : this.links.nameOf(machineId)) ??
+      'its computer'
     );
   }
 
@@ -379,7 +410,7 @@ export class StandingPermissionsService
     }
     await this.acts.ask(runId, { kind: 'questionReturns' });
     // The user may have ended it while a machine was asked.
-    if (!(await this.dao.stands(id))) {
+    if (!(await this.dao.allows(id))) {
       return false;
     }
     try {
@@ -407,36 +438,38 @@ export class StandingPermissionsService
     }
   }
 
-  private async close(
+  /** Over at once: what came after it reached the thread, or there is no thread to tell. */
+  private async drop(
     rows: readonly StandingPermission[],
-    by: PermissionEnd,
+    by: 'replaced' | 'deleted',
   ): Promise<void> {
-    const ended: StandingPermission[] = [];
-    for (const row of by === 'replaced' ? rows : await this.withOlder(rows)) {
-      if (await this.dao.end(row.id, by, new Date())) {
-        ended.push(row);
-      }
-    }
-    if (ended.length === 0) {
-      return;
-    }
+    const ended = await this.ended(rows, () => ({ by, at: new Date() }));
     this.events.publishChanged(
       ended.map(({ threadRunId }) => threadRunId),
       'permission',
     );
-    if (by === 'replaced') {
-      return;
-    }
-    const newest = [
-      ...new Map(ended.map((row) => [row.threadRunId, row])).values(),
-    ];
-    await this.tellThreads(newest, by === 'time' ? 'time' : 'user');
-    if (by === 'user' || by === 'time') {
-      await this.tellManagers(newest, by);
-    }
   }
 
-  /** With what stands from before them for the same threads, oldest first: a thread told of an end drops that too. */
+  /**
+   * A permission is over once the Geniro its thread runs on took the word. Until
+   * then it stands in the list, is said to nobody as ended, and is asked again.
+   */
+  private async close(
+    rows: readonly StandingPermission[],
+    by: Exclude<PermissionEnd, 'replaced' | 'withdrawn'>,
+  ): Promise<void> {
+    if (rows.length === 0) {
+      return;
+    }
+    for (const row of await this.withOlder(rows)) {
+      await this.dao.askEnd(row.id, by, new Date());
+    }
+    const threads = [...new Set(rows.map(({ threadRunId }) => threadRunId))];
+    this.events.publishChanged(threads, 'permission');
+    await atMost(ANSWER_WAIT_MS, this.tellEnds(threads));
+  }
+
+  /** With what stands from before them for the same threads: a thread told of an end drops that too. */
   private async withOlder(
     rows: readonly StandingPermission[],
   ): Promise<StandingPermission[]> {
@@ -444,38 +477,136 @@ export class StandingPermissionsService
       threadRunIds: rows.map(({ threadRunId }) => threadRunId),
     });
     return [
+      ...rows,
       ...standing.filter((older) =>
         rows.some(
           (row) =>
-            row.id !== older.id &&
             row.threadRunId === older.threadRunId &&
             row.createdAt >= older.createdAt,
         ),
       ),
-      ...rows,
     ];
   }
 
-  private async tellThreads(
-    rows: readonly StandingPermission[],
-    by: PermissionOver,
-  ): Promise<void> {
-    for (const row of rows) {
-      await this.quietly(row.threadRunId, () =>
-        this.delivery.tellPermissionEnded(
-          {
-            target: 'chat',
-            runId: row.managerRunId,
-            memberId: SINGLE_AGENT_NODE,
-            conversationId: null,
-            caller: SINGLE_AGENT_NODE,
-          },
-          row.threadRunId,
-          threadPermissionOf(row),
-          by,
-        ),
+  /** Every end still owed, or that of these threads. A machine that does not answer holds up no other. */
+  private async tellEnds(threadRunIds?: readonly string[]): Promise<void> {
+    await this.quietly('permissions', async () => {
+      const places = new Map<string | null, StandingPermission[]>();
+      for (const row of await this.dao.listOwedEnds(threadRunIds)) {
+        const place = this.machines.machineOf(row.threadRunId);
+        places.set(place, [...(places.get(place) ?? []), row]);
+      }
+      await Promise.all(
+        [...places].map(([place, rows]) => this.tellEndsAt(place, rows)),
       );
+    });
+  }
+
+  private async tellEndsAt(
+    machineId: string | null,
+    rows: readonly StandingPermission[],
+  ): Promise<void> {
+    const newest = [
+      ...new Map(rows.map((row) => [row.threadRunId, row])).values(),
+    ];
+    const told = new Set<string>();
+    await Promise.all(
+      newest.map(async (row) => {
+        if (await this.isTold(row)) {
+          told.add(row.threadRunId);
+        }
+      }),
+    );
+    const ended = await this.ended(
+      rows.filter(({ threadRunId }) => told.has(threadRunId)),
+      ({ endAskedBy, endAskedAt }) => ({ by: endAskedBy!, at: endAskedAt! }),
+    );
+    for (const { managerRunId } of ended.filter(
+      ({ endAskedBy }) => endAskedBy === 'deleted',
+    )) {
+      await this.dao.deleteOf(managerRunId);
     }
+    if (ended.length > 0) {
+      this.events.publishChanged([...told], 'permission');
+      const over = newest.filter((row) =>
+        ended.some(({ id }) => id === row.id),
+      );
+      for (const by of ['user', 'time'] as const) {
+        await this.tellManagers(
+          over.filter(({ endAskedBy }) => endAskedBy === by),
+          by,
+        );
+      }
+    }
+    const answers = machineId === null || this.links.open(machineId) !== null;
+    if (told.size < newest.length && answers) {
+      this.askAgainSoon();
+    }
+  }
+
+  private async isTold(row: StandingPermission): Promise<boolean> {
+    const ended = row.endAskedBy === 'time' ? 'time' : 'user';
+    try {
+      await this.acts.ask(row.threadRunId, {
+        kind: 'permissionEnded',
+        managerRunId: row.managerRunId,
+        permission: {
+          ...threadPermissionOf(row),
+          endedAt: (ended === 'time'
+            ? row.expiresAt
+            : row.endAskedAt!
+          ).toISOString(),
+        },
+        ended,
+      });
+      return true;
+    } catch (error) {
+      if (
+        error instanceof BaseException &&
+        error.errorCode === 'MACHINE_CHAT_GONE'
+      ) {
+        return true;
+      }
+      this.logger.warn(
+        `${row.threadRunId} was not told yet that its permission is over: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
+    }
+  }
+
+  private async ended(
+    rows: readonly StandingPermission[],
+    how: (row: StandingPermission) => { by: PermissionEnd; at: Date },
+  ): Promise<StandingPermission[]> {
+    const ended: StandingPermission[] = [];
+    for (const row of rows) {
+      const { by, at } = how(row);
+      if (await this.dao.end(row.id, by, at)) {
+        ended.push(row);
+      }
+    }
+    return ended;
+  }
+
+  private askAgainSoon(): void {
+    this.again ??= setTimeout(() => {
+      this.again = null;
+      void this.tellEnds();
+    }, ASK_AGAIN_MS).unref();
+  }
+
+  /** A machine answers again, or the user took one out of Geniro: nothing here reaches the chats of that one any more. */
+  private async onMachines(): Promise<void> {
+    await this.quietly('permissions', async () => {
+      await this.drop(
+        (await this.dao.listUnended()).filter(({ threadRunId }) => {
+          const machineId = this.machines.machineOf(threadRunId);
+          return machineId !== null && this.links.isRemoved(machineId);
+        }),
+        'deleted',
+      );
+    });
+    await this.tellEnds();
   }
 
   private async tellManagers(
@@ -558,6 +689,16 @@ export class StandingPermissionsService
       );
     }
   }
+}
+
+function atMost(ms: number, work: Promise<void>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    work,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 function chatsWord(count: number): string {

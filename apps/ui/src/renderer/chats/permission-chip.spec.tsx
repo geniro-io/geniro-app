@@ -18,8 +18,8 @@ const permission = (over: Partial<StandingPermission> = {}) => ({
   givenAt: new Date(Date.now() - HOUR).toISOString(),
   until: new Date(Date.now() + HOUR).toISOString(),
   threads: [
-    { runId: 'a', title: 'Billing' },
-    { runId: 'b', title: 'Docs' },
+    { runId: 'a', title: 'Billing', waitsFor: null as string | null },
+    { runId: 'b', title: 'Docs', waitsFor: null as string | null },
   ],
   ...over,
 });
@@ -122,6 +122,26 @@ describe('the chip of what the user allowed chats', () => {
       endPermissionDto: {},
     });
     expect(chip()).toBeNull();
+  });
+
+  it('keeps a chat whose server did not take the end, says what it waits for, and takes the press again', async () => {
+    const [billing] = permission().threads;
+    api.listStandingPermissions.mockResolvedValue({
+      permissions: [
+        permission({ threads: [{ ...billing!, waitsFor: 'Dev server' }] }),
+      ],
+    });
+    await draw();
+    await act(async () => chip()!.click());
+    expect(
+      document.querySelector('[data-slot=permission-waits]')?.textContent,
+    ).toBe('Not ended yet. Waits for Dev server to answer.');
+
+    await press('Try again to end permission for Billing');
+    expect(api.endStandingPermission).toHaveBeenLastCalledWith({
+      permissionId: 'p1',
+      endPermissionDto: { runId: 'a' },
+    });
   });
 
   it('says that it still stands when the daemon did not take the press', async () => {

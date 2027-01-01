@@ -5,7 +5,11 @@ import { BadRequestException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as environments from '../../../environments';
+import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import type { SyncedPart } from '../../machines/adapters/synced-part';
+import type { ChatAsk } from '../../machines/machines.types';
+import type { MachineActs } from '../../machines/services/machine-acts.service';
+import type { RunHomes } from '../../machines/services/run-homes.registry';
 import { putServer } from '../../mcp-registry/__tests__/mcp-registry-fixtures';
 import { Memory } from '../../memory/entity/memory.entity';
 import { Run } from '../../runs/entity/run.entity';
@@ -35,14 +39,36 @@ vi.mock('../../../environments', async (importOriginal) => {
 let mac: Geniro;
 let server: Geniro;
 let intake: SyncIntake;
+let allowed: { runId: string; home: string }[];
+let ended: string[];
 
 beforeEach(async () => {
   env.windowless = true;
+  allowed = [];
+  ended = [];
   mac = await geniro();
   server = await geniro();
   intake = new SyncIntake(
     [server.memoryPart, server.mcpPart] as SyncedPart<unknown, unknown>[],
     server.stores,
+    {
+      of: (runId: string) => ({
+        geniroId: allowed.find((given) => given.runId === runId)?.home,
+      }),
+    } as unknown as RunHomes,
+    {
+      allowedFromElsewhere: async () =>
+        allowed.map(({ runId }) => ({
+          runId,
+          managerRunId: 'manager',
+          permission: { words: 'Merge it yourselves' },
+        })),
+    } as unknown as ThreadInboxService,
+    {
+      perform: async (runId: string, { kind }: ChatAsk) => {
+        ended.push(`${kind} ${runId}`);
+      },
+    } as unknown as MachineActs,
   );
   await mac.memory.save(
     { kind: 'user' },
@@ -106,6 +132,20 @@ describe('what Macs share with a machine', () => {
     await intake.erase(null);
     expect(await macsThere([one, two, three])).toEqual([]);
     expect(server.stores.known()).toEqual([]);
+  });
+
+  it('goes with what its user allowed the chats of that Mac, and not those of another', async () => {
+    const [one, two] = [randomUUID(), randomUUID()];
+    await share(one, 'key-of-one');
+    await share(two, 'key-of-two');
+    allowed = [
+      { runId: 'chat-of-one', home: one },
+      { runId: 'chat-of-two', home: two },
+    ];
+
+    await intake.erase('key-of-one');
+
+    expect(ended).toEqual(['permissionEnded chat-of-one']);
   });
 
   it('takes nothing more from a Mac that was taken out while it was giving', async () => {

@@ -45,6 +45,13 @@ export class StandingPermission extends TimestampsEntity {
   @Property({ type: DateTimeType })
   expiresAt!: Date;
 
+  /** When it was to end, and by whom; it stands until the thread's Geniro took the word. */
+  @Property({ type: DateTimeType, nullable: true })
+  endAskedAt: Date | null = null;
+
+  @Property({ type: 'string', nullable: true })
+  endAskedBy: PermissionEnd | null = null;
+
   @Property({ type: DateTimeType, nullable: true })
   endedAt: Date | null = null;
 

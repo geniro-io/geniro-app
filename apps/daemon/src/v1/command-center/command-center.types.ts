@@ -577,6 +577,12 @@ export const StandingPermissionSchema = z
       z.object({
         runId: z.string(),
         title: z.string(),
+        waitsFor: z
+          .string()
+          .nullable()
+          .describe(
+            'It was ended, and the machine named here has not taken the word: until then the thread may still go by it',
+          ),
       }),
     ),
   })

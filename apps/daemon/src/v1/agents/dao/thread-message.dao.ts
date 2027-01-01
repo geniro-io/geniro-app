@@ -76,14 +76,6 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
     );
   }
 
-  async runsWithWaitingEnds(): Promise<string[]> {
-    const rows = await this.getRepo(this.em.fork()).find(
-      { status: 'waiting', permissionEnded: { $ne: null } },
-      { fields: ['toRunId'], disableIdentityMap: true },
-    );
-    return [...new Set(rows.map((row) => row.toRunId))];
-  }
-
   /** The threads holding a message {@link listOwed} would answer. */
   async owedRunIds(txEm?: EntityManager): Promise<string[]> {
     const rows = await this.getRepo(txEm ?? this.em.fork()).find(OWED, {
@@ -282,6 +274,15 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
           status === 'delivered' || permissionRead,
       )
     );
+  }
+
+  /** The newest message of each thread that still says what the user allowed it. */
+  async listAllowing(): Promise<ThreadMessage[]> {
+    const rows = await this.getRepo(this.em.fork()).find(ALLOWS, {
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      disableIdentityMap: true,
+    });
+    return [...new Map(rows.map((row) => [row.toRunId, row])).values()];
   }
 
   /** The newest permission the thread knows of, null once it was ended. */

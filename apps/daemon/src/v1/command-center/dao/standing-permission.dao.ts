@@ -7,6 +7,8 @@ import type { PermissionEnd } from '../command-center.types';
 import { StandingPermission } from '../entity/standing-permission.entity';
 
 const STANDS = { endedAt: null } as const;
+/** Stands, and nobody asked for its end. */
+const ALLOWS = { ...STANDS, endAskedAt: null } as const;
 const OLDEST_FIRST: FindOptions<StandingPermission> = {
   orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   disableIdentityMap: true,
@@ -57,8 +59,8 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
     );
   }
 
-  async stands(id: string): Promise<boolean> {
-    return (await this.count({ id, ...STANDS }, this.em.fork())) > 0;
+  async allows(id: string): Promise<boolean> {
+    return (await this.count({ id, ...ALLOWS }, this.em.fork())) > 0;
   }
 
   /** The newest permission of each of these threads: the one that stands, or the last one the user lost to an end at `endedSince` or later. */
@@ -79,10 +81,30 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
     return new Map(rows.map((row) => [row.threadRunId, row]));
   }
 
+  listUnended(): Promise<StandingPermission[]> {
+    return this.getRepo(this.em.fork()).find(STANDS, OLDEST_FIRST);
+  }
+
+  /** The ends their threads were not told of yet, oldest first: of these threads, or of every one. */
+  listOwedEnds(
+    threadRunIds?: readonly string[],
+  ): Promise<StandingPermission[]> {
+    return this.getRepo(this.em.fork()).find(
+      {
+        ...STANDS,
+        endAskedAt: { $ne: null },
+        ...(threadRunIds === undefined
+          ? {}
+          : { threadRunId: { $in: [...threadRunIds] } }),
+      },
+      OLDEST_FIRST,
+    );
+  }
+
   /** What ran out by `now` and was told to nobody yet. */
   listRunOut(now: Date): Promise<StandingPermission[]> {
     return this.getRepo(this.em.fork()).find(
-      { ...STANDS, expiresAt: { $lte: now } },
+      { ...ALLOWS, expiresAt: { $lte: now } },
       OLDEST_FIRST,
     );
   }
@@ -91,7 +113,7 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
     return (
       (
         await this.getRepo(this.em.fork()).findOne(
-          { ...STANDS },
+          { ...ALLOWS },
           { orderBy: { expiresAt: 'asc' }, disableIdentityMap: true },
         )
       )?.expiresAt ?? null
@@ -101,7 +123,18 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
   /** Whether the user took back a permission these words had given. */
   async takenBack(wordsRowId: string): Promise<boolean> {
     return (
-      (await this.count({ wordsRowId, endedBy: 'user' }, this.em.fork())) > 0
+      (await this.count(
+        { wordsRowId, $or: [{ endedBy: 'user' }, { endAskedBy: 'user' }] },
+        this.em.fork(),
+      )) > 0
+    );
+  }
+
+  /** The first to ask says since when and why. */
+  async askEnd(id: string, by: PermissionEnd, at: Date): Promise<void> {
+    await this.getRepo(this.em.fork()).nativeUpdate(
+      { id, ...ALLOWS },
+      { endAskedBy: by, endAskedAt: at },
     );
   }
 
@@ -119,9 +152,13 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
     );
   }
 
+  /** All but an end its thread is still to be told of. */
   async deleteOf(runId: string): Promise<void> {
     await this.getRepo(this.em.fork()).nativeDelete({
-      $or: [{ managerRunId: runId }, { threadRunId: runId }],
+      $or: [
+        { managerRunId: runId, endedAt: { $ne: null } },
+        { threadRunId: runId },
+      ],
     });
   }
 }

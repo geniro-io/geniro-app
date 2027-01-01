@@ -656,6 +656,31 @@ describe('ThreadInboxService — a permission of the user', () => {
     ]);
   });
 
+  it('of another Geniro’s user is listed by the newest its thread has, until it is ended', async () => {
+    await expect(db.service.allowedFromElsewhere()).resolves.toEqual([]);
+    const elsewhere = { ...from, runId: 'manager-elsewhere' };
+    const newer = {
+      ...STANDS,
+      givenAt: new Date(T0.getTime() + 5).toISOString(),
+    };
+    for (const permission of [STANDS, newer]) {
+      await db.service.accept({
+        from: elsewhere,
+        fromMember: null,
+        toRunId: 'target',
+        text: 'go on',
+        permission,
+      });
+      at(5);
+    }
+    await expect(db.service.allowedFromElsewhere()).resolves.toEqual([
+      { runId: 'target', managerRunId: 'manager-elsewhere', permission: newer },
+    ]);
+
+    await db.service.permissionEnded(elsewhere, 'target', newer, 'user');
+    await expect(db.service.allowedFromElsewhere()).resolves.toEqual([]);
+  });
+
   it('ended in another Geniro says the moment it was ended there, however late that is heard', async () => {
     const message = await give(STANDS);
     await db.service.markDelivered('target', [message.id]);

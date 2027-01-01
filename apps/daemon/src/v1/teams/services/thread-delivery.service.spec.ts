@@ -29,7 +29,6 @@ import {
 import { noHomeAsks } from '../../machines/__tests__/no-machine-acts';
 import type { ChatAsk } from '../../machines/machines.types';
 import { MachineActs } from '../../machines/services/machine-acts.service';
-import type { MachineLinks } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
@@ -324,7 +323,6 @@ function harness(
       file: async (_runId, path) => ({ path, release: async () => undefined }),
     });
   }
-  let linked: () => void = () => undefined;
   const statuses = new Subject<RunStatusEvent>();
   const service = new ThreadDeliveryService(
     { fork: () => ({}) } as never,
@@ -374,18 +372,10 @@ function harness(
             runIds.filter((runId) => opts.ownRuns!.includes(runId)),
           owns: async (run: Pick<Run, 'id'>) => opts.ownRuns!.includes(run.id),
         } as unknown as ProfileIdentityService),
-    undefined,
-    {
-      onChanged: (listener: () => void) => {
-        linked = listener;
-        return () => undefined;
-      },
-    } as unknown as MachineLinks,
   );
   service.onModuleInit();
   return {
     service,
-    answersAgain: () => linked(),
     runs,
     credits,
     listThreads,
@@ -454,39 +444,19 @@ describe('ThreadDeliveryService: a permission of the user', () => {
       createdAt: new Date(ENDED_AT),
     });
 
-  it('goes to a thread on a server with the message, and its end once that server answers', async () => {
+  it('goes to a thread on a server with the message', async () => {
     const asked: ChatAsk[] = [];
-    let silent = false;
     const h = harness(
       {},
       {
         there: async (ask) => {
-          if (silent) {
-            throw new Error('not answering');
-          }
           asked.push(ask);
           return { outcome: 'woken', title: 'Target' };
         },
       },
     );
-    h.inbox.permissionEnded.mockImplementation(async () => endNote(h));
     await h.service.send({ from, toRunId: TARGET, text: 'go on', permission });
     expect(asked).toMatchObject([{ kind: 'threadMessage', permission }]);
-
-    silent = true;
-    await h.service
-      .tellPermissionEnded(from, TARGET, permission, 'user')
-      .catch(() => undefined);
-    silent = false;
-    h.answersAgain();
-    await vi.waitFor(() => expect(asked).toHaveLength(2));
-    expect(asked[1]).toEqual({
-      kind: 'permissionEnded',
-      managerRunId: SENDER,
-      permission: { ...permission, ended: 'user', endedAt: ENDED_AT },
-      ended: 'user',
-    });
-    await vi.waitFor(() => expect(h.messages[0]!.status).toBe('delivered'));
   });
 
   it('once ended while the thread stands on a question reaches it right behind the answer', async () => {

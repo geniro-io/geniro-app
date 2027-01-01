@@ -1,3 +1,4 @@
+import { ConflictException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CardQuestion } from '../../agents/adapters/adapter.types';
@@ -28,8 +29,10 @@ import type { UserQuestionBroker } from '../../agents/services/user-question.bro
 import { UsersWordsService } from '../../agents/services/users-words.service';
 import { THREAD_MESSAGE_MAX_CHARS } from '../../agents/utils/thread-message-text';
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
-import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { MachineAnswerLost } from '../../machines/services/machine-client.service';
+import type { MachineLinks } from '../../machines/services/machine-links.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { AnswerImagesService } from '../../teams/services/answer-images.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import type { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
@@ -91,6 +94,12 @@ describe('a permission the user gave the manager', () => {
   let refuseSend: boolean;
   let losesAnswer: boolean;
   let whileAsked: () => Promise<void>;
+  let isOnServer: boolean;
+  let silent: boolean;
+  let isRemoved: boolean;
+  let linkStays: boolean;
+  let machinesChange: () => void;
+  let endsAsked: { words: string; endedAt?: string }[];
   let joins: boolean;
   let inbox: ThreadInboxService;
   let notices: object[];
@@ -102,7 +111,19 @@ describe('a permission the user gave the manager', () => {
     const words = new UsersWordsService(db.em, items);
     approvals = new ApprovalRegistry();
     const chats = {} as ChatService;
-    const acts = noMachineActs();
+    const runs = new MachineRuns();
+    if (isOnServer) {
+      runs.add(THREAD, 'dev');
+    }
+    const acts = new MachineActs(runs);
+    acts.use({
+      ask: async (runId, ask) => {
+        if (silent) {
+          throw new ConflictException('MACHINE_UNREACHABLE', 'not answering');
+        }
+        return acts.perform(runId, ask);
+      },
+    } as Parameters<MachineActs['use']>[0]);
     const perform = acts.ask.bind(acts);
     vi.spyOn(acts, 'ask').mockImplementation(async (runId, ask) => {
       await whileAsked();
@@ -151,18 +172,6 @@ describe('a permission the user gave the manager', () => {
           title: draft.toRunId,
         };
       },
-      tellPermissionEnded: async (
-        from: HostWakeOwner,
-        runId: string,
-        permission: ThreadPermission,
-        by: PermissionOver,
-      ) => {
-        if (
-          await inbox.permissionEnded(from, runId, permission, by, losesAnswer)
-        ) {
-          toldEnded.push(`${runId} ${by}`);
-        }
-      },
       deliverBehindAnswer: async (runId: string) => {
         broughtBehind.push(runId);
       },
@@ -170,6 +179,17 @@ describe('a permission the user gave the manager', () => {
     const events = {
       publishChanged: () => undefined,
     } as unknown as CommandCenterEventBus;
+    acts.answers(
+      'permissionEnded',
+      async (runId, { managerRunId, permission, ended }) => {
+        endsAsked.push(permission);
+        const from = { runId: managerRunId } as HostWakeOwner;
+        if (await inbox.permissionEnded(from, runId, permission, ended)) {
+          toldEnded.push(`${runId} ${ended}`);
+        }
+        return { told: true };
+      },
+    );
     permissions = new StandingPermissionsService(
       db.em,
       new StandingPermissionDao(db.em),
@@ -191,6 +211,16 @@ describe('a permission the user gave the manager', () => {
       } as unknown as RunNoticeWriter,
       inbox,
       acts,
+      runs,
+      {
+        onChanged: (listener: () => void) => {
+          machinesChange = listener;
+          return () => undefined;
+        },
+        open: () => (silent && !linkStays ? null : {}),
+        isRemoved: () => isRemoved,
+        nameOf: () => 'Dev server',
+      } as unknown as MachineLinks,
     );
     ops = new CommandCenterOpsService(
       db.em,
@@ -261,6 +291,11 @@ describe('a permission the user gave the manager', () => {
     refuseSend = false;
     losesAnswer = false;
     whileAsked = async () => undefined;
+    isOnServer = false;
+    silent = false;
+    isRemoved = false;
+    linkStays = false;
+    endsAsked = [];
     joins = true;
     notices = [];
     seq = 0;
@@ -638,7 +673,7 @@ describe('a permission the user gave the manager', () => {
         await tell(GIVE, ['t1']);
         await end(WORDS);
 
-        expect(toldEnded).toEqual([`${THREAD} user`]);
+        expect(endsAsked).toMatchObject([{ words: WORDS }]);
         await expect(wordsFor(THREAD)).resolves.toEqual([OWN]);
       });
 
@@ -682,6 +717,122 @@ describe('a permission the user gave the manager', () => {
         THREAD,
         OTHER,
       ]);
+    });
+  });
+
+  describe('ended while the server of its thread does not answer', () => {
+    beforeEach(async () => {
+      permissions.onModuleDestroy();
+      isOnServer = true;
+      build();
+      permissions.onModuleInit();
+      await userTypes(WORDS);
+      await tell(GIVE, ['t1']);
+      notices.length = 0;
+      silent = true;
+    });
+    const ending = async () =>
+      (await permissions.list()).flatMap(({ threads }) =>
+        threads.map(({ waitsFor }) => waitsFor),
+      );
+    const press = async () =>
+      permissions.endGroup((await permissions.list())[0]!.id, THREAD);
+
+    it('stays listed and is told to nobody as ended until that server took the word, which says since when', async () => {
+      const at = now().toISOString();
+      await press();
+      await expect(ending()).resolves.toEqual(['Dev server']);
+      expect(notices).toEqual([]);
+
+      vi.setSystemTime(Date.now() + HOUR);
+      await press();
+      machinesChange();
+      await expect(ending()).resolves.toEqual(['Dev server']);
+
+      silent = false;
+      machinesChange();
+      await vi.waitFor(() =>
+        expect(notices).toMatchObject([
+          { permissionEnded: { threads: 1, title: THREAD, by: 'user' } },
+        ]),
+      );
+      await expect(permissions.list()).resolves.toEqual([]);
+      expect(toldEnded).toEqual([`${THREAD} user`]);
+      expect(endsAsked).toMatchObject([{ words: WORDS, endedAt: at }]);
+    });
+
+    it('is asked again by itself when one answer was lost on a link that stayed', async () => {
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        now: now(),
+      });
+      linkStays = true;
+      await press();
+      silent = false;
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.waitFor(() => expect(toldEnded).toEqual([`${THREAD} user`]));
+    });
+
+    it('is ended by the next press once that server answers', async () => {
+      await press();
+      silent = false;
+      await press();
+
+      await expect(permissions.list()).resolves.toEqual([]);
+      expect(toldEnded).toEqual([`${THREAD} user`]);
+    });
+
+    it('is not called over by the manager, and its words give nothing again', async () => {
+      await expect(tell({ end: true })).resolves.toMatchObject({
+        permission: { status: 'ended', waiting: ['t1'] },
+      });
+      await expect(tell(GIVE)).resolves.toMatchObject({
+        permission: { status: 'refused', code: 'TAKEN_BACK' },
+      });
+    });
+
+    it('reaches it also after the manager was started over', async () => {
+      bus.publishRunDeleted(MANAGER);
+      await vi.waitFor(() => expect(ending()).resolves.toEqual(['Dev server']));
+
+      silent = false;
+      machinesChange();
+      await vi.waitFor(() => expect(toldEnded).toEqual([`${THREAD} user`]));
+      await vi.waitFor(() => expect(permissions.list()).resolves.toEqual([]));
+    });
+
+    it('by its time is told once it answers', async () => {
+      vi.setSystemTime(Date.now() + 13 * HOUR);
+      await permissions.endRunOut();
+      expect(notices).toEqual([]);
+
+      silent = false;
+      await permissions.endRunOut();
+      expect(toldEnded).toEqual([`${THREAD} time`]);
+    });
+
+    it('goes with a server the user took out of Geniro, and nothing says it was told', async () => {
+      await press();
+      isRemoved = true;
+      machinesChange();
+
+      await vi.waitFor(() => expect(permissions.list()).resolves.toEqual([]));
+      expect(notices).toEqual([]);
+      expect(toldEnded).toEqual([]);
+    });
+
+    it('gives way to a later permission that arrived', async () => {
+      await press();
+      await db.seedItem(MANAGER, seq++, now(), 'turn_complete');
+      vi.setSystemTime(Date.now() + HOUR);
+      await userTypes('t1 снова можно');
+      silent = false;
+      await tell(GIVE, ['t1']);
+      machinesChange();
+
+      await expect(ending()).resolves.toEqual([null]);
+      expect(toldEnded).toEqual([]);
     });
   });
 

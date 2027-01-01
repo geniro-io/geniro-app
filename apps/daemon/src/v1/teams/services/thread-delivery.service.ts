@@ -69,7 +69,6 @@ import { redactSecrets } from '../../diagnostics/utils/redact';
 import type { ChatAskOf, HomeAskOf } from '../../machines/machines.types';
 import { HomeAsks } from '../../machines/services/home-asks.service';
 import { MachineActs } from '../../machines/services/machine-acts.service';
-import { MachineLinks } from '../../machines/services/machine-links.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
 import type { ThreadMessage } from '../../runs/entity/thread-message.entity';
@@ -137,7 +136,6 @@ export class ThreadDeliveryService implements OnModuleInit {
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
-    @Optional() private readonly links?: MachineLinks,
   ) {
     this.acts.answers('threadMessage', (toRunId, ask) =>
       this.deliver(toRunId, ask),
@@ -184,7 +182,6 @@ export class ThreadDeliveryService implements OnModuleInit {
     this.approvals.onAnswered((runId, { handedOver }) => {
       void this.tellEndsBehind(runId, handedOver);
     });
-    this.links?.onChanged(() => void this.passWaitingEndsOn());
   }
 
   /**
@@ -480,7 +477,6 @@ export class ThreadDeliveryService implements OnModuleInit {
       runId,
       permission,
       ended,
-      this.acts.isElsewhere(runId),
     );
     if (told !== null) {
       const word = [rowEntryOf(told)];
@@ -512,10 +508,6 @@ export class ThreadDeliveryService implements OnModuleInit {
       if (ends.length === 0) {
         return;
       }
-      if (this.acts.isElsewhere(runId)) {
-        await this.passEndsOn(runId, ends);
-        return;
-      }
       const run = await this.runDao.getById(runId, this.em.fork());
       if (run === null || run.archivedAt !== null) {
         return;
@@ -524,34 +516,6 @@ export class ThreadDeliveryService implements OnModuleInit {
         ? this.joinChat(run, ends, false)
         : this.joinTeam(run, ends, false));
     });
-  }
-
-  /** To the Geniro the thread runs on, which tells it; kept here until that one took it. */
-  private async passEndsOn(
-    runId: string,
-    ends: readonly ThreadMessage[],
-  ): Promise<void> {
-    for (const end of ends) {
-      const { permission } = rowEntryOf(end);
-      if (permission !== undefined && end.permissionEnded !== null) {
-        await this.acts.ask(runId, {
-          kind: 'permissionEnded',
-          managerRunId: end.fromRunId,
-          permission,
-          ended: end.permissionEnded,
-        });
-        await this.inbox.markDelivered(runId, [end.id], null);
-      }
-    }
-  }
-
-  /** A machine answers again: its threads hear of a permission that ended meanwhile. */
-  private async passWaitingEndsOn(): Promise<void> {
-    for (const runId of await this.inbox.runsWithWaitingEnds()) {
-      if (this.acts.isElsewhere(runId)) {
-        await this.tellEndsBehind(runId, undefined);
-      }
-    }
   }
 
   /** Wake whoever a daemon restart left owed. */

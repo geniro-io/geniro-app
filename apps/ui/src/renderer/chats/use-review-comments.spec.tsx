@@ -30,6 +30,7 @@ const INPUT: ReviewCommentInput = {
   startLine: 3,
   endLine: 3,
   quote: 'const a = 1;',
+  context: null,
   body: 'x'.repeat(4001),
 };
 
@@ -115,6 +116,7 @@ function comment(id: string, status: ReviewComment['status']): ReviewComment {
     startLine: 1,
     endLine: 1,
     quote: 'const a = 1;',
+    context: null,
     body: 'Extract this.',
     status,
     sentSeq: status === 'sent' ? 7 : null,
@@ -329,7 +331,7 @@ describe('useReviewComments', () => {
 });
 
 describe('useReviewComments — sending the outdated drafts', () => {
-  it('names the outdated drafts in the send, and leaves the field out when there are none', async () => {
+  it('names the outdated and the moved drafts in the send, and leaves a field out when there are none', async () => {
     const api = chatApi();
     await render({
       api,
@@ -341,7 +343,10 @@ describe('useReviewComments — sending the outdated drafts', () => {
     });
 
     await act(async () => {
-      await seen!.send(null, ['c2']);
+      await seen!.send(null, {
+        outdated: ['c2'],
+        moved: [{ id: 'c3', startLine: 35 }],
+      });
     });
     await act(async () => {
       await seen!.send('note');
@@ -351,8 +356,13 @@ describe('useReviewComments — sending the outdated drafts', () => {
       { sendReviewDto: Record<string, unknown> },
     ][];
     const dtos = calls.map(([request]) => request.sendReviewDto);
-    expect(dtos[0]).toMatchObject({ note: null, outdated: ['c2'] });
+    expect(dtos[0]).toMatchObject({
+      note: null,
+      outdated: ['c2'],
+      moved: [{ id: 'c3', startLine: 35 }],
+    });
     expect(dtos[1]).not.toHaveProperty('outdated');
+    expect(dtos[1]).not.toHaveProperty('moved');
   });
 });
 

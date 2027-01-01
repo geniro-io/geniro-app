@@ -235,6 +235,7 @@ function comment(over: Partial<ReviewComment> = {}): ReviewComment {
     startLine: 21,
     endLine: 21,
     quote: 'const b = 3;',
+    context: null,
     body: 'Extract this into a function.',
     status: 'draft',
     sentSeq: null,
@@ -806,7 +807,10 @@ describe('ChangesReviewDialog — thousands of files', () => {
     expect(form.textContent).toContain('could not be checked');
 
     await press(inForm('Send anyway'));
-    expect(send).toHaveBeenCalledExactlyOnceWith(null, []);
+    expect(send).toHaveBeenCalledExactlyOnceWith(null, {
+      outdated: [],
+      moved: [],
+    });
   });
 
   it.each([
@@ -833,7 +837,10 @@ describe('ChangesReviewDialog — thousands of files', () => {
       await press(inForm('Send review'));
       expect(send).not.toHaveBeenCalled();
       await press(inForm('Send anyway'));
-      expect(send).toHaveBeenCalledExactlyOnceWith(null, []);
+      expect(send).toHaveBeenCalledExactlyOnceWith(null, {
+        outdated: [],
+        moved: [],
+      });
 
       await update(screen({ review: ctl, unreadFolders: ['/repo/other'] }));
       expect(text()).toContain('No longer changed');
@@ -884,7 +891,10 @@ describe('ChangesReviewDialog — thousands of files', () => {
         await update(shown);
         expect(text()).not.toContain('Its files were not read');
         await press(inForm('Check again'));
-        expect(send).toHaveBeenCalledExactlyOnceWith(null, []);
+        expect(send).toHaveBeenCalledExactlyOnceWith(null, {
+          outdated: [],
+          moved: [],
+        });
       },
     );
 
@@ -906,7 +916,10 @@ describe('ChangesReviewDialog — thousands of files', () => {
 
       getChangeTexts.mockImplementation(given);
       await press(inForm('Check again'));
-      expect(send).toHaveBeenCalledExactlyOnceWith(null, []);
+      expect(send).toHaveBeenCalledExactlyOnceWith(null, {
+        outdated: [],
+        moved: [],
+      });
     });
   });
 
@@ -1327,6 +1340,7 @@ describe('ChangesReviewDialog — line comments', () => {
       startLine: 21,
       endLine: 21,
       quote: 'const b = 3;',
+      context: expect.objectContaining({ base: { from: 20, to: 22 } }),
       body: 'Extract this into a function.',
     });
   });
@@ -1359,6 +1373,7 @@ describe('ChangesReviewDialog — line comments', () => {
       startLine: 21,
       endLine: 22,
       quote: 'const b = 3;\nconst extra = 4;',
+      context: expect.objectContaining({ base: { from: 20, to: 22 } }),
       body: 'Both lines',
     });
   });
@@ -1405,7 +1420,10 @@ describe('ChangesReviewDialog — Send review', () => {
     );
     await press(must('Send review'));
 
-    expect(ctl.send).toHaveBeenCalledWith('Please check the sums', []);
+    expect(ctl.send).toHaveBeenCalledWith('Please check the sums', {
+      outdated: [],
+      moved: [],
+    });
   });
 
   it('sends with null when no note is given', async () => {
@@ -1415,7 +1433,7 @@ describe('ChangesReviewDialog — Send review', () => {
     await press(sendHeader());
     await press(must('Send review'));
 
-    expect(ctl.send).toHaveBeenCalledWith(null, []);
+    expect(ctl.send).toHaveBeenCalledWith(null, { outdated: [], moved: [] });
   });
 
   it('keeps the note after Send review, for a review that does not go out', async () => {
@@ -1685,7 +1703,7 @@ describe('ChangesReviewDialog — small wrongs of a review', () => {
     await press(must('Send review'));
     await settle();
 
-    expect(send.mock.calls[0]?.[1]).toHaveLength(50);
+    expect(send.mock.calls[0]?.[1]?.outdated).toHaveLength(50);
   });
 
   it('offers no change to a comment, and no send, in an archived thread', async () => {
@@ -1834,7 +1852,7 @@ describe('ChangesReviewDialog — a phone-width screen', () => {
 
     await press(sendHeader());
     await press(must('Send review'));
-    expect(ctl.send).toHaveBeenCalledWith(null, []);
+    expect(ctl.send).toHaveBeenCalledWith(null, { outdated: [], moved: [] });
   });
 });
 
@@ -2754,7 +2772,10 @@ describe('ChangesReviewDialog — QA round five', () => {
     await press(sendHeader());
     await press(must('Send review'));
 
-    expect(ctl.send).toHaveBeenCalledWith(null, ['old']);
+    expect(ctl.send).toHaveBeenCalledWith(null, {
+      outdated: ['old'],
+      moved: [],
+    });
   });
 });
 
@@ -3619,11 +3640,17 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
     expect(text()).not.toContain('Outdated');
 
     await send();
-    expect(ctl.send).toHaveBeenLastCalledWith(null, []);
+    expect(ctl.send).toHaveBeenLastCalledWith(null, {
+      outdated: [],
+      moved: [],
+    });
 
     disk.lines[6] = 'rewritten';
     await send();
-    expect(ctl.send).toHaveBeenLastCalledWith(null, ['c1']);
+    expect(ctl.send).toHaveBeenLastCalledWith(null, {
+      outdated: ['c1'],
+      moved: [],
+    });
   });
 
   it('never says outdated of a line a paired device cannot read, only of one the diff shows rewritten', async () => {
@@ -3644,7 +3671,10 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
     expect(tagOf(1)).toContain('disk7');
     expect(tagOf(2)).toContain('Outdated');
     await send();
-    expect(ctl.send).toHaveBeenLastCalledWith(null, ['c2']);
+    expect(ctl.send).toHaveBeenLastCalledWith(null, {
+      outdated: ['c2'],
+      moved: [],
+    });
   });
 
   it('does not take a file that could not be read for a rewritten one', async () => {
@@ -3664,7 +3694,10 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
 
     expect(text()).not.toContain('Outdated');
     await send();
-    expect(ctl.send).toHaveBeenLastCalledWith(null, []);
+    expect(ctl.send).toHaveBeenLastCalledWith(null, {
+      outdated: [],
+      moved: [],
+    });
   });
 
   it('still calls a line of a host’s diff outdated once a later push drops it', async () => {
@@ -3693,7 +3726,10 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
 
     expect(text()).toContain('Outdated');
     await send();
-    expect(ctl.send).toHaveBeenLastCalledWith(null, ['c1']);
+    expect(ctl.send).toHaveBeenLastCalledWith(null, {
+      outdated: ['c1'],
+      moved: [],
+    });
   });
 
   it('calls a comment neither gone nor outdated while its host could not be read', async () => {
@@ -3724,7 +3760,7 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
     await send();
     expect(ctl.send).not.toHaveBeenCalled();
     await press(must('Send anyway'));
-    expect(ctl.send).toHaveBeenCalledWith(null, []);
+    expect(ctl.send).toHaveBeenCalledWith(null, { outdated: [], moved: [] });
   });
 
   it('reads the lines shown around a hunk again when the file changes', async () => {
@@ -3792,6 +3828,116 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
     await update({ ...props, plan: localPlan([edited]) });
     await settle();
     expect(text()).toContain('Outdated');
+  });
+
+  describe('a comment after the file changed', () => {
+    const fileOf = (rows: readonly string[]): GitChange =>
+      change({
+        ...FILE_A,
+        status: 'added',
+        diff: [
+          'diff --git a/src/a.ts b/src/a.ts',
+          'new file mode 100644',
+          'index 0000000..2222222',
+          '--- /dev/null',
+          '+++ b/src/a.ts',
+          `@@ -0,0 +1,${rows.length} @@`,
+          ...rows.map((row) => `+${row}`),
+        ].join('\n'),
+      });
+    /** The comment the screen adds on `line` of `rows`, as the daemon keeps it. */
+    const addedOn = async (
+      rows: readonly string[],
+      line: number,
+    ): Promise<ReviewComment> => {
+      const add = vi.fn(
+        async (_input: Parameters<ReviewController['add']>[0]) => undefined,
+      );
+      await mount(screen({ changes: [fileOf(rows)], review: review({ add }) }));
+      await press(must(`Comment on new line ${line}`));
+      await typeInto(editor(), 'Why this?');
+      await press(must('Add to review'));
+      await unmount();
+      return comment(add.mock.calls[0]![0]);
+    };
+    const panel = (): string =>
+      document.querySelector('[data-slot="finish-review"]')!.textContent ?? '';
+    const rowOf = (number: number): string =>
+      document
+        .querySelector(`[data-comment-number="${number}"]`)!
+        .closest('[data-slot="review-line-extras"]')?.previousElementSibling
+        ?.textContent ?? '';
+
+    it('is shown, listed and sent under the number its line has now, never on the copy at its old one', async () => {
+      const rows = [...numbered(19), 'total();', 'end1', 'end2', 'end3'];
+      const now = [
+        ...Array.from({ length: 19 }, (_, at) => `new${at}`),
+        'total();',
+        ...rows,
+      ];
+      const ctl = review({ comments: [await addedOn(rows, 20)] });
+
+      await mount(screen({ changes: [fileOf(now)], review: ctl }));
+      expect(rowOf(1)).toContain('40');
+      expect(text()).not.toContain('Outdated');
+      await press(sendHeader());
+      await settle();
+      expect(panel()).toContain('Line 40');
+      await press(must('Send review'));
+      await settle();
+
+      expect(ctl.send).toHaveBeenLastCalledWith(null, {
+        outdated: [],
+        moved: [{ id: 'c1', startLine: 40 }],
+      });
+    });
+
+    it('is Outdated on the card, in the list and in the send alike when only another section’s copy is left', async () => {
+      const body = ['{', ...numbered(7), '}'];
+      const rows = ['one', ...body, 'two', ...body];
+      const ctl = review({ comments: [await addedOn(rows, 6)] });
+
+      await mount(
+        screen({ changes: [fileOf(['x', 'second', ...body])], review: ctl }),
+      );
+      expect(rowOf(1)).toBe('');
+      expect(
+        document.querySelector('[data-comment-number="1"]')?.textContent,
+      ).toContain('Outdated');
+      await press(sendHeader());
+      await settle();
+      expect(panel()).toContain('Line 6 · Outdated');
+      await press(must('Send review'));
+      await settle();
+
+      expect(ctl.send).toHaveBeenLastCalledWith(null, {
+        outdated: ['c1'],
+        moved: [],
+      });
+    });
+  });
+
+  it('asks the file again when an edit is undone, so a comment outside the diff is Outdated no longer', async () => {
+    const before = numbered(60);
+    const disk = { lines: before };
+    const props = screen({
+      review: review({
+        comments: [sent({ startLine: 40, endLine: 40, quote: 'disk40' })],
+      }),
+      readFileLines: diskReader(disk),
+      plan: localPlan([FILE_A]),
+    });
+    await mount(props);
+    await settle();
+    disk.lines = before.with(39, 'renamed40');
+    await update({ ...props, plan: localPlan([FILE_A_EDITED]) });
+    await settle();
+    expect(text()).toContain('Outdated');
+
+    disk.lines = before;
+    await update({ ...props, plan: localPlan([FILE_A]) });
+    await settle();
+    expect(text()).not.toContain('Outdated');
   });
 
   it('keeps a comment with its pull request once the folder is on another one', async () => {

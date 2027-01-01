@@ -89,11 +89,16 @@ import {
   ViewedButton,
 } from './review-file-card';
 import {
+  commentAt,
+  type LinePlace,
+  PULL_REQUEST_PLACE,
+} from './review-line-place';
+import {
   readReviewMemory,
   ReviewThreadContext,
   writeReviewMemory,
 } from './review-memory';
-import { isOutdated, PULL_REQUEST_PLACE } from './review-outdated';
+import { placeNow } from './review-outdated';
 import {
   type ReadingPlace,
   readingPlaceOf,
@@ -855,54 +860,59 @@ function ReviewScreen({
     (comment) => comment.status === 'draft',
   );
   const nextReview = drafts.slice(0, REVIEW_MAX_COMMENTS);
-  /** Which comments of the next review are outdated, and which could not be checked. */
-  const checkedDrafts = async (): Promise<{
-    outdated: string[];
-    unchecked: string[];
-  }> => {
-    const standings = await Promise.all(
-      nextReview.map(async (draft) => {
-        if (draft.side === 'file') {
-          return 'stands';
-        }
+  /** Where the comments of the next review stand now; one whose file could not be read is missing. */
+  const draftPlaces = async (): Promise<Map<string, LinePlace>> => {
+    const places = await Promise.all(
+      nextReview.map(async (draft): Promise<[string, LinePlace][]> => {
         const file = fileOfComment(draft);
+        if (draft.side === 'file') {
+          return [[draft.id, { standing: 'stands', start: null }]];
+        }
         if (file === undefined) {
-          return listRead(draft) ? 'outdated' : 'unchecked';
+          return listRead(draft)
+            ? [[draft.id, { standing: 'outdated', start: null }]]
+            : [];
         }
-        if (unreadNow(file)) {
-          return 'unchecked';
-        }
-        const diff = await texts.textOf(file, outOfDate);
+        const diff = unreadNow(file)
+          ? undefined
+          : await texts.textOf(file, outOfDate);
         if (diff === undefined) {
-          return 'unchecked';
+          return [];
         }
-        return (await isOutdated(
+        const place = await placeNow(
           draft,
           { ...file, change: { ...file.change, diff } },
           file.host === null ? readFileLines : undefined,
-        ))
-          ? 'outdated'
-          : 'stands';
+        );
+        return [[draft.id, place]];
       }),
     );
-    const idsOf = (standing: string): string[] =>
-      nextReview
-        .filter((_, index) => standings[index] === standing)
-        .map(({ id }) => id);
-    return { outdated: idsOf('outdated'), unchecked: idsOf('unchecked') };
+    return new Map(places.flat());
   };
+  const findPlaces = useLatestCallback(draftPlaces, []);
   const sendReview = async (anyway: boolean): Promise<void> => {
     const text = review.note.get().trim();
     setChecking(true);
-    const { outdated, unchecked } = await checkedDrafts().finally(() =>
-      setChecking(false),
-    );
+    const places = await draftPlaces().finally(() => setChecking(false));
+    const unchecked = nextReview
+      .filter(({ id }) => !places.has(id))
+      .map(({ id }) => id);
     if (unchecked.length > 0 && !anyway) {
       setUncheckedDrafts(unchecked);
       return;
     }
     closeFinish();
-    await review.send(text === '' ? null : text, outdated);
+    await review.send(text === '' ? null : text, {
+      outdated: nextReview
+        .filter(({ id }) => places.get(id)?.standing === 'outdated')
+        .map(({ id }) => id),
+      moved: nextReview.flatMap((draft) => {
+        const { startLine } = commentAt(draft, places.get(draft.id));
+        return startLine === null || startLine === draft.startLine
+          ? []
+          : [{ id: draft.id, startLine }];
+      }),
+    });
   };
   const openComments = review.comments.filter(
     (comment) => comment.status === 'sent',
@@ -1299,6 +1309,23 @@ function ReviewScreen({
   );
   const finishShown =
     finishing && !archived && drafts.length > 0 && review.sending === 'idle';
+  const [places, setPlaces] = useState<ReadonlyMap<string, LinePlace>>(
+    new Map(),
+  );
+  useEffect(() => {
+    if (!finishShown) {
+      return;
+    }
+    let current = true;
+    void findPlaces().then((found) => {
+      if (current) {
+        setPlaces(found);
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [finishShown, files, review.comments, findPlaces]);
   const lonePullRequest =
     roots.length === 1 && roots[0]?.kind === 'pull-request'
       ? roots[0].result.ref
@@ -1485,6 +1512,7 @@ function ReviewScreen({
         {finishShown ? (
           <FinishReview
             drafts={nextReview}
+            places={places}
             left={drafts.length - nextReview.length}
             threadName={threadName}
             placeOf={(draft) =>
@@ -2393,6 +2421,7 @@ function GroupNote({
 /** GitHub's "Finish your review", in the screen under its header rather than over it. */
 function FinishReview({
   drafts,
+  places,
   left,
   threadName,
   placeOf,
@@ -2403,6 +2432,8 @@ function FinishReview({
   onSend,
 }: {
   drafts: readonly ReviewComment[];
+  /** Where their lines stand now, once that is known. */
+  places: ReadonlyMap<string, LinePlace>;
   left: number;
   /** The thread the review reaches, when the screen opened away from it. */
   threadName: string | null;
@@ -2443,23 +2474,28 @@ function FinishReview({
         </p>
       </div>
       <ul className="m-0 flex max-h-48 list-none flex-col gap-2 overflow-y-auto p-0">
-        {drafts.map((draft) => (
-          <li
-            key={draft.id}
-            className="rounded-md border border-border px-3 py-2 text-sm">
-            <p className="font-mono text-xs break-all text-muted-foreground">
-              {[
-                `#${draft.number}`,
-                placeOf(draft),
-                draft.path,
-                reviewLineLabel(draft.side, draft.startLine, draft.endLine),
-              ]
-                .filter((part) => part !== null)
-                .join(' · ')}
-            </p>
-            <p className="break-words whitespace-pre-wrap">{draft.body}</p>
-          </li>
-        ))}
+        {drafts.map((draft) => {
+          const place = places.get(draft.id);
+          const { side, startLine, endLine } = commentAt(draft, place);
+          return (
+            <li
+              key={draft.id}
+              className="rounded-md border border-border px-3 py-2 text-sm">
+              <p className="font-mono text-xs break-all text-muted-foreground">
+                {[
+                  `#${draft.number}`,
+                  placeOf(draft),
+                  draft.path,
+                  reviewLineLabel(side, startLine, endLine),
+                  place?.standing === 'outdated' ? 'Outdated' : null,
+                ]
+                  .filter((part) => part !== null)
+                  .join(' · ')}
+              </p>
+              <p className="break-words whitespace-pre-wrap">{draft.body}</p>
+            </li>
+          );
+        })}
       </ul>
       <LiveExpandableTextarea
         ariaLabel="Review note"

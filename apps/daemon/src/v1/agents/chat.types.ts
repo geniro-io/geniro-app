@@ -8137,6 +8137,8 @@ export const REVIEW_MAX_COMMENTS = 50;
 export const REVIEW_QUOTE_LINES = 20;
 export const REVIEW_NOTE_MAX_CHARS = 4000;
 export const REVIEW_PLACE_MAX_CHARS = 4096;
+/** TWIN: `NEIGHBOUR_LINES` in `apps/ui/src/renderer/chats/review-line-place.ts`. */
+export const REVIEW_CONTEXT_LINES = 3;
 
 export const ReviewCommentSideSchema = z
   .enum(['new', 'old', 'file'])
@@ -8152,6 +8154,51 @@ export const ReviewAgentStatusSchema = z
   .enum(['fixed', 'not_fixed'])
   .meta({ id: 'ReviewAgentStatus' });
 export type ReviewAgentStatus = z.infer<typeof ReviewAgentStatusSchema>;
+
+const ReviewLineHashesSchema = z
+  .array(z.number().int())
+  .max(REVIEW_CONTEXT_LINES);
+
+export const ReviewCommentContextSchema = z
+  .object({
+    diff: z
+      .number()
+      .int()
+      .describe('A hash of the file’s diff the lines were picked in'),
+    blob: z
+      .string()
+      .regex(/^[0-9a-f]{4,64}$/)
+      .nullable()
+      .describe(
+        'The blob of the base file, abbreviated as the diff names it; null where it names none',
+      ),
+    above: ReviewLineHashesSchema.describe(
+      'Hashes of the lines over the quote, nearest first',
+    ),
+    below: ReviewLineHashesSchema.describe(
+      'Hashes of the lines under the quote, nearest first',
+    ),
+    base: z
+      .object({
+        from: z.number().int().min(0),
+        to: z.number().int().min(0),
+      })
+      .describe(
+        'The base line the quote starts on, as both; for an added line, the two kept base lines it was added between',
+      ),
+    removed: z
+      .number()
+      .int()
+      .min(0)
+      .describe('How many removed lines read as the first one'),
+    copies: z
+      .enum(['none', 'near', 'same'])
+      .describe(
+        'Whether other added lines read as the quote: near when their neighbours differ, same when nothing tells them apart',
+      ),
+  })
+  .meta({ id: 'ReviewCommentContext' });
+export type ReviewCommentContext = z.infer<typeof ReviewCommentContextSchema>;
 
 export const ReviewCommentWireSchema = z
   .object({
@@ -8178,6 +8225,9 @@ export const ReviewCommentWireSchema = z
     startLine: z.number().int().nullable(),
     endLine: z.number().int().nullable(),
     quote: z.string().describe('The lines the comment was written on'),
+    context: ReviewCommentContextSchema.nullable().describe(
+      'What stood around the quote, to tell it from a copy; null for a whole file and a comment made before it was kept',
+    ),
     body: z.string(),
     status: ReviewCommentStatusSchema,
     sentSeq: z
@@ -8225,6 +8275,7 @@ export const ReviewCommentCreateSchema = z.object({
   startLine: z.number().int().min(1).nullable().optional(),
   endLine: z.number().int().min(1).nullable().optional(),
   quote: z.string(),
+  context: ReviewCommentContextSchema.nullable().optional(),
   body: ReviewCommentTextSchema.pipe(z.string().trim().min(1)),
 });
 export type ReviewCommentCreate = z.infer<typeof ReviewCommentCreateSchema>;
@@ -8250,8 +8301,18 @@ export const ReviewSendSchema = z.object({
     .max(REVIEW_MAX_COMMENTS)
     .optional()
     .describe(
-      'The drafts the review screen reads as outdated: their lines are no longer in the diff',
+      'The drafts the review screen reads as outdated: their lines changed, or cannot be told from a copy',
     ),
+  moved: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        startLine: z.number().int().min(1),
+      }),
+    )
+    .max(REVIEW_MAX_COMMENTS)
+    .optional()
+    .describe('The drafts whose lines stand at another number now'),
 });
 export type ReviewSend = z.infer<typeof ReviewSendSchema>;
 
@@ -8294,6 +8355,7 @@ export interface ReviewCommentDraft {
   startLine?: number | null;
   endLine?: number | null;
   quote: string;
+  context?: ReviewCommentContext | null;
   body: string;
 }
 

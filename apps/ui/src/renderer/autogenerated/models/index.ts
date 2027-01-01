@@ -7892,6 +7892,12 @@ export interface CreateReviewCommentDto {
     quote: string;
     /**
      * 
+     * @type {ReviewCommentContext}
+     * @memberof CreateReviewCommentDto
+     */
+    context?: ReviewCommentContext | null;
+    /**
+     * 
      * @type {string}
      * @memberof CreateReviewCommentDto
      */
@@ -25125,6 +25131,12 @@ export interface ReviewComment {
     quote: string;
     /**
      * 
+     * @type {ReviewCommentContext}
+     * @memberof ReviewComment
+     */
+    context: ReviewCommentContext | null;
+    /**
+     * 
      * @type {string}
      * @memberof ReviewComment
      */
@@ -25186,6 +25198,86 @@ export interface ReviewComment {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface ReviewCommentContext
+ */
+export interface ReviewCommentContext {
+    /**
+     * A hash of the file’s diff the lines were picked in
+     * @type {number}
+     * @memberof ReviewCommentContext
+     */
+    diff: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReviewCommentContext
+     */
+    blob: string | null;
+    /**
+     * Hashes of the lines over the quote, nearest first
+     * @type {Array<number>}
+     * @memberof ReviewCommentContext
+     */
+    above: Array<number>;
+    /**
+     * Hashes of the lines under the quote, nearest first
+     * @type {Array<number>}
+     * @memberof ReviewCommentContext
+     */
+    below: Array<number>;
+    /**
+     * 
+     * @type {ReviewCommentContextBase}
+     * @memberof ReviewCommentContext
+     */
+    base: ReviewCommentContextBase;
+    /**
+     * How many removed lines read as the first one
+     * @type {number}
+     * @memberof ReviewCommentContext
+     */
+    removed: number;
+    /**
+     * Whether other added lines read as the quote: near when their neighbours differ, same when nothing tells them apart
+     * @type {string}
+     * @memberof ReviewCommentContext
+     */
+    copies: ReviewCommentContextCopiesEnum;
+}
+
+
+/**
+ * @export
+ */
+export const ReviewCommentContextCopiesEnum = {
+    None: 'none',
+    Near: 'near',
+    Same: 'same'
+} as const;
+export type ReviewCommentContextCopiesEnum = typeof ReviewCommentContextCopiesEnum[keyof typeof ReviewCommentContextCopiesEnum];
+
+/**
+ * The base line the quote starts on, as both; for an added line, the two kept base lines it was added between
+ * @export
+ * @interface ReviewCommentContextBase
+ */
+export interface ReviewCommentContextBase {
+    /**
+     * 
+     * @type {number}
+     * @memberof ReviewCommentContextBase
+     */
+    from: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ReviewCommentContextBase
+     */
+    to: number;
+}
 
 /**
  * 
@@ -29982,11 +30074,36 @@ export interface SendReviewDto {
      */
     note?: string | null;
     /**
-     * The drafts the review screen reads as outdated: their lines are no longer in the diff
+     * The drafts the review screen reads as outdated: their lines changed, or cannot be told from a copy
      * @type {Array<string>}
      * @memberof SendReviewDto
      */
     outdated?: Array<string>;
+    /**
+     * The drafts whose lines stand at another number now
+     * @type {Array<SendReviewDtoMovedInner>}
+     * @memberof SendReviewDto
+     */
+    moved?: Array<SendReviewDtoMovedInner>;
+}
+/**
+ * 
+ * @export
+ * @interface SendReviewDtoMovedInner
+ */
+export interface SendReviewDtoMovedInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof SendReviewDtoMovedInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof SendReviewDtoMovedInner
+     */
+    startLine: number;
 }
 /**
  * 

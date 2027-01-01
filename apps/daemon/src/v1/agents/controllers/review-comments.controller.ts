@@ -101,6 +101,7 @@ export class ReviewCommentsController {
         clientMessageId: body.clientMessageId,
         note: body.note ?? null,
         outdated: body.outdated,
+        moved: body.moved,
       },
       (message) =>
         this.chatService.sendMessage(runId, message.text, [], {

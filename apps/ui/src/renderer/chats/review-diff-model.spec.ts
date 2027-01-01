@@ -112,6 +112,7 @@ describe('parseFileDiff', () => {
       notes: [],
       binary: true,
       truncatedLines: null,
+      base: '1111111',
     });
   });
 
@@ -179,6 +180,7 @@ describe('parseFileDiff', () => {
       notes: ['Mode changed 100644 → 100755'],
       binary: false,
       truncatedLines: null,
+      base: null,
     });
   });
 
@@ -188,6 +190,7 @@ describe('parseFileDiff', () => {
       notes: [],
       binary: false,
       truncatedLines: null,
+      base: null,
     });
   });
 });

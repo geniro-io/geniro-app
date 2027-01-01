@@ -17,15 +17,25 @@ interface SnapshotSource {
   body: string;
 }
 
-export function snapshotOf(comment: SnapshotSource): ReviewSnapshot {
+/** `movedTo` is the number its first line has now, when that is another one. */
+export function snapshotOf(
+  comment: SnapshotSource,
+  movedTo?: number,
+): ReviewSnapshot {
+  const by =
+    movedTo === undefined || comment.startLine === null
+      ? 0
+      : movedTo - comment.startLine;
+  const moved = (line: number | null): number | null =>
+    line === null ? null : line + by;
   return {
     number: comment.number,
     folder: comment.folder,
     path: comment.path,
     pullRequest: comment.pullRequest ?? null,
     side: comment.side,
-    startLine: comment.startLine,
-    endLine: comment.endLine,
+    startLine: moved(comment.startLine),
+    endLine: moved(comment.endLine),
     quote: cutQuote(comment.quote),
     body: comment.body,
   };
@@ -123,7 +133,7 @@ export function composeReviewText(
     lines.push(headingOf(first, primaryFolder));
     for (const comment of [...file].sort((a, b) => a.number - b.number)) {
       lines.push(
-        `  #${comment.number} · ${lineLabel(comment)}${outdated.has(comment.number) ? ' · outdated, no longer in the diff' : ''}:`,
+        `  #${comment.number} · ${lineLabel(comment)}${outdated.has(comment.number) ? ' · outdated, these lines changed or cannot be told from a copy' : ''}:`,
       );
       if (comment.side !== 'file' && comment.quote !== '') {
         lines.push(...indented(comment.quote, 6));

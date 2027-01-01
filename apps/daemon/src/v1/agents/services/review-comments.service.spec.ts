@@ -68,6 +68,28 @@ describe('ReviewCommentsService — the comments of a review', () => {
     await db.orm.close(true);
   });
 
+  it('gives back what stood around the quote as it was added, and null for a comment made before that was kept', async () => {
+    const context = {
+      diff: 7,
+      blob: '08a3091',
+      above: [1, 2, 3],
+      below: [4],
+      base: { from: 11, to: 12 },
+      removed: 0,
+      copies: 'near' as const,
+    };
+    ok(await db.service.add('run-1', DRAFT));
+    await db.em
+      .getConnection()
+      .execute('alter table review_comments drop column context');
+    await db.orm.schema.update({ safe: true });
+    ok(await db.service.add('run-1', { ...DRAFT, context }));
+
+    expect(
+      (await db.service.list('run-1'))!.map((comment) => comment.context),
+    ).toEqual([null, context]);
+  });
+
   it('adds a draft under the next number, numbering each run on its own', async () => {
     const first = ok(await db.service.add('run-1', DRAFT));
     const second = ok(
@@ -342,9 +364,32 @@ describe('ReviewCommentsService — sending the review', () => {
 
     const text = deliver.mock.calls[0]![0].text;
     expect(text).toContain(
-      '#2 · line 40 (new) · outdated, no longer in the diff:',
+      '#2 · line 40 (new) · outdated, these lines changed or cannot be told from a copy:',
     );
     expect(text).not.toContain('#1 · line 12 (new) · outdated');
+  });
+
+  it('names a draft by the number its lines have now, in the message and on the sent row', async () => {
+    const added = ok(
+      await db.service.add('run-1', { ...DRAFT, startLine: 20, endLine: 22 }),
+    );
+    ok(await db.service.add('run-1', DRAFT));
+    const deliver = accepting(9);
+
+    await db.service.send(
+      'run-1',
+      {
+        clientMessageId: 'm-1',
+        note: null,
+        moved: [{ id: added.changed[0]!.id, startLine: 35 }],
+      },
+      deliver,
+    );
+
+    const { text, review } = deliver.mock.calls[0]![0];
+    expect(text).toContain('#1 · lines 35–37 (new):');
+    expect(text).toContain('#2 · line 12 (new):');
+    expect(review.comments[0]).toMatchObject({ startLine: 35, endLine: 37 });
   });
 
   it('leaves every draft a draft when the turn is busy, and lets the refusal through', async () => {

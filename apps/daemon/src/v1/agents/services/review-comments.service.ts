@@ -12,6 +12,7 @@ import {
   REVIEW_COMMENT_MAX_CHARS,
   REVIEW_MAX_COMMENTS,
   type ReviewAgentStatus,
+  type ReviewCommentContext,
   type ReviewCommentDraft,
   type ReviewCommentRefusalCode,
   type ReviewCommentsOutcome,
@@ -35,6 +36,7 @@ export interface ReviewSendInput {
   clientMessageId: string;
   note: string | null;
   outdated?: readonly string[];
+  moved?: readonly { id: string; startLine: number }[];
 }
 
 interface Refusal {
@@ -106,6 +108,7 @@ export class ReviewCommentsService implements OnModuleInit {
           startLine,
           endLine: lineless ? null : (draft.endLine ?? startLine),
           quote: lineless ? '' : withoutHiddenText(draft.quote, true),
+          context: draft.context ? JSON.stringify(draft.context) : null,
           body,
           status: 'draft',
         },
@@ -270,7 +273,12 @@ export class ReviewCommentsService implements OnModuleInit {
         );
       }
       const note = input.note?.trim() || null;
-      const snapshots = drafts.map(snapshotOf);
+      const moved = new Map(
+        input.moved?.map(({ id, startLine }) => [id, startLine]),
+      );
+      const snapshots = drafts.map((draft) =>
+        snapshotOf(draft, moved.get(draft.id)),
+      );
       const outdated = new Set(input.outdated ?? []);
       const text = composeReviewText(
         note,
@@ -358,6 +366,10 @@ function toWire(comment: ReviewComment): ReviewCommentWire {
     startLine: comment.startLine,
     endLine: comment.endLine,
     quote: comment.quote,
+    context:
+      comment.context === null
+        ? null
+        : (JSON.parse(comment.context) as ReviewCommentContext),
     body: comment.body,
     status: comment.status,
     sentSeq: comment.sentSeq,

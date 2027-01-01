@@ -76,7 +76,7 @@ describe('ReviewCommentsService — the comments of a review', () => {
       below: [4],
       base: { from: 11, to: 12 },
       removed: 0,
-      copies: 'near' as const,
+      copies: 1,
     };
     ok(await db.service.add('run-1', DRAFT));
     await db.em
@@ -98,7 +98,7 @@ describe('ReviewCommentsService — the comments of a review', () => {
       below: [],
       base: { from: 3, to: 3 },
       removed: 0,
-      copies: 'none' as const,
+      copies: 0,
     };
     ok(await db.service.add('run-1', DRAFT));
     ok(await db.service.add('run-1', { ...DRAFT, context }));

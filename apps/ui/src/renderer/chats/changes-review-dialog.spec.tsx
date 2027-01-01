@@ -169,6 +169,7 @@ function change(over: Partial<GitChange> & Pick<GitChange, 'path'>): GitChange {
     diff: null,
     added: null,
     removed: null,
+    touchedAt: 0,
     ...over,
   };
 }
@@ -538,6 +539,7 @@ describe('ChangesReviewDialog — thousands of files', () => {
     removed: 1,
     hash: `h${at}`,
     lines: 10,
+    touchedAt: 0,
   });
   const many = Array.from({ length: COUNT }, (_, at) => listed(at));
   const getChangeTexts = vi.fn(
@@ -2073,9 +2075,7 @@ describe('ChangesReviewDialog — comments outside the diff', () => {
   it('does not call a comment Outdated when its lines outside the diff still read the same on disk', async () => {
     const readFileLines = vi.fn(
       async (request: ReadFileLinesRequest): Promise<FileLines> => ({
-        lines: linesFrom(request.from, Math.min(request.to, 40), (line) =>
-          line === 30 ? 'const kept = 1;' : `line ${line}`,
-        ),
+        lines: linesFrom(request.from, request.to, () => 'const kept = 1;'),
         total: 40,
         unavailableReason: null,
       }),
@@ -2096,7 +2096,7 @@ describe('ChangesReviewDialog — comments outside the diff', () => {
     });
 
     expect(readFileLines).toHaveBeenCalledWith(
-      expect.objectContaining({ path: 'src/a.ts', at: 'worktree' }),
+      expect.objectContaining({ path: 'src/a.ts', from: 30, to: 30 }),
     );
     expect(text()).toContain('Far below');
     expect(text()).not.toContain('Outdated');
@@ -3290,21 +3290,15 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
     expect(text()).toContain('Outdated');
   });
 
-  it('tells its line from a copy that stands among other lines', async () => {
-    const add = vi.fn(async () => undefined);
-    await mount(screen({ review: review({ add }) }));
+  it('is Outdated once a copy of its line stands among other lines', async () => {
+    await mount(screen());
     await press(must('Comment on new line 22'));
     await typeInto(editor(), 'Why this?');
 
-    await reopen({
-      ...withDiff(' const a = 1;', '+const extra = 4;\n const a = 1;'),
-      review: review({ add }),
-    });
+    await reopen(withDiff(' const a = 1;', '+const extra = 4;\n const a = 1;'));
 
-    await press(must('Add to review'));
-    expect(add).toHaveBeenCalledWith(
-      expect.objectContaining({ startLine: 23, endLine: 23 }),
-    );
+    expect(rowAbove(editor())).toBe('');
+    expect(text()).toContain('Outdated');
   });
 
   it('does not take a copy for its line once that line is rewritten', async () => {
@@ -3709,7 +3703,7 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
       async (refs: readonly PullRequestRef[]) =>
         refs.map((ref) => ({
           ref,
-          changes: [FILE_A],
+          changes: [{ ...FILE_A, touchedAt: undefined }],
           truncated: false,
           unavailableReason: null,
         })),
@@ -3872,11 +3866,10 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
         .closest('[data-slot="review-line-extras"]')?.previousElementSibling
         ?.textContent ?? '';
 
-    it('is shown, listed and sent under the number its line has now, never on the copy at its old one', async () => {
+    it('is shown, listed and sent under the number its line has now', async () => {
       const rows = [...numbered(19), 'total();', 'end1', 'end2', 'end3'];
       const now = [
-        ...Array.from({ length: 19 }, (_, at) => `new${at}`),
-        'total();',
+        ...Array.from({ length: 20 }, (_, at) => `new${at}`),
         ...rows,
       ];
       const ctl = review({ comments: [await addedOn(rows, 20)] });
@@ -3896,24 +3889,10 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
       });
     });
 
-    /** The half-written comment on screen before, as a version without `context` kept it. */
-    const withoutContext = (): { key: string; stored: string } => {
-      const key = Object.keys(localStorage).find((one) =>
-        localStorage.getItem(one)!.includes('"copies"'),
-      )!;
-      const stored = localStorage
-        .getItem(key)!
-        .replace(
-          /"context":\{.*?"diff":(\d+).*?"copies":"none"\}/,
-          '"diff":$1',
-        );
-      expect(stored).not.toContain('"context"');
-      return { key, stored };
-    };
-
     it('made by an older version, is given what stands around it while it is on its line, and so never lands on a copy', async () => {
-      const rows = ['one', 'two', 'total();', 'three', 'four'];
-      const made = { ...(await addedOn(rows, 3)), context: null };
+      const body = ['{', ...numbered(7), '}'];
+      const rows = ['one', ...body, 'two', ...body];
+      const made = { ...(await addedOn(rows, 6)), context: null };
       const keepContexts = vi.fn(
         async (_contexts: Parameters<ReviewController['keepContexts']>[0]) =>
           undefined,
@@ -3923,72 +3902,15 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
 
       await mount(shown([fileOf(rows)], made));
       await settle();
-      expect(rowOf(1)).toContain('total();');
+      expect(rowOf(1)).toContain('disk4');
       const contexts = keepContexts.mock.calls[0]![0];
 
-      const now = ['a', 'b', 'total();', 'c', ...rows];
-      await update(shown([fileOf(now)], { ...made, ...contexts[0] }));
-      expect(rowOf(1)).toContain('7');
-      expect(text()).not.toContain('Outdated');
-      expect(keepContexts).toHaveBeenCalledOnce();
-    });
-
-    it('made by an older version, is Outdated on the card, in the list and in the send when a copy took its number before the changes were first opened, and for good', async () => {
-      const rows = ['one', 'two', 'total();', 'three', 'four'];
-      const made = { ...(await addedOn(rows, 3)), context: null };
-      const now = ['a', 'b', 'total();', 'c', ...rows];
-      const keepContexts = vi.fn(
-        async (_contexts: Parameters<ReviewController['keepContexts']>[0]) =>
-          undefined,
-      );
-      const ctl = review({ comments: [made], keepContexts });
-
-      await mount(screen({ changes: [fileOf(now)], review: ctl }));
-      await settle();
-      expect(rowOf(1)).toBe('');
-      await press(sendHeader());
-      await settle();
-      expect(panel()).toContain('Line 3 · Outdated');
-      await press(must('Send review'));
-      await settle();
-      expect(ctl.send).toHaveBeenLastCalledWith(null, {
-        outdated: ['c1'],
-        moved: [],
-      });
-
-      const kept = { ...made, ...keepContexts.mock.calls[0]![0][0] };
       await update(
-        screen({
-          changes: [fileOf(['a', 'b', 'total();', 'c'])],
-          review: review({ comments: [kept] }),
-        }),
+        shown([fileOf(['second', ...body])], { ...made, ...contexts[0] }),
       );
-      await settle();
-      expect(rowOf(1)).toBe('');
-    });
-
-    it('made by an older version, is Outdated when its copy is far outside the diff', async () => {
-      const disk = { lines: numbered(450).with(419, 'const extra = 4;') };
-      const line = comment({
-        startLine: 22,
-        endLine: 22,
-        quote: 'const extra = 4;',
-      });
-      disk.lines[21] = line.quote;
-      const ctl = review({ comments: [line] });
-      const props = { review: ctl, plan: localPlan([FILE_A]) };
-
-      await mount(screen({ ...props, readFileLines: diskReader(disk) }));
-      await settle();
       expect(rowOf(1)).toBe('');
       expect(text()).toContain('Outdated');
-      await unmount();
-
-      disk.lines[419] = 'another();';
-      await mount(screen({ ...props, readFileLines: diskReader(disk) }));
-      await settle();
-      expect(rowOf(1)).toContain('const extra = 4;');
-      expect(text()).not.toContain('Outdated');
+      expect(keepContexts).toHaveBeenCalledOnce();
     });
 
     it('made by an older version, is given nothing in an archived thread, which takes no change', async () => {
@@ -4022,54 +3944,90 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
       expect(ctl.keepContexts).not.toHaveBeenCalled();
     });
 
-    it('left half-written by an older version, stays on its line while the file is the same, and leaves it for no copy', async () => {
-      const rows = ['one', 'two', 'total();', 'three', 'four'];
-      const copied = ['a', 'b', 'total();', 'c', ...rows];
+    const monthly = ['function monthly() {', ...numbered(4), '}'];
+    const yearly = ['function yearly() {', ...numbered(4), '}'];
+
+    it('left half-written by an older version, stays on its line while the file is the same, and is added as Outdated once another function took its number', async () => {
+      const rows = [...monthly, ...yearly];
+      const add = vi.fn(
+        async (_input: Parameters<ReviewController['add']>[0]) => undefined,
+      );
       await mount(screen({ changes: [fileOf(rows)] }));
       await press(must('Comment on new line 3'));
       await typeInto(editor(), 'Half written');
       await unmount();
-      const { key, stored } = withoutContext();
-      localStorage.setItem(key, stored);
+      const key = Object.keys(localStorage).find((one) =>
+        localStorage.getItem(one)!.includes('"copies"'),
+      )!;
+      const stored = localStorage
+        .getItem(key)!
+        .replace(
+          /"context":\{.*?"diff":(\d+).*?"copies":(?:\d+|null)\}/,
+          '"diff":$1',
+        );
+      expect(stored).not.toContain('"context"');
 
+      localStorage.setItem(key, stored);
       await mount(screen({ changes: [fileOf(rows)] }));
       expect(editor().value).toBe('Half written');
-      expect(text()).not.toContain('Outdated');
       expect(text()).toContain('Line 3');
+      expect(text()).not.toContain('Outdated');
       await unmount();
-      await mount(screen({ changes: [fileOf(copied)] }));
-      expect(text()).toContain('Line 7');
-      await unmount();
+      expect(localStorage.getItem(key)).toContain('"copies"');
 
       localStorage.setItem(key, stored);
-      await mount(screen({ changes: [fileOf(copied)] }));
+      await mount(
+        screen({ changes: [fileOf(yearly)], review: review({ add }) }),
+      );
       expect(editor().value).toBe('Half written');
       expect(text()).toContain('Outdated');
+      await press(must('Add to review'));
       await unmount();
-      await mount(screen({ changes: [fileOf(copied.slice(0, 4))] }));
-      expect(text()).toContain('Outdated');
-    });
 
-    it('left half-written by an older version, is Outdated when its copy is far outside the diff', async () => {
-      const line = 'const extra = 4;';
-      const disk = { lines: numbered(450).with(21, line).with(419, line) };
-      await mount(screen({ plan: localPlan([FILE_A]) }));
-      await press(must('Comment on new line 22'));
-      await typeInto(editor(), 'Half written');
-      await unmount();
-      const { key, stored } = withoutContext();
-      localStorage.setItem(key, stored);
-
+      const added = comment({
+        ...add.mock.calls[0]![0],
+        createdAt: '2027-01-01T10:00:00.000Z',
+      });
       await mount(
         screen({
-          plan: localPlan([FILE_A]),
-          readFileLines: diskReader(disk),
+          changes: [fileOf(yearly)],
+          review: review({ comments: [added] }),
         }),
       );
       await settle();
-
-      expect(editor().value).toBe('Half written');
+      expect(rowOf(1)).toBe('');
       expect(text()).toContain('Outdated');
+    });
+
+    it('made by an older version, is Outdated for the card, the list and the agent when its file was touched before the changes were first opened', async () => {
+      const ctl = review({
+        comments: [
+          {
+            ...(await addedOn([...monthly, ...yearly], 3)),
+            context: null,
+          },
+        ],
+      });
+
+      await mount(
+        screen({
+          changes: [{ ...fileOf(yearly), touchedAt: Date.now() }],
+          review: ctl,
+        }),
+      );
+      await settle();
+      expect(rowOf(1)).toBe('');
+      await press(sendHeader());
+      await settle();
+      expect(panel()).toContain('Line 3 · Outdated');
+      await press(must('Send review'));
+      await settle();
+
+      expect(ctl.send).toHaveBeenLastCalledWith(null, {
+        outdated: ['c1'],
+        moved: [],
+      });
+      expect(ctl.keepContexts).not.toHaveBeenCalled();
     });
 
     it('is Outdated on the card, in the list and in the send alike when only another section’s copy is left', async () => {

@@ -22,26 +22,13 @@ export interface LinePlace {
   standing: Standing;
   /** The first line now; null where the diff does not say. */
   start: number | null;
-  /** Outdated for good: made before its surroundings were kept, and a copy of its lines is there. */
-  twin?: true;
 }
-
-/** Kept for a comment that is Outdated for good: no diff has this hash, and `same` lets no place stand. */
-export const TWIN_CONTEXT: ReviewCommentContext = {
-  diff: -1,
-  blob: null,
-  above: [],
-  below: [],
-  base: { from: 0, to: 0 },
-  removed: 0,
-  copies: 'same',
-};
 
 /** A comment, or a field being written, as far as its lines go. */
 export type PlacedLines = Pick<
   ReviewComment,
-  'side' | 'folder' | 'startLine' | 'endLine' | 'quote' | 'context'
->;
+  'side' | 'startLine' | 'quote' | 'context'
+> & { createdAt?: string };
 
 /** Starts the folder of a comment made on a file its host sent, whose lines were all in the diff. */
 export const PULL_REQUEST_PLACE = 'pull-request:';
@@ -52,7 +39,6 @@ const NEIGHBOUR_LINES = 3;
 const NOTHING_REVEALED: ReadonlyMap<number, string> = new Map();
 
 const OUTDATED: LinePlace = { standing: 'outdated', start: null };
-export const TWIN: LinePlace = { ...OUTDATED, twin: true };
 const UNKNOWN: LinePlace = { standing: 'unchecked', start: null };
 
 /** Both sides of a diff by line number, the unchanged lines no hunk shows included. */
@@ -161,6 +147,44 @@ function sameSide(kept: readonly number[], now: readonly number[]): boolean {
   );
 }
 
+/**
+ * How many added lines read as the quote, or stand right under or over the kept
+ * neighbours where `start` has them too: a copied line may have been edited
+ * since, so its text alone does not tell. Null where another line reads as the
+ * quote and has a neighbour of it too: nothing tells the two apart.
+ */
+function copiesOf(
+  lines: DiffLines,
+  hunks: readonly DiffHunk[],
+  quote: string,
+  start: number,
+  context: Pick<ReviewCommentContext, 'above' | 'below'>,
+): number | null {
+  const height = heightOf(quote);
+  const same = new Set(quoteStarts(quote, 'new', hunks));
+  const twin = [...same].some(
+    (at) => at !== start && sidesKept(lines.atNew, at, height, context) > 0,
+  );
+  if (twin) {
+    return null;
+  }
+  const shares = (side: 'above' | 'below', from: number): boolean => {
+    const now = neighboursOf(lines.atNew, from, side === 'above' ? -1 : 1);
+    return now.length > 0 && sameSide(context[side], now);
+  };
+  // Lines no hunk shows did not change, so neither did their neighbours.
+  const hidden = !lines.atNew.has(start);
+  const above = hidden || shares('above', start - 1);
+  const below = hidden || shares('below', start + height);
+  return [...lines.atNew].filter(
+    ([at, row]) =>
+      row.kind === 'added' &&
+      (same.has(at) ||
+        (above && shares('above', at - 1)) ||
+        (below && shares('below', at + 1))),
+  ).length;
+}
+
 /** On how many of its two sides a place has the neighbours `context` kept. */
 function sidesKept(
   rows: ReadonlyMap<number, DiffRow>,
@@ -196,59 +220,36 @@ export function contextOf(
       below: neighboursOf(lines.atOld, start + height, 1),
       base: { from: start, to: start },
       removed: 0,
-      copies: 'none',
+      copies: 0,
     };
   }
   const around = {
     above: neighboursOf(lines.atNew, start - 1, -1, revealed),
     below: neighboursOf(lines.atNew, start + height, 1, revealed),
   };
-  const copies = quoteStarts(quote, 'new', hunks).filter(
-    (at) => at !== start && lines.oldOf(at) === null,
-  );
   return {
     ...around,
     diff: hashText(diff),
     blob: base,
     base: baseOf(lines, start),
     removed: removedAlike(lines, quote.split('\n')[0]!),
-    copies:
-      copies.length === 0
-        ? 'none'
-        : copies.some((at) => sidesKept(lines.atNew, at, height, around) === 2)
-          ? 'same'
-          : 'near',
+    copies: copiesOf(lines, hunks, quote, start, around),
   };
 }
 
 /**
- * Whether the unchanged run around a base line could as well be what is left of
- * a removed copy: git then only chose which of the two to call removed.
+ * All that a field an older version kept can tell: it stands while the diff is
+ * the one it was opened in, and nowhere else.
  */
-function leftOfACopy(lines: DiffLines, line: number): boolean {
-  const runMatches = (by: number): boolean =>
-    ([-1, 1] as const).every((step) => {
-      for (let at = line; ; at += step) {
-        const copy = lines.atOld.get(at + by);
-        const own = lines.atOld.get(at);
-        if (
-          copy?.kind !== 'removed' ||
-          (own !== undefined && comparable(own.text) !== comparable(copy.text))
-        ) {
-          return false;
-        }
-        const next = at + step;
-        if (
-          next < 1 ||
-          lines.newOf(next) !== lines.newOf(at)! + step ||
-          (step === 1 && lines.pastHunks(next))
-        ) {
-          return true;
-        }
-      }
-    });
-  return [...lines.atOld.keys()].some((old) => runMatches(old - line));
-}
+export const contextOfDiff = (diff = -1): ReviewCommentContext => ({
+  diff,
+  blob: null,
+  above: [],
+  below: [],
+  base: { from: 0, to: 0 },
+  removed: 0,
+  copies: 0,
+});
 
 /** A diff a comment is placed in; `sameBase` is false where the diff does not say so, as one its host sent. */
 interface Placing {
@@ -258,6 +259,23 @@ interface Placing {
   lines: DiffLines;
   truncated: boolean;
   sameBase: boolean;
+}
+
+/**
+ * Whether the line at `start` may be a copy of the one commented on. Git is free
+ * to call the copy the old line and the line itself new, so any more or fewer
+ * lines like it than when the comment was made leave it in doubt.
+ */
+function mayBeACopy(
+  { quote, context, hunks, lines }: Placing,
+  start: number,
+): boolean {
+  const copies = copiesOf(lines, hunks, quote, start, context);
+  return (
+    copies === null ||
+    copies !== context.copies ||
+    removedAlike(lines, quote.split('\n')[0]!) > context.removed
+  );
 }
 
 /**
@@ -306,61 +324,34 @@ function placeOfRemoved({
 }
 
 /** Lines that were in the base: where git still has that very line. */
-function placeOfKept({
-  quote,
-  context,
-  hunks,
-  lines,
-  truncated,
-  sameBase,
-}: Placing): LinePlace {
+function placeOfKept(placing: Placing): LinePlace {
+  const { quote, context, lines, truncated, sameBase } = placing;
   const line = context.base.from;
   if (truncated && lines.pastHunks(line)) {
     return UNKNOWN;
   }
   const start = lines.newOf(line);
-  const wanted = quote.split('\n');
   if (start === null) {
     return OUTDATED;
   }
+  const wanted = quote.split('\n');
   const rows = wanted.map((_, offset) => lines.atNew.get(start + offset));
   const rewritten = rows.some(
     (row, offset) =>
       row !== undefined && !quoteMatches([row.text], wanted[offset]!),
   );
   const inHunks = !rows.includes(undefined);
-  const sidesAt = (place: number): number =>
-    sidesKept(lines.atNew, place, wanted.length, context);
-  // Unseen, it has neighbours that did not change, though not which.
-  const sides = inHunks ? sidesAt(start) : 1;
-  const copyGone = removedAlike(lines, wanted[0]!) > context.removed;
-  // An added copy need only be as good: git may have called the line itself added.
-  const copyLikelier = quoteStarts(quote, 'new', hunks).some((place) => {
-    const there = place === start ? 0 : sidesAt(place);
-    return (
-      there > sides ||
-      (there === sides && there === 1 && lines.oldOf(place) === null)
-    );
-  });
-  if (
-    rewritten ||
-    copyLikelier ||
-    (copyGone && leftOfACopy(lines, line)) ||
-    (context.copies === 'near' && sides < 2) ||
-    (!sameBase && (!inHunks || sides === 0))
-  ) {
-    return OUTDATED;
-  }
-  return { standing: inHunks ? 'stands' : 'unchecked', start };
+  const vouched =
+    sameBase ||
+    (inHunks && sidesKept(lines.atNew, start, wanted.length, context) > 0);
+  return rewritten || !vouched || mayBeACopy(placing, start)
+    ? OUTDATED
+    : { standing: inHunks ? 'stands' : 'unchecked', start };
 }
 
-/** Lines the change added: the one place between the same base lines whose neighbours vouch for it. */
-function placeOfAdded({
-  quote,
-  context,
-  lines,
-  truncated,
-}: Placing): LinePlace {
+/** Lines the change added: the one place between the same base lines that reads as they did. */
+function placeOfAdded(placing: Placing): LinePlace {
+  const { quote, context, lines, truncated } = placing;
   const wanted = quote.split('\n');
   const reads = (start: number, offset: number): boolean => {
     const row = lines.atNew.get(start + offset);
@@ -375,55 +366,34 @@ function placeOfAdded({
     const { from, to } = baseOf(lines, start);
     return from < context.base.to && context.base.from < to;
   });
-  const vouched = starts.flatMap((start) => {
-    const sides = sidesKept(lines.atNew, start, wanted.length, context);
-    return sides === 0 ? [] : [{ start, sides }];
-  });
-  const [one] = vouched;
-  const alone = starts.length === 1 && context.copies === 'none';
-  if (vouched.length === 1 && (one!.sides === 2 || alone)) {
-    const inHunks = wanted.every((_, offset) =>
-      lines.atNew.has(one!.start + offset),
-    );
-    return { standing: inHunks ? 'stands' : 'unchecked', start: one!.start };
+  const [start, other] = starts.filter(
+    (at) => sidesKept(lines.atNew, at, wanted.length, context) > 0,
+  );
+  if (start === undefined) {
+    return truncated ? UNKNOWN : OUTDATED;
   }
-  return truncated ? UNKNOWN : OUTDATED;
-}
-
-/**
- * How many places but `start` the diff shows the quote at; for a line of the
- * file as it is now, a removed one counts too, since it may be the one meant.
- */
-function twinsOf(
-  side: PlacedLines['side'],
-  quote: string,
-  start: number,
-  hunks: readonly DiffHunk[],
-  lines: DiffLines,
-): number {
-  const old = quoteStarts(quote, 'old', hunks);
-  if (side === 'old') {
-    return old.filter((at) => at !== start).length;
+  if (other !== undefined || mayBeACopy(placing, start)) {
+    return OUTDATED;
   }
-  const now = new Set(quoteStarts(quote, 'new', hunks)).add(start);
-  const gone = old.filter((at) => {
-    const place = lines.newOf(at);
-    return place === null || !now.has(place);
-  });
-  return now.size - 1 + gone.length;
+  const inHunks = wanted.every((_, offset) => lines.atNew.has(start + offset));
+  return { standing: inHunks ? 'stands' : 'unchecked', start };
 }
 
 /**
  * A comment made before its surroundings were kept. Nothing tells its lines from
- * a copy, so it stands at its own number while they have none, or nowhere; the
- * review screen then keeps what stands around it.
+ * others that read the same, so it stands at its number only while the file is
+ * the one it was made on; the review screen then keeps what stands around it.
  */
 function placeAtNumber(
-  { side, folder, startLine, quote }: PlacedLines,
+  { side, startLine, quote, createdAt }: PlacedLines,
   change: GitChange,
   { hunks, truncatedLines }: ParsedFileDiff,
 ): LinePlace {
-  if (startLine === null || (side === 'new' && change.status === 'deleted')) {
+  const untouched =
+    createdAt !== undefined &&
+    change.touchedAt !== undefined &&
+    change.touchedAt <= Date.parse(createdAt);
+  if (startLine === null || !untouched) {
     return OUTDATED;
   }
   const lines = new DiffLines(hunks);
@@ -434,10 +404,6 @@ function placeAtNumber(
     (row, offset) =>
       row !== undefined && !quoteMatches([row.text], wanted[offset]!),
   );
-  const twins = twinsOf(side, quote, startLine, hunks, lines);
-  if (twins > (otherText ? 1 : 0)) {
-    return TWIN;
-  }
   if (otherText) {
     return OUTDATED;
   }
@@ -446,11 +412,12 @@ function placeAtNumber(
       ? { standing: 'stands', start: startLine }
       : OUTDATED;
   }
-  const readWhole = typeof change.diff === 'string' && truncatedLines === null;
-  if (readWhole && (side === 'old' || folder.startsWith(PULL_REQUEST_PLACE))) {
-    return OUTDATED;
+  if (side === 'new') {
+    return { standing: 'unchecked', start: startLine };
   }
-  return side === 'old' ? UNKNOWN : { standing: 'unchecked', start: startLine };
+  return typeof change.diff === 'string' && truncatedLines === null
+    ? OUTDATED
+    : UNKNOWN;
 }
 
 /**
@@ -478,9 +445,6 @@ export function placeInDiff(
   const { hunks, base, truncatedLines } = parsed;
   const sameBase =
     context.blob !== null && base !== null && sameBlob(context.blob, base);
-  if (context.copies === 'same') {
-    return OUTDATED;
-  }
   const placing: Placing = {
     quote,
     context,
@@ -492,7 +456,9 @@ export function placeInDiff(
   if (!sameBase) {
     const start = placeByNeighbours(side, placing);
     if (start !== null) {
-      return { standing: 'stands', start };
+      return side === 'new' && mayBeACopy(placing, start)
+        ? OUTDATED
+        : { standing: 'stands', start };
     }
     if (context.blob !== null && base !== null) {
       return truncatedLines === null ? OUTDATED : UNKNOWN;

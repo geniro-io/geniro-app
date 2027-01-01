@@ -48,18 +48,13 @@ import {
 import {
   commentAt,
   contextOf,
+  contextOfDiff,
   type LinePlace,
   placeInDiff,
   type Standing,
-  TWIN_CONTEXT,
 } from './review-line-place';
 import { type ReviewTarget, useReviewEntries } from './review-memory';
-import {
-  asksFile,
-  type ReadFileLines,
-  settled,
-  standingOnDisk,
-} from './review-outdated';
+import { type ReadFileLines, settled, standingOnDisk } from './review-outdated';
 import type {
   ReviewComment,
   ReviewCommentInput,
@@ -679,7 +674,7 @@ function FileBody({
   const [extra, setExtra] = useState<ReadonlyMap<number, string>>(new Map());
   const [total, setTotal] = useState<number | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
-  const [onDisk, setOnDisk] = useState<ReadonlyMap<string, Standing | 'twin'>>(
+  const [onDisk, setOnDisk] = useState<ReadonlyMap<string, Standing>>(
     new Map(),
   );
   const rootRef = useRef<HTMLDivElement>(null);
@@ -695,12 +690,10 @@ function FileBody({
                   {
                     key: draftKeyOf(fileKey, target),
                     lines: {
-                      folder,
                       side: target.side,
                       startLine: target.start,
-                      endLine: target.end,
                       quote: target.quote,
-                      context: target.context ?? null,
+                      context: target.context ?? contextOfDiff(target.diff),
                     },
                   },
                 ]
@@ -708,10 +701,10 @@ function FileBody({
           ),
         ].map(({ key, lines }) => [
           key,
-          { lines, place: placeInDiff(lines, change, parsed) },
+          { quote: lines.quote, place: placeInDiff(lines, change, parsed) },
         ]),
       ),
-    [comments, targets, fileKey, folder, change, parsed],
+    [comments, targets, fileKey, change, parsed],
   );
   const latestDiff = useRef(diffHash);
   useEffect(() => {
@@ -722,13 +715,13 @@ function FileBody({
       return;
     }
     let current = true;
-    for (const [key, { lines, place }] of inDiff) {
-      if (!asksFile(lines, place)) {
+    for (const [key, { quote, place }] of inDiff) {
+      if (place.standing !== 'unchecked' || place.start === null) {
         continue;
       }
       void standingOnDisk(
-        lines,
-        place.start!,
+        quote,
+        place.start,
         folder,
         change.path,
         readFileLines,
@@ -745,14 +738,10 @@ function FileBody({
     };
   }, [inDiff, readFileLines, folder, change.path, diffHash]);
   const placeOf = (key: string): LinePlace => {
-    const { lines, place } = inDiff.get(key)!;
-    if (readFileLines === undefined || !asksFile(lines, place)) {
-      return place;
-    }
-    const answer = onDisk.get(`${diffHash}:${key}`);
-    return answer === undefined
-      ? { standing: 'unchecked', start: place.start }
-      : settled(place, answer);
+    const { place } = inDiff.get(key)!;
+    return place.standing === 'unchecked'
+      ? settled(place, onDisk.get(`${diffHash}:${key}`) ?? 'unchecked')
+      : place;
   };
   const pickable = commentable && !stale;
   const expandable =
@@ -1099,15 +1088,15 @@ function FileBody({
   useEffect(() => {
     // A field an older version kept gets what stands around it while it is on its line.
     for (const { target, at } of drafts) {
-      if (target.context !== undefined) {
-        continue;
-      }
-      const { standing, twin } = placeOf(draftKeyOf(fileKey, target));
-      if (twin || (at !== null && standing === 'stands')) {
+      if (
+        target.context === undefined &&
+        at !== null &&
+        placeOf(draftKeyOf(fileKey, target)).standing === 'stands'
+      ) {
         const { side, start, quote } = target;
         replaceTarget(target, {
           ...target,
-          context: twin ? TWIN_CONTEXT : around(side, start, quote),
+          context: around(side, start, quote),
         });
       }
     }
@@ -1189,7 +1178,7 @@ function FileBody({
             quote,
             context:
               standing === null
-                ? (target.context ?? null)
+                ? (target.context ?? contextOfDiff(target.diff))
                 : around(side, at.start, quote),
             body,
           });

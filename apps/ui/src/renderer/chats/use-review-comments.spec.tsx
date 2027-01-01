@@ -393,7 +393,7 @@ describe('useReviewComments — comments made by an older version', () => {
           below: [],
           base: { from: 1, to: 1 },
           removed: 0,
-          copies: 'none' as const,
+          copies: 0,
         },
       },
     ];

@@ -19,6 +19,8 @@ export type ReviewTarget =
       quote: string;
       /** What tells the picked lines from a copy; absent from a field an older version kept. */
       context?: ReviewCommentContext;
+      /** The hash of the diff the lines were picked in, as an older version kept it. */
+      diff?: number;
     };
 
 /** What closing the review screen would otherwise lose, per thread. */

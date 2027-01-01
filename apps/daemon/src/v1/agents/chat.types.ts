@@ -8192,9 +8192,12 @@ export const ReviewCommentContextSchema = z
       .min(0)
       .describe('How many removed lines read as the first one'),
     copies: z
-      .enum(['none', 'near', 'same'])
+      .number()
+      .int()
+      .min(0)
+      .nullable()
       .describe(
-        'Whether other added lines read as the quote: near when their neighbours differ, same when nothing tells them apart',
+        'How many added lines read as the quote or have its neighbours: one more or less later and the place may be a copy. Null where another line could not be told from it even then',
       ),
   })
   .meta({ id: 'ReviewCommentContext' });

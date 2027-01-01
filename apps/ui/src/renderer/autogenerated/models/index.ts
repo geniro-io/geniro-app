@@ -25241,24 +25241,12 @@ export interface ReviewCommentContext {
      */
     removed: number;
     /**
-     * Whether other added lines read as the quote: near when their neighbours differ, same when nothing tells them apart
-     * @type {string}
+     * 
+     * @type {number}
      * @memberof ReviewCommentContext
      */
-    copies: ReviewCommentContextCopiesEnum;
+    copies: number | null;
 }
-
-
-/**
- * @export
- */
-export const ReviewCommentContextCopiesEnum = {
-    None: 'none',
-    Near: 'near',
-    Same: 'same'
-} as const;
-export type ReviewCommentContextCopiesEnum = typeof ReviewCommentContextCopiesEnum[keyof typeof ReviewCommentContextCopiesEnum];
-
 /**
  * The base line the quote starts on, as both; for an added line, the two kept base lines it was added between
  * @export

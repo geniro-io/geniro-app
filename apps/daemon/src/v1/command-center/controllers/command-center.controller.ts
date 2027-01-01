@@ -23,6 +23,7 @@ import type {
   CommandCenterThreadStartState,
   SettingsNotice,
   SettingsNotices,
+  StartGroupWire,
 } from '../command-center.types';
 import {
   CommandCenterBoardDto,
@@ -38,11 +39,13 @@ import {
   SettingsNoticeReadingsDto,
   SettingsNoticesDto,
   StartCommandCenterChatDto,
+  StartGroupDto,
   StartThreadRunDto,
 } from '../dto/command-center.dto';
 import { CommandCenterService } from '../services/command-center.service';
 import { CommandCenterChatService } from '../services/command-center-chat.service';
 import { CommandCenterNoticesService } from '../services/command-center-notices.service';
+import { CommandCenterStartGroupsService } from '../services/command-center-start-groups.service';
 import { CommandCenterStartsService } from '../services/command-center-starts.service';
 
 @Controller('v1/command-center')
@@ -54,6 +57,7 @@ export class CommandCenterController {
     private readonly managers: CommandCenterChatService,
     private readonly starts: CommandCenterStartsService,
     private readonly notices: CommandCenterNoticesService,
+    private readonly groups: CommandCenterStartGroupsService,
   ) {}
 
   /** Every active thread as a card, or just the named ones. */
@@ -140,6 +144,25 @@ export class CommandCenterController {
     @Query() _query: CommandCenterStartsQueryDto,
   ): Promise<{ starts: CommandCenterStart[] }> {
     return { starts: await this.starts.approvedStarts() };
+  }
+
+  /** The threads a chat asked to start in one turn, as they stand. */
+  @Get('start-groups/:groupId')
+  @ApiOperation({ operationId: 'readCommandCenterStartGroup' })
+  @ZodResponse({ status: 200, type: StartGroupDto })
+  readStartGroup(@Param('groupId') groupId: string): Promise<StartGroupWire> {
+    return this.groups.wireOf(groupId);
+  }
+
+  /** The user took one thread off the Start card, on any device; refused `409 START_ANSWERED` once the card was answered. */
+  @Post('start-groups/:groupId/works/:workId/decline')
+  @ApiOperation({ operationId: 'declineCommandCenterStart' })
+  @ZodResponse({ status: 201, type: StartGroupDto })
+  declineStart(
+    @Param('groupId') groupId: string,
+    @Param('workId') workId: string,
+  ): Promise<StartGroupWire> {
+    return this.starts.declineOne(groupId, workId);
   }
 
   /** Where a cardless start stands, for its Start card. */

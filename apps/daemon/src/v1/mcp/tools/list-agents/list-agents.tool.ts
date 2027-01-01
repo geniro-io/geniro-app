@@ -1,3 +1,4 @@
+import type { CommandCenterBroker } from '../../../agents/services/command-center.broker';
 import type { AgentCallsService } from '../../../teams/services/agent-calls.service';
 import type {
   McpCallContext,
@@ -13,7 +14,10 @@ import { listAgentsSchema } from './list-agents.schema';
 export class ListAgentsTool extends BaseMcpTool {
   readonly name = 'list_agents';
 
-  constructor(private readonly agents: AgentCallsService) {
+  constructor(
+    private readonly agents: AgentCallsService,
+    private readonly managers: CommandCenterBroker,
+  ) {
     super();
   }
 
@@ -22,11 +26,16 @@ export class ListAgentsTool extends BaseMcpTool {
     memberId,
     conversationId,
   }: McpListContext): boolean {
-    return this.agents.offers(runId, memberId, conversationId);
+    return (
+      this.managers.canReachThreads(runId, memberId) ||
+      this.agents.offers(runId, memberId, conversationId)
+    );
   }
 
-  protected instructions(): string {
-    return listAgentsInstructions();
+  protected instructions({ runId, memberId }: McpListContext): string {
+    return listAgentsInstructions(
+      this.managers.canReachThreads(runId, memberId),
+    );
   }
 
   protected inputSchema(): Record<string, unknown> {

@@ -76,6 +76,25 @@ describe('threadNeedsOf', () => {
     });
   });
 
+  it('names the Manager’s start card by its own button', () => {
+    const card = approval('m');
+    if (card.kind !== 'approval') {
+      throw new Error('not an approval');
+    }
+    const { request } = card;
+    const starts: AttentionCard = {
+      ...card,
+      request: {
+        ...request,
+        item: {
+          ...request.item,
+          payload: { id: 'a', toolName: 'thread_starts', input: {} },
+        },
+      },
+    };
+    expect(threadNeedsOf([starts]).get('m')?.word).toBe('Start');
+  });
+
   it('says what to do for each kind of wait, with its words about it', () => {
     const needs = threadNeedsOf([approval('a'), decision('d'), failed('f')]);
 

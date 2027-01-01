@@ -9,6 +9,8 @@ const PINNED_CARD_ROOM_PX = 200;
 
 const DRAFT_ROOM = '--draft-room';
 const END_SLACK_PX = 4;
+/** What stands between the two parts of the dock (`pinned-requests.tsx`). */
+const PARTS_GAP_PX = 8;
 
 interface ChatColumn {
   column: HTMLElement;
@@ -90,6 +92,11 @@ function fitDraft(dock: HTMLElement | null, answering: boolean): void {
         : total,
     0,
   );
+  const beside = [
+    ...(dock?.querySelectorAll<HTMLElement>(
+      ':scope > [data-slot="pinned-request-aside"]',
+    ) ?? []),
+  ].reduce((total, line) => total + line.offsetHeight + PARTS_GAP_PX, 0);
   const { uncut, kept, region } = atOwnHeight(cards, () => {
     const asked = dockedQuestionRoom(cards);
     return {
@@ -106,7 +113,7 @@ function fitDraft(dock: HTMLElement | null, answering: boolean): void {
   const free =
     column.clientHeight -
     (Number.parseFloat(getComputedStyle(transcript).minHeight) || 0) -
-    (others - draft.offsetHeight);
+    (others + beside - draft.offsetHeight);
   const endHeld = holdsItsEnd(draft);
   draft.style.setProperty(DRAFT_ROOM, `${free - Math.min(kept, uncut)}px`);
   if (endHeld) {

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
+import { fillStorage } from '../__tests__/full-storage';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { usePersistedFlag } from './use-persisted-flag';
 
@@ -96,5 +97,23 @@ describe('usePersistedFlag', () => {
     expect(mount(<Flag storageKey="k" fallback={false} />).textContent).toBe(
       'off', // the new fallback, because nothing was ever stored
     );
+  });
+
+  it('keeps both readers of a flag on the press on a device whose storage is full', () => {
+    onTestFinished(fillStorage());
+    mount(
+      <>
+        <Flag storageKey="k" fallback={false} />
+        <Flag storageKey="k" fallback={false} />
+      </>,
+    );
+
+    act(() => {
+      container!.querySelector('button')!.click();
+    });
+
+    expect(
+      [...container!.querySelectorAll('button')].map((b) => b.textContent),
+    ).toEqual(['on', 'on']);
   });
 });

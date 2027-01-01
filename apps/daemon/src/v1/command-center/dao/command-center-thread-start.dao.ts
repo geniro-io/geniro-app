@@ -35,8 +35,11 @@ export class CommandCenterThreadStartDao extends BaseDao<CommandCenterThreadStar
     return row;
   }
 
-  read(id: string): Promise<CommandCenterThreadStart | null> {
-    return this.getRepo(this.em.fork()).findOne(
+  read(
+    id: string,
+    txEm?: EntityManager,
+  ): Promise<CommandCenterThreadStart | null> {
+    return this.getRepo(txEm ?? this.em.fork()).findOne(
       { id },
       { disableIdentityMap: true },
     );
@@ -84,18 +87,18 @@ export class CommandCenterThreadStartDao extends BaseDao<CommandCenterThreadStar
   }
 
   /** Approve a request still waiting; false when it was answered already. */
-  async approve(id: string, at: Date): Promise<boolean> {
+  async approve(id: string, at: Date, txEm?: EntityManager): Promise<boolean> {
     return (
-      (await this.getRepo(this.em.fork()).nativeUpdate(
+      (await this.getRepo(txEm ?? this.em.fork()).nativeUpdate(
         { id, approvedAt: null, declinedAt: null, failedAt: null },
         { approvedAt: at },
       )) === 1
     );
   }
 
-  async decline(id: string, at: Date): Promise<boolean> {
+  async decline(id: string, at: Date, txEm?: EntityManager): Promise<boolean> {
     return (
-      (await this.getRepo(this.em.fork()).nativeUpdate(
+      (await this.getRepo(txEm ?? this.em.fork()).nativeUpdate(
         { id, approvedAt: null, declinedAt: null, failedAt: null },
         { declinedAt: at },
       )) === 1
@@ -129,9 +132,14 @@ export class CommandCenterThreadStartDao extends BaseDao<CommandCenterThreadStar
   }
 
   /** A request that could not start; false when it had started or ended already. */
-  async fail(id: string, at: Date, failure: string): Promise<boolean> {
+  async fail(
+    id: string,
+    at: Date,
+    failure: string,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
     return (
-      (await this.getRepo(this.em.fork()).nativeUpdate(
+      (await this.getRepo(txEm ?? this.em.fork()).nativeUpdate(
         { id, runId: null, failedAt: null, declinedAt: null },
         { failedAt: at, failure, startingAt: null },
       )) === 1

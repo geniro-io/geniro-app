@@ -27,6 +27,7 @@ import { useSharedCapabilities } from '../use-capabilities';
 import { attentionOf, type BoardThread, MANAGER_TITLE } from './card-view';
 import type { InboxOpening, ManagerChrome } from './inbox-store';
 import { MANAGER_QUEUE_SCOPE, ManagerDock } from './manager-dock';
+import { ManagerFirstScreen } from './manager-first-screen';
 import { ManagerStart } from './manager-start';
 import {
   rosterMonitorThreadsOf,
@@ -50,6 +51,8 @@ export interface ManagerPaneProps {
   inboxOpening: LiveValue<InboxOpening | null>;
   board: CommandCenterBoardState;
   boardCards: readonly BoardThread[] | null;
+  /** Null until they are read. */
+  projects: readonly { name: string }[] | null;
   now: number;
   threadIdentities: ReadonlyMap<string, ThreadIdentity>;
   threadReports: ReadonlyMap<string, string>;
@@ -157,6 +160,7 @@ function ManagerChat({
   inboxOpening,
   board,
   boardCards,
+  projects,
   now,
   threadIdentities,
   threadReports,
@@ -252,6 +256,30 @@ function ManagerChat({
     sameJson,
   );
 
+  const firstProject = projects?.[0]?.name ?? null;
+  const working = workingThreads.length;
+  const firstScreen = useMemo(
+    () =>
+      board.managerAddressed || projects === null || !sources.agentsRead
+        ? null
+        : (put: (request: string) => void) => (
+            <ManagerFirstScreen
+              agents={sources.agents}
+              working={working}
+              project={firstProject}
+              onPick={put}
+            />
+          ),
+    [
+      board.managerAddressed,
+      projects === null,
+      sources.agentsRead,
+      sources.agents,
+      working,
+      firstProject,
+    ],
+  );
+
   if (choice === null) {
     return null;
   }
@@ -289,6 +317,7 @@ function ManagerChat({
       onOpenMemoryConflicts={onOpenMemoryConflicts}
       managerNotices={managerNotices}
       waitingItems={waitingItems}
+      firstScreen={firstScreen}
       onTurnSettled={board.reload}
       onDiscarded={board.reload}
       showMessage={managerMessage}

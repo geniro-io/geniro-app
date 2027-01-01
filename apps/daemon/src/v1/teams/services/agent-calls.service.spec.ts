@@ -30,6 +30,7 @@ import {
 } from '../../agents/utils/chat-team';
 import { chatTeamIdOf } from '../../agents/utils/run-kind';
 import { ProjectDao } from '../../projects/dao/project.dao';
+import { Project } from '../../projects/entity/project.entity';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { member, teamOf } from '../__tests__/team-builders';
@@ -408,6 +409,49 @@ describe('AgentCallsService', () => {
       expect(
         await service.call('c2', SINGLE_AGENT_NODE, ask('rosa')),
       ).toMatchObject({ status: 'pending' });
+    });
+
+    it('calls nobody from the command center manager, whose work goes to threads, and shows it who may work one', async () => {
+      await agents('scout');
+      agent('rosa', { project: 'web' });
+      await orm.em
+        .fork()
+        .persist(
+          Object.assign(new Project(), {
+            id: 'web',
+            name: 'Web shop',
+            folder: '/work/web',
+            taskKey: 'WEB',
+          }),
+        )
+        .flush();
+      await addRun('m1', { commandCenter: true });
+      await addRun('p1', { editsProjectId: 'web' });
+
+      expect(
+        await service.call('m1', SINGLE_AGENT_NODE, ask('scout')),
+      ).toMatchObject({
+        status: 'error',
+        error: expect.stringMatching(/^MANAGER_STARTS_CHATS/),
+      });
+      expect(
+        readPendingCalls(
+          (await runDao.getById('m1', orm.em.fork()))!.pendingAgentCalls,
+        ),
+      ).toEqual([]);
+      expect(
+        await service.list('m1', SINGLE_AGENT_NODE, undefined),
+      ).toMatchObject({
+        agents: [
+          { handle: 'rosa', lives: 'Web shop', can_call: false },
+          { handle: 'scout', lives: 'every project', can_call: false },
+        ],
+      });
+      expect(await service.list('p1', SINGLE_AGENT_NODE, 'rosa')).toMatchObject(
+        {
+          agents: [{ handle: 'rosa', lives: 'this project', can_call: false }],
+        },
+      );
     });
 
     it('calls nobody from a chat in plan mode', async () => {

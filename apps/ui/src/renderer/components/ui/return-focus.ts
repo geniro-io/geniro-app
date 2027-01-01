@@ -26,6 +26,11 @@ export function focusOnNothing(target: EventTarget | null): boolean {
   );
 }
 
+/** Whether the browser itself took focus from `target`: it left the page, or was disabled under the keyboard. */
+export function focusTakenFrom(target: Element): boolean {
+  return !target.isConnected || target.matches(':disabled');
+}
+
 /**
  * Moves focus to the app's content region, when focus is on nothing else. The
  * region takes focus only for this: it stops being focusable once focus leaves

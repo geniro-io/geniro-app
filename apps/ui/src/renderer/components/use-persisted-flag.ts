@@ -6,6 +6,8 @@ import {
   useState,
 } from 'react';
 
+import { keepOnDevice, keptOnDevice } from '../device-storage';
+
 /**
  * Everyone currently reading a given key, so a write reaches all of them.
  *
@@ -27,7 +29,7 @@ function readFlag(storageKey: string, fallback: boolean): boolean {
   // An ABSENT key is the only thing that means "never chosen" — `'0'` is a
   // choice, and reading it as falsy-so-default would make "collapsed" the one
   // state the app could not remember when the default is open.
-  const stored = localStorage.getItem(storageKey);
+  const stored = keptOnDevice(storageKey);
   return stored === null ? fallback : stored === '1';
 }
 
@@ -61,7 +63,7 @@ export function usePersistedFlag(
       mounted.current = true;
       return;
     }
-    localStorage.setItem(storageKey, value ? '1' : '0');
+    keepOnDevice(storageKey, value ? '1' : '0');
     announce(storageKey);
   }, [storageKey, value]);
 

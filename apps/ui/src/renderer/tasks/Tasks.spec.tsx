@@ -14,6 +14,7 @@ import {
 } from '../__fixtures__/pull-request-follows';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { pastDoubleTap } from '../__tests__/changed-question';
+import { fillStorage } from '../__tests__/full-storage';
 import { withHistoryPages } from '../__tests__/history-page';
 import { lostAnswer } from '../__tests__/lost-answer';
 import {
@@ -3346,5 +3347,59 @@ describe('tasks linked to Linear or Jira', () => {
     const el = await board({ onOpenConnections, remote: true });
     await pressButton('Take tasks from Linear or Jira', el);
     expect(onOpenConnections).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a board on a device whose storage is full', () => {
+  let giveStorageBack: () => void;
+
+  beforeEach(() => {
+    vi.stubGlobal('CSS', { escape: (value: string) => value });
+    giveStorageBack = fillStorage();
+  });
+
+  afterEach(() => {
+    giveStorageBack();
+  });
+
+  it('opens with its cards, the once-only notice with them', async () => {
+    localStorage.removeItem('geniro:board:types-notice');
+    const el = await board();
+
+    expect(cardNode(el)).not.toBeNull();
+    expect(document.body.textContent).toContain('Every task now has a type');
+  });
+
+  it('takes a pick in Display and the popup switch', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ id: 'low', priority: TaskPriority.Low }),
+      card({ id: 'urgent', priority: TaskPriority.Urgent }),
+    ]);
+    const el = await board();
+
+    await openDisplay(el);
+    await pickRow('Ordering');
+    await pickRow('Priority');
+    await press(popupSwitch());
+
+    expect(listed(el)).toEqual(['urgent', 'low']);
+    expect(popupSwitch().getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('still starts the planner of the initiative just made', async () => {
+    mocks.createTask.mockResolvedValue(
+      epicCard(EpicPhase.Draft, { id: 'new', status: TaskStatus.Backlog }),
+    );
+    const el = await board();
+    await openPage(el, 'initiatives');
+    await pressButton('New initiative', el);
+    await type(input('new-task-title'), 'Guest payments');
+
+    await pressButton('Create and plan');
+
+    expect(vi.mocked(window.geniro.startEpicRun).mock.calls).toEqual([
+      [{ epicId: 'new', kind: 'plan' }],
+    ]);
+    expect(input('new-task-title')).toBeNull();
   });
 });

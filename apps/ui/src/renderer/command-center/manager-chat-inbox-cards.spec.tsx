@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { boardCard } from '../__fixtures__/board-cards';
@@ -35,6 +35,7 @@ import { ASK_AFTER_MS } from '../chats/use-suggested-reply';
 import { ThreadArchiveContext } from '../components/thread-archive';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { AttentionCardBody } from './attention-card';
+import { ManagerChatList } from './manager-chat-list';
 import { attentionCardsOf, attentionCountsOf } from './use-attention-cards';
 
 (
@@ -510,6 +511,67 @@ describe('a manager-chat row the board no longer stands behind', () => {
     pick(el, 'Reply');
     const box = el.querySelector<HTMLTextAreaElement>('textarea');
     expect(box).not.toBeNull();
+  });
+
+  it('keeps the keyboard after a reply takes its row away: on the next chat’s row, then in the message box', async () => {
+    const finished = (runId: string): CommandCenterCard =>
+      boardCard(runId, {
+        column: 'done',
+        outcome: { summary: 'Done.', needsYou: '' },
+      });
+    const board = boardOf([finished('r-a'), finished('r-b')]);
+    let leave: (runId: string) => void = () => undefined;
+    function Feed(): React.JSX.Element {
+      const [runIds, setRunIds] = useState(['r-a', 'r-b']);
+      leave = (runId) => setRunIds((ids) => ids.filter((id) => id !== runId));
+      return (
+        <div data-chat-page="">
+          <div data-slot="transcript">
+            {runIds.length === 0 ? null : (
+              <ManagerChatList
+                board={board}
+                chats={runIds.map((runId) => ({
+                  kind: 'finished',
+                  card: board.cards.get(runId) as CommandCenterCard,
+                }))}
+              />
+            )}
+          </div>
+          <textarea data-slot="composer-field" />
+        </div>
+      );
+    }
+    const el = render(
+      <Surfaces board={board}>
+        <Feed />
+      </Surfaces>,
+    );
+    const replyAndSend = async (runId: string): Promise<void> => {
+      const row = el.querySelector<HTMLElement>(`[data-run="${runId}"]`)!;
+      pick(row, 'Reply');
+      const box = row.querySelector<HTMLTextAreaElement>('textarea')!;
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(box, 'Go on');
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        box.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+      });
+      await act(async () => leave(runId));
+    };
+
+    await replyAndSend('r-a');
+    expect(document.activeElement?.closest('[data-run="r-b"]')).not.toBeNull();
+
+    await replyAndSend('r-b');
+    expect(document.activeElement).toBe(
+      el.querySelector('[data-slot="composer-field"]'),
+    );
   });
 
   it('archives a finished thread from its chat card', () => {

@@ -147,6 +147,7 @@ export function dropInheritedAccount(env: NodeJS.ProcessEnv): void {
   }
   delete env[ACCOUNT_FOLDER];
   delete env.GH_CONFIG_DIR;
+  delete env.GH_PATH;
   if (env.PATH !== undefined) {
     env.PATH = env.PATH.split(':')
       .filter((entry) => entry !== binOf(folder))

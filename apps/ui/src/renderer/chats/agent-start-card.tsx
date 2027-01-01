@@ -24,6 +24,7 @@ import {
   settledSummary,
   useSettledFold,
 } from './settled-fold';
+import { StartRow } from './start-row';
 import { Detail, memberFace, useOpenRows } from './team-portrait';
 import {
   type ParsedRunStart,
@@ -103,50 +104,26 @@ function StartAgentRow({
     .filter((part) => part !== null)
     .join(' · ');
   return (
-    <li data-slot="start-agent" className="flex min-w-0 flex-col">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="flex w-full min-w-0 items-start gap-[10px] px-[12px] py-[8px] text-left font-normal transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-accent/50 max-sm:py-[10px]">
-        <span className="flex h-[36px] shrink-0 items-center">
-          {memberFace({
-            id: member.memberId,
-            name: member.name,
-            ...(face?.avatar === undefined ? {} : { avatar: face.avatar }),
-          })}
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-          <span className="flex min-w-0 items-baseline gap-[6px] text-[13px] leading-[18px] max-sm:text-[15px] max-sm:leading-[20px]">
-            <span className="max-w-[60%] shrink-0 truncate font-medium">
-              {member.name}
-            </span>
-            <span className="min-w-0 truncate text-muted-foreground">
-              {title ?? task}
-            </span>
-          </span>
-          <span className="text-[12px] leading-[16px] break-words text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px]">
-            {runsOn}
-          </span>
-        </span>
-        <span className="flex h-[36px] shrink-0 items-center text-hint">
-          <FoldChevron open={open} className="size-[14px]" />
-        </span>
-      </button>
-      {open ? (
-        <div className="flex min-w-0 flex-col gap-[6px] pr-[12px] pb-[10px] pl-[46px] text-[12.5px] max-sm:text-[13.5px]">
-          <Detail label="Task">
-            <span className="whitespace-pre-wrap">{task}</span>
-          </Detail>
-          {member.role === '' ? null : (
-            <Detail label="Role">{member.role}</Detail>
-          )}
-          <Detail label="Permissions">
-            {`${member.name} ${APPROVAL_PHRASE[member.approval]}`}
-          </Detail>
-        </div>
-      ) : null}
-    </li>
+    <StartRow
+      slot="start-agent"
+      face={memberFace({
+        id: member.memberId,
+        name: member.name,
+        ...(face?.avatar === undefined ? {} : { avatar: face.avatar }),
+      })}
+      name={member.name}
+      what={title ?? task}
+      runsOn={runsOn}
+      open={open}
+      onToggle={onToggle}>
+      <Detail label="Task">
+        <span className="whitespace-pre-wrap">{task}</span>
+      </Detail>
+      {member.role === '' ? null : <Detail label="Role">{member.role}</Detail>}
+      <Detail label="Permissions">
+        {`${member.name} ${APPROVAL_PHRASE[member.approval]}`}
+      </Detail>
+    </StartRow>
   );
 }
 

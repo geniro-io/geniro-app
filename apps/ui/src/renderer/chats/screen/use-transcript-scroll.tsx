@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { cssZoomOf } from '../../components/ui/css-zoom';
 import { focusOnNothing } from '../../components/ui/return-focus';
@@ -18,6 +18,7 @@ import {
   shouldLoadOlder,
   TOUCH_SETTLE_MS,
 } from '../scroll-follow';
+import type { SteadyReader } from '../steady-transcript';
 import { type TranscriptEntry, transcriptEntryKey } from '../transcript-groups';
 import {
   NEW_MESSAGES_MARGIN_PX,
@@ -298,6 +299,15 @@ export function useTranscriptScroll({
         )
       : undefined;
   }, [activeRunId]);
+
+  const [steadyReader] = useState((): SteadyReader => ({
+    scroller: () => transcriptEndRef.current?.parentElement ?? null,
+    heldElsewhere: () =>
+      followingRef.current ||
+      settlingRef.current !== null ||
+      landingHeldRef.current !== null,
+    gestureOwnsScroll: () => touchGuardRef.current.active(Date.now()),
+  }));
 
   // A live row grows with every delta while the screen redraws only when the
   // stream's shape changes, so the tail is followed off the live plane itself.
@@ -840,6 +850,7 @@ export function useTranscriptScroll({
   );
 
   return {
+    steadyReader,
     readerMoves,
     drawnEntriesRef,
     letGoOfLanding,

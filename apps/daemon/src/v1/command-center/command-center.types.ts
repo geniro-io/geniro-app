@@ -5,6 +5,7 @@ import {
   RunAwaitingSchema,
   RunWireSchema,
   SETTINGS_NOTICE_KINDS,
+  StartRunsAsSchema,
   USER_ITEM_ACTIONS,
   UserItemPrUrlSchema,
   UserItemTextSchema,
@@ -85,6 +86,12 @@ export const CommandCenterCardSchema = z
       .describe(
         'News its agent wrote after the answer it marked and did not mark; null when there is none',
       ),
+    said: z
+      .string()
+      .nullable()
+      .describe(
+        "The newest words of the agent of a thread the manager started, never the user's; null for any other thread, or while it said nothing",
+      ),
     failure: z
       .string()
       .nullable()
@@ -141,6 +148,11 @@ export const CommandCenterBoardSchema = z.object({
   managerAwaiting: RunAwaitingSchema.nullable().describe(
     'What the manager itself waits on the user for, leaving out the questions of threads it relays; null while it asks nothing of its own',
   ),
+  managerAddressed: z
+    .boolean()
+    .describe(
+      'Whether the user has ever written to the manager; false while there is none',
+    ),
   managerFailed: CommandCenterCardSchema.nullable().describe(
     "The manager's own chat as a card while its last turn failed, since it is never one of cards; null otherwise",
   ),
@@ -254,6 +266,77 @@ export const CommandCenterThreadStartStateSchema = z
 export type CommandCenterThreadStartState = z.infer<
   typeof CommandCenterThreadStartStateSchema
 >;
+
+/** One thread of a group, as `command_center_start_groups.works` keeps it. */
+export const StartGroupWorkSchema = z.object({
+  /** `thread`: a `command_center_thread_starts` row; `card`: a board card. */
+  kind: z.enum(['thread', 'card']),
+  id: z.string(),
+  title: z.string(),
+  projectId: z.string(),
+  runsAs: StartRunsAsSchema,
+  /** When it was asked for: what tells a card's request from a later one. */
+  requestedAt: z.string(),
+  runId: z.string().nullable(),
+  ended: z.enum(['declined', 'failed']).nullable(),
+  reason: z.string().nullable(),
+  /** Its start was cut off by Geniro stopping. */
+  interrupted: z.boolean().optional(),
+});
+export type StartGroupWork = z.infer<typeof StartGroupWorkSchema>;
+
+export const StartGroupWorkStateSchema = z
+  .enum(['waiting', 'starting', 'started', 'declined', 'failed'])
+  .meta({ id: 'StartGroupWorkState' });
+export type StartGroupWorkState = z.infer<typeof StartGroupWorkStateSchema>;
+
+export const StartGroupWorkWireSchema = z
+  .object({
+    id: z.string(),
+    kind: z.enum(['thread', 'card']),
+    identifier: z
+      .string()
+      .nullable()
+      .describe('The number of its board card, or null for one with no card'),
+    title: z.string(),
+    projectId: z.string(),
+    project: z.string(),
+    brief: z.string(),
+    runsAs: StartRunsAsSchema,
+    state: StartGroupWorkStateSchema,
+    reason: z
+      .string()
+      .nullable()
+      .describe('Why it could not start; null otherwise'),
+    runId: z.string().nullable(),
+    startedAt: z.string().nullable(),
+    place: z
+      .enum(['open', 'archived', 'deleted'])
+      .nullable()
+      .describe('Where its thread is now; null before it has one'),
+    returnedAt: z
+      .string()
+      .nullable()
+      .describe(
+        'When its thread last did anything, once nothing more is coming from it; null while it works, waits or has no thread',
+      ),
+    report: z
+      .string()
+      .nullable()
+      .describe(
+        'What an archived thread reported last; null for any other, whose board card says it',
+      ),
+  })
+  .meta({ id: 'StartGroupWork' });
+export type StartGroupWorkWire = z.infer<typeof StartGroupWorkWireSchema>;
+
+// No `.meta({ id })` — a RESPONSE DTO ROOT.
+export const StartGroupSchema = z.object({
+  id: z.string(),
+  chatRunId: z.string().describe('The chat that asked for these threads'),
+  works: z.array(StartGroupWorkWireSchema).describe('In the order asked for'),
+});
+export type StartGroupWire = z.infer<typeof StartGroupSchema>;
 
 export const SettingsNoticeKindSchema = z
   .enum(SETTINGS_NOTICE_KINDS)

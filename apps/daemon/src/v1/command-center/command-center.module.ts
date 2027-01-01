@@ -13,6 +13,7 @@ import { CommandCenterController } from './controllers/command-center.controller
 import { CommandCenterDoneDismissalDao } from './dao/command-center-done-dismissal.dao';
 import { CommandCenterNoticeDao } from './dao/command-center-notice.dao';
 import { CommandCenterRosterDao } from './dao/command-center-roster.dao';
+import { CommandCenterStartGroupDao } from './dao/command-center-start-group.dao';
 import { CommandCenterThreadStartDao } from './dao/command-center-thread-start.dao';
 import { UserItemDao } from './dao/user-item.dao';
 import { AnswerForUserService } from './services/answer-for-user.service';
@@ -24,9 +25,11 @@ import { CommandCenterNoticesService } from './services/command-center-notices.s
 import { CommandCenterNotifyService } from './services/command-center-notify.service';
 import { CommandCenterOpsService } from './services/command-center-ops.service';
 import { CommandCenterSlotHolds } from './services/command-center-slot-holds.service';
+import { CommandCenterStartGroupsService } from './services/command-center-start-groups.service';
 import { CommandCenterStartsService } from './services/command-center-starts.service';
 import { CommandCenterWaitingService } from './services/command-center-waiting.service';
 import { ManagerAnnouncementsService } from './services/manager-announcements.service';
+import { StartWorkerService } from './services/start-worker.service';
 import { UserItemsService } from './services/user-items.service';
 
 /**
@@ -56,11 +59,14 @@ import { UserItemsService } from './services/user-items.service';
     CommandCenterDoneDismissalDao,
     CommandCenterNoticeDao,
     CommandCenterRosterDao,
+    CommandCenterStartGroupDao,
     CommandCenterThreadStartDao,
     UserItemDao,
     CommandCenterEventBus,
     CommandCenterService,
     CommandCenterChatService,
+    StartWorkerService,
+    CommandCenterStartGroupsService,
     CommandCenterStartsService,
     AnswerForUserService,
     CommandCenterOpsService,

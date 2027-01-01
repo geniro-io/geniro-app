@@ -1042,9 +1042,15 @@ describe('RunTeardownService (in-memory sqlite)', () => {
       kind: 'reasoning',
       payload: '{}',
     });
-    let meanwhile: Run | null | undefined;
+    let meanwhile: unknown[] = [];
     const cut = stopAtDelete(1, async () => {
-      meanwhile = await runDao.getById('run-a', orm.em.fork());
+      const em = orm.em.fork();
+      meanwhile = [
+        await runDao.getById('run-a', em),
+        await runDao.advanceReadSeq('run-a', 1, em),
+        await runDao.advanceSeenAt('run-a', new Date(), em),
+        await runDao.replaceNotes('run-a', null, 'a note', em),
+      ];
       throw new Error('disk full');
     });
 
@@ -1053,8 +1059,12 @@ describe('RunTeardownService (in-memory sqlite)', () => {
     ).rejects.toThrow('disk full');
     cut.mockRestore();
 
-    expect(meanwhile).toBeNull();
-    expect(await runDao.getById('run-a', orm.em.fork())).not.toBeNull();
+    expect(meanwhile).toEqual([null, false, false, false]);
+    expect(await runDao.getById('run-a', orm.em.fork())).toMatchObject({
+      lastReadRootSeq: null,
+      seenAt: null,
+      notes: null,
+    });
   });
 
   describe('the transcript purge', () => {

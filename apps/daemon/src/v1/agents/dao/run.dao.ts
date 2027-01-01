@@ -2448,6 +2448,9 @@ export class RunDao extends BaseDao<Run> {
     at: Date,
     txEm?: EntityManager,
   ): Promise<boolean> {
+    if (this.leaving.has(runId)) {
+      return false;
+    }
     const em = txEm ?? this.em.fork();
     const moved = await em.nativeUpdate(
       Run,
@@ -2467,6 +2470,9 @@ export class RunDao extends BaseDao<Run> {
     seq: number,
     txEm?: EntityManager,
   ): Promise<boolean> {
+    if (this.leaving.has(runId)) {
+      return false;
+    }
     const em = txEm ?? this.em.fork();
     const moved = await em.nativeUpdate(
       Run,
@@ -2490,6 +2496,9 @@ export class RunDao extends BaseDao<Run> {
     notes: string | null,
     txEm?: EntityManager,
   ): Promise<boolean> {
+    if (this.leaving.has(runId)) {
+      return false;
+    }
     const em = txEm ?? this.em.fork();
     const written = await em.nativeUpdate(
       Run,

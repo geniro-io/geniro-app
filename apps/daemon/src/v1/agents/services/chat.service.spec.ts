@@ -450,7 +450,7 @@ class FakeRunDao {
     return true;
   }
   async advanceReadSeq(id: string, seq: number): Promise<boolean> {
-    const run = this.runs.get(id);
+    const run = await this.getById(id);
     if (!run || (run.lastReadRootSeq ?? -1) >= seq) {
       return false;
     }
@@ -458,7 +458,7 @@ class FakeRunDao {
     return true;
   }
   async advanceSeenAt(id: string, at: Date): Promise<boolean> {
-    const run = this.runs.get(id);
+    const run = await this.getById(id);
     if (!run || (run.seenAt?.getTime() ?? -Infinity) >= at.getTime()) {
       return false;
     }

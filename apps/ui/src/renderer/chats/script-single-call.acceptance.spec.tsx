@@ -313,18 +313,19 @@ describe('Criterion 7 — a one-call script never flips to a card while it runs'
 describe('Card tools released from a one-call script keep their own card', () => {
   it('draws start_thread from a one-call script as the card a direct call draws', () => {
     const input = { title: 'Billing' };
+    const STARTING = '{"status":"starting","startId":"s-9"}';
     const scripted = [
       executeCall(
         'x9',
         "return await geniro.start_thread({ title: 'Billing' });",
       ),
       innerCall('x9', 'x9#1', 'start_thread', input),
-      innerResult('x9', 'x9#1', '{"runId":"r-9"}'),
-      executeResult('x9', answer({ result: { runId: 'r-9' }, calls: 1 })),
+      innerResult('x9', 'x9#1', STARTING),
+      executeResult('x9', answer({ result: { startId: 's-9' }, calls: 1 })),
     ];
     const direct = [
       ...directCall('d9', 'start_thread', input),
-      row('tool_result', { id: 'd9', name: null, result: '{"runId":"r-9"}' }),
+      row('tool_result', { id: 'd9', name: null, result: STARTING }),
     ];
     expect(typesOf(scripted)).toEqual(['thread-start']);
     expect(typesOf(scripted)).toEqual(typesOf(direct));

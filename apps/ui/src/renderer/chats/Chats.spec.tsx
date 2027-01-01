@@ -51,6 +51,7 @@ import { NO_TOTALS, totals } from '../__tests__/chat-totals';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { withHistoryPages } from '../__tests__/history-page';
 import { InTheShell } from '../__tests__/in-the-shell';
+import { lostAnswer } from '../__tests__/lost-answer';
 import { runtime } from '../__tests__/remote-runtime';
 import { emptyRunState } from '../__tests__/run-state';
 import type {
@@ -191,6 +192,8 @@ const api = vi.hoisted(() => ({
   setRunColor: vi.fn(),
   reorderPinnedRuns: vi.fn(),
   readChatMetrics: vi.fn(),
+  listChatPlanLimits: vi.fn(),
+  readChatPlanLimits: vi.fn(),
   listReviewComments: vi.fn(),
   sendChatReview: vi.fn(),
   readChatTotals: vi.fn(),
@@ -10380,6 +10383,104 @@ describe('Chats team runs', () => {
     await openContextRing(container);
     expect(document.body.textContent).toContain('Auto-compact');
     expect(popoverButton('Compact now')).toBeUndefined();
+  });
+
+  it('a team’s ring reads the plan of every account and the spend of the whole chat, one agent’s its own', async () => {
+    const team = (...ids: string[]) => ({
+      slug: 'review-team',
+      team: {
+        name: 'Review team',
+        members: ids.map((id) => ({
+          id,
+          name: id,
+          agent: 'claude',
+          approval: 'auto',
+        })),
+        triggers: [{ kind: 'first-message', member: 'a1' }],
+        instructionBlocks: [],
+      },
+    });
+    const figure = (label: string): string | undefined =>
+      document.body.querySelector(`[data-thread-figure="${label}"] dd`)
+        ?.textContent;
+    api.listChatPlanLimits.mockResolvedValue({
+      accounts: [
+        {
+          agent: 'claude',
+          configDir: null,
+          members: [{ id: 'a1', name: 'a1', lead: true }],
+          startable: true,
+          state: 'no_limits',
+          plan: null,
+          limiting: [],
+          takenAt: null,
+        },
+      ],
+    });
+    api.readChatPlanLimits.mockImplementation(() => new Promise(() => {}));
+    api.readChatMetrics.mockResolvedValue(contextMetricsReading());
+    api.readChatTotals.mockResolvedValue({
+      totals: {
+        ...contextMetricsReading().totals,
+        turns: 41,
+        costUsd: 9.5,
+      },
+      activeSpans: [],
+      pausedSpans: [],
+      workingSince: null,
+    });
+    const open = async (ids: string[], measured = true): Promise<void> => {
+      teamApi.listTeamRuns.mockResolvedValue([
+        { ...wfRun, status: 'completed' },
+      ]);
+      teamApi.getTeam.mockResolvedValue(team(...ids));
+      const { client, emitLiveText } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'Review team');
+      if (measured) {
+        await act(async () => {
+          emitLiveText({
+            runId: 'w1',
+            memberId: 'a1',
+            text: 'working',
+            ownerKey: null,
+            thinkingTokens: null,
+            ...LIVE_DELTA_REST,
+            contextTokens: 120_000,
+            contextWindowTokens: 200_000,
+          });
+        });
+      }
+      await openContextRing(container);
+    };
+
+    await open(['a1']);
+    expect(api.listChatPlanLimits).not.toHaveBeenCalled();
+    expect(figure('Turns')).toBe(String(contextMetricsReading().totals.turns));
+    act(() => roots.pop()!.unmount());
+
+    await open(['a1', 'a2']);
+    expect(api.listChatPlanLimits).toHaveBeenCalledWith({ runId: 'w1' });
+    expect(api.readChatMetrics.mock.lastCall?.[0]).toMatchObject({
+      memberId: 'a1',
+      plan: 'false',
+    });
+    expect(figure('Turns')).toBe('41');
+    expect(
+      document.body.querySelector('[data-slot="thread-cost"]')?.textContent,
+    ).toBe('$9.50');
+    act(() => roots.pop()!.unmount());
+
+    // The lead has reported no context yet, or failed before it could.
+    api.readChatMetrics.mockResolvedValue({
+      ...contextMetricsReading(),
+      context: null,
+    });
+    await open(['a1', 'a2'], false);
+    expect(document.body.querySelectorAll('[data-plan-account]')).toHaveLength(
+      1,
+    );
+    expect(figure('Turns')).toBe('41');
   });
 
   it('keeps the working state past a NODE terminal item, clears it on the RUN terminal', async () => {
@@ -32956,7 +33057,7 @@ describe('Chats — the sidebar groups threads into folders', () => {
       await press(optionLabelled('New group…'));
 
       expect(groupApi.createRunGroup).toHaveBeenCalledWith({
-        createRunGroupDto: { name: 'New group' },
+        createRunGroupDto: { id: expect.any(String), name: 'New group' },
       });
       expect(api.setRunGroup).toHaveBeenCalledWith({
         runId: 'r1',
@@ -32970,6 +33071,87 @@ describe('Chats — the sidebar groups threads into folders', () => {
       expect(
         container.querySelector('[data-section-id="g2"]')!.textContent,
       ).toContain('My chat');
+    });
+
+    it('makes one group of New group… pressed again after its answer was lost, and another once that one was named', async () => {
+      interface MadeGroup {
+        createRunGroupDto: { id: string; name: string };
+      }
+      const ids = (): string[] =>
+        groupApi.createRunGroup.mock.calls.map(
+          ([asked]) => (asked as MadeGroup).createRunGroupDto.id,
+        );
+      const lose = async (): Promise<void> => {
+        groupApi.createRunGroup.mockRejectedValueOnce(lostAnswer());
+        await openMoveToGroup(container, 'My chat');
+        await press(optionLabelled('New group…'));
+      };
+      const listHolds = async (name: string): Promise<void> => {
+        groupApi.listRunGroups.mockResolvedValue([
+          work,
+          { ...work, id: ids().at(-1)!, name, position: 1 },
+        ]);
+        await act(async () => client.fireGroupsChanged());
+      };
+      groupApi.createRunGroup.mockImplementation(
+        async ({ createRunGroupDto }: MadeGroup) => ({
+          ...work,
+          ...createRunGroupDto,
+          position: 1,
+        }),
+      );
+      api.setRunGroup.mockResolvedValue({ ...run1, groupId: null });
+      const client = makeClient();
+      const container = await mount(client.client);
+
+      await lose();
+      const failure = "Couldn't move the chat to a new group";
+      expect(container.textContent).toContain(failure);
+      await listHolds('New group');
+      await openMoveToGroup(container, 'My chat');
+      await press(optionLabelled('New group…'));
+
+      expect(ids()[1]).toBe(ids()[0]);
+      expect(container.textContent).not.toContain(failure);
+      expect(
+        container.querySelectorAll(`[data-section-id="${ids()[0]}"]`),
+      ).toHaveLength(1);
+
+      await lose();
+      await listHolds('Client work');
+      await openMoveToGroup(container, 'My chat');
+      await press(optionLabelled('New group…'));
+
+      expect(ids()[3]).not.toBe(ids()[2]);
+    });
+
+    it('puts the chat into the group it already made when New group… is pressed again after the move’s answer was lost', async () => {
+      const made = { ...work, id: 'g2', name: 'New group', position: 1 };
+      groupApi.createRunGroup.mockResolvedValue(made);
+      api.setRunGroup
+        .mockRejectedValueOnce(lostAnswer())
+        .mockResolvedValue({ ...run1, groupId: 'g2' });
+      const container = await mount(makeClient().client);
+      const pressNewGroup = async (): Promise<void> => {
+        await openMoveToGroup(container, 'My chat');
+        await press(optionLabelled('New group…'));
+      };
+
+      await pressNewGroup();
+      const failure = "Couldn't move the chat";
+      expect(container.textContent).toContain(failure);
+      await pressNewGroup();
+
+      expect(groupApi.createRunGroup).toHaveBeenCalledTimes(1);
+      const moved = { runId: 'r1', setRunGroupDto: { groupId: 'g2' } };
+      expect(api.setRunGroup.mock.calls).toEqual([[moved], [moved]]);
+      expect(
+        container.querySelector('[data-section-id="g2"]')!.textContent,
+      ).toContain('My chat');
+      expect(container.textContent).not.toContain(failure);
+
+      await pressNewGroup();
+      expect(groupApi.createRunGroup).toHaveBeenCalledTimes(2);
     });
 
     it('shows why when New group… cannot make the group, and files nothing', async () => {

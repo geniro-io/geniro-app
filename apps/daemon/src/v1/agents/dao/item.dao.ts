@@ -37,7 +37,12 @@ import {
   yieldToEventLoop,
 } from '../utils/event-loop-slices';
 import { idBatches } from '../utils/id-batches';
-import { asArray, parseJsonColumn, payloadString } from '../utils/json-util';
+import {
+  asArray,
+  asRecord,
+  parseJsonColumn,
+  payloadString,
+} from '../utils/json-util';
 import { messagePreview, messageText } from '../utils/message-preview';
 import {
   PAYLOAD_REF_KEYS,
@@ -4061,7 +4066,7 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     afterSeq: number | undefined,
     txEm?: EntityManager,
-  ): Promise<Pick<Item, 'seq' | 'createdAt'> | undefined> {
+  ): Promise<Pick<Item, 'id' | 'seq' | 'payload' | 'createdAt'> | undefined> {
     let after = afterSeq;
     for (;;) {
       const [opener] = await this.getRepo(txEm).find(
@@ -4075,7 +4080,7 @@ export class ItemDao extends BaseDao<Item> {
         {
           orderBy: { seq: 'asc' },
           limit: 1,
-          fields: ['seq', 'createdAt'],
+          fields: ['id', 'seq', 'payload', 'createdAt'],
           disableIdentityMap: true,
         },
       );
@@ -4107,6 +4112,63 @@ export class ItemDao extends BaseDao<Item> {
     return row?.action === 'report';
   }
 
+  /** The seq of the row that ended a 1:1 chat's last turn; undefined before its first. */
+  private async lastTurnEndSeq(
+    runId: string,
+    txEm?: EntityManager,
+  ): Promise<number | undefined> {
+    const ending = await (txEm ?? this.em.fork())
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select('seq')
+      .where('run_id', '=', runId)
+      .where('member_id', 'is', null)
+      .where('kind', 'in', ['turn_complete', 'turn_cancelled', 'error'])
+      .where('deleted_at', 'is', null)
+      .where((eb) => insideTurnOf(eb), '=', 0)
+      .orderBy('seq', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+    return ending?.seq;
+  }
+
+  /**
+   * The row that opened a 1:1 chat's open turn: the user's message, or the
+   * host row of a turn Geniro started. Null when neither stands since the last
+   * turn's end.
+   */
+  async openTurnOpener(
+    runId: string,
+    txEm?: EntityManager,
+  ): Promise<Pick<Item, 'id' | 'seq' | 'payload'> | null> {
+    const ended = await this.lastTurnEndSeq(runId, txEm);
+    const [user, host] = await Promise.all([
+      this.firstTurnOpenerAfter(runId, ended, txEm),
+      this.getRepo(txEm)
+        .find(
+          {
+            runId,
+            memberId: null,
+            kind: 'system',
+            ...(ended === undefined ? {} : { seq: { $gt: ended } }),
+          },
+          {
+            orderBy: { seq: 'asc' },
+            fields: ['id', 'seq', 'payload'],
+            disableIdentityMap: true,
+          },
+        )
+        .then((rows) =>
+          rows.find(
+            ({ payload }) => asRecord(parseJsonColumn(payload))?.woke === true,
+          ),
+        ),
+    ]);
+    return host !== undefined && host.seq < (user?.seq ?? Infinity)
+      ? host
+      : (user ?? null);
+  }
+
   /**
    * When a 1:1 chat's open turn began: its first user message after the run's
    * last turn ending, else the start of the work the agent took up on its own
@@ -4128,22 +4190,12 @@ export class ItemDao extends BaseDao<Item> {
     const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
       convertValues: false,
     });
-    const ending = await db
-      .selectFrom('items')
-      .select('seq')
-      .where('run_id', '=', runId)
-      .where('member_id', 'is', null)
-      .where('kind', 'in', ['turn_complete', 'turn_cancelled', 'error'])
-      .where('deleted_at', 'is', null)
-      .where((eb) => insideTurnOf(eb), '=', 0)
-      .orderBy('seq', 'desc')
-      .limit(1)
-      .executeTakeFirst();
-    const opener = await this.firstTurnOpenerAfter(runId, ending?.seq, txEm);
+    const ended = await this.lastTurnEndSeq(runId, txEm);
+    const opener = await this.firstTurnOpenerAfter(runId, ended, txEm);
     if (opener === undefined) {
-      return ending === undefined
+      return ended === undefined
         ? null
-        : this.offTurnStartedAt(runId, ending.seq, txEm);
+        : this.offTurnStartedAt(runId, ended, txEm);
     }
     const measured = await db
       .selectFrom('items')

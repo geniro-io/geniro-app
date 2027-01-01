@@ -38,6 +38,7 @@ import {
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { FoldChevron } from '../components/ui/fold-chevron';
+import { FIELD_SURFACE } from '../components/ui/input';
 import { type OptionArity, OptionList } from '../components/ui/option-list';
 import { Row, RowText } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
@@ -76,6 +77,7 @@ import {
   namesGeniroGallery,
   namesGeniroMonitor,
   THREAD_QUESTION_CARD,
+  THREAD_STARTS_CARD,
 } from './geniro-tool';
 import {
   GoalChangeCard,
@@ -142,6 +144,8 @@ import {
 } from './thread-question-card';
 import { ThreadContextReaderContext } from './thread-question-context';
 import { ThreadRunBindings } from './thread-run-bindings';
+import { ThreadStartsCard } from './thread-starts-card';
+import { readThreadStartsCard } from './thread-starts-payload';
 import { useGoToThread, useThreadIdentity } from './thread-title';
 import { disclosesInput, mcpToolParts } from './tool-render';
 import { recordOf } from './tool-result-text';
@@ -161,6 +165,7 @@ import {
   VerdictFooter,
 } from './verdict-footer';
 import { MAX_ANSWER_LENGTH } from './verdict-note';
+import { AnswerBelowContext, AnsweringContext } from './work-asks';
 
 const ANSWER_MAX_LINES = 5;
 const PICK_HINT = 'Pick an option or type an answer';
@@ -701,6 +706,53 @@ function imagesNote(count: number, more: boolean, where: string): string {
   return count === 0 ? '' : `\n(${count} ${pictures} attached${where})`;
 }
 
+/** The answer field of a question in a chat's row on a phone: what is typed so far, pressed to type it in the dock. */
+function AnswerBelowButton({
+  texts,
+  index,
+  disabled,
+  onPress,
+}: {
+  /** What each question's field holds; null for a secret, which is never shown. */
+  texts: LiveValue<Record<number, string>> | null;
+  index: number;
+  disabled: boolean;
+  onPress: () => void;
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      data-slot="answer-below"
+      disabled={disabled}
+      onClick={onPress}
+      className={cn(
+        FIELD_SURFACE,
+        'flex h-touch w-full cursor-pointer items-center rounded-lg px-[10px] text-left font-normal text-hint',
+      )}>
+      {texts === null ? (
+        'Type an answer…'
+      ) : (
+        <TypedSoFar texts={texts} index={index} />
+      )}
+    </button>
+  );
+}
+
+function TypedSoFar({
+  texts,
+  index,
+}: {
+  texts: LiveValue<Record<number, string>>;
+  index: number;
+}): React.JSX.Element {
+  const typed = useLiveValueFact(texts, (kept) => (kept[index] ?? '').trim());
+  return (
+    <span className={cn('truncate', typed !== '' && 'text-foreground')}>
+      {typed === '' ? 'Type an answer…' : typed}
+    </span>
+  );
+}
+
 function QuestionCard({
   questions,
   requester,
@@ -708,6 +760,7 @@ function QuestionCard({
   verdict,
   answer,
   userWords,
+  returned,
   expired,
   memoryKey,
   fold,
@@ -736,6 +789,7 @@ function QuestionCard({
   /** What the user answered, once the transcript recorded it. */
   answer: string | null;
   userWords: string | null;
+  returned: boolean;
   expired: boolean;
   asker: string | null;
   /** The message box's pictures its answer takes along; their note counts towards the limit. */
@@ -799,6 +853,7 @@ function QuestionCard({
     settled card starts folded; the reader's own press overrides that.
   */
   const [folded, setCollapsed] = useCardFold(memoryKey, verdict, fold);
+  const answerBelow = useContext(AnswerBelowContext);
   const cardId = useId();
   const secretHintId = `${cardId}-secret-hint`;
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -834,8 +889,7 @@ function QuestionCard({
   const settled = verdict !== null;
   const layout = useCardLayout();
   const gallery = layout === 'gallery';
-  const docked = layout === 'docked';
-  const collapsed = gallery || docked ? false : folded;
+  const collapsed = layout === 'chat' && folded;
   const { toggleRef, keepFocus } = useFoldFocus(collapsed);
   // One tab per question, and only while the card can still be answered —
   // a settled card is a transcript row, so it lists every question instead.
@@ -1135,6 +1189,14 @@ function QuestionCard({
   // keeps its own line breaks, so a folded card shows all of it.
   const questionLine = oneLine(plainMarkdownText(active.question));
   const answerText = answer === null ? '' : answer.trim();
+  const outcome = returned ? null : verdict;
+  const settledVerb = returned
+    ? 'Returned to the chat'
+    : userWords !== null
+      ? 'You, via Manager'
+      : verdict
+        ? 'You answered'
+        : 'You skipped';
   const summary =
     expired && verdict === null
       ? `⏱ expired · ${questionLine}`
@@ -1144,22 +1206,25 @@ function QuestionCard({
           ? questions.length > 1
             ? `${questions.length - unanswered.length} of ${questions.length} answered · ${questionLine}`
             : questionLine
-          : verdict
-            ? `✓ ${userWords === null ? 'answered' : `You, via Manager: “${userWords}”`}${answerText === '' ? '' : ` · ${answerText}`}`
-            : '✗ skipped';
+          : returned
+            ? `${settledVerb} · ${questionLine}`
+            : verdict
+              ? `✓ ${userWords === null ? 'answered' : `You, via Manager: “${userWords}”`}${answerText === '' ? '' : ` · ${answerText}`}`
+              : '✗ skipped';
   const firstQuestionLine = oneLine(plainMarkdownText(questions[0]!.question));
   const settledQuestion =
     questions.length > 1
       ? `${firstQuestionLine} (+${questions.length - 1} more)`
       : firstQuestionLine;
-  const foldable = !gallery && !docked;
-  const chevron = docked ? undefined : (
-    <FoldChevron
-      open={!collapsed}
-      slot="question-card-chevron"
-      className="size-[14px]"
-    />
-  );
+  const foldable = layout === 'chat';
+  const chevron =
+    layout === 'docked' ? undefined : (
+      <FoldChevron
+        open={!collapsed}
+        slot="question-card-chevron"
+        className="size-[14px]"
+      />
+    );
   const questionHeader = (aside: React.ReactNode) => (
     <TranscriptCardHeader
       icon={<MessageCircleQuestion aria-hidden="true" />}
@@ -1203,9 +1268,9 @@ function QuestionCard({
     : questionHeader(chevron);
   const headerRow = fold !== undefined || settledLine ? null : header;
   const settledAbout =
-    userWords !== null
+    userWords !== null && !returned
       ? `“${userWords}”`
-      : !verdict
+      : !verdict || returned
         ? settledQuestion
         : answerText !== ''
           ? oneLine(answerText)
@@ -1239,8 +1304,10 @@ function QuestionCard({
       {fold === undefined || !settled || !foldable ? null : (
         <RelayedReceipt
           relayed={fold}
-          outcome={verdict}
-          verb={verdict ? 'You answered' : 'You skipped'}
+          outcome={outcome}
+          verb={
+            returned ? settledVerb : verdict ? 'You answered' : 'You skipped'
+          }
           line={settledAbout}
           lineTitle={
             settledAbout === settledQuestion
@@ -1266,14 +1333,8 @@ function QuestionCard({
             attachmentCards !== null && 'px-[12px] pt-[6px] pb-[12px]',
           )}>
           <ReceiptRow
-            outcome={verdict === true ? 'yes' : 'no'}
-            verb={
-              userWords !== null
-                ? 'You, via Manager'
-                : verdict
-                  ? 'You answered'
-                  : 'You skipped'
-            }
+            outcome={returned ? 'closed' : verdict === true ? 'yes' : 'no'}
+            verb={settledVerb}
             detail={
               <span data-slot="question-card-summary">{settledAbout}</span>
             }
@@ -1429,7 +1490,14 @@ function QuestionCard({
                     </ErrorText>
                   ) : null}
                   <div data-slot="answer-field" className={ANSWER_FIELD_CLASS}>
-                    {active.secret ? (
+                    {answerBelow !== null ? (
+                      <AnswerBelowButton
+                        texts={active.secret ? null : textsStore}
+                        index={activeIndex}
+                        disabled={frozen}
+                        onPress={answerBelow}
+                      />
+                    ) : active.secret ? (
                       <LiveInput
                         key={activeIndex}
                         text={liveField(textsStore, activeIndex)}
@@ -1477,7 +1545,7 @@ function QuestionCard({
                   first keystroke and cut off at phone width. Linked as the
                   field's description, since a placeholder is no accessible
                   one. */}
-                    {active.secret ? (
+                    {active.secret && answerBelow === null ? (
                       <p
                         id={secretHintId}
                         className="m-0 text-xs text-muted-foreground">
@@ -1533,7 +1601,9 @@ function QuestionCard({
                   ) : null}
                   <TranscriptCardFooter className="px-0 pb-0">
                     <AnswerRefusalNote />
-                    {showTabs && nextTab !== null ? (
+                    {answerBelow !== null &&
+                    !staged &&
+                    !typedAnything ? null : showTabs && nextTab !== null ? (
                       <Button
                         type="button"
                         disabled={responded || !answeredCurrent}
@@ -1587,22 +1657,18 @@ function QuestionCard({
                 </>
               ) : (
                 <CardVerdict
-                  outcome={verdict}
-                  verb={
-                    userWords !== null
-                      ? 'You, via Manager'
-                      : verdict
-                        ? 'You answered'
-                        : 'You skipped'
-                  }
+                  outcome={outcome}
+                  verb={settledVerb}
                   detail={
-                    userWords !== null
-                      ? `“${userWords}”`
-                      : verdict && questions.some((q) => q.secret)
-                        ? // The whole card, not the secret question: the daemon
-                          // records none of a card's answers once any one is secret.
-                          'answers are not saved when a question is secret'
-                        : null
+                    returned
+                      ? 'You let it go on without you'
+                      : userWords !== null
+                        ? `“${userWords}”`
+                        : verdict && questions.some((q) => q.secret)
+                          ? // The whole card, not the secret question: the daemon
+                            // records none of a card's answers once any one is secret.
+                            'answers are not saved when a question is secret'
+                          : null
                   }
                   time={verdictTime}
                   note={verdict ? answer : null}
@@ -2370,6 +2436,7 @@ function ApprovalCardBody({
   verdictOption = null,
   answer = null,
   userWords = null,
+  returned = false,
   outcome = null,
   expired = false,
   requestId,
@@ -2453,6 +2520,8 @@ function ApprovalCardBody({
   answer?: string | null;
   /** What the user said to the manager that passed the answer on; null for their own press. */
   userWords?: string | null;
+  /** The question went back to its agent with no answer. */
+  returned?: boolean;
   /**
    * What the card's owner did with an approval, read back from the same verdict
    * item — the team proposal card and a proposed change read it.
@@ -2498,6 +2567,11 @@ function ApprovalCardBody({
     () => (isTeamProposalTool(toolName) ? readTeamProposal(input) : null),
     [toolName, input],
   );
+  const starts = useMemo(
+    () =>
+      toolName === THREAD_STARTS_CARD ? readThreadStartsCard(input) : null,
+    [toolName, input],
+  );
   const scheduleProposal = readScheduleProposal(toolName, input);
   // A managed thread's request, relayed into the command center manager's
   // chat: the thread's own card under the thread's name.
@@ -2509,6 +2583,7 @@ function ApprovalCardBody({
         verdict={verdict}
         verdictOption={verdictOption}
         answer={answer}
+        returned={returned}
         outcome={outcome}
         expired={expired}
         onRespond={onRespond}
@@ -2531,6 +2606,19 @@ function ApprovalCardBody({
         onRespond={onRespond}
         onOpenTeam={onOpenTeam}
         onOpenProject={onOpenProject}
+      />
+    );
+  }
+  if (starts !== null) {
+    return (
+      <ThreadStartsCard
+        asked={starts}
+        verdict={verdict}
+        verdictTime={verdictTime}
+        expired={expired}
+        memoryKey={requestId ?? undefined}
+        fold={fold}
+        onRespond={onRespond}
       />
     );
   }
@@ -2687,6 +2775,7 @@ function ApprovalCardBody({
       verdict={verdict}
       answer={answer}
       userWords={userWords}
+      returned={returned}
       expired={expired}
       memoryKey={questionMemoryKey(requestId)}
       fold={fold}
@@ -2795,6 +2884,7 @@ function RelayedRequestCard({
   verdict,
   verdictOption,
   answer,
+  returned,
   outcome,
   expired,
   onRespond,
@@ -2805,6 +2895,7 @@ function RelayedRequestCard({
   verdict: boolean | null;
   verdictOption: string | null;
   answer: string | null;
+  returned: boolean;
   outcome: unknown;
   expired: boolean;
   onRespond: React.ComponentProps<typeof ApprovalCard>['onRespond'];
@@ -2812,13 +2903,14 @@ function RelayedRequestCard({
 }): React.JSX.Element {
   const card = askedOfRelay(relay);
   const parsed = questionsOfRelay(relay);
-  const docked = useCardLayout() === 'docked';
+  const layout = useCardLayout();
   const settled = verdict !== null || expired;
   const [folded, setCollapsed] = useCardFold(
     parsed.length > 0 ? questionMemoryKey(requestId) : cardFoldKey(requestId),
     verdict ?? (expired ? false : null),
   );
-  const collapsed = settled && folded && !docked;
+  const collapsed =
+    settled && folded && layout !== 'docked' && layout !== 'row';
   const known = useThreadIdentity(relay.threadRunId);
   const onOpenChat = useGoToThread(relay.threadRunId);
   const composerPictures = useContext(ComposerPicturesContext);
@@ -2841,6 +2933,14 @@ function RelayedRequestCard({
       ),
   };
   const reader = useContext(ThreadContextReaderContext);
+  const answering = useContext(AnsweringContext);
+  const respond: typeof onRespond = (...answered) => {
+    const sent = onRespond(...answered);
+    if (requestId !== null) {
+      answering?.(requestId, sent);
+    }
+    return sent;
+  };
   const drawn = (
     <ThreadQuestionCard
       relay={relay}
@@ -2871,12 +2971,13 @@ function RelayedRequestCard({
           verdict={verdict}
           verdictOption={verdictOption}
           answer={answer}
+          returned={returned}
           fold={fold}
           // Open, the relay draws its pages above the thread's messages.
           attached={collapsed ? relay.attached : undefined}
           runId={relay.threadRunId}
           composerPictures={composerPictures}
-          onRespond={onRespond}
+          onRespond={respond}
         />
       </ThreadNamesAround>
     </ThreadQuestionCard>

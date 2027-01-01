@@ -16,6 +16,7 @@ import { afterPopstate } from '../__tests__/after-popstate';
 import { pastDoubleTap } from '../__tests__/changed-question';
 import { fillStorage } from '../__tests__/full-storage';
 import { withHistoryPages } from '../__tests__/history-page';
+import { lostAnswer } from '../__tests__/lost-answer';
 import {
   openModelChip,
   press as pressNow,
@@ -2009,8 +2010,8 @@ describe('saved views', () => {
     ]);
     mocks.createTaskView.mockImplementation(
       async ({ createTaskViewDto }): Promise<TaskViewDto> => ({
-        id: 'v1',
         ...createTaskViewDto,
+        id: 'v1',
       }),
     );
     mocks.deleteTaskView.mockResolvedValue({ deleted: true });
@@ -2033,6 +2034,7 @@ describe('saved views', () => {
 
     expect(mocks.createTaskView).toHaveBeenCalledWith({
       createTaskViewDto: {
+        id: expect.any(String),
         projectId: 'p1',
         name: 'My bugs',
         filter: { types: ['bug'], labels: [], waiting: false, sources: [] },
@@ -2123,6 +2125,22 @@ describe('a saved filter of one project', () => {
     await pressButton('Rename', nameField().form!);
     expect(shown(el)).toContain('Our bugs');
     expect(listed(el)).toEqual(['bug']);
+  });
+
+  it('is one filter when Save is pressed again after its answer was lost', async () => {
+    mocks.createTaskView
+      .mockRejectedValueOnce(lostAnswer())
+      .mockResolvedValue(view);
+    const el = await board({ chosen: 'p1' });
+    await filterByType(el, 'Bug');
+    await pressButton('Back from Type');
+    await pressButton('Save this filter…');
+    await pressButton('Save');
+    await pressButton('Save');
+
+    const [lost, again] = mocks.createTaskView.mock.calls;
+    expect(again).toEqual(lost);
+    expect(shown(el)).toBe('Filter: My bugs');
   });
 
   it('that is saved after another project was opened stays with its own', async () => {

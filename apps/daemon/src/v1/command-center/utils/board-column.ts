@@ -18,7 +18,13 @@ type BoardRun = Pick<
   | 'flag'
 >;
 
-function heldForWork(run: BoardRun): boolean {
+/** Whether a settled thread still waits on a turn, sub-agents, a monitor or a script of its own. */
+export function heldForWork(
+  run: Pick<
+    BoardRun,
+    'holdingFor' | 'subagentsOut' | 'monitorsOpen' | 'scriptWaits'
+  >,
+): boolean {
   return (
     (run.holdingFor ?? 0) > 0 ||
     (run.subagentsOut ?? 0) > 0 ||

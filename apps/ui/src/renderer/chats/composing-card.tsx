@@ -8,7 +8,6 @@ import {
   Images,
   LayoutTemplate,
   ListChecks,
-  ListPlus,
   PanelsTopLeft,
   Puzzle,
   Reply,
@@ -76,7 +75,6 @@ const KIND_META: Record<
     noun: 'a schedule change',
     label: 'Proposed schedule',
   },
-  'thread-start': { icon: ListPlus, noun: 'a new chat', label: 'New chat' },
   'thread-answer': { icon: Reply, noun: 'an answer', label: 'Answer' },
   script: { icon: Braces, noun: 'a script', label: 'Script' },
   resource: {
@@ -266,21 +264,6 @@ function Skeleton({ kind }: { kind: GeniroCardKind }): React.JSX.Element {
       );
     case 'thread-answer':
       return <Bar className="h-3 w-2/3" />;
-    case 'thread-start':
-      return (
-        <div className="flex flex-col gap-2">
-          <Bar className="h-3 w-2/3" />
-          <div className="flex items-center gap-1.5">
-            {[0, 1, 2].map((index) => (
-              <Bar
-                key={index}
-                className="h-4 w-16 rounded-md"
-                delay={120 + index * 120}
-              />
-            ))}
-          </div>
-        </div>
-      );
     case 'script':
       return (
         <div className="flex flex-col gap-1.5">

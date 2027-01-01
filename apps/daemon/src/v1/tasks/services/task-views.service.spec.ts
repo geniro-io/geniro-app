@@ -57,4 +57,33 @@ describe('TaskViewsService', () => {
       sources: [],
     });
   });
+
+  it('makes one view of a Save pressed again after its answer was lost, and one again once that was deleted', async () => {
+    const project = await new ProjectDao(em).create({
+      name: 'Atlas',
+      folder: '/atlas',
+      taskKey: 'ATL',
+    });
+    const service = new TaskViewsService(
+      em,
+      new TaskViewDao(em),
+      new ProjectDao(em),
+      new ProjectEventBus(),
+    );
+    const press = () =>
+      service.createOnce({
+        id: '0b5c9a52-6f0e-4d0b-9c39-0f8f6b1f7a10',
+        projectId: project.id,
+        name: 'Bugs',
+        filter: { types: ['bug'], labels: [], waiting: false, sources: [] },
+      });
+
+    const [first] = await Promise.all([press(), press()]);
+    expect(await press()).toEqual(first);
+    expect(await service.list(project.id)).toEqual([first]);
+
+    await service.remove(first.id);
+    const again = await press();
+    expect(await service.list(project.id)).toEqual([again]);
+  });
 });

@@ -192,6 +192,132 @@ export interface AccountConnectionsOff {
 /**
  * 
  * @export
+ * @interface AccountPlan
+ */
+export interface AccountPlan {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountPlan
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountPlan
+     */
+    configDir: string | null;
+    /**
+     * who has taken a turn on it in this run, the lead first
+     * @type {Array<AccountPlanMember>}
+     * @memberof AccountPlan
+     */
+    members: Array<AccountPlanMember>;
+    /**
+     * whether its CLI may be started to read it: false where only turns from before rows named their account speak for it, which may have run on another
+     * @type {boolean}
+     * @memberof AccountPlan
+     */
+    startable: boolean;
+    /**
+     * 'not_read': nobody has asked this account yet; 'failed': the last ask got no answer, and `plan` is then the reading before it; 'no_limits': the account answered that it has none
+     * @type {string}
+     * @memberof AccountPlan
+     */
+    state: AccountPlanStateEnum;
+    /**
+     * 
+     * @type {PlanLimits}
+     * @memberof AccountPlan
+     */
+    plan: PlanLimits | null;
+    /**
+     * for each window of `plan`, in order, whether it holds for a model the run works with there now: another model's own window, a former one's included, stops nobody here
+     * @type {Array<boolean>}
+     * @memberof AccountPlan
+     */
+    limiting: Array<boolean>;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountPlan
+     */
+    takenAt: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const AccountPlanStateEnum = {
+    Read: 'read',
+    NotRead: 'not_read',
+    Failed: 'failed',
+    NoLimits: 'no_limits'
+} as const;
+export type AccountPlanStateEnum = typeof AccountPlanStateEnum[keyof typeof AccountPlanStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface AccountPlanMember
+ */
+export interface AccountPlanMember {
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountPlanMember
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountPlanMember
+     */
+    name: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AccountPlanMember
+     */
+    lead: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface AccountPlanReadDto
+ */
+export interface AccountPlanReadDto {
+    /**
+     * 'asking': the answer is still awaited, and asking again waits for the same one; the rest as in the list
+     * @type {string}
+     * @memberof AccountPlanReadDto
+     */
+    state: AccountPlanReadDtoStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountPlanReadDto
+     */
+    takenAt: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const AccountPlanReadDtoStateEnum = {
+    Read: 'read',
+    NotRead: 'not_read',
+    Failed: 'failed',
+    NoLimits: 'no_limits',
+    Asking: 'asking'
+} as const;
+export type AccountPlanReadDtoStateEnum = typeof AccountPlanReadDtoStateEnum[keyof typeof AccountPlanReadDtoStateEnum];
+
+/**
+ * 
+ * @export
  * @interface AccountReading
  */
 export interface AccountReading {
@@ -5222,6 +5348,19 @@ export interface ChatMetricsDto {
 /**
  * 
  * @export
+ * @interface ChatPlanLimitsDto
+ */
+export interface ChatPlanLimitsDto {
+    /**
+     * 
+     * @type {Array<AccountPlan>}
+     * @memberof ChatPlanLimitsDto
+     */
+    accounts: Array<AccountPlan>;
+}
+/**
+ * 
+ * @export
  * @interface ChatSearchHit
  */
 export interface ChatSearchHit {
@@ -6227,6 +6366,12 @@ export interface CommandCenterBoardDto {
      */
     managerAwaiting: RunAwaiting | null;
     /**
+     * Whether the user has ever written to the manager; false while there is none
+     * @type {boolean}
+     * @memberof CommandCenterBoardDto
+     */
+    managerAddressed: boolean;
+    /**
      * 
      * @type {CommandCenterCard}
      * @memberof CommandCenterBoardDto
@@ -6313,6 +6458,12 @@ export interface CommandCenterCard {
      * @memberof CommandCenterCard
      */
     later: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCard
+     */
+    said: string | null;
     /**
      * 
      * @type {string}
@@ -7657,6 +7808,18 @@ export interface CreateKnowledgeDto {
      * @memberof CreateKnowledgeDto
      */
     place: string;
+    /**
+     * The id the record takes, chosen by the client; the same request sent again under it is answered with the record it made
+     * @type {string}
+     * @memberof CreateKnowledgeDto
+     */
+    id?: string;
+    /**
+     * Ids the same draft was sent under before it was changed; while a record one of them made stands, that record is the answer and nothing is made or written
+     * @type {Array<string>}
+     * @memberof CreateKnowledgeDto
+     */
+    earlierIds?: Array<string>;
 }
 /**
  * 
@@ -7970,6 +8133,12 @@ export interface CreateRunGoalDtoRunGoalCheckInput {
  */
 export interface CreateRunGroupDto {
     /**
+     * The id the record takes, chosen by the client; the same request sent again under it is answered with the record it made
+     * @type {string}
+     * @memberof CreateRunGroupDto
+     */
+    id?: string;
+    /**
      * 
      * @type {string}
      * @memberof CreateRunGroupDto
@@ -8075,6 +8244,18 @@ export interface CreateScheduleDto {
      * @memberof CreateScheduleDto
      */
     enabled?: boolean;
+    /**
+     * The id the record takes, chosen by the client; the same request sent again under it is answered with the record it made
+     * @type {string}
+     * @memberof CreateScheduleDto
+     */
+    id?: string;
+    /**
+     * Ids the same draft was sent under before it was changed; while a record one of them made stands, that record is the answer and nothing is made or written
+     * @type {Array<string>}
+     * @memberof CreateScheduleDto
+     */
+    earlierIds?: Array<string>;
 }
 /**
  * Who runs it; anything left out falls back to the project. Approval defaults to auto
@@ -8321,13 +8502,13 @@ export interface CreateTaskDto {
      */
     sourceRef?: string;
     /**
-     * The id the card takes, chosen by the client; the same request sent again under it is answered with the card it made
+     * The id the record takes, chosen by the client; the same request sent again under it is answered with the record it made
      * @type {string}
      * @memberof CreateTaskDto
      */
     id?: string;
     /**
-     * Ids the same draft was sent under before it was changed; while a card one of them made stands, that card is the answer and nothing is made or written
+     * Ids the same draft was sent under before it was changed; while a record one of them made stands, that record is the answer and nothing is made or written
      * @type {Array<string>}
      * @memberof CreateTaskDto
      */
@@ -8341,6 +8522,12 @@ export interface CreateTaskDto {
  * @interface CreateTaskViewDto
  */
 export interface CreateTaskViewDto {
+    /**
+     * The id the record takes, chosen by the client; the same request sent again under it is answered with the record it made
+     * @type {string}
+     * @memberof CreateTaskViewDto
+     */
+    id?: string;
     /**
      * 
      * @type {string}
@@ -9979,6 +10166,19 @@ export interface EmbeddingStatusDtoPendingModel {
      * @memberof EmbeddingStatusDtoPendingModel
      */
     complete: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface EndPermissionDto
+ */
+export interface EndPermissionDto {
+    /**
+     * End it for this thread alone; every thread of it otherwise
+     * @type {string}
+     * @memberof EndPermissionDto
+     */
+    runId?: string;
 }
 /**
  * 
@@ -23790,6 +23990,33 @@ export interface QueuedTask {
 /**
  * 
  * @export
+ * @interface ReadAccountPlanDto
+ */
+export interface ReadAccountPlanDto {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof ReadAccountPlanDto
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReadAccountPlanDto
+     */
+    configDir: string | null;
+    /**
+     * whether the CLI may be started to ask, where no process of it runs on that account
+     * @type {boolean}
+     * @memberof ReadAccountPlanDto
+     */
+    mayStart: boolean;
+}
+
+
+/**
+ * 
+ * @export
  * @interface ReadLocalImageSizesDto
  */
 export interface ReadLocalImageSizesDto {
@@ -32265,6 +32492,75 @@ export interface StalledCallSettledDto {
 /**
  * 
  * @export
+ * @interface StandingPermission
+ */
+export interface StandingPermission {
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermission
+     */
+    id: string;
+    /**
+     * The whole message of the user that gave it
+     * @type {string}
+     * @memberof StandingPermission
+     */
+    words: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermission
+     */
+    givenAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermission
+     */
+    until: string;
+    /**
+     * 
+     * @type {Array<StandingPermissionThreadsInner>}
+     * @memberof StandingPermission
+     */
+    threads: Array<StandingPermissionThreadsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface StandingPermissionThreadsInner
+ */
+export interface StandingPermissionThreadsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermissionThreadsInner
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermissionThreadsInner
+     */
+    title: string;
+}
+/**
+ * 
+ * @export
+ * @interface StandingPermissionsDto
+ */
+export interface StandingPermissionsDto {
+    /**
+     * What the user allowed threads ahead of time and stands now
+     * @type {Array<StandingPermission>}
+     * @memberof StandingPermissionsDto
+     */
+    permissions: Array<StandingPermission>;
+}
+/**
+ * 
+ * @export
  * @interface StartCodeSignInDto
  */
 export interface StartCodeSignInDto {
@@ -32498,6 +32794,163 @@ export type StartEpicRunDtoStartedByEnum = typeof StartEpicRunDtoStartedByEnum[k
 /**
  * 
  * @export
+ * @interface StartGroupDto
+ */
+export interface StartGroupDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupDto
+     */
+    id: string;
+    /**
+     * The chat that asked for these threads
+     * @type {string}
+     * @memberof StartGroupDto
+     */
+    chatRunId: string;
+    /**
+     * In the order asked for
+     * @type {Array<StartGroupWork>}
+     * @memberof StartGroupDto
+     */
+    works: Array<StartGroupWork>;
+}
+/**
+ * 
+ * @export
+ * @interface StartGroupWork
+ */
+export interface StartGroupWork {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    kind: StartGroupWorkKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    identifier: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    project: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    brief: string;
+    /**
+     * 
+     * @type {StartRunsAs}
+     * @memberof StartGroupWork
+     */
+    runsAs: StartRunsAs;
+    /**
+     * 
+     * @type {StartGroupWorkState}
+     * @memberof StartGroupWork
+     */
+    state: StartGroupWorkState;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    reason: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    startedAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    place: StartGroupWorkPlaceEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    returnedAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    report: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const StartGroupWorkKindEnum = {
+    Thread: 'thread',
+    Card: 'card'
+} as const;
+export type StartGroupWorkKindEnum = typeof StartGroupWorkKindEnum[keyof typeof StartGroupWorkKindEnum];
+
+/**
+ * @export
+ */
+export const StartGroupWorkPlaceEnum = {
+    Open: 'open',
+    Archived: 'archived',
+    Deleted: 'deleted'
+} as const;
+export type StartGroupWorkPlaceEnum = typeof StartGroupWorkPlaceEnum[keyof typeof StartGroupWorkPlaceEnum];
+
+
+/**
+ * 
+ * @export
+ */
+export const StartGroupWorkState = {
+    Waiting: 'waiting',
+    Starting: 'starting',
+    Started: 'started',
+    Declined: 'declined',
+    Failed: 'failed'
+} as const;
+export type StartGroupWorkState = typeof StartGroupWorkState[keyof typeof StartGroupWorkState];
+
+/**
+ * 
+ * @export
  * @interface StartProjectChatDto
  */
 export interface StartProjectChatDto {
@@ -32569,6 +33022,67 @@ export interface StartProjectChatDto {
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
 }
 
+
+/**
+ * 
+ * @export
+ * @interface StartRunsAs
+ */
+export interface StartRunsAs {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartRunsAs
+     */
+    kind: StartRunsAsKindEnum;
+    /**
+     * The saved agent's id, the team's slug or the CLI
+     * @type {string}
+     * @memberof StartRunsAs
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartRunsAs
+     */
+    name: string;
+    /**
+     * The project's own worker: the call named nobody
+     * @type {boolean}
+     * @memberof StartRunsAs
+     */
+    byDefault: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartRunsAs
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof StartRunsAs
+     */
+    members: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartRunsAs
+     */
+    approval: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const StartRunsAsKindEnum = {
+    Agent: 'agent',
+    Team: 'team',
+    Cli: 'cli'
+} as const;
+export type StartRunsAsKindEnum = typeof StartRunsAsKindEnum[keyof typeof StartRunsAsKindEnum];
 
 /**
  * 

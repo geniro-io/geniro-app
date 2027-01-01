@@ -36,13 +36,6 @@ export class TaskDao extends BaseDao<Task> {
     return new Set(rows.map((task) => task.id));
   }
 
-  async getByIdIncludingDeleted(
-    id: string,
-    txEm?: EntityManager,
-  ): Promise<Task | null> {
-    return this.getRepo(txEm).findOne({ id }, { filters: false });
-  }
-
   /** The named cards' file list, description and report, soft-deleted rows included. */
   async fileReferences(ids: readonly string[], txEm?: EntityManager) {
     if (ids.length === 0) {
@@ -518,17 +511,40 @@ export class TaskDao extends BaseDao<Task> {
     );
   }
 
-  /** Approve a pending start request; false when there is none to approve. */
+  /**
+   * Decline the start request made at `requestedAt`; false when it was
+   * approved, answered or replaced meanwhile.
+   */
+  async declineStartRequest(
+    taskId: string,
+    requestedAt: Date,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const changed = await this.getRepo(txEm).nativeUpdate(
+      { id: taskId, startRequestedAt: requestedAt, startApprovedAt: null },
+      {
+        startRequestedAt: null,
+        startRequestedByRunId: null,
+        startRequestNote: null,
+        startRequestWatch: false,
+        startRequestKind: null,
+      },
+    );
+    return changed > 0;
+  }
+
+  /** Approve a pending start request, or exactly the one made at `requestedAt`; false when there is none to approve. */
   async approveStartRequest(
     taskId: string,
     at: Date,
     txEm?: EntityManager,
+    requestedAt?: Date,
   ): Promise<boolean> {
     const changed = await this.getRepo(txEm).nativeUpdate(
       {
         id: taskId,
         deletedAt: null,
-        startRequestedAt: { $ne: null },
+        startRequestedAt: requestedAt ?? { $ne: null },
         startApprovedAt: null,
       },
       { startApprovedAt: at },

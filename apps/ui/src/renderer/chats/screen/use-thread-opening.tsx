@@ -47,6 +47,7 @@ import {
 import { memberSettingsSource } from '../run-member-settings';
 import { sendToRun } from '../run-route';
 import { isSystemChat, systemChatKindOf } from '../system-chat';
+import { startGroupsOf } from '../thread-starts-payload';
 import { payloadString } from '../transcript-item';
 import { useNodeDurableReadingsState } from '../use-node-context';
 import { useSettlingLiveText } from '../use-settling-cost';
@@ -73,6 +74,9 @@ const OPENING_CARD_ROWS = 40;
 
 /** The longest a thread's first frame waits for those cards. */
 const OPENING_CARDS_WAIT_MS = 1500;
+
+/** The same for the rows of the chats it started, which would push the whole thread down. */
+const OPENING_GROUPS_WAIT_MS = 6000;
 
 /** What the open chat still reads as it opens, and its calls and unsent answers. */
 export function useThreadOpening({
@@ -145,7 +149,8 @@ export function useThreadOpening({
   const { settleSettingsChange } = composerFolder;
   const { readSurfaceAhead, loadAttachment } = loaders;
   const { sendThroughQueue } = followUps;
-  const { runStateLoaded, runState, transcriptRows } = requestCards;
+  const { runStateLoaded, runState, transcriptRows, startGroups } =
+    requestCards;
 
   const activeSystemKind =
     activeRun === null || isHosted ? null : systemChatKindOf(activeRun);
@@ -281,17 +286,27 @@ export function useThreadOpening({
       const surface = row.kind === 'show_ui' ? readSurfaceRow(row) : null;
       return surface?.op === 'create' ? [surface.surfaceId] : [];
     });
-    if (surfaces.length === 0) {
+    // Rows above the reader too: one that grew later would move them.
+    const groups = [...startGroupsOf(items).blocks.values()];
+    if (surfaces.length === 0 && groups.length === 0) {
       setCardsReadRunId(runId);
       return;
     }
-    void Promise.race([
-      Promise.allSettled(
-        surfaces.map((surfaceId) => readSurfaceAhead(runId, surfaceId)),
+    const within = (ms: number, read: Promise<unknown>): Promise<unknown> =>
+      Promise.race([
+        read,
+        new Promise((resolve) => {
+          later(() => resolve(undefined), ms);
+        }),
+      ]);
+    void Promise.all([
+      within(OPENING_GROUPS_WAIT_MS, startGroups.whenRead(groups)),
+      within(
+        OPENING_CARDS_WAIT_MS,
+        Promise.allSettled(
+          surfaces.map((surfaceId) => readSurfaceAhead(runId, surfaceId)),
+        ),
       ),
-      new Promise((resolve) => {
-        later(() => resolve(undefined), OPENING_CARDS_WAIT_MS);
-      }),
     ]).then(() => {
       if (cardsAskedRunIdRef.current === runId) {
         setCardsReadRunId(runId);
@@ -303,6 +318,7 @@ export function useThreadOpening({
     items,
     cardsReadRunId,
     readSurfaceAhead,
+    startGroups,
     later,
   ]);
   // A thread restored from its window does not wait for the node readings: its

@@ -7,7 +7,8 @@ import { asRecord, asString, parseJsonColumn } from './json-util';
 /**
  * The newest answer the user gave to a question of the thread's agents after
  * `afterSeq`, or null. A question they skipped is not answered, and the verdict
- * on any other card (a command, a plan, a proposal) answers no question.
+ * on any other card (a command, a plan, a proposal) answers no question, nor
+ * does one that went back to its agent.
  */
 export async function newestAnswerAfter(
   itemDao: Pick<ItemDao, 'rowsOfKinds' | 'rowsByPayloadId'>,
@@ -25,7 +26,9 @@ export async function newestAnswerAfter(
   ).flatMap((row) => {
     const verdict = asRecord(parseJsonColumn(row.payload));
     const id = asString(verdict?.id);
-    return id !== null && verdict?.allow === true ? [{ id, row }] : [];
+    return id !== null && verdict?.allow === true && verdict.returned !== true
+      ? [{ id, row }]
+      : [];
   });
   if (allowed.length === 0) {
     return null;

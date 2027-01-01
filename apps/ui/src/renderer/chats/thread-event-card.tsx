@@ -1,5 +1,5 @@
 import { Mail, Reply } from 'lucide-react';
-import { memo, useContext } from 'react';
+import { Fragment, memo, useContext } from 'react';
 
 import { boardAttentionOf } from '../command-center/board-attention';
 import { THREAD_STATUS_TEXT } from '../command-center/card-view';
@@ -35,6 +35,8 @@ import {
 } from './agent-event-card';
 import { plainPreview } from './brief-text';
 import { ChatLink } from './browser/chat-link';
+import { ClaimedFinishesContext, isClaimed } from './claimed-finishes';
+import { ThreadPermissionRow } from './permission-rows';
 import { formatClockTime, formatRelativeTime } from './relative-time';
 import {
   drawsDoneCard,
@@ -526,20 +528,27 @@ export function ThreadEventRow({
   const finishKeys = useContext(ThreadFinishKeysContext);
   const archived = useContext(ThreadArchivedContext);
   const board = useContext(ThreadBoardContext);
+  const claimed = useContext(ClaimedFinishesContext);
   switch (row.kind) {
     case 'received':
       return (
         <div data-slot="thread-event-lines" className="flex flex-col">
           {row.messages.map((message) => (
-            <ThreadMessageLine
-              key={message.id}
-              runId={message.fromRunId}
-              title={message.fromTitle}
-              member={message.fromMember}
-              inReplyTo={message.inReplyTo?.text ?? null}
-              text={message.text}
-              at={at}
-            />
+            <Fragment key={message.id}>
+              {message.permission === undefined ? null : (
+                <ThreadPermissionRow permission={message.permission} at={at} />
+              )}
+              {(message.permission?.ended ?? null) !== null ? null : (
+                <ThreadMessageLine
+                  runId={message.fromRunId}
+                  title={message.fromTitle}
+                  member={message.fromMember}
+                  inReplyTo={message.inReplyTo?.text ?? null}
+                  text={message.text}
+                  at={at}
+                />
+              )}
+            </Fragment>
           ))}
         </div>
       );
@@ -562,11 +571,17 @@ export function ThreadEventRow({
         />
       );
     case 'done': {
+      const finishes = row.done.filter(
+        ({ runId }) => !isClaimed(claimed, runId, seq),
+      );
+      if (finishes.length === 0) {
+        return null;
+      }
       if (board !== null && seq !== undefined) {
         if (!board.loaded) {
           return null;
         }
-        const read = row.done.map((done) => ({
+        const read = finishes.map((done) => ({
           done,
           chat: waitingOf(done, seq, board, newest),
         }));
@@ -590,7 +605,7 @@ export function ThreadEventRow({
           </ThreadEventStack>
         );
       }
-      const written = row.done.filter((done) => done.failed !== true);
+      const written = finishes.filter((done) => done.failed !== true);
       const shown = written.filter(
         (done) =>
           seq === undefined ||

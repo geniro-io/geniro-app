@@ -55,6 +55,7 @@ import type {
   ApprovalResolution,
   CarrySessionInput,
   CarrySessionResult,
+  ConfigDirPin,
   DelegateFigures,
   InstalledApprovalSupport,
   LiveStreamSupport,
@@ -215,6 +216,8 @@ import type { CliSessionOptions, SpawnFn } from '../../agents/utils/spawn-cli';
 import { readRunStageProgress } from '../../agents/utils/stage-progress';
 import { serializeMemberQuestions } from '../../agents/utils/team-member-questions';
 import { isFolderGone } from '../../agents/utils/turn-folder';
+import { carriesUsage } from '../../agents/utils/usage-figures';
+import { usedAccountsOf } from '../../agents/utils/used-accounts';
 import {
   WALL_CLOCK_ROW_KINDS,
   type WallClockRow,
@@ -1333,6 +1336,11 @@ class FakeAdapter {
   holdsQuestionCallsOpen = false;
   /** When true, this CLI's own question is refused without a word, as codex's is. */
   refusesQuestionsWordlessly = false;
+  /** The pid its sessions report; null reads as a CLI that never started. */
+  sessionPid: number | null = null;
+  readConfigDirPin(cwd: string): ConfigDirPin | null {
+    return this.real.readConfigDirPin(cwd);
+  }
   getConfig(): AdapterConfig {
     return {
       ...this.real.getConfig(),
@@ -1486,7 +1494,7 @@ class FakeAdapter {
       runningCommands: [],
       recordedGroupsOf: () => [],
       endedRunning: null,
-      pid: null,
+      pid: this.sessionPid,
       noteCloseCause: (cause: SessionCloseCause | null) => {
         closeCause = cause;
       },
@@ -2870,6 +2878,7 @@ describe('TeamExecutorService', () => {
     const inboxOf = (taken: (typeof entry)[] = []) =>
       ({
         takeForTurn: vi.fn(async () => taken),
+        permissionReminder: vi.fn(async () => 'the user let you go on'),
         markDelivered: vi.fn(async () => undefined),
       }) as unknown as ThreadInboxService;
     const row: HostRowWire = {
@@ -3482,7 +3491,13 @@ describe('TeamExecutorService', () => {
       });
       await drain();
 
+      expect(claude.starts[0]!.input.prompt).toContain(
+        'the user let you go on',
+      );
       expect(claude.starts[1]!.input.prompt).not.toContain('the schema moved');
+      expect(claude.starts[1]!.input.prompt).not.toContain(
+        'the user let you go on',
+      );
       expect(threadInbox.takeForTurn).toHaveBeenCalledTimes(1);
     });
 
@@ -5322,15 +5337,9 @@ describe('TeamExecutorService', () => {
 
       const card = cardIdFor(approvals, run.id, 'q-1');
       expect(
-        approvals.resolve(
-          run.id,
-          card,
-          true,
-          'Yes',
-          undefined,
-          'manager',
-          'yes, ship it',
-        ),
+        approvals.resolve(run.id, card, true, 'Yes', undefined, 'manager', {
+          userWords: 'yes, ship it',
+        }),
       ).toBe(true);
       await drain();
 
@@ -18280,7 +18289,8 @@ describe('TeamExecutorService — agent calls', () => {
     it.each([true, false])(
       'cancels a root in the hand-off gap before any backup starts, beforeSpawn=%s',
       async (beforeSpawn) => {
-        const { service, claude, cursor, nodeDao, runDao } = setup();
+        const { service, claude, cursor, itemDao, nodeDao, runDao } = setup();
+        claude.sessionPid = 4242;
         let release!: () => void;
         const gate = new Promise<void>((resolve) => {
           release = resolve;
@@ -18318,6 +18328,18 @@ describe('TeamExecutorService — agent calls', () => {
         expect(cursor.starts).toHaveLength(0);
         expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
         expect(nodeDao.rows.get(`${run.id}:orch`)?.status).toBe('cancelled');
+        // The accounts the chat's plan limits list: the one whose CLI ran,
+        // never the backup nobody started nor a CLI that failed to start.
+        expect(
+          usedAccountsOf(
+            JSON.stringify(ROOT_POOL_WF),
+            itemDao.items.filter(
+              ({ runId, kind }) =>
+                runId === run.id && (carriesUsage(kind) || kind === 'system'),
+            ),
+            [],
+          ).map(({ agentKind }) => agentKind),
+        ).toEqual(beforeSpawn ? [] : ['claude']);
       },
     );
 
@@ -25132,9 +25154,15 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
 
   it('leaves an in-flight call and its turns open when the daemon’s shutdown ends them, for the next boot to continue', async () => {
     const { service, claude, callBroker, itemDao, registry } = setup();
+    claude.sessionPid = 4242;
     const run = await service.startRun({
       slug: 'bg',
-      team: CALL_TEAM,
+      team: {
+        ...CALL_TEAM,
+        members: CALL_TEAM.members.map((member) =>
+          member.id === 'callee' ? { ...member, configDir: dir } : member,
+        ),
+      },
       cwd: dir,
       prompt: 'go',
     });
@@ -25161,8 +25189,17 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
         .filter((i) => i.kind === 'turn_cancelled')
         .map((i) => JSON.parse(i.payload) as Record<string, unknown>),
     ).toEqual([
-      { nodeId: 'a', turnAgentKind: 'claude' },
-      { nodeId: 'callee', callId: 'call-1', turnAgentKind: 'claude' },
+      {
+        nodeId: 'a',
+        turnAgentKind: 'claude',
+        turnAccount: { agentKind: 'claude', configDir: null, model: null },
+      },
+      {
+        nodeId: 'callee',
+        callId: 'call-1',
+        turnAgentKind: 'claude',
+        turnAccount: { agentKind: 'claude', configDir: dir, model: null },
+      },
     ]);
     expect(
       rows
@@ -25218,6 +25255,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
             nodeId: 'callee',
             callId: 'call-1',
             turnAgentKind: 'claude',
+            turnAccount: null,
           },
         },
         {
@@ -25227,6 +25265,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
             continues: true,
             nodeId: 'a',
             turnAgentKind: 'claude',
+            turnAccount: null,
           },
         },
       ]);
@@ -25265,6 +25304,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
         usage: { ...NO_USAGE, costUsd: 0.24 },
         nodeId: 'a',
         turnAgentKind: 'claude',
+        turnAccount: null,
       },
     ]);
   });
@@ -32121,6 +32161,36 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       expect(JSON.parse(row.teamBaseSnapshot!)).toEqual(asking);
       expect(JSON.parse(row.teamOverlaySnapshot!)).toMatchObject({ overlay });
       completeTurn(lead, 'done');
+      await drain();
+    });
+
+    it('answers a permission by itself for a saved agent that asks, when a board card runs it', async () => {
+      const { library, service: overlays } = await overlaysFor({});
+      const { id } = await library.agents.create({
+        agent: { name: 'Grace', agent: 'claude', approval: 'ask' },
+      });
+      const { service, claude, approvals } = setup(4870, { overlays, library });
+
+      const run = await service.startAgentRun(id, {
+        cwd: dir,
+        prompt: 'go',
+        membersInAuto: true,
+      });
+      await vi.waitFor(() => expect(claude.starts).toHaveLength(1));
+      const turn = claude.starts[0]!;
+      turn.emit({
+        type: 'approval_request',
+        id: 'p-1',
+        toolName: 'Bash',
+        input: { command: 'ls' },
+      });
+      await vi.waitFor(() =>
+        expect(turn.respondApproval).toHaveBeenCalledWith('p-1', true, {
+          command: 'ls',
+        }),
+      );
+      expect(approvals.listByRun(run.id)).toEqual([]);
+      completeTurn(turn, 'done');
       await drain();
     });
 

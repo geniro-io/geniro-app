@@ -53,7 +53,7 @@ GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" GENIRO_SEED_SCEN
   pnpm --filter @geniro/daemon seed
 ```
 
-No list writes the default fixtures; `all` is every scenario but `readme`, `team-analysis-runs`, `many-changes`, `team-results` and `plugins`. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
+No list writes the default fixtures; `all` is every scenario but `readme`, `team-analysis-runs`, `many-changes`, `team-results`, `plugins` and the `manager-*` ones. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
 
 | Scenario                                                                         | For                                                                                                                              |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -77,11 +77,14 @@ No list writes the default fixtures; `all` is every scenario but `readme`, `team
 | `saved-agents`                                                                   | saved agents, teams made of them and four projects, each on a team of its own based on the shared one                            |
 | `linked-tasks`                                                                   | cards linked to issues of Linear: fresh, old, not found, a long key, done, in an epic; cards an agent filed; an empty project   |
 | `chat-agents`                                                                    | agents under chats in the list: every state of a row, one, four and twelve of them, three start cards                           |
+| `manager-starts`, `manager-starts-asking`, `manager-empty`                       | the manager chat with the threads it started, one state per row; the same with a Start card still standing; a manager nobody has written to. Seed one alone, with no fixtures beside it; not in `all`|
 | `readme`                                                                         | the world of the README, `docs/features/` and LinkedIn screenshots, with no fixtures beside it; re-seed over it with `--fresh`   |
 
 - `plugins` seeds two projects with a plugin in each state: its page, its summary line, a failing command, one waiting for a review, one that writes to the manager (open the Manager, then Check now), and a card that waits with the tools of its agent step. Their commands really run; no schedule fires on a stand.
 - `node scripts/stand/plugin-probe.mjs <stand launch id> [--phone <phone launch id>]` lists what a plugin's page reaches, open and shut, on the desktop and the phone, beside a control browser that must reach every target. Run it after an Electron upgrade.
 - Live states need a running daemon. `command-center` writes a stub claude into the profile that plays one behaviour per prompt (`STAND_STUB_PROMPTS` in `apps/daemon/src/db/seeders/stand-scenarios.seeder.ts`: sub-agents, team calls in each state, monitors, outcomes, a usage limit, a streaming thread): start one with `POST /v1/chats` or `POST /v1/teams/:slug/runs` and that message, or with `--seed command-center,working-subagents`, `working-team` or `working-terminals`.
+- The stub claude also plays a manager chat: a message with `start one chat`, `start two chats` or `start three chats` (lower case) makes it call `start_thread` that many times in the `Shop website` project, so it needs a `manager-*` scenario. `merge it yourselves` with handles in the same paragraph ("t5 and t22: merge it yourselves. Take the recommended answers.") passes the user's message on to those chats as their permission with `tell_threads`, and `take my permission back` ends it. `stand:ask-to-merge` sent to one of them (with `--delete` for another wording) raises a merge card, which that permission gives back to its chat.
+- `manager-starts` and `manager-starts-asking` cannot seed a command that still runs or a permission still asked, so once the stand is up the boot sends a stub turn to three of their chats (`MANAGER_STARTS_TURNS` in `lib.mjs`) and names them in `managerTurns`; `touch` its `stopFile` to end the commands.
 - `working-threads` starts real turns, so it needs `--real-agents` unless a seed stubs that agent.
 
 ## README and brand images

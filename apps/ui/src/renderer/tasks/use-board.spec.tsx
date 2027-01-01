@@ -30,10 +30,11 @@ import { PHONE_ATTACHMENT_BYTES } from '../chats/use-attachments';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { DraftAlreadyCreated } from '../repeated-create';
 import { aProject, aTask } from './__tests__/fixtures';
 import { UPLOAD_MAX_BYTES } from './attach-files';
 import { soonestRetryInMs } from './queue-holds';
-import { DraftAlreadyCreated, type RepeatedCreate } from './repeated-create';
+import type { RepeatedTaskCreate } from './repeated-create';
 import { TaskDetail } from './task-detail';
 import {
   type BoardApi,
@@ -42,6 +43,8 @@ import {
   useBoard,
 } from './use-board';
 import type { StagedImage } from './use-description-paste';
+
+type AlreadyMade = DraftAlreadyCreated<CreateTaskDto, TaskDto>;
 
 vi.mock('../remote/remote-session', async (importOriginal) =>
   (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
@@ -1926,11 +1929,11 @@ describe('a Create pressed again after a lost answer', () => {
         reconcileTasks: vi.fn(async () => [...cards.values()]),
       },
     } as unknown as DaemonApis);
-    const lost: RepeatedCreate['lost'] = [];
+    const lost: RepeatedTaskCreate['lost'] = [];
     const press = async (
       dto: CreateTaskDto,
       next: typeof link.next = 'answer',
-      choice: RepeatedCreate['choice'] = null,
+      choice: RepeatedTaskCreate['choice'] = null,
     ): Promise<unknown> => {
       link.next = next;
       let outcome: unknown;
@@ -1968,14 +1971,14 @@ describe('a Create pressed again after a lost answer', () => {
     const asked = await press(other);
 
     expect(asked).toBeInstanceOf(DraftAlreadyCreated);
-    const { card, rewritten } = asked as DraftAlreadyCreated;
-    expect({ title: card.title, rewritten }).toEqual({
+    const { made, rewritten } = asked as AlreadyMade;
+    expect({ title: made.title, rewritten }).toEqual({
       title: draft.title,
       rewritten: false,
     });
     expect(titles(cards)).toEqual([draft.title]);
 
-    await press(other, 'lost', { card, as: 'new' });
+    await press(other, 'lost', { made, as: 'new' });
     await press(other);
 
     expect(titles(cards)).toEqual([draft.title, other.title]);
@@ -1994,9 +1997,9 @@ describe('a Create pressed again after a lost answer', () => {
     const [made] = [...cards.values()];
     cards.set(made!.id, { ...made!, description: 'Notes of an agent' });
 
-    const asked = (await press(changed)) as DraftAlreadyCreated;
+    const asked = (await press(changed)) as AlreadyMade;
     expect(asked.rewritten).toBe(true);
-    await press(changed, 'answer', { card: asked.card, as: 'update' });
+    await press(changed, 'answer', { made: asked.made, as: 'update' });
 
     expect(updateTask.mock.calls).toEqual([
       [
@@ -2020,8 +2023,8 @@ describe('a Create pressed again after a lost answer', () => {
     cards.set(made!.id, { ...made!, status: 'in_progress' });
     const changed: CreateTaskDto = { ...draft, status: 'backlog' };
 
-    const { card } = (await press(changed)) as DraftAlreadyCreated;
-    await press(changed, 'answer', { card, as: 'update' });
+    const asked = (await press(changed)) as AlreadyMade;
+    await press(changed, 'answer', { made: asked.made, as: 'update' });
 
     expect(moveTaskStatus).not.toHaveBeenCalled();
   });

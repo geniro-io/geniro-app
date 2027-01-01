@@ -84,6 +84,8 @@ export interface BoardProject {
   taskCounter: number;
   description?: string;
   teamSlug?: string;
+  /** The saved agent that works it by default, in place of a CLI. */
+  agentId?: string;
   autopilotEnabled: boolean;
   autopilotFailureStreak?: number;
   autopilotLimitUntil?: Date;
@@ -116,7 +118,11 @@ export function writeBoardProject(
     instructions: null,
     instructionBlocks: null,
     instructionsRevision: 0,
-    agentKind: spec.teamSlug === undefined ? AgentKind.Claude : null,
+    agentKind:
+      spec.teamSlug === undefined && spec.agentId === undefined
+        ? AgentKind.Claude
+        : null,
+    agentId: spec.agentId ?? null,
     model: null,
     effort: null,
     contextWindow: null,
@@ -151,6 +157,9 @@ export type RunPatch = Partial<
     | 'analysisPurpose'
     | 'attentionAt'
     | 'profileId'
+    | 'agentId'
+    | 'workerName'
+    | 'agentCopy'
   >
 >;
 

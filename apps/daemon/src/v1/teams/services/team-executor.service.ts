@@ -406,6 +406,10 @@ import {
   threadMessagesPrompt,
   threadMessagesRow,
 } from '../../agents/utils/thread-message-text';
+import {
+  TURN_ACCOUNT_KEY,
+  type TurnAccount,
+} from '../../agents/utils/turn-account';
 import { isFolderGone } from '../../agents/utils/turn-folder';
 import { turnKindReader } from '../../agents/utils/turn-kinds';
 import { retypedAt } from '../../agents/utils/typed-words';
@@ -881,6 +885,8 @@ interface NodeTurnResult {
   startRefused: boolean;
   /** Whether the turn called any tool of its own — whether it did any work. */
   madeToolCalls: boolean;
+  /** The account its process ran on, or null when none started. */
+  ranOn: TurnAccount | null;
   /**
    * The prompt-cache lifetime the turn's CLI reported, or null when it stated
    * none — what a caller is later told about this conversation's cache.
@@ -6582,6 +6588,7 @@ export class TeamExecutorService
             moved,
           ),
         pinnedByUser: true,
+        ranOn: null,
       }),
     });
     const live = this.liveRuns.get(runId);
@@ -9143,6 +9150,13 @@ export class TeamExecutorService
         plainTurn && callContext === undefined && leadIds.has(node.id)
           ? ((await this.threadInbox?.takeForTurn(runId, this.em.fork())) ?? [])
           : [];
+      const permissionReminder =
+        plainTurn && callContext === undefined && leadIds.has(node.id)
+          ? ((await this.threadInbox?.permissionReminder(
+              runId,
+              threadMessages,
+            )) ?? null)
+          : null;
       let threadMessagesTaken = false;
       let pullRequestNews =
         plainTurn && callContext === undefined && leadIds.has(node.id)
@@ -9635,6 +9649,7 @@ export class TeamExecutorService
         );
       };
 
+      let ranOn: TurnAccount | null = null;
       const stampUsage =
         otherPoolMember ||
         extras.poolMember !== undefined ||
@@ -9645,16 +9660,19 @@ export class TeamExecutorService
       // after it: which CLI and model that spend is filed under
       // (`turnMemberOf`), and on a member's own turn the CLI alone, which a
       // later move to another one must not change (`turnAgentKindOf`).
-      const usageOwner = (kind: string): Record<string, string> => {
+      const usageOwner = (kind: string): Record<string, unknown> => {
         if (!carriesUsage(kind)) {
           return {};
         }
-        return stampUsage
-          ? {
-              agentKind: node.agent,
-              ...(node.model !== undefined ? { agentModel: node.model } : {}),
-            }
-          : { turnAgentKind: node.agent };
+        return {
+          [TURN_ACCOUNT_KEY]: ranOn,
+          ...(stampUsage
+            ? {
+                agentKind: node.agent,
+                ...(node.model !== undefined ? { agentModel: node.model } : {}),
+              }
+            : { turnAgentKind: node.agent }),
+        };
       };
       // A sub-agent can outweigh the turn in `usage.contextModel`, so the announced model is stamped.
       const turnStamp = (
@@ -9885,6 +9903,7 @@ export class TeamExecutorService
             threadMessages.length === 0
               ? null
               : threadMessagesPrompt(threadMessages),
+            permissionReminder,
             pullRequestPrompt,
             joinedLine,
             stageLine,
@@ -11397,6 +11416,7 @@ export class TeamExecutorService
           },
         );
         turnSession = this.sessions.peek(sessionKey);
+        ranOn = this.sessions.accountOf(sessionKey);
         // The CLI is still blocked on what it asked between turns, so this turn
         // is too, and closes the card if it ends with it unanswered.
         for (const card of openCards.values()) {
@@ -11738,6 +11758,7 @@ export class TeamExecutorService
           untrustedFolder: refusedFolder,
           startRefused,
           madeToolCalls,
+          ranOn,
           promptCacheTtlMs,
           typed:
             extras.typed === undefined ? null : { ...extras.typed, compacted },
@@ -12406,6 +12427,7 @@ export class TeamExecutorService
         retireReason: string,
         recordRetired?: () => Promise<void>,
         pinnedByUser = false,
+        ranOn: TurnAccount | null = null,
       ): Promise<void> => {
         this.sessions.retire(sessionKey, retireReason);
         nodeSessionIds.delete(node.id);
@@ -12419,6 +12441,7 @@ export class TeamExecutorService
             previousSessionId,
             message,
             pinnedByUser,
+            ranOn,
           }),
           async () => {
             await recordRetired?.();
@@ -12435,6 +12458,7 @@ export class TeamExecutorService
       const handOn = async (
         outcome: CalleeTurnOutcome,
         madeToolCalls: boolean,
+        ranOn: TurnAccount | null,
         retireCards?: () => () => Promise<void>,
       ): Promise<void> => {
         const from = attempts[index]!;
@@ -12467,6 +12491,8 @@ export class TeamExecutorService
           ),
           'its turn was handed to another pool member',
           recordRetired,
+          false,
+          ranOn,
         );
         // Back on the member the conversation left before this turn: its own
         // session still holds everything, so it resumes rather than starts
@@ -12533,6 +12559,7 @@ export class TeamExecutorService
                 ),
               },
               false,
+              null,
             );
           }
         }
@@ -12560,6 +12587,7 @@ export class TeamExecutorService
             previousSessionId: null,
             message: poolSwitchNotice(nodeName, attempts[0]!, false),
             pinnedByUser: true,
+            ranOn: null,
           }),
         );
         nodePoolPins.add(node.id);
@@ -12590,7 +12618,12 @@ export class TeamExecutorService
             return;
           }
           try {
-            await handOn(outcome, turn.madeToolCalls, current.retireCards);
+            await handOn(
+              outcome,
+              turn.madeToolCalls,
+              turn.ranOn,
+              current.retireCards,
+            );
             current = await startAttempt();
           } catch (err) {
             finalResult = {
@@ -12965,6 +12998,8 @@ export class TeamExecutorService
         ...(cancelRequested ? cancelledOutcome : callerCancelledOutcome),
         sessionId,
       });
+      /** The account the call's newest attempt ran on, or null when it started no process. */
+      let attemptRanOn: TurnAccount | null = null;
       /**
        * ONE attempt at the call, as one member of the callee's pool. `handsOn`
        * decides — once, inside the attempt's own settle — whether the call
@@ -13021,6 +13056,7 @@ export class TeamExecutorService
         // could have been produced, and a window armed at the call would
         // report a callee that had not begun.
         this.callBroker.noteCalleeTurnStarted(runId, callId);
+        attemptRanOn = null;
         try {
           const teamMember = nodesById.get(callee.id);
           persistTurnStart(
@@ -13136,6 +13172,7 @@ export class TeamExecutorService
         // The callee's own half of the same close — scoped to this CALL, so
         // a conversation's other calls keep whatever they still have out.
         const settledCall = finish();
+        attemptRanOn = settledCall.ranOn;
         // Counted BEFORE that close, which states an ending for exactly the
         // delegates this is about: once it lands, the transcript says none
         // are out, while the work goes on inside the kept process.
@@ -13627,7 +13664,11 @@ export class TeamExecutorService
           const retireConversationProcess = (reason: string): void => {
             this.sessions.retire(callSessionKey(runId, conversationId), reason);
           };
-          const noteMember = (to: number, text: string): void => {
+          const noteMember = (
+            to: number,
+            text: string,
+            ranOn: TurnAccount | null,
+          ): void => {
             enqueue(async () => {
               await persistItem(callee.id, 'system', null, {
                 callId,
@@ -13637,6 +13678,7 @@ export class TeamExecutorService
                 // member and only the settle names the one that answered.
                 member: to,
                 message: text,
+                [TURN_ACCOUNT_KEY]: ranOn,
               }).catch(() => {});
             });
           };
@@ -13659,6 +13701,7 @@ export class TeamExecutorService
                 attempts[0]!,
                 pool?.preferred ?? null,
               ),
+              null,
             );
             attemptPrompt = await transcriptPrompt();
           }
@@ -13775,6 +13818,7 @@ export class TeamExecutorService
                 pool?.preferred ?? null,
                 keychainRefused,
               ),
+              attemptRanOn,
             );
             // Back on the member holding the conversation's session: it
             // resumes rather than starts over from a transcript excerpt —

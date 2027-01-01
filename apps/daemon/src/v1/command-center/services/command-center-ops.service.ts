@@ -48,6 +48,11 @@ import {
 } from './command-center-chat.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
 import { CommandCenterStartsService } from './command-center-starts.service';
+import {
+  type CheckedPermission,
+  type RefusedPermission,
+  StandingPermissionsService,
+} from './standing-permissions.service';
 import { UserItemsService } from './user-items.service';
 
 type Unresolved = TellThreadsAnswer['unresolved'][number];
@@ -65,6 +70,7 @@ function candidatesOf(threads: readonly RosterName[]) {
 function graphThreadOf(
   card: CommandCenterCard,
   requests: CommandCenterRequest[],
+  permittedUntil: string | null,
 ) {
   return {
     handle: card.handle,
@@ -87,6 +93,7 @@ function graphThreadOf(
           },
     lastActivityAt: card.run.lastActivityAt,
     note: card.note,
+    permittedUntil,
   };
 }
 
@@ -122,6 +129,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     private readonly board: CommandCenterService,
     private readonly userItems: UserItemsService,
     private readonly answers: AnswerForUserService,
+    private readonly permissions: StandingPermissionsService,
   ) {}
 
   onModuleInit(): void {
@@ -165,6 +173,21 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     if (unresolved.length > 0) {
       return { sent: [], unresolved };
     }
+    const permission = await this.permissionFor(managerRunId, projectId, input);
+    if (permission !== null && 'code' in permission) {
+      return {
+        sent: [],
+        unresolved: [],
+        permission: { status: 'refused', ...permission },
+      };
+    }
+    if (permission !== null && 'end' in permission) {
+      await this.permissions.endForThreads(
+        resolved.map(({ thread }) => thread.runId),
+      );
+    }
+    const given =
+      permission !== null && 'words' in permission ? permission : null;
     const replyCreditUntil = input.expect_reply
       ? new Date(Date.now() + REPLY_CREDIT_MS)
       : null;
@@ -196,6 +219,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         thread,
         input.message,
         replyCreditUntil,
+        given,
       );
       sent.push(row);
       const before = marksBefore.get(thread.runId);
@@ -212,21 +236,62 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         );
       }
     }
-    const reachedAny = sent.some((row) => row.outcome !== 'refused');
+    const reached = sent.filter((row) => row.outcome !== 'refused').length;
+    const reachedAny = reached > 0;
+    if (given !== null && reachedAny) {
+      await this.permissions.announce(managerRunId, given, reached);
+    }
     return {
       sent,
       unresolved: [],
       ...(watch === undefined || !reachedAny ? {} : { watch }),
+      ...(permission === null
+        ? {}
+        : given === null
+          ? { permission: { status: 'ended' } }
+          : reachedAny
+            ? {
+                permission: {
+                  status: 'given',
+                  until: given.until.toISOString(),
+                },
+              }
+            : {}),
     };
+  }
+
+  private async permissionFor(
+    managerRunId: string,
+    projectId: string | null,
+    { permission }: TellThreadsInput,
+  ): Promise<CheckedPermission | { end: true } | RefusedPermission | null> {
+    if (permission === undefined) {
+      return null;
+    }
+    if (projectId !== null) {
+      return {
+        code: 'ONLY_MANAGER',
+        reason:
+          'Only the manager passes on a permission of the user. Tell them to give it in the thread itself, or to the manager.',
+      };
+    }
+    return 'end' in permission
+      ? permission
+      : this.permissions.check(managerRunId, permission);
   }
 
   private async sendOne(
     managerRunId: string,
     to: string,
-    thread: NameableThread,
+    thread: RosterName,
     text: string,
     replyCreditUntil: Date | null,
+    permission: CheckedPermission | null,
   ): Promise<TellThreadsAnswer['sent'][number]> {
+    const given =
+      permission === null
+        ? null
+        : await this.permissions.give(managerRunId, thread, permission);
     try {
       const answer = await this.delivery.send({
         from: {
@@ -239,7 +304,11 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         toRunId: thread.runId,
         text,
         replyCreditUntil,
+        ...(given === null ? {} : { permission: given.permission }),
       });
+      if (given !== null) {
+        await this.permissions.settle(given);
+      }
       return {
         to,
         runId: thread.runId,
@@ -248,6 +317,9 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         code: answer.reason ?? null,
       };
     } catch (error) {
+      if (given !== null) {
+        await this.permissions.withdraw(given);
+      }
       return {
         to,
         runId: thread.runId,
@@ -559,11 +631,17 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     const handles = new Map(
       roster.map(({ entry }) => [entry.threadRunId, entry.handle]),
     );
-    const requests = await this.answers.openRequestsOf(
-      cards.map(({ run }) => run.id),
-    );
+    const runIds = cards.map(({ run }) => run.id);
+    const [requests, permitted] = await Promise.all([
+      this.answers.openRequestsOf(runIds),
+      this.permissions.untilOf(runIds),
+    ]);
     const threads = cards.map((card) =>
-      graphThreadOf(card, requests.get(card.run.id) ?? []),
+      graphThreadOf(
+        card,
+        requests.get(card.run.id) ?? [],
+        permitted.get(card.run.id) ?? null,
+      ),
     );
     return {
       generatedAt: new Date(now).toISOString(),

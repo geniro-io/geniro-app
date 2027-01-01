@@ -9,6 +9,8 @@ import { Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AgentKind } from '../../runs/runs.types';
+import { member, teamOf } from '../../teams/__tests__/team-builders';
+import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { FakeWallTurnDao } from '../__tests__/fake-wall-turn-dao';
 import {
   type AgentContextUsage,
@@ -17,7 +19,11 @@ import {
 } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
 import type { PlanLimitsWire, RunItemEvent } from '../chat.types';
-import { ChatMetricsWireSchema, SINGLE_AGENT_NODE } from '../chat.types';
+import {
+  ChatMetricsWireSchema,
+  ChatPlanLimitsWireSchema,
+  SINGLE_AGENT_NODE,
+} from '../chat.types';
 import type { CallContextDao } from '../dao/call-context.dao';
 import type { ItemDao } from '../dao/item.dao';
 import type { NodeStateDao } from '../dao/node-state.dao';
@@ -108,7 +114,8 @@ function usageRowsOf(
       kinds.includes('status')
         ? spanRows(runId, kinds, atLeast)
         : Promise.resolve(rows),
-    rowsOfView: () => Promise.resolve(callRecords),
+    rowsOfView: (_runId: string, view: { name: string }) =>
+      Promise.resolve(view.name === 'call-records' ? callRecords : []),
   } as unknown as RunKindRowsCache;
 }
 
@@ -149,7 +156,7 @@ function build(opts: {
     mayProbe?: boolean;
   }) => Promise<PlanLimitsWire | typeof NO_PLAN_LIMITS | null>;
   planReading?: UsageReading;
-  planWindowCovers?: (window: { label: string }) => boolean;
+  planWindowCovers?: (window: { label: string }, model: string) => boolean;
   /** Each run's profile — overrides `configDir`. */
   configDirFor?: (runId: string) => string | null;
   /** The config directory each run's FOLDER pins, by the run's id. */
@@ -162,8 +169,12 @@ function build(opts: {
     agent: string;
     cwd: string;
     configDir: string | null;
+    /** The account it started on, `configDir`'s unless its folder pinned another. */
+    startedOn?: string;
     session: unknown;
   }[];
+  /** The account the run's own process started on. */
+  startedOn?: string;
   /** The adapter's list price of a model id. */
   modelPriceOf?: (model: string | null) => ModelPrice | null;
   /** What the adapter resolves the run's model to. */
@@ -174,6 +185,9 @@ function build(opts: {
   partials?: PartialStreamService;
   /** A TEAM run: its turns by member, its member kinds, its polled bill. */
   team?: {
+    /** The run's own copy of its team, verbatim JSON. */
+    snapshot?: string;
+    callRecords?: unknown[];
     rows: { memberId: string | null; payload: string }[];
     states: {
       memberId: string;
@@ -202,6 +216,8 @@ function build(opts: {
           opts.runExists === false
             ? null
             : {
+                id: runId,
+                teamSnapshot: opts.team?.snapshot ?? null,
                 agentKind:
                   'agentKind' in opts ? opts.agentKind : AgentKind.Claude,
                 model: opts.runModel ?? null,
@@ -246,7 +262,23 @@ function build(opts: {
     {
       peek: (sessionKey: string) =>
         opts.peek ? opts.peek(sessionKey) : (opts.liveSession ?? null),
-      liveSessions: () => opts.liveSessions ?? [],
+      liveSessions: () =>
+        (opts.liveSessions ?? []).map((kept) => ({
+          ...kept,
+          account: {
+            agentKind: kept.agent,
+            configDir: kept.startedOn ?? kept.configDir,
+            model: null,
+          },
+        })),
+      accountOf: () =>
+        opts.startedOn === undefined
+          ? null
+          : {
+              agentKind: AgentKind.Claude,
+              configDir: opts.startedOn,
+              model: null,
+            },
       onIdleFarewell: (listener: (runId: string) => Promise<void>) => {
         farewell = listener;
       },
@@ -303,7 +335,7 @@ function build(opts: {
     usageRowsOf(
       opts.team?.rows.map((row, seq) => ({ seq, ...row })) ??
         (opts.payloads ?? []).map((payload) => ({ memberId: null, payload })),
-      [],
+      opts.team?.callRecords ?? [],
       turnSpanRows,
     ),
     NO_CALL_SESSIONS,
@@ -317,7 +349,7 @@ function build(opts: {
     remembered,
     turnSpanRows,
     /** Fire what the session registry would fire on an idle close. */
-    farewell: () => farewell!('run-1'),
+    farewell: (key = 'run-1') => farewell!(key),
     /** Play a settled turn onto the agent bus, as the chat service would. */
     settleTurn: (runId = 'run-1') =>
       turns.next({
@@ -390,6 +422,7 @@ describe('ChatMetricsService — one team member', () => {
       {
         peek,
         liveSessions: () => [],
+        accountOf: () => null,
         onIdleFarewell: (listener: (key: string) => Promise<void>) => {
           farewell = listener;
         },
@@ -805,6 +838,7 @@ describe('ChatMetricsService — one agent-to-agent call', () => {
         peek,
         agentOf,
         liveSessions: () => [],
+        accountOf: () => null,
         onIdleFarewell: () => {},
       } as unknown as AgentSessionRegistry,
       {
@@ -1070,9 +1104,16 @@ describe('ChatMetricsService — one agent-to-agent call', () => {
 
     // Keyed by the FIRST call of the lineage, as the executor keys the process.
     expect(built.peek).toHaveBeenCalledWith('run-1::call:call-1');
-    const input = { live, sessionId: 'sess-b', configDir: null };
-    expect(built.readContextUsage).toHaveBeenCalledWith(input);
-    expect(built.readPlanLimits).toHaveBeenCalledWith(input);
+    expect(built.readContextUsage).toHaveBeenCalledWith({
+      live,
+      sessionId: 'sess-b',
+      configDir: null,
+    });
+    expect(built.readPlanLimits).toHaveBeenCalledWith({
+      live,
+      sessionId: null,
+      configDir: null,
+    });
     expect(metrics.context).toEqual(BREAKDOWN);
     expect(metrics.plan).toEqual(PLAN);
     expect(metrics.planReason).toBeNull();
@@ -2481,13 +2522,13 @@ describe('ChatMetricsService — plan limits are the ACCOUNT’s', () => {
     const { service } = build({
       planReading: { kind: 'reads', channel: 'live-process' },
       peek: () => null,
-      pinFor: (runId) => (runId === 'run-9' ? '/Users/x/.claude-team' : null),
       liveSessions: [
         {
           key: 'run-9',
           agent: AgentKind.Claude,
           cwd: '/proj/run-9',
           configDir: null,
+          startedOn: '/Users/x/.claude-team',
           session: {},
         },
       ],
@@ -2508,7 +2549,6 @@ describe('ChatMetricsService — plan limits are the ACCOUNT’s', () => {
     const { service } = build({
       planReading: { kind: 'reads', channel: 'live-process' },
       peek: () => null,
-      pinFor: (runId) => (runId === 'run-9' ? '/Users/x/.claude-team' : null),
       configDirFor: (runId) =>
         runId === 'run-1' ? '/Users/x/.claude-team' : null,
       liveSessions: [
@@ -2517,6 +2557,7 @@ describe('ChatMetricsService — plan limits are the ACCOUNT’s', () => {
           agent: AgentKind.Claude,
           cwd: '/proj/run-9',
           configDir: null,
+          startedOn: '/Users/x/.claude-team',
           session: pinned,
         },
       ],
@@ -2995,5 +3036,552 @@ describe('ChatMetricsService — after a model change', () => {
     await built.farewell();
 
     expect(built.remembered).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChatMetricsService — every account a team run used', () => {
+  const plan = (
+    percent: number,
+    windows: PlanLimitsWire['windows'] = [
+      { key: 'session', label: 'Current session', percent, resetsAt: null },
+    ],
+  ): PlanLimitsWire => ({ plan: 'max', windows, estimated: false });
+  const ONE_SHOT: UsageReading = {
+    kind: 'reads',
+    channel: 'live-process',
+    oneShot: true,
+  };
+  type PlanInput = {
+    live: unknown;
+    configDir: string | null;
+    mayProbe?: boolean;
+  };
+  const stamped = (memberId: string, configDir: string) => ({
+    memberId,
+    payload: JSON.stringify({
+      usage: { contextModel: 'claude-opus-5-5' },
+      turnAccount: { agentKind: 'claude', configDir, model: null },
+    }),
+  });
+  const team = (...dirs: string[]) => ({
+    snapshot: teamSnapshotOf(
+      teamOf(
+        dirs.map((configDir, index) => member(`m${index}`, { configDir })),
+      ),
+    ),
+    rows: dirs.map((configDir, index) => stamped(`m${index}`, configDir)),
+    states: [],
+  });
+  const ask = (configDir: string, mayStart: boolean) => ({
+    agent: AgentKind.Claude,
+    configDir,
+    mayStart,
+  });
+
+  it('lists each account once with everybody on it, unread and asking nobody', async () => {
+    const readPlanLimits = vi.fn().mockResolvedValue(plan(40));
+    const { service } = build({
+      team: team('/p/work', '/p/home', '/p/work'),
+      planReading: ONE_SHOT,
+      readPlanLimits,
+    });
+
+    const listed = await service.listAccountPlans('run-1');
+
+    expect(ChatPlanLimitsWireSchema.parse(listed)).toEqual(listed);
+    expect(
+      listed.accounts.map(({ configDir, members, state, plan: known }) => ({
+        configDir,
+        members: members.map(({ id, lead }) => (lead ? `${id}*` : id)),
+        state,
+        known,
+      })),
+    ).toEqual([
+      {
+        configDir: '/p/work',
+        members: ['m0*', 'm2'],
+        state: 'not_read',
+        known: null,
+      },
+      {
+        configDir: '/p/home',
+        members: ['m1'],
+        state: 'not_read',
+        known: null,
+      },
+    ]);
+    expect(readPlanLimits).not.toHaveBeenCalled();
+  });
+
+  it('starts no CLI for an account unless allowed to, and says it was not read', async () => {
+    const readPlanLimits = vi
+      .fn<(input: PlanInput) => Promise<PlanLimitsWire | null>>()
+      .mockResolvedValue(plan(40));
+    const { service } = build({
+      team: team('/p/work'),
+      planReading: ONE_SHOT,
+      readPlanLimits,
+    });
+
+    const opened = await service.readAccountPlan(
+      'run-1',
+      ask('/p/work', false),
+    );
+    expect(opened).toEqual({ state: 'not_read', takenAt: null });
+    expect(readPlanLimits).not.toHaveBeenCalled();
+
+    const pressed = await service.readAccountPlan(
+      'run-1',
+      ask('/p/work', true),
+    );
+    expect(readPlanLimits.mock.calls[0]?.[0]).toMatchObject({
+      live: null,
+      configDir: '/p/work',
+      mayProbe: true,
+    });
+    expect(pressed.state).toBe('read');
+    expect((await service.listAccountPlans('run-1')).accounts[0]).toMatchObject(
+      {
+        state: 'read',
+        plan: plan(40),
+        limiting: [true],
+        takenAt: pressed.takenAt,
+      },
+    );
+  });
+
+  it('takes a reading that always starts the CLI for a start', async () => {
+    const readPlanLimits = vi.fn().mockResolvedValue(plan(40));
+    const { service } = build({
+      team: team('/p/work'),
+      planReading: { kind: 'reads', channel: 'account', startsCli: true },
+      readPlanLimits,
+    });
+
+    await service.readAccountPlan('run-1', ask('/p/work', false));
+    expect(readPlanLimits).not.toHaveBeenCalled();
+    await service.readAccountPlan('run-1', ask('/p/work', true));
+    expect(readPlanLimits).toHaveBeenCalledTimes(1);
+  });
+
+  it('never runs more than two one-shot readings at once', async () => {
+    const answers: (() => void)[] = [];
+    const readPlanLimits = vi.fn(
+      () =>
+        new Promise<PlanLimitsWire>((resolve) => {
+          answers.push(() => resolve(plan(40)));
+        }),
+    );
+    const dirs = ['/p/a', '/p/b', '/p/c'];
+    const { service } = build({
+      team: team(...dirs),
+      planReading: ONE_SHOT,
+      readPlanLimits,
+    });
+
+    const reads = dirs.map((dir) =>
+      service.readAccountPlan('run-1', ask(dir, true)),
+    );
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    expect(answers).toHaveLength(2);
+    answers[0]!();
+    await vi.waitFor(() => expect(answers).toHaveLength(3));
+    answers.slice(1).forEach((answer) => answer());
+    for (const { state } of await Promise.all(reads)) {
+      expect(state).toBe('read');
+    }
+  });
+
+  it('tells no answer, no limits and another model’s spent window apart', async () => {
+    const readPlanLimits = vi
+      .fn<
+        (
+          input: PlanInput,
+        ) => Promise<PlanLimitsWire | typeof NO_PLAN_LIMITS | null>
+      >()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(NO_PLAN_LIMITS)
+      .mockResolvedValueOnce(
+        plan(30, [
+          { key: 'week', label: 'Current week', percent: 30, resetsAt: null },
+          {
+            key: 'fable',
+            label: 'Current week · Fable',
+            percent: 100,
+            resetsAt: null,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(null);
+    const { service } = build({
+      team: team('/p/work'),
+      planReading: ONE_SHOT,
+      planWindowCovers: (window) => !window.label.includes('Fable'),
+      readPlanLimits,
+    });
+    const press = async () => {
+      const { state } = await service.readAccountPlan(
+        'run-1',
+        ask('/p/work', true),
+      );
+      const [listed] = (await service.listAccountPlans('run-1')).accounts;
+      expect(listed?.state).toBe(state);
+      return listed;
+    };
+
+    expect(await press()).toMatchObject({ state: 'failed', plan: null });
+    expect(await press()).toMatchObject({ state: 'no_limits', plan: null });
+    expect(await press()).toMatchObject({
+      state: 'read',
+      limiting: [true, false],
+    });
+    expect(await press()).toMatchObject({
+      state: 'failed',
+      plan: { windows: [{ percent: 30 }, { percent: 100 }] },
+    });
+  });
+
+  it('refuses an account nobody in the run has worked on', async () => {
+    const { service } = build({
+      team: team('/p/work'),
+      planReading: ONE_SHOT,
+    });
+    await expect(
+      service.readAccountPlan('run-1', ask('/p/other', true)),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('lists a call still running, and keeps its account’s plan as its process goes', async () => {
+    const session = { idle: true };
+    const readPlanLimits = vi
+      .fn<(input: PlanInput) => Promise<PlanLimitsWire | null>>()
+      .mockResolvedValue(plan(64));
+    const live = [
+      {
+        key: 'run-1::call:call-1',
+        agent: AgentKind.Claude,
+        cwd: '/proj/run-1',
+        configDir: '/p/home',
+        session,
+      },
+    ];
+    const { service, farewell } = build({
+      team: {
+        ...team('/p/work', '/p/home'),
+        rows: [{ memberId: 'm0', payload: turn(null) }],
+        callRecords: [
+          {
+            kind: 'call_started',
+            memberId: 'm0',
+            seq: 1,
+            payload: JSON.stringify({
+              callId: 'call-1',
+              callerNodeId: 'm0',
+              calleeNodeId: 'm1',
+            }),
+          },
+        ],
+      },
+      planReading: ONE_SHOT,
+      liveSessions: live,
+      readPlanLimits,
+    });
+
+    expect(
+      (await service.listAccountPlans('run-1')).accounts.map(
+        ({ configDir }) => configDir,
+      ),
+    ).toEqual(['/p/work', '/p/home']);
+    await farewell('run-1::call:call-1');
+
+    expect(readPlanLimits.mock.calls[0]?.[0].live).toBe(session);
+    expect((await service.listAccountPlans('run-1')).accounts[1]).toMatchObject(
+      { state: 'read', plan: plan(64) },
+    );
+  });
+
+  it('keeps each past turn on the account it ran on once the folder pins another', async () => {
+    const onAccount = (configDir: string) => ({
+      memberId: 'm0',
+      payload: JSON.stringify({
+        usage: {},
+        turnAccount: { agentKind: 'claude', configDir, model: null },
+      }),
+    });
+    const { service } = build({
+      team: {
+        ...team('/p/now'),
+        rows: [onAccount('/p/a'), onAccount('/p/b')],
+      },
+      pinFor: () => '/p/current',
+      planReading: ONE_SHOT,
+      liveSessions: [
+        {
+          key: 'run-1::node:m0',
+          agent: AgentKind.Claude,
+          cwd: '/proj/run-1',
+          configDir: '/p/now',
+          startedOn: '/p/b',
+          session: { idle: true },
+        },
+      ],
+    });
+
+    expect(
+      (await service.listAccountPlans('run-1')).accounts.map(
+        ({ configDir }) => configDir,
+      ),
+    ).toEqual(['/p/b', '/p/a']);
+    await expect(
+      service.readAccountPlan('run-1', ask('/p/current', true)),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  describe('turns from before rows named their account', () => {
+    const unstamped = (memberId: string) => ({
+      memberId,
+      payload: turn({ contextModel: 'claude-opus-5-5' }),
+    });
+    const listed = async (service: ChatMetricsService) =>
+      (await service.listAccountPlans('run-1')).accounts.map(
+        ({ configDir, startable }) => [configDir, startable],
+      );
+
+    it.each([
+      {
+        since:
+          'the member was moved to another profile, or the folder unpinned',
+        dirs: ['/p/work', '/p/unused'],
+        pin: null,
+      },
+      {
+        since: 'the folder was pinned to another profile',
+        dirs: ['/p/work', '/p/home'],
+        pin: '/p/unused',
+      },
+    ])(
+      'start no CLI on a member’s account when $since, until it works there',
+      async ({ dirs, pin }) => {
+        const readPlanLimits = vi
+          .fn<(input: PlanInput) => Promise<PlanLimitsWire | null>>()
+          .mockResolvedValue(plan(40));
+        const serviceOver = (
+          ...rows: { memberId: string; payload: string }[]
+        ) =>
+          build({
+            team: { ...team(...dirs), rows },
+            pinFor: () => pin,
+            planReading: ONE_SHOT,
+            readPlanLimits,
+          }).service;
+        const before = [stamped('m0', '/p/work'), unstamped('m1')];
+        const service = serviceOver(...before);
+
+        const { state } = await service.readAccountPlan(
+          'run-1',
+          ask('/p/unused', true),
+        );
+        expect(readPlanLimits).not.toHaveBeenCalled();
+        expect(state).toBe('not_read');
+        expect(await listed(service)).toEqual([
+          ['/p/work', true],
+          ['/p/unused', false],
+        ]);
+
+        await serviceOver(
+          ...before,
+          stamped('m1', '/p/unused'),
+        ).readAccountPlan('run-1', ask('/p/unused', true));
+        expect(readPlanLimits).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([null, '/p/pinned'])(
+      'still let Refresh read the lead’s, with the folder pinned to %s',
+      async (pin) => {
+        const readPlanLimits = vi
+          .fn<(input: PlanInput) => Promise<PlanLimitsWire | null>>()
+          .mockResolvedValue(plan(40));
+        const { service } = build({
+          team: { ...team('/p/work'), rows: [unstamped('m0')] },
+          pinFor: () => pin,
+          planReading: ONE_SHOT,
+          readPlanLimits,
+        });
+        const dir = pin ?? '/p/work';
+
+        expect(await listed(service)).toEqual([[dir, true]]);
+        expect(
+          (await service.readAccountPlan('run-1', ask(dir, true))).state,
+        ).toBe('read');
+        expect(readPlanLimits.mock.calls[0]?.[0].configDir).toBe(dir);
+      },
+    );
+
+    it('let it read the newest account of the lead alone', async () => {
+      const { service } = build({
+        team: {
+          ...team('/p/old'),
+          rows: [unstamped('m0'), stamped('m0', '/p/new')],
+        },
+        planReading: ONE_SHOT,
+      });
+      expect(await listed(service)).toEqual([
+        ['/p/new', true],
+        ['/p/old', false],
+      ]);
+    });
+  });
+
+  it('marks no account spent by the window of a model its agent has left', async () => {
+    const ran = (model: string, stamped = true) => ({
+      memberId: 'm0',
+      payload: JSON.stringify({
+        usage: { contextModel: model },
+        ...(stamped
+          ? {
+              turnAccount: { agentKind: 'claude', configDir: '/p/work', model },
+            }
+          : {}),
+      }),
+    });
+    const limiting = async (rows: ReturnType<typeof ran>[]) => {
+      const { service } = build({
+        team: { ...team('/p/work'), rows },
+        planReading: ONE_SHOT,
+        planWindowCovers: (window, model) =>
+          !window.label.includes('Fable') || model.includes('fable'),
+        readPlanLimits: vi.fn().mockResolvedValue(
+          plan(30, [
+            { key: 'week', label: 'Current week', percent: 30, resetsAt: null },
+            {
+              key: 'fable',
+              label: 'Current week · Fable',
+              percent: 100,
+              resetsAt: null,
+            },
+          ]),
+        ),
+      });
+      await service.readAccountPlan('run-1', ask('/p/work', true));
+      return (await service.listAccountPlans('run-1')).accounts[0]?.limiting;
+    };
+
+    expect(await limiting([ran('fable')])).toEqual([true, true]);
+    expect(await limiting([ran('fable'), ran('opus')])).toEqual([true, false]);
+    expect(await limiting([ran('fable', false), ran('opus')])).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  it('refuses the account of a pool backup the run ended before starting', async () => {
+    const { service } = build({
+      team: {
+        ...team('/p/work'),
+        rows: [
+          {
+            memberId: null,
+            payload: JSON.stringify({
+              usage: null,
+              stopReason: 'team_cancelled',
+            }),
+          },
+        ],
+      },
+      planReading: ONE_SHOT,
+    });
+
+    expect((await service.listAccountPlans('run-1')).accounts).toEqual([]);
+    await expect(
+      service.readAccountPlan('run-1', ask('/p/work', true)),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('starts no CLI for the plan as a turn ends, and counts a start of the single readout among the two', async () => {
+    const answers: (() => void)[] = [];
+    const readPlanLimits = vi.fn(
+      () =>
+        new Promise<PlanLimitsWire>((resolve) => {
+          answers.push(() => resolve(plan(40)));
+        }),
+    );
+    const { service, settleTurn } = build({
+      team: team('/p/a', '/p/b'),
+      configDirFor: () => '/p/c',
+      planReading: { kind: 'reads', channel: 'account', startsCli: true },
+      liveSession: { idle: true },
+      readPlanLimits,
+    });
+    const settled = () =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+
+    await service.read('run-1', null, null, false, false);
+    settleTurn();
+    await settled();
+    expect(readPlanLimits).not.toHaveBeenCalled();
+
+    const reads = [
+      service.readAccountPlan('run-1', ask('/p/a', true)),
+      service.readAccountPlan('run-1', ask('/p/b', true)),
+    ];
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    const single = service.read('run-1');
+    await settled();
+    expect(answers).toHaveLength(2);
+    answers[0]!();
+    await vi.waitFor(() => expect(answers).toHaveLength(3));
+    answers.slice(1).forEach((answer) => answer());
+    await Promise.all([...reads, single]);
+  });
+
+  it('answers before the client gives up on a slow account, and the next ask waits for the same read', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let answer!: () => void;
+      const readPlanLimits = vi.fn(
+        () =>
+          new Promise<PlanLimitsWire>((resolve) => {
+            answer = () => resolve(plan(40));
+          }),
+      );
+      const { service } = build({
+        team: team('/p/work'),
+        planReading: ONE_SHOT,
+        readPlanLimits,
+      });
+
+      const first = service.readAccountPlan('run-1', ask('/p/work', true));
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect((await first).state).toBe('asking');
+
+      const second = service.readAccountPlan('run-1', ask('/p/work', false));
+      await vi.advanceTimersByTimeAsync(5_000);
+      answer();
+      expect((await second).state).toBe('read');
+      expect(readPlanLimits).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves the plan unasked for a readout that lists the accounts itself', async () => {
+    const readPlanLimits = vi.fn().mockResolvedValue(plan(40));
+    const { service } = build({
+      planReading: { kind: 'reads', channel: 'live-process' },
+      liveSession: {},
+      readPlanLimits,
+    });
+
+    const read = await service.read('run-1', null, null, true, false);
+
+    expect(readPlanLimits).not.toHaveBeenCalled();
+    expect(read).toMatchObject({ plan: null, planReason: null });
+    expect(read.context).toEqual(BREAKDOWN);
   });
 });

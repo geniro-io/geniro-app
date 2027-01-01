@@ -4762,7 +4762,7 @@ describe('ChatService', () => {
         'Postgres',
         undefined,
         'manager',
-        'take postgres',
+        { userWords: 'take postgres' },
       );
       await drain();
 
@@ -7492,6 +7492,80 @@ describe('ChatService', () => {
           }),
         ]);
       });
+
+      it('sends a note typed on a Start card as the user’s own message in a turn of its own, ahead of the verdict on another card', async () => {
+        const { service, cursor, itemDao } = setup();
+        const run = await chat(service, cursor);
+        await service.sendMessage(run.id, 'meanwhile, rename the reviewer');
+        const turnsBefore = cursor.start.mock.calls.length;
+
+        await service.deliverOwnedCardVerdict(run.id, 'card-1', true, 'Saved');
+        await service.deliverOwnedCardNote(
+          run.id,
+          'card-2',
+          true,
+          'start with the tests',
+        );
+        const promptOf = (at: number): string =>
+          (cursor.start.mock.calls[at]![0] as AgentTurnInput).prompt;
+        await settle(cursor);
+        await vi.waitFor(() =>
+          expect(cursor.start.mock.calls.length).toBe(turnsBefore + 1),
+        );
+        expect(promptOf(turnsBefore)).toContain('start with the tests');
+        expect(promptOf(turnsBefore)).not.toContain('Saved');
+        await settle(cursor);
+        await vi.waitFor(() =>
+          expect(cursor.start.mock.calls.length).toBe(turnsBefore + 2),
+        );
+        expect(promptOf(turnsBefore + 1)).toContain('Saved');
+
+        const said = itemDao.items
+          .filter((item) => item.kind === 'message')
+          .map((item) => JSON.parse(item.payload) as Record<string, unknown>)
+          .filter(({ text }) => String(text).includes('start with the tests'));
+        expect(said).toEqual([
+          expect.objectContaining({
+            text: 'start with the tests',
+            typedAt: expect.any(String) as string,
+          }),
+        ]);
+        expect(said[0]).not.toHaveProperty('byGeniro');
+      });
+
+      it.each([
+        ['its folder is gone', 'folder', 1],
+        ['its CLI does not start', 'spawn', 0],
+      ] as const)(
+        'keeps the words of a note in the chat exactly once when %s',
+        async (_why, fails, quoted) => {
+          const { service, cursor, itemDao, runDao } = setup();
+          const run = await chat(service, cursor);
+          if (fails === 'folder') {
+            runDao.runs.get(run.id)!.cwd = '/gone/for/good';
+          } else {
+            cursor.start.mockImplementationOnce(() => {
+              throw new Error('spawn failed');
+            });
+          }
+
+          await service.deliverOwnedCardNote(
+            run.id,
+            'card-1',
+            true,
+            'tests first',
+          );
+
+          const drawn = itemDao.items.filter(
+            ({ kind, payload }) =>
+              kind !== 'approval_verdict' && payload.includes('tests first'),
+          );
+          expect(drawn).toHaveLength(1);
+          expect(drawn.filter(({ kind }) => kind === 'system')).toHaveLength(
+            quoted,
+          );
+        },
+      );
 
       it('releases a held verdict when the turn it waited behind fails to start', async () => {
         const { service, cursor } = setup();
@@ -11733,6 +11807,7 @@ describe('ChatService', () => {
     ): ThreadInboxService =>
       ({
         takeForTurn: vi.fn(async () => []),
+        permissionReminder: vi.fn(async () => null),
         markDelivered: vi.fn(async () => undefined),
         returnDropped: vi.fn(async () => ({ deliveryIds: [], titles: [] })),
         cancelFor: vi.fn(async () => undefined),
@@ -11826,6 +11901,27 @@ describe('ChatService', () => {
         threadMessages: [entry],
       });
       expect(rows).toHaveLength(1);
+
+      claude.finish();
+      await drain();
+    });
+
+    it('opens every turn with what the user still allows the chat, in no row of its own', async () => {
+      const threadInbox = inboxOf({
+        permissionReminder: vi.fn(async () => 'the user let you go on'),
+      });
+      const { service, claude, itemDao } = setup({ threadInbox });
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+
+      await service.sendMessage(run.id, 'hello');
+      await drain();
+
+      expect(
+        (claude.start.mock.calls[0]?.[0] as AgentTurnInput).prompt,
+      ).toContain('the user let you go on');
+      expect(
+        (await itemDao.getByRun(run.id)).filter((row) => row.kind === 'system'),
+      ).toEqual([]);
 
       claude.finish();
       await drain();
@@ -25109,6 +25205,7 @@ describe('ChatService — the command center manager', () => {
 
   const TELL = { to: ['t1'], message: 'rebase on main', expect_reply: true };
   const inbox = {
+    permissionReminder: async () => null,
     takeForTurn: vi.fn(async () => []),
     markDelivered: vi.fn(async () => undefined),
     returnDropped: vi.fn(async () => ({ deliveryIds: [], titles: [] })),
@@ -25254,6 +25351,7 @@ describe('ChatService — the command center manager', () => {
       statusSuffix: vi.fn(
         async () => '[command center] Thread status now:\n- t1 · working',
       ),
+      standingCardIds: vi.fn(async () => []),
     });
     const run = await service.createChat({
       agentKind: 'claude',

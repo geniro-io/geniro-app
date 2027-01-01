@@ -4,6 +4,7 @@ import { LATER_REPORT_KEY } from './call-seed';
 import { callStartedTitle } from './call-title';
 import { parseJsonColumn } from './json-util';
 import { asLateResultRow } from './late-script-result';
+import { TURN_ACCOUNT_KEY } from './turn-account';
 
 /**
  * A stored row as the wire carries it — `payload` parsed back from its JSON
@@ -27,15 +28,19 @@ export function itemToWire(item: WireRow): ItemWire {
 
 /**
  * A `call_started` row's title as every client shows it (`callStartedTitle`),
- * so no client reads a stored title itself, and a later report's row without
- * the copy the daemon keeps on it.
+ * so no client reads a stored title itself, and a turn's ending without what
+ * the daemon keeps on it for itself.
  */
 export function wirePayload(kind: string, payload: unknown): unknown {
   if (payload === null || typeof payload !== 'object') {
     return payload;
   }
-  if (LATER_REPORT_KEY in payload) {
-    const { [LATER_REPORT_KEY]: _kept, ...rest } = payload;
+  if (LATER_REPORT_KEY in payload || TURN_ACCOUNT_KEY in payload) {
+    const {
+      [LATER_REPORT_KEY]: _kept,
+      [TURN_ACCOUNT_KEY]: _account,
+      ...rest
+    } = payload as Record<string, unknown>;
     return rest;
   }
   if (kind !== 'call_started') {

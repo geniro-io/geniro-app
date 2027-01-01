@@ -92,6 +92,10 @@ Point your agent at it. Codex, Cursor, GitHub Copilot and most other agents
 read `AGENTS.md` on their own. All the checks run on Linux too, so an agent
 in a cloud sandbox can run `pnpm full-check` before it opens the pull request.
 
+In a project you have marked untrusted, Codex loads no `AGENTS.md`, so nothing
+points it at the rules. Start your request by asking it to read `AGENTS.md` and
+`docs/code-map.md` before it changes anything.
+
 You are still the author, and one rule matters more than the rest: **you must
 understand the change you submit.** Read the diff, be able to explain what it
 does and why without asking the agent, and answer review comments yourself.

@@ -25,6 +25,7 @@ export function VerdictForm({
   declineHeld = false,
   declineLabel = 'Decline',
   declineVariant = 'destructive',
+  placeholder = 'Optional — what to change, or why not',
 }: {
   note: VerdictNote;
   gate: HazardGate;
@@ -38,6 +39,8 @@ export function VerdictForm({
   declineLabel?: string;
   /** `secondary` for an answer that turns nothing down ("Not now"). */
   declineVariant?: 'destructive' | 'secondary';
+  /** What the note box asks for. */
+  placeholder?: string;
 }): React.JSX.Element {
   return (
     <div className="flex flex-col gap-2">
@@ -47,7 +50,7 @@ export function VerdictForm({
         text={note.text}
         tooLong={note.tooLong}
         kept={note.kept}
-        placeholder="Optional — what to change, or why not"
+        placeholder={placeholder}
       />
       {gate.hazards.gates ? (
         <HazardAck

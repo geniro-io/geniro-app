@@ -4,7 +4,7 @@ Guidance for AI coding agents (Claude Code, Codex, Cursor) working in this repos
 
 - Guidance lives only in `AGENTS.md` files (this one, `apps/daemon/AGENTS.md`, `apps/ui/AGENTS.md`, `apps/ui/src/main/AGENTS.md`) and the path-scoped rules in `.claude/rules/`.
 - Beside each `AGENTS.md` stands a `CLAUDE.md` that is exactly one line, `@AGENTS.md`: Claude Code reads nested guides only through it. Never write guidance in a `CLAUDE.md`.
-- Codex reads only the `AGENTS.md` files from the root down to its start directory; it reaches the rules and the nested guides as the skills `rule-<name>` and `guide-<dir>`. `.codex/config.toml` raises its size limit only in a project the user trusted, so keep what an agent must not miss near the top.
+- Codex reads only the `AGENTS.md` files from the root down to its start directory, and no rule. Before changing a file, read every `AGENTS.md` between the root and it, and the rule of its area, which [`docs/code-map.md`](docs/code-map.md) names. `.codex/config.toml` raises its size limit only in a project the user trusted, so keep what an agent must not miss near the top.
 - State each fact once, where the reader who needs it already is; elsewhere link to it.
 
 **Contents**: [Issues and pull requests](#issues-and-pull-requests) · [Project overview](#project-overview) · [Commands](#commands) · [Coding conventions](#coding-conventions) · [Testing conventions](#testing-conventions) · [Constraints (local-first & security)](#constraints-local-first--security) · [Repository rules](#repository-rules) · [Architecture](#architecture)
@@ -232,7 +232,7 @@ pnpm commit             # conventional commit via commitizen
 The rules under `.claude/rules/` are part of this file's contract. Each loads by itself when a file under its `paths:` is touched: in Claude Code from the rule, in Cursor from its generated copy `.cursor/rules/<name>.mdc`. On Codex, and on Cursor when the rule is not in context, open the rule for the area before editing it: [`docs/code-map.md`](docs/code-map.md) names it.
 
 - A rule's frontmatter holds only a one-line `description:` and a `paths:` block list, one quoted pattern a line with no brace group or comma. Name only the paths whose editor needs the rule.
-- After adding, renaming or editing a rule or a nested `AGENTS.md`, run `pnpm sync:agent-rules` and commit what it writes; never edit a generated file. A new rule also gets its place in the code map.
+- After adding, renaming or editing a rule, run `pnpm sync:agent-rules` and commit what it writes; never edit a generated file. A new rule also gets its place in the code map.
 - A rule states what must stay true and why when the reason is not obvious. It does not describe what the code or the screen already shows.
 
 ---

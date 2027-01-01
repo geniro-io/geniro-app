@@ -1975,6 +1975,30 @@ describe('groupTranscript', () => {
     expect((entries[0] as PairCardEntry).pair.result).toBeNull();
   });
 
+  it('keeps a refused start_thread among the agent’s steps with its reason, and draws no card for it', () => {
+    const entries = groupTranscript([
+      call('mcp__geniro-run-1__start_thread', 's1', { title: 'Billing' }),
+      {
+        ...result('s1', 'UNKNOWN_AGENT: no saved agent is called "Grce"'),
+        payload: {
+          id: 's1',
+          result: 'UNKNOWN_AGENT: no saved agent is called "Grce"',
+          isError: true,
+        },
+      },
+    ]);
+    expect(entries.map((e) => e.type)).toEqual(['tools']);
+    expect((entries[0] as ToolGroupEntry).pairs[0]?.result).not.toBeNull();
+  });
+
+  it('draws no chat for a start refused with no error mark, whichever CLI brought the refusal', () => {
+    const entries = groupTranscript([
+      call('mcp__geniro-run-1__start_thread', 's1', { title: 'Billing' }),
+      result('s1', 'PROJECT_NOT_FOUND: no project has the id or name "x"'),
+    ]);
+    expect(entries.map((e) => e.type)).toEqual(['tools']);
+  });
+
   it('folds the calls a script made under its execute card, out of the flow', () => {
     const entries = groupTranscript([
       call('mcp__geniro-run-1__execute', 'x1', { code: 'return 1' }),

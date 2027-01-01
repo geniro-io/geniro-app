@@ -115,6 +115,7 @@ export function useRequestCardView({
             // hold, and a replayed transcript reads exactly like the live one.
             answer={settled?.answer ?? null}
             userWords={settled?.userWords ?? null}
+            returned={settled?.returned ?? false}
             outcome={settled?.outcome ?? null}
             attached={questionAttachmentSetOf(item.payload) ?? undefined}
             runId={item.runId}

@@ -22,13 +22,21 @@ import type {
   CommandCenterStartsDto,
   CommandCenterThreadStartState,
   DismissThreadDoneDto,
+  EndPermissionDto,
   RunDto,
   SettingsNotice,
   SettingsNoticeReadingsDto,
   SettingsNoticesDto,
+  StandingPermissionsDto,
   StartCommandCenterChatDto,
+  StartGroupDto,
   StartThreadRunDto,
 } from '../models/index';
+
+export interface CommandCenterApiDeclineCommandCenterStartRequest {
+    groupId: string;
+    workId: string;
+}
 
 export interface CommandCenterApiDismissCommandCenterNoticeRequest {
     noticeId: string;
@@ -37,6 +45,11 @@ export interface CommandCenterApiDismissCommandCenterNoticeRequest {
 export interface CommandCenterApiDismissCommandCenterThreadDoneRequest {
     runId: string;
     dismissThreadDoneDto: DismissThreadDoneDto;
+}
+
+export interface CommandCenterApiEndStandingPermissionRequest {
+    permissionId: string;
+    endPermissionDto: EndPermissionDto;
 }
 
 export interface CommandCenterApiListCommandCenterStartsRequest {
@@ -49,6 +62,10 @@ export interface CommandCenterApiOpenCommandCenterChatRequest {
 
 export interface CommandCenterApiReadCommandCenterBoardRequest {
     runIds?: string;
+}
+
+export interface CommandCenterApiReadCommandCenterStartGroupRequest {
+    groupId: string;
 }
 
 export interface CommandCenterApiReadCommandCenterThreadStartRequest {
@@ -77,6 +94,59 @@ export interface CommandCenterApiStartCommandCenterThreadRunRequest {
  * 
  */
 export class CommandCenterApi extends runtime.BaseAPI {
+
+    /**
+     * 
+     */
+    async declineCommandCenterStartRaw(requestParameters: CommandCenterApiDeclineCommandCenterStartRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<StartGroupDto>> {
+        if (requestParameters['groupId'] == null) {
+            throw new runtime.RequiredError(
+                'groupId',
+                'Required parameter "groupId" was null or undefined when calling declineCommandCenterStart().'
+            );
+        }
+
+        if (requestParameters['workId'] == null) {
+            throw new runtime.RequiredError(
+                'workId',
+                'Required parameter "workId" was null or undefined when calling declineCommandCenterStart().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/command-center/start-groups/{groupId}/works/{workId}/decline`;
+        urlPath = urlPath.replace(`{${"groupId"}}`, encodeURIComponent(String(requestParameters['groupId'])));
+        urlPath = urlPath.replace(`{${"workId"}}`, encodeURIComponent(String(requestParameters['workId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async declineCommandCenterStart(requestParameters: CommandCenterApiDeclineCommandCenterStartRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<StartGroupDto> {
+        const response = await this.declineCommandCenterStartRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
 
     /**
      * 
@@ -218,6 +288,61 @@ export class CommandCenterApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async endStandingPermissionRaw(requestParameters: CommandCenterApiEndStandingPermissionRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<StandingPermissionsDto>> {
+        if (requestParameters['permissionId'] == null) {
+            throw new runtime.RequiredError(
+                'permissionId',
+                'Required parameter "permissionId" was null or undefined when calling endStandingPermission().'
+            );
+        }
+
+        if (requestParameters['endPermissionDto'] == null) {
+            throw new runtime.RequiredError(
+                'endPermissionDto',
+                'Required parameter "endPermissionDto" was null or undefined when calling endStandingPermission().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/command-center/permissions/{permissionId}/end`;
+        urlPath = urlPath.replace(`{${"permissionId"}}`, encodeURIComponent(String(requestParameters['permissionId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['endPermissionDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async endStandingPermission(requestParameters: CommandCenterApiEndStandingPermissionRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<StandingPermissionsDto> {
+        const response = await this.endStandingPermissionRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async listCommandCenterNoticesRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SettingsNoticesDto>> {
         const queryParameters: any = {};
 
@@ -297,6 +422,43 @@ export class CommandCenterApi extends runtime.BaseAPI {
      */
     async listCommandCenterStarts(requestParameters: CommandCenterApiListCommandCenterStartsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CommandCenterStartsDto> {
         const response = await this.listCommandCenterStartsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async listStandingPermissionsRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<StandingPermissionsDto>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/command-center/permissions`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listStandingPermissions(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<StandingPermissionsDto> {
+        const response = await this.listStandingPermissionsRaw(initOverrides);
         return await response.value();
     }
 
@@ -385,6 +547,51 @@ export class CommandCenterApi extends runtime.BaseAPI {
      */
     async readCommandCenterBoard(requestParameters: CommandCenterApiReadCommandCenterBoardRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CommandCenterBoardDto> {
         const response = await this.readCommandCenterBoardRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readCommandCenterStartGroupRaw(requestParameters: CommandCenterApiReadCommandCenterStartGroupRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<StartGroupDto>> {
+        if (requestParameters['groupId'] == null) {
+            throw new runtime.RequiredError(
+                'groupId',
+                'Required parameter "groupId" was null or undefined when calling readCommandCenterStartGroup().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/command-center/start-groups/{groupId}`;
+        urlPath = urlPath.replace(`{${"groupId"}}`, encodeURIComponent(String(requestParameters['groupId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readCommandCenterStartGroup(requestParameters: CommandCenterApiReadCommandCenterStartGroupRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<StartGroupDto> {
+        const response = await this.readCommandCenterStartGroupRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

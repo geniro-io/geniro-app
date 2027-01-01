@@ -65,7 +65,7 @@ export class SchedulesController {
   @ApiOperation({ operationId: 'createSchedule' })
   @ZodResponse({ status: 201, type: ScheduleDto })
   create(@Body() dto: CreateScheduleDto): Promise<ScheduleWire> {
-    return this.schedules.create(dto);
+    return this.schedules.createOnce(dto);
   }
 
   /** Claim every fire that has come due — desktop only: Electron main starts them. */

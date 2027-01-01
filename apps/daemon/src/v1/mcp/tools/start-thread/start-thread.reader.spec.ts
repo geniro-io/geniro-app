@@ -31,6 +31,16 @@ const STARTING: StartThreadAnswer = {
   status: 'starting',
   taskId: 'task-1',
   identifier: 'GEN-7',
+  groupId: 'group-1',
+  runsAs: {
+    kind: 'agent',
+    id: 'grace',
+    name: 'Grace',
+    byDefault: false,
+    model: null,
+    members: null,
+    approval: 'ask',
+  },
 };
 
 const REFUSED: StartThreadAnswer = {
@@ -125,9 +135,9 @@ describe('readStartThreadArgs', () => {
 });
 
 describe('startThreadResultText', () => {
-  it('says the thread is starting now, and that the manager is told when it has started', () => {
-    expect(startThreadResultText(STARTING)).toBe(
-      `${JSON.stringify(STARTING)}\nCard GEN-7 is starting now. You are told when the thread has started; end your turn rather than wait.`,
+  it('opens with the answer the renderer reads', () => {
+    expect(startThreadResultText(STARTING).split('\n', 1)[0]).toBe(
+      JSON.stringify(STARTING),
     );
   });
 
@@ -174,7 +184,7 @@ describe('StartThreadTool', () => {
     expect(textOf(result)).toBe(startThreadResultText(STARTING));
   });
 
-  it('passes a refused answer of the operations through as its text', async () => {
+  it('answers a refusal the agent can correct as an error, with its code and reason', async () => {
     const managers = new CommandCenterBroker();
     managers.register('manager-1', 'agent', { managerRunId: 'manager-1' });
 
@@ -183,6 +193,7 @@ describe('StartThreadTool', () => {
       ops({ start: () => Promise.resolve(REFUSED) }),
     ).call(HOST_START_THREAD_TOOL, ARGS, CONTEXT);
 
+    expect(result.isError).toBe(true);
     expect(textOf(result)).toBe(startThreadResultText(REFUSED));
   });
 

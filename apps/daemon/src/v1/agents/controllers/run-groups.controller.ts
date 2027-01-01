@@ -46,7 +46,7 @@ export class RunGroupsController {
   @ApiOperation({ operationId: 'createRunGroup' })
   @ZodResponse({ status: 201, type: RunGroupDto })
   create(@Body() dto: CreateRunGroupDto): Promise<RunGroupWire> {
-    return this.groups.create(dto);
+    return this.groups.createOnce(dto);
   }
 
   @Patch(':groupId')

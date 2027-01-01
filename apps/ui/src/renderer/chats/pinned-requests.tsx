@@ -8,15 +8,15 @@ import {
 import type React from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { focusRaisesKeyboard } from '../components/hardware-keyboard';
 import {
   CardLayoutProvider,
   DOCKED_HEAD_CLASS,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { hasEscapeLayer } from '../components/ui/escape-layers';
 import { FOCUSABLE_SELECTOR } from '../components/ui/focus-trap';
 import { FoldChevron } from '../components/ui/fold-chevron';
-import { focusOnNothing } from '../components/ui/return-focus';
+import { focusOnNothing, focusTakenFrom } from '../components/ui/return-focus';
 import {
   PHONE_TOUCH_REACH_UP_CLASS,
   PHONE_TOUCH_ROW_CLASS,
@@ -29,9 +29,12 @@ import {
   GOAL_CHANGE_CARD,
   GOAL_CHECK_CARD,
   PROPOSE_SCHEDULE,
+  THREAD_STARTS_CARD,
 } from './geniro-tool';
+import { focusChatComposer } from './row-focus';
 import { scheduleAskWords } from './schedule-proposal-payload';
 import { threadQuestionRelayOfRow } from './thread-question-card';
+import { readThreadStartsCard, startsAskWords } from './thread-starts-payload';
 import { useThreadFlag } from './thread-ui-memory';
 import { TRANSCRIPT_SCROLL_CLASS } from './transcript-row';
 import { useDockTyping } from './use-dock-typing';
@@ -61,6 +64,11 @@ function questionsOf(item: { payload?: unknown }): RequestQuestion[] {
           typeof entry === 'object' && entry !== null,
       )
     : [];
+}
+
+/** Whether the Manager's dock folds a card: every request another chat raised, whatever it asks. */
+export function foldsInManager(item: { payload?: unknown }): boolean {
+  return threadQuestionRelayOfRow(item.payload) !== null;
 }
 
 /** Whether a pinned request asks the user a question, rather than for an approval. */
@@ -152,24 +160,14 @@ function focusAfterCardLeft(
   around: HTMLElement | null,
 ): void {
   const shownCard = dock?.querySelector<HTMLElement>(
-    '[data-dock-card]:not([hidden])',
+    '[data-slot="pinned-request-cards"]:not([hidden]) [data-dock-card]:not([hidden])',
   );
   const next = shownCard?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
   if (next !== null && next !== undefined) {
     next.focus({ preventScroll: true });
     return;
   }
-  for (let node = around; node !== null; node = node.parentElement) {
-    const field = node.querySelector<HTMLElement>(
-      '[data-slot="composer-field"]',
-    );
-    if (field !== null) {
-      if (!focusRaisesKeyboard(field)) {
-        field.focus({ preventScroll: true });
-      }
-      return;
-    }
-  }
+  focusChatComposer(around);
 }
 
 /**
@@ -213,7 +211,7 @@ function useFocusAfterCardLeaves(
         return;
       }
       queueMicrotask(() => {
-        held.current = !target.isConnected;
+        held.current = focusTakenFrom(target);
       });
     },
   };
@@ -232,6 +230,12 @@ function askedToolOf(item: { payload?: unknown }): string | null {
 /** What a card asking no question is after. */
 function toolAsksOf(item: { payload?: unknown }): string {
   const name = askedToolOf(item);
+  if (name === THREAD_STARTS_CARD) {
+    const starts = readThreadStartsCard(
+      (askedOf(item) as { input?: unknown }).input,
+    );
+    return `asks to ${startsAskWords(starts?.works ?? [])}`;
+  }
   if (name === PROPOSE_SCHEDULE) {
     const { input } = askedOf(item) as { input?: unknown };
     return `asks to ${scheduleAskWords(input)}`;
@@ -297,7 +301,7 @@ export function useDockSelection(
   }
   const shownId = requests[index]?.id;
   useEffect(() => {
-    lastIndex.current = index;
+    lastIndex.current = index === -1 ? null : index;
     if (shownId !== undefined && shownId !== chosen) {
       setChosen(shownId);
     }
@@ -360,6 +364,81 @@ function DockSteps({
   );
 }
 
+/** One part of the dock folded to a line, pressed to open it. */
+function DockLine({
+  cards,
+  label = waitingOnYouLabel(cards),
+  part,
+  onOpen,
+  onPointerDown,
+  hidden,
+  slot = 'pinned-request-line',
+}: {
+  cards: readonly DockCard[];
+  label?: string;
+  part: DockPart;
+  onOpen: () => void;
+  onPointerDown?: () => void;
+  hidden?: boolean;
+  slot?: string;
+}): React.JSX.Element {
+  const waiting = cards.filter(waits);
+  const nothingWaits = waiting.length === 0;
+  const signIns = onlySignIns(waiting);
+  const Glyph = nothingWaits
+    ? MessageCircleX
+    : signIns
+      ? KeyRound
+      : MessageCircleQuestion;
+  return (
+    <button
+      type="button"
+      data-slot={slot}
+      data-part={part}
+      hidden={hidden}
+      aria-expanded={false}
+      title={
+        nothingWaits
+          ? 'Show the answer'
+          : onlyQuestions(waiting)
+            ? 'Show the question'
+            : signIns
+              ? 'Show the sign-ins'
+              : 'Show the request'
+      }
+      onPointerDown={onPointerDown}
+      onClick={onOpen}
+      className={cn(
+        'flex h-[36px] w-full shrink-0 cursor-pointer items-center gap-[8px] rounded-card px-[12px] text-left text-[13px] font-medium focus-outline is-hover:bg-accent [&[hidden]]:hidden',
+        nothingWaits ? 'text-destructive' : 'text-attention',
+        PHONE_TOUCH_ROW_CLASS,
+      )}>
+      <Glyph aria-hidden="true" className="size-[14px] shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <FoldChevron
+        open={false}
+        slot="pinned-request-chevron"
+        className="size-[14px] text-muted-foreground"
+      />
+    </button>
+  );
+}
+
+type DockPart = 'own' | 'others';
+
+/** The cards of other chats, which a chat that relays them holds folded to a line of their own. */
+export interface OthersInDock<T extends DockCard> {
+  requests: readonly T[];
+  /** The ones drawn elsewhere in the chat now: counted in the line, never drawn twice. */
+  elsewhere: ReadonlySet<string>;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  shownId: string | undefined;
+  onShow: (id: string) => void;
+}
+
+const NOWHERE_ELSE: ReadonlySet<string> = new Set();
+
 /**
  * Every card that waits on the user lifted out of the transcript to the
  * composer's edge, one on screen at a time with "1 of 2" and its arrows in the
@@ -372,12 +451,18 @@ function DockSteps({
  * arrives later opens a folded dock, and then it is the one shown. On a phone a
  * pull down on a card that stands at its top folds it too.
  *
+ * `others` are the requests of other chats the Manager's chat relays: they
+ * stand folded to one line under its own card, and one that arrives never opens
+ * them. Opened, they take the card's place and its own cards become the line,
+ * so one card is on screen at a time.
+ *
  * Under a phone's keyboard what is typed in keeps the room: an answer hides
  * the message box and the rows over the card; a message folds the cards to the
  * line until the keyboard is away, and the fold itself stays as it was.
  */
 export function PinnedRequests<T extends DockCard>({
   requests,
+  others,
   renderCard,
   askerOf,
   reveal = null,
@@ -385,6 +470,7 @@ export function PinnedRequests<T extends DockCard>({
   onLeave,
 }: {
   requests: readonly T[];
+  others?: OthersInDock<T>;
   renderCard: (request: T) => React.JSX.Element;
   /** Who raised a request (a team member, else the chat's agent), named in the card's step. */
   askerOf: (request: T) => string | null;
@@ -394,36 +480,65 @@ export function PinnedRequests<T extends DockCard>({
   /** Called with the dock's panel as the whole dock goes, while it still stands in its place. */
   onLeave?: (panel: HTMLElement) => void;
 }): React.JSX.Element {
-  const waiting = requests.filter(waits);
-  const nothingWaits = waiting.length === 0;
-  const questions = onlyQuestions(waiting);
-  const signIns = onlySignIns(waiting);
+  const elsewhere = others?.elsewhere ?? NOWHERE_ELSE;
+  const relayed = others?.requests ?? [];
+  const relayedHere = relayed.filter(({ id }) => !elsewhere.has(id));
+  const othersOpen = others?.open === true && relayedHere.length > 0;
   const newestId = requests.at(-1)?.id ?? '';
-  const [folded, setFolded] = useThreadFlag(
+  const [ownFolded, setOwnFolded] = useThreadFlag(
     pinnedRequestsFoldedKey(newestId),
     false,
   );
-  const [shownId, show] = useDockSelection(requests);
-  const wasFolded = useRef(folded);
+  const [ownShownId, showOwn] = useDockSelection(requests);
+  const wasFolded = useRef(ownFolded);
   const seenNewest = useRef(newestId);
   // A question or approval that arrives over a card asking nothing is shown at
   // once: the turn now waits on it, and the composer says so.
   const newest = requests.at(-1);
   const newestIsRequest =
     newest !== undefined && newest.kind === 'request' && waits(newest);
-  const shownIsRequest = requests.some(
-    (card) => card.id === shownId && card.kind === 'request' && waits(card),
+  const ownShownIsRequest = requests.some(
+    (card) => card.id === ownShownId && card.kind === 'request' && waits(card),
   );
   useEffect(() => {
     if (seenNewest.current !== newestId) {
       seenNewest.current = newestId;
-      if (wasFolded.current || (newestIsRequest && !shownIsRequest)) {
-        show(newestId);
+      if (wasFolded.current || (newestIsRequest && !ownShownIsRequest)) {
+        showOwn(newestId);
       }
     }
-    wasFolded.current = folded;
-  }, [newestId, folded, show, newestIsRequest, shownIsRequest]);
+    wasFolded.current = ownFolded;
+  }, [newestId, ownFolded, showOwn, newestIsRequest, ownShownIsRequest]);
+
+  const part: DockPart = othersOpen || requests.length === 0 ? 'others' : 'own';
+  const shownCards = part === 'own' ? requests : relayedHere;
+  const folded = part === 'own' ? ownFolded : !othersOpen;
+  const shownId = part === 'own' ? ownShownId : others?.shownId;
+  const show = (id: string): void =>
+    part === 'own' ? showOwn(id) : others?.onShow(id);
+  const shownIsRequest = shownCards.some(
+    (card) => card.id === shownId && card.kind === 'request' && waits(card),
+  );
+  const openPart = (next: DockPart): void => {
+    enterCard.current =
+      document.activeElement?.matches(`button[data-part="${next}"]`) === true;
+    others?.onOpenChange(next === 'others');
+    if (next === 'own') {
+      setOwnFolded(false);
+    }
+  };
   const dockRef = useRef<HTMLDivElement>(null);
+  const refocus = useRef<DockPart | null>(null);
+  /** The line that held the keyboard gave way to its card, which takes it. */
+  const enterCard = useRef(false);
+  const foldPart = (): void => {
+    refocus.current = part;
+    if (part === 'own') {
+      setOwnFolded(true);
+    } else {
+      others?.onOpenChange(false);
+    }
+  };
   const leave = useLatestCallback((panel: HTMLElement) => onLeave?.(panel), []);
   useLayoutEffect(() => {
     const panel = dockRef.current?.querySelector<HTMLElement>(
@@ -436,15 +551,19 @@ export function PinnedRequests<T extends DockCard>({
     };
   }, [leave]);
   const revealed =
-    reveal !== null && requests.some((card) => card.id === reveal)
+    reveal !== null &&
+    [...requests, ...relayed].some((card) => card.id === reveal)
       ? reveal
       : null;
+  const revealPart: DockPart = requests.some((card) => card.id === revealed)
+    ? 'own'
+    : 'others';
   useEffect(() => {
     if (revealed === null) {
       return;
     }
-    if (folded) {
-      setFolded(false);
+    if (part !== revealPart || folded) {
+      openPart(revealPart);
     } else if (shownId !== revealed) {
       show(revealed);
     } else {
@@ -456,32 +575,75 @@ export function PinnedRequests<T extends DockCard>({
       card?.focus();
       onRevealed?.();
     }
-  }, [revealed, folded, shownId, show, setFolded, onRevealed]);
+  }, [revealed, revealPart, part, folded, shownId, onRevealed]);
   const typing = useDockTyping(dockRef);
   const answering = typing === 'answer';
   const asLine = folded || typing === 'message';
   const lentRoom = useRef(false);
-  useDraftRoom(dockRef, `${asLine}:${shownId}:${requests.length}`, answering);
+  useDraftRoom(
+    dockRef,
+    `${asLine}:${shownId}:${requests.length}:${relayed.length}:${part}`,
+    answering,
+  );
   const keepFocus = useFocusAfterCardLeaves(
     dockRef,
-    requests.map((request) => request.id).join(' '),
+    [...requests, ...relayedHere].map((request) => request.id).join(' '),
   );
+  useLayoutEffect(() => {
+    const line = refocus.current;
+    const entering = enterCard.current && !asLine;
+    refocus.current = null;
+    enterCard.current = false;
+    // The browser lets go of a field hidden under it only at the next frame.
+    if (
+      !focusLost() &&
+      (document.activeElement?.closest('[hidden]') ?? null) === null
+    ) {
+      return;
+    }
+    const next = entering
+      ? '[data-dock-card]:not([hidden])'
+      : line === null
+        ? null
+        : `button[data-part="${line}"]:not([hidden])`;
+    if (next !== null) {
+      dockRef.current
+        ?.querySelector<HTMLElement>(next)
+        ?.focus({ preventScroll: true });
+    }
+  }, [asLine, part]);
   const keepFieldInView = useKeepFieldInView(answering);
   const phone = useNarrowViewport();
-  usePullToFold(dockRef, phone && !asLine && !answering, () => setFolded(true));
-  const action = nothingWaits
-    ? 'Show the answer'
-    : questions
-      ? 'Show the question'
-      : signIns
-        ? 'Show the sign-ins'
-        : 'Show the request';
-  const names = dockNamesOf(requests, askerOf);
-  const Glyph = nothingWaits
-    ? MessageCircleX
-    : signIns
-      ? KeyRound
-      : MessageCircleQuestion;
+  usePullToFold(dockRef, phone && !asLine && !answering, foldPart);
+  const named = part === 'others' && !othersOpen ? relayed : shownCards;
+  const waiting = named.filter(waits);
+  const names = dockNamesOf(shownCards, askerOf);
+  // Two lines of the same words would not tell the Manager's card from the rest.
+  const ownLabel =
+    relayed.length > 0 && requests.length === 1
+      ? dockNamesOf(requests, () => 'Manager')[0]?.title
+      : undefined;
+  const asideLine =
+    typing === 'message' || answering
+      ? null
+      : part === 'others' && othersOpen && requests.length > 0
+        ? 'own'
+        : part === 'own' && relayed.length > 0
+          ? 'others'
+          : null;
+  const aside =
+    asideLine === null ? null : (
+      <div
+        data-slot="pinned-request-aside"
+        className="shrink-0 rounded-card bg-card shadow-[0_0_0_1px_var(--border)]">
+        <DockLine
+          cards={asideLine === 'own' ? requests : relayed}
+          label={asideLine === 'own' ? ownLabel : undefined}
+          part={asideLine}
+          onOpen={() => openPart(asideLine)}
+        />
+      </div>
+    );
   return (
     <div
       ref={dockRef}
@@ -491,36 +653,55 @@ export function PinnedRequests<T extends DockCard>({
       // is full of controls, and announcing it on every keystroke is worse.
       role="region"
       aria-label={
-        nothingWaits
+        waiting.length === 0
           ? 'Answer that was not sent'
-          : questions
+          : onlyQuestions(waiting)
             ? 'Question waiting on your answer'
-            : signIns
+            : onlySignIns(waiting)
               ? 'Sign-in waiting on you'
               : 'Request waiting on your answer'
       }
       style={DOCK_COLUMN_GUTTER}
       onFocus={keepFocus.onFocus}
       onBlur={keepFocus.onBlur}
+      onKeyDown={(event) => {
+        if (
+          event.key === 'Escape' &&
+          othersOpen &&
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing &&
+          !hasEscapeLayer()
+        ) {
+          event.preventDefault();
+          foldPart();
+        }
+      }}
       data-request-open={!asLine && shownIsRequest ? '' : undefined}
-      className="flex min-h-0 shrink flex-col has-[+[data-slot=composer-dock][hidden]]:pb-3">
+      className="flex min-h-0 shrink flex-col gap-[8px] has-[+[data-slot=composer-dock][hidden]]:pb-3">
+      {asideLine === 'own' ? aside : null}
       <div
         ref={keepFieldInView}
         data-slot="pinned-request-panel"
         data-open={asLine ? undefined : ''}
         data-answering={answering ? '' : undefined}
         className="relative flex min-h-0 flex-col rounded-card bg-card shadow-[0_0_0_1px_var(--border)]">
-        <button
-          type="button"
-          data-slot="pinned-request-toggle"
+        <DockLine
+          slot="pinned-request-toggle"
           hidden={!asLine}
-          aria-expanded={false}
-          title={action}
+          cards={
+            typing === 'message'
+              ? [...requests, ...relayed]
+              : part === 'own'
+                ? requests
+                : relayed
+          }
+          label={part === 'own' && typing !== 'message' ? ownLabel : undefined}
+          part={part}
           onPointerDown={() => {
             lentRoom.current = typing === 'message';
           }}
-          onClick={() => {
-            setFolded(false);
+          onOpen={() => {
+            openPart(part);
             if (
               lentRoom.current &&
               document.activeElement instanceof HTMLElement
@@ -529,26 +710,12 @@ export function PinnedRequests<T extends DockCard>({
             }
             lentRoom.current = false;
           }}
-          className={cn(
-            'flex h-[36px] w-full shrink-0 cursor-pointer items-center gap-[8px] rounded-card px-[12px] text-left text-[13px] font-medium focus-outline is-hover:bg-accent [&[hidden]]:hidden',
-            nothingWaits ? 'text-destructive' : 'text-attention',
-            PHONE_TOUCH_ROW_CLASS,
-          )}>
-          <Glyph aria-hidden="true" className="size-[14px] shrink-0" />
-          <span className="min-w-0 flex-1 truncate">
-            {waitingOnYouLabel(requests)}
-          </span>
-          <FoldChevron
-            open={false}
-            slot="pinned-request-chevron"
-            className="size-[14px] text-muted-foreground"
-          />
-        </button>
+        />
         {asLine || answering || shownId === undefined ? null : (
           <div
             data-slot="pinned-request-controls"
             className="absolute top-[6px] right-[6px] z-[3] flex h-[24px] items-center max-sm:right-[2px]">
-            {requests.length > 1 ? (
+            {shownCards.length > 1 ? (
               <DockSteps names={names} shownId={shownId} onShow={show} />
             ) : null}
             <Button
@@ -563,25 +730,25 @@ export function PinnedRequests<T extends DockCard>({
               )}
               aria-label="Fold to one line"
               title="Fold to one line"
-              onClick={() => setFolded(true)}>
+              onClick={foldPart}>
               <FoldChevron open className="size-[14px]" />
             </Button>
           </div>
         )}
         <div
           data-slot="pinned-request-cards"
-          data-steps={requests.length > 1 ? '' : undefined}
+          data-steps={shownCards.length > 1 ? '' : undefined}
           hidden={asLine}
           className={cn(
             TRANSCRIPT_SCROLL_CLASS,
             'min-h-0 rounded-card [--dock-foot:0px]',
-            requests.length > 1
+            shownCards.length > 1
               ? '[--dock-controls:128px] max-sm:[--dock-controls:170px]'
               : '[--dock-controls:42px] max-sm:[--dock-controls:52px]',
           )}>
           <div data-slot="pinned-request-content">
             <CardLayoutProvider value="docked">
-              {requests.map((request) => (
+              {[...requests, ...relayedHere].map((request) => (
                 <div
                   key={request.id}
                   data-dock-card={request.id}
@@ -610,6 +777,7 @@ export function PinnedRequests<T extends DockCard>({
           </div>
         </div>
       </div>
+      {asideLine === 'others' ? aside : null}
     </div>
   );
 }

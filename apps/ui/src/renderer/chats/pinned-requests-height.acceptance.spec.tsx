@@ -154,6 +154,9 @@ describe('a long draft under a pinned card', () => {
         observe(element: Element): void {
           this.entry.targets.add(element);
         }
+        unobserve(element: Element): void {
+          this.entry.targets.delete(element);
+        }
         disconnect(): void {
           this.entry.targets.clear();
         }

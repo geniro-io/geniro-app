@@ -6,7 +6,7 @@ import type { ProjectInstructionBlock } from '../projects/projects.types';
 import type { Item } from '../runs/entity/item.entity';
 import type { Run } from '../runs/entity/run.entity';
 import {
-  type AgentKind,
+  AgentKind,
   AgentKindSchema,
   ANALYSIS_PURPOSES,
   type AnalysisPurpose,
@@ -4493,6 +4493,8 @@ export const StoredMetricsReadingSchema = z.object({
   configDir: z.string().nullable(),
   context: ContextBreakdownWireSchema.nullable(),
   plan: PlanLimitsWireSchema.nullable(),
+  /** When `plan` was read, where the breakdown beside it is newer. */
+  planTakenAt: z.string().optional(),
 });
 export type StoredMetricsReading = z.infer<typeof StoredMetricsReadingSchema>;
 
@@ -4707,6 +4709,68 @@ export const ChatMetricsWireSchema = z.object({
 // roots.
 export type ChatMetricsWire = z.infer<typeof ChatMetricsWireSchema>;
 
+/** One account agents of a run have taken a turn on, with its plan as last read. */
+export const AccountPlanWireSchema = z
+  .object({
+    agent: AgentKindSchema,
+    configDir: z
+      .string()
+      .nullable()
+      .describe(
+        "the account's config folder as the agents name it, null for the CLI's default login",
+      ),
+    members: z
+      .array(
+        z
+          .object({
+            id: z.string(),
+            name: z.string(),
+            lead: z.boolean(),
+          })
+          .meta({ id: 'AccountPlanMember' }),
+      )
+      .describe('who has taken a turn on it in this run, the lead first'),
+    startable: z
+      .boolean()
+      .describe(
+        'whether its CLI may be started to read it: false where only turns from before rows named their account speak for it, which may have run on another',
+      ),
+    state: z
+      .enum(['read', 'not_read', 'failed', 'no_limits'])
+      .describe(
+        "'not_read': nobody has asked this account yet; 'failed': the last ask got no answer, and `plan` is then the reading before it; 'no_limits': the account answered that it has none",
+      ),
+    plan: PlanLimitsWireSchema.nullable(),
+    limiting: z
+      .array(z.boolean())
+      .describe(
+        "for each window of `plan`, in order, whether it holds for a model the run works with there now: another model's own window, a former one's included, stops nobody here",
+      ),
+    takenAt: z.string().nullable().describe('when `plan` was read'),
+  })
+  .meta({ id: 'AccountPlan' });
+export type AccountPlanWire = z.infer<typeof AccountPlanWireSchema>;
+
+/** Every account a run's agents have taken a turn on, the lead's first. */
+export const ChatPlanLimitsWireSchema = z.object({
+  accounts: z.array(AccountPlanWireSchema),
+});
+export type ChatPlanLimitsWire = z.infer<typeof ChatPlanLimitsWireSchema>;
+
+/** What asking one account came to; the list then holds its plan. */
+export const AccountPlanReadWireSchema = z.object({
+  state: z
+    .enum(['read', 'not_read', 'failed', 'no_limits', 'asking'])
+    .describe(
+      "'asking': the answer is still awaited, and asking again waits for the same one; the rest as in the list",
+    ),
+  takenAt: z
+    .string()
+    .nullable()
+    .describe('when the plan now held was read, null while none is'),
+});
+export type AccountPlanReadWire = z.infer<typeof AccountPlanReadWireSchema>;
+
 /**
  * One image attached to a user message. Only the METADATA lives in the item
  * payload (and therefore SQLite) — the bytes are a file under
@@ -4756,6 +4820,8 @@ export interface SendExtras {
    * the row: only a row that has it proves what the user asked for.
    */
   typedAt?: string;
+  /** Geniro's or an agent's words for what the user pressed, on the row: they prove nothing the user said. */
+  byGeniro?: boolean;
 }
 
 /** The refusal of a send its sender took back before the agent had it. */
@@ -8790,6 +8856,33 @@ export interface HostRowWire {
    * `apps/ui/src/renderer/chats/start-failures.ts`.
    */
   startFailed?: StartFailedRow;
+  /**
+   * The turn this row opens reports on these groups of started threads
+   * (`command_center_start_groups`): every thread of each is back.
+   *
+   * TWIN PARSER: read by `startGroupsOf` in
+   * `apps/ui/src/renderer/chats/thread-starts-payload.ts`.
+   */
+  startGroups?: string[];
+  /**
+   * The manager's chat: how many threads the user just let go on without them.
+   *
+   * TWIN PARSER: read by `readPermissionGiven` in
+   * `apps/ui/src/renderer/chats/permission-payload.ts`.
+   */
+  permissionGiven?: { threads: number; until: string };
+  /**
+   * The manager's chat: what the user allowed threads is over, by their press or
+   * words, or because its time ran out. `title` names a single thread.
+   *
+   * TWIN PARSER: read by `readPermissionEnded` in
+   * `apps/ui/src/renderer/chats/permission-payload.ts`.
+   */
+  permissionEnded?: {
+    threads: number;
+    title: string | null;
+    by: PermissionOver;
+  };
   /** What happened to the run's goals: a check's result, or an agent's change of one. */
   goalEvent?: GoalEventRow;
   /**
@@ -9001,6 +9094,13 @@ export interface ThreadMessageRowEntry {
   fromMember: string | null;
   text: string;
   inReplyTo?: ThreadMessageReply | null;
+  /**
+   * What the user allowed the receiving thread: their own message, never part of `text`.
+   *
+   * TWIN PARSER: read by `readThreadPermission` in
+   * `apps/ui/src/renderer/chats/permission-payload.ts`.
+   */
+  permission?: ThreadPermission;
 }
 
 /**
@@ -13187,6 +13287,51 @@ export const HOST_CLOSE_TODO_TOOL = 'close_todo';
 export const HOST_ANSWER_QUESTION_TOOL = 'answer_question';
 export const HOST_PLUGIN_ITEM_TOOL = 'plugin_item';
 
+/**
+ * The one card for every thread a chat asked to start in one turn.
+ *
+ * TWIN PARSER: `readThreadStartsCard` in
+ * `apps/ui/src/renderer/chats/thread-starts-payload.ts`.
+ */
+export const HOST_THREAD_STARTS_CARD = 'thread_starts';
+
+/** Who works a thread `start_thread` starts, settled before the user is asked. */
+export const StartRunsAsSchema = z
+  .object({
+    kind: z.enum(['agent', 'team', 'cli']),
+    id: z.string().describe("The saved agent's id, the team's slug or the CLI"),
+    name: z.string(),
+    byDefault: z
+      .boolean()
+      .describe("The project's own worker: the call named nobody"),
+    model: z.string().nullable(),
+    members: z.number().int().nullable().describe("A team's size"),
+    approval: z
+      .string()
+      .nullable()
+      .describe(
+        'Its approval mode; null when it is not known before the start (a CLI alone, a team whose members differ)',
+      ),
+  })
+  .meta({ id: 'StartRunsAs' });
+export type StartRunsAs = z.infer<typeof StartRunsAsSchema>;
+
+/** One thread as its Start card asks for it. */
+export interface ThreadStartsCardWork {
+  workId: string;
+  title: string;
+  project: string;
+  brief: string;
+  runsAs: StartRunsAs;
+  /** The number of its board card; absent for a thread with none. */
+  identifier?: string;
+}
+
+export interface ThreadStartsCardInput {
+  groupId: string;
+  works: ThreadStartsCardWork[];
+}
+
 export const USER_ITEM_ACTIONS = ['check', 'merge'] as const;
 export type UserItemAction = (typeof USER_ITEM_ACTIONS)[number];
 export const USER_ITEM_TEXT_MAX_CHARS = 500;
@@ -13230,6 +13375,54 @@ export const THREAD_NOTE_MAX_CHARS = 500;
 /** The longest quote of the user `answer_question` takes. */
 export const ANSWER_WORDS_MAX_CHARS = 2000;
 
+/** Why a permission is over: the user took it back, or its time ran out. */
+export type PermissionOver = 'user' | 'time';
+
+/** What the user allowed a thread, as the thread reads it: their own message, whole. */
+export interface ThreadPermission {
+  words: string;
+  /** The thread's handle in the manager's roster, by which the message may name it. */
+  handle: string;
+  givenAt: string;
+  until: string;
+  /** It is over. */
+  ended?: PermissionOver;
+}
+
+const TellPermissionSchema = z.union([
+  z
+    .object({
+      give: z
+        .literal(true)
+        .describe(
+          "The user's message lets these threads go on without them. Geniro gives each thread that message whole, as the user typed it in this turn.",
+        ),
+      until: z.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          'When it ends, ISO with an offset, only when the user named a time; 12 hours from now otherwise. At most 7 days.',
+        ),
+    })
+    .strict(),
+  z
+    .object({
+      end: z
+        .literal(true)
+        .describe('The user takes back what they allowed these threads.'),
+    })
+    .strict(),
+]);
+export type TellPermission = z.infer<typeof TellPermissionSchema>;
+
+/** Why `tell_threads` took no permission, and so sent nothing. */
+export type PermissionRefusal =
+  | 'NO_USER_MESSAGE'
+  | 'TAKEN_BACK'
+  | 'MESSAGE_TOO_LONG'
+  | 'BAD_UNTIL'
+  | 'ONLY_MANAGER';
+
 /** `tell_threads`' arguments. */
 export const TellThreadsSchema = z.object({
   to: z
@@ -13254,6 +13447,9 @@ export const TellThreadsSchema = z.object({
     .describe(
       'True only when the user asked you to watch these threads or tell them when they finish: the next finish of each then wakes you once, and that wake ends its watch. False stops watching them. Omit it to leave watching as it is; an unwatched thread that finishes only gets a Done card in your chat, with no turn of yours.',
     ),
+  permission: TellPermissionSchema.optional().describe(
+    'Only when the user said themselves, in this turn, that these threads may go on without them. Leave it out for a ban, "ask me first", a question, a complaint or a quoted text. `{ end: true }` when they take it back.',
+  ),
 });
 export type TellThreadsInput = z.infer<typeof TellThreadsSchema>;
 
@@ -13276,6 +13472,11 @@ export interface TellThreadsAnswer {
   }[];
   /** What the call set watching to for every thread it reached; absent when it left watching as it was. */
   watch?: boolean;
+  /** What became of the call's `permission`; a refused one sent nothing. */
+  permission?:
+    | { status: 'given'; until: string }
+    | { status: 'ended' }
+    | { status: 'refused'; code: PermissionRefusal; reason: string };
 }
 
 /** `note_thread`'s arguments. */
@@ -13372,7 +13573,7 @@ export const StartThreadSchema = z.object({
     .string()
     .optional()
     .describe(
-      "A CLI to run it on (claude, codex, cursor); the project's default otherwise.",
+      `A CLI to run it on alone (${Object.values(AgentKind).join(', ')}); the project's default otherwise. Never together with \`team\` or \`saved_agent\`.`,
     ),
   team: z
     .string()
@@ -13382,7 +13583,7 @@ export const StartThreadSchema = z.object({
     .string()
     .optional()
     .describe(
-      'A saved agent’s handle to run it as (list_agents), with its own model, account and instructions.',
+      'A saved agent to run it as, by its handle or exact name (list_agents), with its own model, account and instructions.',
     ),
   note: z
     .string()
@@ -13393,7 +13594,7 @@ export const StartThreadSchema = z.object({
     .boolean()
     .default(false)
     .describe(
-      'True only when the user asked you to watch the new thread or tell them when it finishes: its first finish then wakes you once, and that wake ends the watch. Otherwise leave it off; a finished thread then only gets a Done card in your chat, with no turn of yours.',
+      'True only when the user asked you to watch the new thread or tell them when it finishes: its first finish then wakes you once, and that wake ends the watch. Otherwise leave it off: the user sees how the thread ends in its own row.',
     ),
   card: z
     .boolean()
@@ -13404,13 +13605,24 @@ export const StartThreadSchema = z.object({
 });
 export type StartThreadInput = z.infer<typeof StartThreadSchema>;
 
+/**
+ * `asked`: one card for every thread this turn asks for is put to the user once
+ * the turn has ended. Rows stored before it say `card_shown`.
+ */
 export type StartThreadAnswer =
   | {
-      status: 'card_shown' | 'starting';
+      status: 'asked' | 'starting';
       taskId: string;
       identifier: string | null;
+      groupId: string;
+      runsAs: StartRunsAs;
     }
-  | { status: 'card_shown' | 'starting'; startId: string }
+  | {
+      status: 'asked' | 'starting';
+      startId: string;
+      groupId: string;
+      runsAs: StartRunsAs;
+    }
   | {
       status: 'refused';
       code: string;
@@ -13648,6 +13860,8 @@ export interface CommandCenterGraphThread {
   taskCard: { identifier: string | null; title: string; status: string } | null;
   lastActivityAt: string | null;
   note: string | null;
+  /** Until when the user lets this thread go on without them; null when they do not. */
+  permittedUntil: string | null;
 }
 
 /** The command center's graph now: every active thread, finished ones last. */
@@ -13713,8 +13927,25 @@ export type RosterThreadResolution =
 export interface CommandCenterSource {
   /** The manager's standing brief: the roster, rewritten only when it changes. */
   brief(managerRunId: string): Promise<string>;
-  /** The per-turn status table appended to the manager's prompt, or null. */
-  statusSuffix(managerRunId: string): Promise<string | null>;
+  /**
+   * What is appended to the prompt of a turn of the manager's, or of a project's
+   * own chat: the status table, and what became of the threads it asked to
+   * start, which is settled by this call.
+   */
+  statusSuffix(
+    managerRunId: string,
+    turn: CommandCenterTurn,
+  ): Promise<string | null>;
+  /** The cards of the chat that a restart puts back, so none is closed with its turn. */
+  standingCardIds(managerRunId: string): Promise<string[]>;
+}
+
+/** The turn a `statusSuffix` is asked for. */
+export interface CommandCenterTurn {
+  /** The seq of the row that opened it. */
+  openedBy: number;
+  /** The seq of the row that opened the failed turn this one runs again. */
+  retryOf: number | null;
 }
 
 /** The first line of every history tool result, ahead of its JSON. */

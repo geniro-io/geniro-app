@@ -31,6 +31,20 @@ describe('itemToWire', () => {
     expect(wire.payload).toEqual({ callId: 'call-1' });
   });
 
+  it('leaves out the profile folder the daemon keeps on a turn’s ending', () => {
+    const wire = itemToWire(
+      row('turn_complete', {
+        stopReason: 'end_turn',
+        turnAccount: {
+          agentKind: 'claude',
+          configDir: '/p/work',
+          model: null,
+        },
+      }),
+    );
+    expect(wire.payload).toEqual({ stopReason: 'end_turn' });
+  });
+
   it('serves a call written from its brief with the title the brief gives now', () => {
     const wire = itemToWire(
       row('call_started', {

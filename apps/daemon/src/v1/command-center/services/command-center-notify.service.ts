@@ -73,6 +73,7 @@ import {
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterChatService } from './command-center-chat.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
+import { CommandCenterStartGroupsService } from './command-center-start-groups.service';
 import { ManagerAnnouncementsService } from './manager-announcements.service';
 
 const QUOTED_REPORT_MAX = 4000;
@@ -269,6 +270,7 @@ export class CommandCenterNotifyService
     private readonly announcements: ManagerAnnouncementsService,
     private readonly dismissals: CommandCenterDoneDismissalDao,
     private readonly outbox: AnswerOutbox,
+    private readonly groups: CommandCenterStartGroupsService,
   ) {}
 
   onModuleInit(): void {
@@ -594,7 +596,9 @@ export class CommandCenterNotifyService
       }
       onTold();
     }
-    if (wake) {
+    // The last thread of a request the manager reports on whole: that one turn
+    // tells of this finish too.
+    if (wake && !(await this.groups.speaksFor(runId))) {
       this.wakes.publish(
         managerWake(
           managerRunId,
@@ -1002,7 +1006,11 @@ export class CommandCenterNotifyService
               ...recordedAnswer(relay, given.answer),
               ...(given.userWords === undefined
                 ? {}
-                : { via: 'manager', userWords: given.userWords }),
+                : {
+                    via: 'manager',
+                    userWords: given.userWords,
+                    ...(given.returned === true ? { returned: true } : {}),
+                  }),
             },
             relay.entry.handedOver ?? Promise.resolve(),
           );

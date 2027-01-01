@@ -1,5 +1,5 @@
 import { Folder, Zap } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import {
   type CreateTaskDto,
@@ -19,22 +19,24 @@ import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { FormErrorSlot } from '../components/form-error-slot';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
+import { MadeChoice, madeNotice } from '../components/made-choice';
 import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
-import { Dialog, swallowFollowingTap } from '../components/ui/dialog';
+import { Dialog } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
-import { focusOnNothing } from '../components/ui/return-focus';
 import { Select } from '../components/ui/select';
-import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { describeDaemonError } from '../daemon-api';
 import {
   DICTATING_TITLE,
   useDictatingInto,
 } from '../dictation/field-dictation';
-import { failureCause } from '../strip-failure';
-import { DraftAlreadyCreated, type RepeatedCreate } from './repeated-create';
+import {
+  createFailureOf,
+  DraftAlreadyCreated,
+  type MadeChoiceAs,
+} from '../repeated-create';
+import type { RepeatedTaskCreate } from './repeated-create';
 import { TaskAttachments } from './task-attachments';
 import type {
   TaskFieldsContext,
@@ -153,43 +155,12 @@ const UPLOAD_ID_PREFIX = 'upload:';
 
 const nobody = (): null => null;
 
-/** `updated` names the card the press was to change; null for one that was to make a card. */
-function createFailureOf(
-  err: unknown,
-  noun: string,
-  updated: string | null,
-): string {
-  const { kind } = failureCause(err);
-  const why =
-    kind === 'timeout'
-      ? "Geniro didn't answer in time"
-      : kind === 'unreachable'
-        ? 'The connection to Geniro was lost'
-        : null;
-  if (why === null) {
-    return describeDaemonError(err);
-  }
-  return updated === null
-    ? `${why}, so the ${noun} may have been created. Press again; it won't be created twice.`
-    : `${why}, so ${updated} may have been updated. Press again to be sure.`;
-}
-
-const TITLE_IN_NOTICE = 60;
-
 /** The card an earlier press of this draft made. */
 interface MadeCard {
   card: TaskDto;
   rewritten: boolean;
   /** What that press was for. */
   plan: boolean;
-}
-
-function madeNotice({ card, rewritten }: MadeCard, name: string): string {
-  const title =
-    card.title.length > TITLE_IN_NOTICE
-      ? `${card.title.slice(0, TITLE_IN_NOTICE).trimEnd()}…`
-      : card.title;
-  return `${name} “${title}” was already created${rewritten ? ' and has been edited since' : ''}.`;
 }
 
 /**
@@ -255,7 +226,7 @@ export function NewTaskDialog({
     input: NewTaskInput,
     attachments: NewTaskAttachments,
     plan: boolean,
-    repeat: RepeatedCreate,
+    repeat: RepeatedTaskCreate,
   ) => Promise<unknown> | void;
   /** The column the + was pressed in — where this card starts. */
   status?: string;
@@ -318,13 +289,12 @@ export function NewTaskDialog({
   parentRef.current = parent;
   const [files, setFiles] = useState<string[]>([]);
   const [uploads, setUploads] = useState<File[]>([]);
-  const [creating, setCreating] = useState<'create' | 'update' | 'new' | null>(
+  const [creating, setCreating] = useState<'create' | MadeChoiceAs | null>(
     null,
   );
   const [failure, setFailure] = useState<string | null>(null);
   const [made, setMade] = useState<MadeCard | null>(null);
-  const choiceRef = useRef<HTMLSpanElement>(null);
-  const lostPresses = useRef<RepeatedCreate['lost']>([]);
+  const lostPresses = useRef<RepeatedTaskCreate['lost']>([]);
   const paste = useStagedDescriptionPaste();
   const { reset: resetPaste } = paste;
   // Every opening is a card of its own: words said for the last one never land in this one.
@@ -384,21 +354,9 @@ export function NewTaskDialog({
     }
   }, [goneProject]);
 
-  // The rest of a double click or a double Enter that raised the choice never makes it.
-  useLayoutEffect(() => {
-    const choice = choiceRef.current;
-    if (made === null || choice === null) {
-      return;
-    }
-    if (focusOnNothing(document.activeElement)) {
-      choice.focus({ preventScroll: true });
-    }
-    return swallowFollowingTap(choice.getBoundingClientRect());
-  }, [made]);
-
   const submit = async (
     plan: boolean,
-    as: 'update' | 'new' | null = null,
+    as: MadeChoiceAs | null = null,
   ): Promise<void> => {
     const {
       folder,
@@ -446,11 +404,15 @@ export function NewTaskDialog({
     try {
       await onCreate(input, { images: pictures, files, uploads }, plan, {
         lost: lostPresses.current,
-        choice: as === null || made === null ? null : { card: made.card, as },
+        choice: as === null || made === null ? null : { made: made.card, as },
       });
     } catch (err: unknown) {
       if (err instanceof DraftAlreadyCreated) {
-        setMade({ card: err.card, rewritten: err.rewritten, plan });
+        setMade({
+          card: err.made as TaskDto,
+          rewritten: err.rewritten,
+          plan,
+        });
       } else {
         if (as === 'new') {
           setMade(null);
@@ -469,7 +431,7 @@ export function NewTaskDialog({
   const notice =
     made === null || madeName === null || failure !== null
       ? null
-      : madeNotice(made, madeName);
+      : madeNotice(made.card.title, made.rewritten, madeName);
   const phone = useNarrowViewport();
   const epic = draft.parent === null ? null : epicWorker(draft.parent.id);
   const attachedCount = files.length + uploads.length;
@@ -496,44 +458,23 @@ export function NewTaskDialog({
         <span className="min-w-0 truncate">{footWords}</span>
       </span>
     );
-  const choose =
-    (as: 'update' | 'new') =>
-    (event: React.MouseEvent): void => {
-      if (made !== null && event.detail <= 1) {
-        void submit(made.plan, as);
-      }
-    };
   const choiceButtons =
-    made === null ? null : (
-      <span
+    made === null || madeName === null ? null : (
+      <MadeChoice
         key={made.card.id}
-        ref={choiceRef}
-        role="group"
-        aria-label={`${madeName} was already created`}
-        tabIndex={-1}
-        className={cn(
-          'flex items-center gap-[8px] outline-none',
-          phone ? 'min-w-0 flex-1 *:flex-1' : 'shrink-0',
-        )}>
-        {made.card.projectId === context.project.projectId ? (
-          <Button
-            variant="secondary"
-            size={phone ? 'touch' : 'default'}
-            disabled={!ready || dictating || creating === 'new'}
-            busy={creating === 'update'}
-            onClick={choose('update')}>
-            Update {madeName}
-          </Button>
-        ) : null}
-        <Button
-          size={phone ? 'touch' : 'default'}
-          disabled={!ready || dictating || creating === 'update'}
-          busy={creating === 'new'}
-          title={dictating ? DICTATING_TITLE : undefined}
-          onClick={choose('new')}>
-          {phone ? 'Create new' : `Create a new ${noun}`}
-        </Button>
-      </span>
+        label={`${madeName} was already created`}
+        update={
+          made.card.projectId === context.project.projectId
+            ? `Update ${madeName}`
+            : null
+        }
+        noun={noun}
+        phone={phone}
+        disabled={!ready || dictating}
+        disabledTitle={dictating ? DICTATING_TITLE : undefined}
+        busy={creating === 'create' ? null : creating}
+        onChoose={(as) => void submit(made.plan, as)}
+      />
     );
   const submitButton = choiceButtons ?? (
     <span className="flex shrink-0 items-center gap-[8px]">

@@ -37,6 +37,7 @@ import { isComposerSendKey } from './composer-keys';
 import { createComposerText, useComposerTextFact } from './composer-text';
 import { MessageComposer } from './message-composer';
 import { readStoredQueueState } from './queued-message-store';
+import { announceScrollUp } from './scroll-follow';
 import { SendButton, useComposerPressClass } from './send-button';
 import { sendFailureOf } from './send-failure';
 import { ThreadNamesAround } from './thread-names-around';
@@ -471,6 +472,30 @@ function ReplyCloseButton({
 }
 
 /**
+ * Brings a Reply field into view, two frames on: the transcript first takes its
+ * own steps for the box that grew, and a reader who tabbed up to it still counts
+ * as at the tail, so the move is told as theirs.
+ */
+function revealReplyField(field: HTMLElement): void {
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const feed = field.closest('[data-slot="transcript"]');
+      if (
+        feed !== null &&
+        field.getBoundingClientRect().top < feed.getBoundingClientRect().top
+      ) {
+        // Told with the scroll's own event, however late its frame comes.
+        feed.addEventListener('scroll', () => announceScrollUp(field), {
+          capture: true,
+          once: true,
+        });
+      }
+      field.scrollIntoView?.({ block: 'nearest' });
+    }),
+  );
+}
+
+/**
  * A message box under a card that writes to the card's thread, as its chat's
  * composer would: the same field, paperclip and send key. Its text is kept on
  * this device until it is sent, so closing the card loses nothing.
@@ -668,10 +693,7 @@ export function ThreadReplyComposer({
             onBlur: () => setFocused(false),
             onFocus: (event) => {
               setFocused(true);
-              const field = event.currentTarget;
-              requestAnimationFrame(() =>
-                field.scrollIntoView?.({ block: 'nearest' }),
-              );
+              revealReplyField(event.currentTarget);
             },
             onKeyDown: (event) => {
               if (isComposerSendKey(event)) {

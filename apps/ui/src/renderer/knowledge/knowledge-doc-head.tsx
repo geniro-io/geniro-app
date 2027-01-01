@@ -514,9 +514,12 @@ export function KnowledgeEditHead({
   onCancel,
   onReload,
   moveState,
+  choice = null,
 }: {
   title: string;
   phone: boolean;
+  /** Stands in Save's place until the user made it; a phone's stands under the head. */
+  choice?: React.ReactNode;
   stale: boolean;
   /** The document was deleted elsewhere: the form only keeps its text to copy. */
   gone?: boolean;
@@ -583,7 +586,7 @@ export function KnowledgeEditHead({
           ) : null}
         </div>
         {changed ? reload : null}
-        {save}
+        {choice === null ? save : null}
       </div>
     );
   }
@@ -610,7 +613,7 @@ export function KnowledgeEditHead({
           <Button type="button" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
-          {save}
+          {choice ?? save}
         </>
       }
     />

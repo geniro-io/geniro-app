@@ -141,6 +141,24 @@ export interface InboxCardSummary {
   updatedAt?: string | null;
 }
 
+/** What an agent wrote after its marked answer, on one line. */
+export function SinceThen({
+  text,
+}: {
+  text: string | null;
+}): React.JSX.Element | null {
+  const later = plainFirstLine(text);
+  return later === null ? null : (
+    <p
+      data-slot="inbox-card-later"
+      title={text ?? undefined}
+      className="m-0 flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+      <span className="shrink-0">Since then:</span>
+      <span className="min-w-0 truncate">{later}</span>
+    </p>
+  );
+}
+
 /**
  * Why the card is here and what happened: what the agent said the user must
  * decide or do and since when, then its own summary, or that nothing is needed.
@@ -172,7 +190,6 @@ export function InboxCardOutcome({
   }
   const decision = asked !== null && asked !== '';
   const updatedAt = summary?.updatedAt ?? null;
-  const later = plainFirstLine(summary?.later ?? null);
   return (
     <div
       data-slot="inbox-card-outcome"
@@ -243,15 +260,7 @@ export function InboxCardOutcome({
               {summary.text}
             </p>
           )}
-          {later === null ? null : (
-            <p
-              data-slot="inbox-card-later"
-              title={summary.later ?? undefined}
-              className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
-              <span className="shrink-0">Since then:</span>
-              <span className="min-w-0 truncate">{later}</span>
-            </p>
-          )}
+          <SinceThen text={summary.later ?? null} />
         </section>
       )}
       {replied === null || reply === null ? null : (

@@ -47,6 +47,8 @@ export interface CommandCenterBoardState {
   managerFailed: CommandCenterCard | null;
   /** Threads the manager asked to start that wait on the user's Start. */
   pendingStarts: number;
+  /** The user has written to this manager; true until the board says otherwise. */
+  managerAddressed: boolean;
   generatedAt: string | null;
   error: string | null;
   /** A whole read the user asked for is out. */
@@ -114,6 +116,7 @@ export function useCommandCenterBoard(
     null,
   );
   const [pendingStarts, setPendingStarts] = useState(0);
+  const [managerAddressed, setManagerAddressed] = useState(true);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
@@ -170,6 +173,7 @@ export function useCommandCenterBoard(
       | 'managerAwaiting'
       | 'managerFailed'
       | 'pendingStarts'
+      | 'managerAddressed'
       | 'generatedAt'
     >,
     issued: number,
@@ -186,6 +190,7 @@ export function useCommandCenterBoard(
         : board.managerFailed,
     );
     setPendingStarts(board.pendingStarts);
+    setManagerAddressed(board.managerAddressed);
     setGeneratedAt(board.generatedAt);
   };
 
@@ -382,6 +387,7 @@ export function useCommandCenterBoard(
     managerAwaiting,
     managerFailed,
     pendingStarts,
+    managerAddressed,
     generatedAt,
     error,
     reloading,

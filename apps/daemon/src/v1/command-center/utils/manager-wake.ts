@@ -13,7 +13,7 @@ export function managerWake(
   key: string,
   prompt: string,
   message: string,
-  fields?: Pick<HostRowWire, 'threadDone'>,
+  fields?: Pick<HostRowWire, 'startGroups'>,
 ): HostWake {
   return {
     key: `command-center:${key}`,

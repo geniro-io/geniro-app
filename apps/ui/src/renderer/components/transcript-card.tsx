@@ -39,7 +39,7 @@ export function TranscriptCard({
         'group/card relative min-w-0 rounded-card bg-card text-[13px] text-foreground',
         // Clipped without becoming a scroller, so its footer can stick to the dock's foot.
         layout === 'docked' ? 'overflow-clip' : 'overflow-hidden',
-        barAbove && 'bg-transparent',
+        (barAbove || layout === 'row') && 'bg-transparent',
         docked && 'shadow-[0_0_0_1px_var(--border)]',
         className,
       )}
@@ -259,11 +259,11 @@ export function TranscriptCardBody({
   );
 }
 
-export type CardLayout = 'chat' | 'gallery' | 'docked';
+export type CardLayout = 'chat' | 'gallery' | 'docked' | 'row';
 
 const CardLayoutContext = createContext<CardLayout>('chat');
 
-/** The layout the cards below it take: the Needs you gallery draws its own title row and a footer bar with the age; the manager chat keeps its look; a card docked above the composer leaves its fold to the dock's header row. */
+/** The layout the cards below it take: the Needs you gallery draws its own title row and a footer bar with the age; the manager chat keeps its look; a card docked above the composer leaves its fold to the dock's header row; one in the row of the chat that asked draws only what is asked and how to answer, on the row's own ground. */
 export const CardLayoutProvider = CardLayoutContext.Provider;
 
 export function useCardLayout(): CardLayout {

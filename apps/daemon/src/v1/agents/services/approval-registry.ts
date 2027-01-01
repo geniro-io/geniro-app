@@ -89,7 +89,14 @@ export interface PendingApproval {
    */
   handedOver?: Promise<void>;
   /** The accepted verdict itself, set with {@link handedOver}. */
-  given?: { allow: boolean; answer?: string; userWords?: string };
+  given?: { allow: boolean; answer?: string } & Partial<SpokenFor>;
+}
+
+/** What the user said to the manager that a verdict passes on. */
+export interface SpokenFor {
+  userWords: string;
+  /** No answer: the question went back to its agent, which the user let go on without them. */
+  returned?: true;
 }
 
 /**
@@ -104,9 +111,11 @@ export interface PendingApproval {
 export class ApprovalRegistry {
   private readonly logger = new Logger(ApprovalRegistry.name);
   private readonly pending = new Map<string, PendingApproval>();
-  private readonly answered = new Set<(runId: string) => void>();
+  private readonly answered = new Set<
+    (runId: string, entry: PendingApproval) => void
+  >();
   /** The user's words behind each verdict a manager passed on, until its row is written. */
-  private readonly passedOn = new Map<string, string>();
+  private readonly passedOn = new Map<string, SpokenFor>();
 
   private key(runId: string, requestId: string): string {
     return `${runId}::${requestId}`;
@@ -177,7 +186,7 @@ export class ApprovalRegistry {
   /**
    * Deliver a verdict; false when the request is unknown, settled, or dead, and
    * when it {@link waitsForMac}. `via` is where the press came from; absent
-   * reads as not the Mac. `userWords` are what the user said to the manager
+   * reads as not the Mac. `spoken` is what the user said to the manager
    * that passes this answer on, kept for the verdict's row ({@link verdictRow}).
    */
   resolve(
@@ -187,7 +196,7 @@ export class ApprovalRegistry {
     answer?: string,
     optionId?: string,
     via?: VerdictVia,
-    userWords?: string,
+    spoken?: SpokenFor,
   ): boolean {
     const key = this.key(runId, requestId);
     const entry = this.pending.get(key);
@@ -195,8 +204,8 @@ export class ApprovalRegistry {
       return false;
     }
     this.pending.delete(key);
-    if (userWords !== undefined) {
-      this.passedOn.set(key, userWords);
+    if (spoken !== undefined) {
+      this.passedOn.set(key, spoken);
     }
     const accepted = this.respondTo(entry, allow, answer, optionId);
     if (accepted === false) {
@@ -207,10 +216,10 @@ export class ApprovalRegistry {
     entry.given = {
       allow,
       ...(answer === undefined ? {} : { answer }),
-      ...(userWords === undefined ? {} : { userWords }),
+      ...spoken,
     };
     for (const listener of this.answered) {
-      listener(runId);
+      listener(runId, entry);
     }
     return true;
   }
@@ -225,16 +234,16 @@ export class ApprovalRegistry {
       return payload;
     }
     const key = this.key(runId, record.id);
-    const userWords = this.passedOn.get(key);
-    if (userWords === undefined) {
+    const spoken = this.passedOn.get(key);
+    if (spoken === undefined) {
       return payload;
     }
     this.passedOn.delete(key);
-    return { ...record, via: 'manager', userWords };
+    return { ...record, via: 'manager', ...spoken };
   }
 
   /** Hear every card a person answered. */
-  onAnswered(listener: (runId: string) => void): void {
+  onAnswered(listener: (runId: string, entry: PendingApproval) => void): void {
     this.answered.add(listener);
   }
 

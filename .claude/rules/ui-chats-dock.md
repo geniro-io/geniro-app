@@ -19,6 +19,7 @@ paths:
   - "apps/ui/src/renderer/chats/use-keep-field-in-view*"
   - "apps/ui/src/renderer/chats/use-held-send*"
   - "apps/ui/src/renderer/chats/use-own-card-first*"
+  - "apps/ui/src/renderer/chats/use-unasked-card*"
   - "apps/ui/src/renderer/chats/use-pull-to-fold*"
   - "apps/ui/src/renderer/chats/use-question-answers*"
   - "apps/ui/src/renderer/chats/use-one-shot-verdict*"
@@ -38,7 +39,7 @@ paths:
 
 - The message box never leaves the chat for a card (user decision): a card that waits stands open above it with an answer field of its own, in the manager's chat too, and one that arrives takes neither the box's place, its text nor its caret. Its arrival never changes the box's `look`, which would mount the field anew. The one exception is an answer typed under a phone's keyboard. The card folds to a line by its own button, on a phone also by a pull down on a card that stands at its top (user decision), and pressing the line brings it back with all it held. Every card opens at its start, never where the last one was scrolled to.
 - `PinnedRequests` holds every card that waits on the user: questions, approvals, recommendations, lessons. Never a `show_ui` form, an agent's button, an artifact page or a notice card.
-- **The manager's chat** (user decisions): every card that waits opens by itself, those of other chats too, one at a time, in one `PinnedRequests`, never two docks. Its own card comes first and the others wait under it in one line that counts them; its own that arrives over another's takes the place only once the user neither types in that card nor handles it, and nothing typed is lost. Another chat's card that arrives takes the place of none. What the user folded stays folded until a new request comes. The card of a chat the manager started stands in that chat's row in the feed while the line is folded and in the dock while it is open, never in both.
+- **The manager's chat** (user decisions): every card that waits opens by itself, those of other chats too, one at a time, in one `PinnedRequests`, never two docks. Its own card comes first and the others wait under it in one line that counts them; its own that arrives over another's takes the place only once the user neither types in that card nor handles it, and nothing typed is lost. Another chat's card that arrives takes the place of none. A card that takes another's place by itself, whatever the reason, gets the focus as a whole, never on a control, and takes no press for its first half second (`useUnaskedCard`): a key or a tap meant for the card before must approve nothing. What the user folded stays folded until a new request comes. The card of a chat the manager started stands in that chat's row in the feed while the line is folded and in the dock while it is open, never in both.
 - The run's sign-ins card stands first and never counts as Needs you. Only questions and approvals make a thread Needs you: a docked analysis or lessons card never does.
 - Asking what a run needs signed in never starts a CLI or an MCP server: a CLI's servers are judged per account from their last folderless listing, because a listing in the run's folder would launch them.
 - Several cards are one frame with ‹ 1 of 2 › in the shown card's own head, never tabs.

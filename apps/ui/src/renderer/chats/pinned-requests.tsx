@@ -42,6 +42,7 @@ import { useDraftRoom } from './use-draft-room';
 import { useKeepFieldInView } from './use-keep-field-in-view';
 import { useOwnCardFirst } from './use-own-card-first';
 import { usePullToFold } from './use-pull-to-fold';
+import { useUnaskedCard } from './use-unasked-card';
 
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
   `pinned-requests:folded:${pinnedId}`;
@@ -150,20 +151,27 @@ function focusLost(): boolean {
   return focusOnNothing(document.activeElement);
 }
 
+/** What stands on screen in place of a card while the dock is folded to its line. */
+const FOLDED = '';
+
 /**
  * Where focus goes once the docked card that held it has gone: the dock's
- * card now shown, else the chat's composer. On a touch screen with no
+ * card now shown, else the chat's composer. Only a card the user brought there
+ * takes it on a control: on any other, the next Enter would answer it. On a touch screen with no
  * hardware keyboard the composer is left alone, since focusing it raises the
  * keyboard nobody asked for.
  */
 function focusAfterCardLeft(
   dock: HTMLElement | null,
   around: HTMLElement | null,
+  asked: boolean,
 ): void {
   const shownCard = dock?.querySelector<HTMLElement>(
     '[data-slot="pinned-request-cards"]:not([hidden]) [data-dock-card]:not([hidden])',
   );
-  const next = shownCard?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+  const next = asked
+    ? shownCard?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
+    : shownCard;
   if (next !== null && next !== undefined) {
     next.focus({ preventScroll: true });
     return;
@@ -174,11 +182,14 @@ function focusAfterCardLeft(
 /**
  * Keeps the keyboard's place when an answered card leaves the dock, or the
  * dock goes with its last card: focus it held would otherwise fall to the
- * page, and the next Tab would start from the window's top.
+ * page, and the next Tab would start from the window's top. The same when a
+ * card that came by itself takes the control that held it.
  */
 function useFocusAfterCardLeaves(
   dockRef: React.RefObject<HTMLDivElement | null>,
   cards: string,
+  onScreen: string,
+  asked: () => boolean,
 ): {
   onFocus: () => void;
   onBlur: (event: React.FocusEvent) => void;
@@ -191,16 +202,21 @@ function useFocusAfterCardLeaves(
       const around = aroundRef.current;
       queueMicrotask(() => {
         if (held.current && focusLost()) {
-          focusAfterCardLeft(null, around);
+          focusAfterCardLeft(null, around, asked());
         }
       });
     };
   }, [dockRef]);
   useLayoutEffect(() => {
     if (held.current && focusLost()) {
-      focusAfterCardLeft(dockRef.current, aroundRef.current);
+      focusAfterCardLeft(dockRef.current, aroundRef.current, asked());
     }
-  }, [cards, dockRef]);
+  }, [cards, dockRef, asked]);
+  useLayoutEffect(() => {
+    if (onScreen !== FOLDED && !asked() && held.current && focusLost()) {
+      focusAfterCardLeft(dockRef.current, aroundRef.current, false);
+    }
+  }, [onScreen, dockRef, asked]);
   return {
     onFocus: () => {
       held.current = true;
@@ -568,8 +584,10 @@ export function PinnedRequests<T extends DockCard>({
       return;
     }
     if (part !== revealPart || folded) {
+      unasked.ask();
       openPart(revealPart);
     } else if (shownId !== revealed) {
+      unasked.ask();
       show(revealed);
     } else {
       const card = [
@@ -585,13 +603,20 @@ export function PinnedRequests<T extends DockCard>({
   const answering = typing === 'answer';
   const asLine = folded || typing === 'message';
   const lentRoom = useRef(false);
+  const cardsRef = useRef<HTMLDivElement>(null);
+  const onScreen = asLine ? FOLDED : (shownId ?? FOLDED);
+  const unasked = useUnaskedCard(cardsRef, onScreen);
   useOwnCardFirst(dockRef, {
     own: ownFolded ? [] : requests.map(({ id }) => id),
     others: othersOpen ? relayedHere.map(({ id }) => id) : null,
     shownId,
-    onYield: () => others?.onYield(),
+    onYield: (answered) => {
+      if (!answered) {
+        unasked.unask();
+      }
+      others?.onYield();
+    },
   });
-  const cardsRef = useRef<HTMLDivElement>(null);
   const atTop = useRef(shownId);
   useLayoutEffect(() => {
     if (!asLine && atTop.current !== shownId && cardsRef.current !== null) {
@@ -607,6 +632,8 @@ export function PinnedRequests<T extends DockCard>({
   const keepFocus = useFocusAfterCardLeaves(
     dockRef,
     [...requests, ...relayedHere].map((request) => request.id).join(' '),
+    onScreen,
+    unasked.asked,
   );
   useLayoutEffect(() => {
     const line = refocus.current;
@@ -686,6 +713,10 @@ export function PinnedRequests<T extends DockCard>({
       style={DOCK_COLUMN_GUTTER}
       onFocus={keepFocus.onFocus}
       onBlur={keepFocus.onBlur}
+      onPointerDownCapture={unasked.onPointerDownCapture}
+      onMouseDownCapture={unasked.onMouseDownCapture}
+      onClickCapture={unasked.onClickCapture}
+      onKeyDownCapture={unasked.onKeyDownCapture}
       onKeyDown={(event) => {
         if (
           event.key === 'Escape' &&

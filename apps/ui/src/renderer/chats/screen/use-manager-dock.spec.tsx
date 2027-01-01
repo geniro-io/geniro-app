@@ -9,6 +9,7 @@ import { ApprovalCard } from '../approval-card';
 import { PinnedRequests } from '../pinned-requests';
 import { forgetThread, ThreadUiMemoryContext } from '../thread-ui-memory';
 import { LEFT_ALONE_MS } from '../use-own-card-first';
+import { PRESS_ON_ITS_WAY_MS } from '../use-unasked-card';
 import { AnsweringContext, WorkAsksContext } from '../work-asks';
 import { WorkAsk } from '../work-rows';
 import type { ChatDockCard } from './chats-shared';
@@ -35,6 +36,15 @@ const OWN: ChatDockCard = (() => {
     entry: null,
   };
 })();
+
+const OWN_PERMISSION: ChatDockCard = {
+  ...OWN,
+  payload: {
+    id: 'req-own',
+    toolName: 'Bash',
+    input: { command: 'pnpm db:migrate --env staging' },
+  },
+};
 
 const question = (id: string): ChatDockCard => {
   const payload = {
@@ -210,6 +220,10 @@ describe('useManagerDock', () => {
   describe('the Manager’s own question that arrives while a card of another chat is open', () => {
     const answerTo = (all: ReturnType<typeof draw>['all'], id: string) =>
       all<HTMLTextAreaElement>(`[data-dock-card="${id}"] textarea`)[0]!;
+    const allow = (all: ReturnType<typeof draw>['all']): HTMLElement =>
+      all('[data-dock-card="own"] button').find(
+        ({ textContent }) => textContent === 'Allow',
+      )!;
     const touch = (on: Element, type: string, fingers: number): void => {
       const event = new Event(type, { bubbles: true });
       Object.defineProperty(event, 'touches', {
@@ -270,6 +284,45 @@ describe('useManagerDock', () => {
       expect(openCard()).toBe('b');
       wait(LEFT_ALONE_MS * 2);
       expect(openCard()).toBe('own');
+    });
+
+    it('never approves by a key or a tap meant for the card before it', () => {
+      const { redraw, openCard, all } = atOpenCard(
+        question('c'),
+        question('b'),
+      );
+      respond.mockReset();
+      respond.mockResolvedValue(undefined);
+      const arrow = all('[aria-label="Previous request"]')[0]!;
+      arrow.focus();
+      act(() => arrow.click());
+      wait(LEFT_ALONE_MS);
+
+      redraw(OWN_PERMISSION, question('c'), question('b'));
+      expect(openCard()).toBe('own');
+      expect(document.activeElement).toBe(all('[data-dock-card="own"]')[0]);
+
+      const press = new MouseEvent('mousedown', {
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => void allow(all).dispatchEvent(press));
+      expect(press.defaultPrevented).toBe(true);
+      act(() => allow(all).click());
+      expect(respond).not.toHaveBeenCalled();
+      wait(PRESS_ON_ITS_WAY_MS);
+      act(() => allow(all).click());
+      expect(respond).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes an answer at once when the user opened it', () => {
+      const { all, openOthers } = atOpenCard(OWN_PERMISSION, question('b'));
+      respond.mockReset();
+      respond.mockResolvedValue(undefined);
+      openOthers();
+      act(() => all('button[data-part="own"]:not([hidden])')[0]!.click());
+      act(() => allow(all).click());
+      expect(respond).toHaveBeenCalledTimes(1);
     });
 
     it('comes before the next card of another chat once the one in hand is answered', () => {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { watchHardwareKeyboard } from '../components/hardware-keyboard';
 import { type DockCard, PinnedRequests } from './pinned-requests';
+import { PRESS_ON_ITS_WAY_MS } from './use-unasked-card';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -63,10 +64,34 @@ describe('PinnedRequests keeps the keyboard’s place', () => {
         .click();
     });
     submitOf('a').focus();
+    act(() => submitOf('a').click());
 
     draw([card('b')]);
 
     expect(document.activeElement).toBe(submitOf('b'));
+  });
+
+  it('answers nothing on the card shown next when the one before closed by itself', () => {
+    vi.useFakeTimers();
+    try {
+      const pressed = vi.fn();
+      container.addEventListener('click', pressed);
+      draw([card('b'), card('a')]);
+      submitOf('a').focus();
+
+      draw([card('b')]);
+
+      expect(document.activeElement).toBe(
+        container.querySelector('[data-dock-card="b"]'),
+      );
+      act(() => submitOf('b').click());
+      expect(pressed).not.toHaveBeenCalled();
+      act(() => void vi.advanceTimersByTime(PRESS_ON_ITS_WAY_MS));
+      act(() => submitOf('b').click());
+      expect(pressed).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('moves focus to the composer when the last card leaves with the dock', async () => {

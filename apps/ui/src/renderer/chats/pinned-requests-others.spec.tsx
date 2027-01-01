@@ -152,6 +152,7 @@ describe('PinnedRequests over the requests of other chats', () => {
       el.querySelector(`[data-dock-card="${id}"] button`)!;
 
     answerIn('a').focus();
+    act(() => answerIn('a').click());
     await dropByDisabling(answerIn('a'));
     redraw(dock(['b']));
     expect(document.activeElement).toBe(answerIn('b'));

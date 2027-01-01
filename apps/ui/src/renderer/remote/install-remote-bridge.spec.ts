@@ -130,9 +130,6 @@ describe('installRemoteBridge', () => {
     });
   });
 
-  // REPORTED as ten seconds of an empty chat on a phone: the browser holds six
-  // connections to the gateway, and checks of the installed agents, seconds
-  // each on a busy Mac, held all of them while the chat's own reads waited.
   it('leaves the connections to the chat while the Mac checks its agents and pull requests', async () => {
     const sent: {
       channel: string;

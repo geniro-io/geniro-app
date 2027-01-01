@@ -46,7 +46,7 @@ export function WaitingChat(
   return (
     <>
       <WaitingChatHeader {...header} />
-      <WaitingConversation className="p-[16px]">
+      <WaitingConversation className="px-[16px] pb-[74px]">
         Loading conversation…
       </WaitingConversation>
       <Skeleton

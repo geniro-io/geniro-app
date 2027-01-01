@@ -182,6 +182,19 @@ function build(
             .slice(0, page.limit),
         ),
     ),
+    userMessageBefore: vi.fn(
+      (runId: string, range: { afterSeq: number; throughSeq: number }) =>
+        Promise.resolve(
+          itemsOf(runId)
+            .filter(
+              (item) =>
+                item.role === 'user' &&
+                item.seq > range.afterSeq &&
+                item.seq <= range.throughSeq,
+            )
+            .at(-1) ?? null,
+        ),
+    ),
     newestSeqAtOrBefore: vi.fn(
       (runId: string, range: { afterSeq: number; maxSeq: number; at: Date }) =>
         Promise.resolve(

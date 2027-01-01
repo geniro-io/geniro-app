@@ -18,9 +18,7 @@ describe('foldLessonSignals', () => {
   it('takes a correction from the disagreement the agent flagged, in any language and words', () => {
     expect(
       foldLessonSignals([], {
-        disagreements: [
-          { seq: 4, summary: 'The user wants the old layout back' },
-        ],
+        disagreements: [{ seq: 4, text: 'The user wants the old layout back' }],
       }),
     ).toEqual([
       {

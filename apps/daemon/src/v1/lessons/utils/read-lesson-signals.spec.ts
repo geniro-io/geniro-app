@@ -156,32 +156,88 @@ describe('readLessonSignals (in-memory sqlite)', () => {
     expect(answeredBefore).toEqual([false, true, true]);
   });
 
-  it('reads the disagreements flagged inside the stretch, and no other flag', async () => {
-    await rows([1, 'message'], [5, 'message'], [9, 'message']);
+  async function said(
+    seq: number,
+    text: string,
+    extra: Record<string, unknown> = {},
+    inCall = '',
+  ): Promise<void> {
     const fork = orm.em.fork();
-    for (const [seq, cost] of [
-      [1, 'disagreement'],
-      [4, 'work'],
-      [5, 'disagreement'],
-      [9, 'disagreement'],
-    ] as const) {
-      fork.persist(
-        Object.assign(new AgentFlag(), {
-          handle: `F-00000${seq}`,
-          runId: 'run-1',
-          seq,
-          occurredAt: at(seq),
-          runKind: 'chat',
-          cost,
-          category: 'agent',
-          summary: `flag at ${seq}`,
-        }),
-      );
-    }
+    fork.create(Item, {
+      runId: 'run-1',
+      seq,
+      kind: 'message',
+      role: 'user',
+      inCall,
+      payload: JSON.stringify({ text, ...extra }),
+      createdAt: at(seq),
+      updatedAt: at(seq),
+    });
     await fork.flush();
+  }
+
+  async function flagged(
+    seq: number,
+    cost: 'work' | 'disagreement',
+    callId: string | null = null,
+  ): Promise<void> {
+    const fork = orm.em.fork();
+    fork.persist(
+      Object.assign(new AgentFlag(), {
+        handle: `F-${String(seq).padStart(6, '0')}`,
+        runId: 'run-1',
+        seq,
+        occurredAt: at(seq),
+        callId,
+        runKind: 'chat',
+        cost,
+        category: 'agent',
+        summary: `flag at ${seq}`,
+      }),
+    );
+    await fork.flush();
+  }
+
+  it('points a flagged disagreement at the user’s own message, not at the row that was newest when the agent flagged it', async () => {
+    await said(2, 'верни старый макет');
+    await rows([3, 'tool_call'], [4, 'tool_result'], [5, 'tool_call']);
+    await said(6, 'thanks');
+    await flagged(5, 'disagreement');
+
+    expect(await read(-1, 6)).toEqual([
+      { kind: 'user_correction', seq: 2, excerpt: 'верни старый макет' },
+    ]);
+  });
+
+  it('passes over a row Geniro wrote for a pressed card and words typed to another call', async () => {
+    await said(2, 'put the old layout back');
+    await said(3, 'The user pressed Approve', { byGeniro: true });
+    await said(4, 'typed to another agent', {}, 'call-9');
+    await flagged(5, 'disagreement');
+    await said(6, 'typed to this agent', {}, 'call-2');
+    await flagged(7, 'disagreement', 'call-2');
+
+    expect(await read(-1, 7)).toEqual([
+      { kind: 'user_correction', seq: 2, excerpt: 'put the old layout back' },
+      { kind: 'user_correction', seq: 6, excerpt: 'typed to this agent' },
+    ]);
+  });
+
+  it('reads only the disagreements of the stretch, one signal for a message flagged twice, and the flag itself where the stretch holds no message', async () => {
+    await said(1, 'before the stretch');
+    await flagged(1, 'disagreement');
+    await rows([3, 'tool_call'], [4, 'tool_call']);
+    await flagged(3, 'disagreement');
+    await flagged(4, 'work');
+    await said(5, 'no tabs');
+    await rows([6, 'tool_call'], [7, 'tool_call']);
+    await flagged(6, 'disagreement');
+    await flagged(7, 'disagreement');
+    await flagged(9, 'disagreement');
 
     expect(await read(1, 8)).toEqual([
-      { kind: 'user_correction', seq: 5, excerpt: 'flag at 5' },
+      { kind: 'user_correction', seq: 3, excerpt: 'flag at 3' },
+      { kind: 'user_correction', seq: 5, excerpt: 'no tabs' },
     ]);
   });
 

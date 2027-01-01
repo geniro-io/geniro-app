@@ -1411,7 +1411,7 @@ export const ToolFailureLeftSchema = z.object({
   why: z
     .enum(['filed', 'made_good', 'nothing_left', 'no_tool_project'])
     .describe(
-      'filed: an external item (X-) on this card fixes the tool (item); made_good: a later call carried the part the retry left out (laterSeq); nothing_left: the call was never made again because nothing it asked for still needed doing — not for a retry that dropped input; no_tool_project: no local project holds the tool, so the fix is said in your reply',
+      'filed: an external item (X-) on this card fixes the tool (item); made_good: a later call carried the part the retry left out (laterSeq); nothing_left: the call was never made again because nothing it asked for still needed doing — not for a retry that dropped input; no_tool_project: no local project holds the tool, so the fix is said in your reply. One filed or no_tool_project entry answers for every failed call of its tool',
     ),
   item: RecommendationIdSchema.optional().describe(
     'filed: the id of that item',

@@ -4,9 +4,11 @@ import type { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import type { GoalDao } from '../../agents/dao/goal.dao';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
+import { parseJsonColumn, payloadString } from '../../agents/utils/json-util';
 import type { LessonSignal } from '../lessons.types';
 import {
   LESSON_SIGNAL_ITEM_KINDS,
+  type LessonSignalDisagreement,
   LessonSignalFold,
   type LessonSignalGoal,
   UNMET_GOAL_STATUSES,
@@ -52,10 +54,41 @@ export async function readLessonSignals(
   }
   return fold.finish(
     await placeUnmetGoals(sources, runId, afterSeq, maxSeq, em),
-    (await sources.flagDao.forRun(runId, maxSeq, em)).filter(
-      (flag) => flag.cost === 'disagreement' && flag.seq > afterSeq,
-    ),
+    await placeDisagreements(sources, runId, afterSeq, maxSeq, em),
   );
+}
+
+/**
+ * Each disagreement an agent flagged inside the stretch, at the user's own
+ * message it answers and in their words: a flag is raised on whatever row was
+ * newest then. At the flag's row, in the agent's words, when the stretch holds
+ * no such message.
+ */
+async function placeDisagreements(
+  { itemDao, flagDao }: LessonSignalSources,
+  runId: string,
+  afterSeq: number,
+  maxSeq: number,
+  em: EntityManager,
+): Promise<LessonSignalDisagreement[]> {
+  const placed = new Map<number, LessonSignalDisagreement>();
+  for (const flag of await flagDao.forRun(runId, maxSeq, em)) {
+    if (flag.cost !== 'disagreement' || flag.seq <= afterSeq) {
+      continue;
+    }
+    const said = await itemDao.userMessageBefore(
+      runId,
+      { afterSeq, throughSeq: flag.seq, callId: flag.callId },
+      em,
+    );
+    const words =
+      said === null
+        ? null
+        : payloadString(parseJsonColumn(said.payload), 'text');
+    const seq = said?.seq ?? flag.seq;
+    placed.set(seq, { seq, text: words || flag.summary });
+  }
+  return [...placed.values()];
 }
 
 /**

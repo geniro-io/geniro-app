@@ -60,6 +60,40 @@ describe('callStartedTitle', () => {
     );
   });
 
+  it.each([
+    [
+      '**Язык:** русский',
+      '**Язык:** русский\nПроверь заголовки вызовов',
+      'Язык: русский',
+    ],
+    [
+      '/Users/x/repo/.claude/worktrees/qa-1055',
+      '/Users/x/repo/.claude/worktrees/qa-1055\nCheck the call rows on the phone',
+      'Check the call rows on the phone',
+    ],
+    [
+      '## Task',
+      '## Task\nFix the login bug on the phone',
+      'Fix the login bug on the phone',
+    ],
+    [
+      `${'word '.repeat(15)}word…`,
+      'word '.repeat(40),
+      `${'word '.repeat(15)}word…`.replace(/^w/, 'W'),
+    ],
+  ])(
+    'titles an old call stored with its raw first line by its first sentence: %s',
+    (title, message, read) => {
+      expect(callStartedTitle({ title, message })).toBe(read);
+    },
+  );
+
+  it('is null for an old call whose brief is only code', () => {
+    expect(
+      callStartedTitle({ title: '```sh', message: '```sh\nls\n```' }),
+    ).toBeNull();
+  });
+
   it('is null for a call stored with no title', () => {
     expect(callStartedTitle({ title: '', message: 'Fix it' })).toBeNull();
     expect(callStartedTitle({ message: 'Fix it' })).toBeNull();

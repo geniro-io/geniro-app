@@ -18,6 +18,7 @@ import {
   type ItemWire,
   MAX_RECOMMENDATION_HOTSPOTS,
   MAX_RECOMMENDATIONS_PER_TARGET,
+  MAX_TOOL_FAILURES_LEFT,
   type MemberAssessment,
   NO_CARD_READERS,
   type PullRequestLifecycle,
@@ -3199,6 +3200,36 @@ describe('AnalysisReportsService — tool first in a thread analysis', () => {
         filed('X-1'),
       ),
     ).toMatchObject({ status: 'recorded' });
+  });
+
+  it('lets a long thread’s card be filed: one entry for a tool answers for every failed call of it', async () => {
+    const tools = Array.from({ length: 14 }, (_, n) => `tool_${n}`);
+    const undone = tools.flatMap((tool, n) =>
+      [0, 1, 2].map((at) => ({ tool, seq: n * 3 + at, retry: null })),
+    );
+    expect(undone.length).toBeGreaterThan(MAX_TOOL_FAILURES_LEFT);
+    const fix = {
+      id: 'X-1',
+      target: 'external' as const,
+      kind: 'instruction' as const,
+      location: process.cwd(),
+    };
+    const entries = (item: string): RecommendationsReport['toolFailuresLeft'] =>
+      tools.map((tool, n) =>
+        n === 0
+          ? { tool, seq: 0, why: 'no_tool_project' }
+          : { tool, seq: n * 3, why: 'filed', item },
+      );
+    const { send } = threadAnalysis({ undone });
+
+    expect(
+      await send([fix], { toolFailuresLeft: entries('X-1') }),
+    ).toMatchObject({ status: 'recorded' });
+    const refused = await send([fix], { toolFailuresLeft: entries('X-2') });
+    expect(refused).toMatchObject({ status: 'refused' });
+    expect(
+      JSON.stringify(refused).split('toolFailuresLeft tool_1:'),
+    ).toHaveLength(2);
   });
 
   it('takes made_good and nothing_left only when the daemon can confirm them', async () => {

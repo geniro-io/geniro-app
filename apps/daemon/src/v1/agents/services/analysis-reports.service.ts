@@ -518,7 +518,9 @@ export class AnalysisReportsService {
   /**
    * A thread analysis must file each failed call of geniro's own tools that a
    * refusal left undone at the tool, or say in `toolFailuresLeft` why not —
-   * a clear refusal does not make up for the part never done.
+   * a clear refusal does not make up for the part never done. An item that
+   * fixes a tool, or a tool no local project holds, answers for every failed
+   * call of it, so a long thread's card never needs more entries than it takes.
    */
   private async toolFailureProblems(
     turn: AnalysisTurn,
@@ -536,13 +538,14 @@ export class AnalysisReportsService {
     const left = report.toolFailuresLeft ?? [];
     const problems: string[] = [];
     for (const { tool, seq, retry } of undone) {
-      const entry = left.find(
-        (candidate) => candidate.seq === seq && candidate.tool === tool,
-      );
+      const ofTool = left.filter((candidate) => candidate.tool === tool);
+      const entry =
+        ofTool.find((candidate) => candidate.seq === seq) ??
+        ofTool.find(({ why }) => why === 'filed' || why === 'no_tool_project');
       const failure = `${tool} failed at seq ${seq} and ${undoneBy(retry)}`;
       if (entry === undefined) {
         problems.push(
-          `TOOL_FAILURE_UNADDRESSED — ${failure}, so that part was left undone however clearly the refusal named the way on. Add {tool: "${tool}", seq: ${seq}, why} to toolFailuresLeft: "filed" with item naming the external item (X-) of this card that fixes ${tool}, its location the folder of the local project that holds ${tool} (view=project localProjects); "made_good" with laterSeq naming the later call that carried that part, "nothing_left" when the call was never made again because nothing it asked for still needed doing, or "no_tool_project" when no local project holds ${tool} — then say the fix in your reply`,
+          `TOOL_FAILURE_UNADDRESSED — ${failure}, so that part was left undone however clearly the refusal named the way on. Add {tool: "${tool}", seq: ${seq}, why} to toolFailuresLeft: "filed" with item naming the external item (X-) of this card that fixes ${tool}, its location the folder of the local project that holds ${tool} (view=project localProjects); "made_good" with laterSeq naming the later call that carried that part, "nothing_left" when the call was never made again because nothing it asked for still needed doing, or "no_tool_project" when no local project holds ${tool} — then say the fix in your reply. One "filed" or "no_tool_project" entry answers for every failed call of ${tool}`,
         );
         continue;
       }
@@ -555,7 +558,7 @@ export class AnalysisReportsService {
           )
         ) {
           problems.push(
-            `toolFailuresLeft ${tool} at seq ${seq}: "filed" takes item, the id of the external item (X-) on this card that fixes ${tool}, and ${entry.item === undefined ? 'it has none' : `${entry.item} is no such item here`}`,
+            `toolFailuresLeft ${tool}: "filed" takes item, the id of the external item (X-) on this card that fixes ${tool}, and ${entry.item === undefined ? 'it has none' : `${entry.item} is no such item here`}`,
           );
         }
         continue;
@@ -578,7 +581,7 @@ export class AnalysisReportsService {
         );
       }
     }
-    return problems;
+    return [...new Set(problems)];
   }
 
   /** Each flag an item says it answers must be one agents raised. */

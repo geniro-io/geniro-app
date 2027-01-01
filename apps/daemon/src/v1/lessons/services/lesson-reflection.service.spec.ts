@@ -153,6 +153,19 @@ function build(
     maxSeq: vi.fn(() => Promise.resolve(maxSeq)),
     getByRun: vi.fn(() => Promise.resolve(options.runItems ?? [])),
     maxSeqExcept: vi.fn(() => Promise.resolve(options.newestOwn ?? maxSeq)),
+    userMessageBefore: vi.fn(
+      (_runId: string, range: { afterSeq: number; throughSeq: number }) =>
+        Promise.resolve(
+          items
+            .filter(
+              (item) =>
+                item.role === 'user' &&
+                item.seq > range.afterSeq &&
+                item.seq <= range.throughSeq,
+            )
+            .at(-1) ?? null,
+        ),
+    ),
     analysisPage: vi.fn(
       (
         _runId: string,
@@ -406,7 +419,7 @@ describe('LessonReflectionService.start', () => {
     expect(runId).toBe('refl-run');
     expect(brief).toContain('the items after seq 0 up to and including seq 3');
     expect(brief).toContain(
-      '- seq 2 · user_correction · "The user wants the old layout back"',
+      '- seq 2 · user_correction · "put the old layout back"',
     );
     expect(brief).toContain('- "Old rule" — reason: "too broad"');
   });
@@ -759,7 +772,7 @@ describe('LessonReflectionService — review findings', () => {
 
     const [, brief] = fixture.chats.sendMessage.mock.calls[0]!;
     expect(brief).toContain(
-      '- seq 10 · user_correction · "The user wants the old layout back"',
+      '- seq 10 · user_correction · "put the old layout back"',
     );
   });
 

@@ -4220,6 +4220,21 @@ describe('MemoryService.applyLesson', () => {
     });
   });
 
+  it('keeps a fact a lesson rewrote into a rule out of the automatic clean-up', async () => {
+    const note = created(
+      await db.service.save(
+        AGENT,
+        { title: 'Loopback binding', body: '127.0.0.1 alone.', isRule: false },
+        NONE,
+      ),
+    );
+
+    await db.service.applyLesson(LESSON, note.handle, REFINE, NONE);
+
+    const row = await db.em.fork().findOneOrFail(Memory, { id: note.id });
+    expect([row.title, row.statesRule]).toEqual([REFINE.title, true]);
+  });
+
   it.each(['index', 'refine'] as const)(
     'does not %s a visible global entry for a project lesson',
     async (kind) => {

@@ -58,6 +58,7 @@ import { newestItemAt } from '../utils/run-activity';
 import { BUMP_QUESTION_KINDS, BUMP_TURN_END_KINDS } from '../utils/run-bump';
 import { LESSONS_PURPOSES } from '../utils/system-analysis-filter';
 import type { ToolUsageGroup } from '../utils/tool-usage';
+import { isGeniroWritten } from '../utils/typed-words';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import {
   CHAT_WALL_CLOCK_ROW_KINDS,
@@ -359,6 +360,9 @@ function inSeqOrder<T extends Pick<Item, 'runId' | 'seq'>>(rows: T[]): T[] {
 
 /** Spine rows read per statement; the event loop turns between windows. */
 const SPINE_WINDOW_ROWS = 5_000;
+
+/** How far back {@link ItemDao.userMessageBefore} looks past rows Geniro wrote itself. */
+const USER_MESSAGES_BEFORE = 10;
 
 /** How many seqs of a run one statement of a whole-run read covers. */
 const SEQS_PER_READ = 2_000;
@@ -2796,6 +2800,38 @@ export class ItemDao extends BaseDao<Item> {
         disableIdentityMap: true,
       },
     );
+  }
+
+  /**
+   * The newest thing the user said after `afterSeq` and at or before
+   * `throughSeq`: in the run's own flow, or to the callee of `callId`. A row
+   * Geniro wrote for a pressed card is no word of theirs.
+   */
+  async userMessageBefore(
+    runId: string,
+    range: { afterSeq: number; throughSeq: number; callId: string | null },
+    txEm?: EntityManager,
+  ): Promise<Pick<Item, 'seq' | 'payload'> | null> {
+    const rows = await this.getRepo(txEm).find(
+      {
+        runId,
+        kind: 'message',
+        role: 'user',
+        seq: { $gt: range.afterSeq, $lte: range.throughSeq },
+        $or: [
+          { inCall: '' },
+          { inCall: null },
+          ...(range.callId === null ? [] : [{ inCall: range.callId }]),
+        ],
+      },
+      {
+        orderBy: { seq: 'desc' },
+        limit: USER_MESSAGES_BEFORE,
+        fields: ['seq', 'payload'],
+        disableIdentityMap: true,
+      },
+    );
+    return rows.find((row) => !isGeniroWritten(row)) ?? null;
   }
 
   /** The user messages these `deliveryId`s were given to, oldest first. */

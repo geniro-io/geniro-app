@@ -19,9 +19,9 @@ export interface LessonSignalGoal {
   seq: number;
 }
 
-/** A disagreement an agent flagged, at the row its flag was raised on. */
+/** A disagreement an agent flagged, at the row that shows it. */
 export interface LessonSignalDisagreement {
-  summary: string;
+  text: string;
   seq: number;
 }
 
@@ -184,8 +184,8 @@ export class LessonSignalFold {
     disagreements: readonly LessonSignalDisagreement[] = [],
   ): LessonSignal[] {
     const { signals } = this;
-    for (const { seq, summary } of disagreements) {
-      signals.push({ kind: 'user_correction', seq, excerpt: excerpt(summary) });
+    for (const { seq, text } of disagreements) {
+      signals.push({ kind: 'user_correction', seq, excerpt: excerpt(text) });
     }
     for (const goal of unmetGoals) {
       signals.push({

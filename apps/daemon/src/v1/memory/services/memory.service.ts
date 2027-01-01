@@ -1373,6 +1373,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       const previous = { title: row.title, body: row.body };
       row.title = change.title.trim();
       row.body = change.body.trim();
+      row.statesRule = true;
       markPaths(row);
       row.rev += 1;
       await em.flush();

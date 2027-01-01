@@ -12,6 +12,8 @@ const OPENING = '([';
 const CLOSING = ')]';
 
 interface MessageLine {
+  /** The line as it stands, unreadable characters taken out. */
+  raw: string;
   /** The line without its markdown: heading and list markers, bold and code marks. */
   text: string;
   heading: boolean;
@@ -29,10 +31,12 @@ function lines(message: string): MessageLine[] {
     if (fence) {
       fenced = !fenced;
     }
-    if (clean.trim().length === 0) {
+    const raw = clean.trim();
+    if (raw.length === 0) {
       continue;
     }
     found.push({
+      raw,
       text: clean
         .replace(/^\s*(?:#+|[-*>]|\d+[.)])\s+/u, '')
         .replace(/(\*\*|__)(.+?)\1/gu, '$2')
@@ -127,11 +131,31 @@ export function briefHasText(message: string): boolean {
   return lines(message).length > 0;
 }
 
-/** The title to show for a `call_started` row, read off its payload; null when it has none. */
+/** What an older call was titled when its caller sent no title: the first line with text, as it stands. */
+function firstLineTitle(message: string): string {
+  const chars = [...(lines(message)[0]?.raw ?? '')];
+  return chars.length > AUTO_CALL_TITLE_MAX_CHARS
+    ? `${chars
+        .slice(0, AUTO_CALL_TITLE_MAX_CHARS - 1)
+        .join('')
+        .trimEnd()}…`
+    : chars.join('');
+}
+
+/**
+ * The title to show for a `call_started` row, read off its payload: the one
+ * it was stored with, or, when that is only its message's first line, the one
+ * {@link callTitleFromMessage} writes now. Null when it has none.
+ */
 export function callStartedTitle(payload: unknown): string | null {
   if (payload === null || typeof payload !== 'object') {
     return null;
   }
-  const { title } = payload as Record<string, unknown>;
-  return typeof title === 'string' && title !== '' ? title : null;
+  const { title, message } = payload as Record<string, unknown>;
+  if (typeof title !== 'string' || title === '') {
+    return null;
+  }
+  return typeof message === 'string' && title === firstLineTitle(message)
+    ? callTitleFromMessage(message) || null
+    : title;
 }

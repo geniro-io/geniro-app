@@ -433,6 +433,8 @@ export interface OthersInDock<T extends DockCard> {
   elsewhere: ReadonlySet<string>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The Manager's own card was pressed open in their place, which folds none of them. */
+  onYield: () => void;
   shownId: string | undefined;
   onShow: (id: string) => void;
 }
@@ -451,10 +453,9 @@ const NOWHERE_ELSE: ReadonlySet<string> = new Set();
  * arrives later opens a folded dock, and then it is the one shown. On a phone a
  * pull down on a card that stands at its top folds it too.
  *
- * `others` are the requests of other chats the Manager's chat relays: they
- * stand folded to one line under its own card, and one that arrives never opens
- * them. Opened, they take the card's place and its own cards become the line,
- * so one card is on screen at a time.
+ * `others` are the requests of other chats the Manager's chat relays: one line
+ * under its own card, or, open, in that card's place while its own cards are the
+ * line, so one card is on screen at a time.
  *
  * Under a phone's keyboard what is typed in keeps the room: an answer hides
  * the message box and the rows over the card; a message folds the cards to the
@@ -522,9 +523,11 @@ export function PinnedRequests<T extends DockCard>({
   const openPart = (next: DockPart): void => {
     enterCard.current =
       document.activeElement?.matches(`button[data-part="${next}"]`) === true;
-    others?.onOpenChange(next === 'others');
     if (next === 'own') {
+      others?.onYield();
       setOwnFolded(false);
+    } else {
+      others?.onOpenChange(true);
     }
   };
   const dockRef = useRef<HTMLDivElement>(null);

@@ -62,6 +62,7 @@ function Dock({
           elsewhere: open ? NOWHERE : elsewhere,
           open,
           onOpenChange: setOpen,
+          onYield: () => setOpen(false),
           shownId,
           onShow,
         }}
@@ -136,6 +137,7 @@ describe('PinnedRequests over the requests of other chats', () => {
             elsewhere: NOWHERE,
             open: true,
             onOpenChange: () => undefined,
+            onYield: () => undefined,
             shownId: ids[0],
             onShow: () => undefined,
           }}
@@ -161,7 +163,7 @@ describe('PinnedRequests over the requests of other chats', () => {
     );
   });
 
-  it('holds them on one line, and one that arrives opens nothing and leaves the message box alone', () => {
+  it('folded, holds them on one line that counts one that arrives, and leaves the message box alone', () => {
     const { el, redraw } = draw(<Dock own={[]} others={[asked('a')]} />);
     const field = el.querySelector<HTMLTextAreaElement>(
       '[data-slot="composer-field"]',

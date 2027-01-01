@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { feedRow } from '../../__fixtures__/start-groups';
 import { mountRoots } from '../../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../../__tests__/phone-viewport';
 import { ApprovalCard } from '../approval-card';
 import { PinnedRequests } from '../pinned-requests';
+import { forgetThread, ThreadUiMemoryContext } from '../thread-ui-memory';
 import { AnsweringContext, WorkAsksContext } from '../work-asks';
 import { WorkAsk } from '../work-rows';
 import type { ChatDockCard } from './chats-shared';
@@ -17,6 +18,22 @@ import { useManagerDock } from './use-manager-dock';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const openRoot = mountRoots();
+
+const OWN: ChatDockCard = (() => {
+  const payload = {
+    id: 'req-own',
+    toolName: 'AskUserQuestion',
+    questions: [{ question: 'Start with what?' }],
+  };
+  return {
+    id: 'own',
+    kind: 'request',
+    payload,
+    seq: 1,
+    row: feedRow('approval_request', payload, 'own'),
+    entry: null,
+  };
+})();
 
 const question = (id: string): ChatDockCard => {
   const payload = {
@@ -105,7 +122,13 @@ function Screen({ cards }: { cards: readonly ChatDockCard[] }) {
 function draw(...cards: ChatDockCard[]) {
   const { root, container } = openRoot();
   const redraw = (...next: ChatDockCard[]): void =>
-    act(() => root.render(<Screen cards={next} />));
+    act(() =>
+      root.render(
+        <ThreadUiMemoryContext.Provider value="manager-run">
+          <Screen cards={next} />
+        </ThreadUiMemoryContext.Provider>,
+      ),
+    );
   redraw(...cards);
   const all = <E extends HTMLElement>(selector: string): E[] => [
     ...container.querySelectorAll<E>(selector),
@@ -113,6 +136,10 @@ function draw(...cards: ChatDockCard[]) {
   return {
     redraw,
     all,
+    openCard: () =>
+      all(
+        '[data-slot="pinned-request-cards"]:not([hidden]) [data-dock-card]:not([hidden])',
+      )[0]?.dataset.dockCard ?? null,
     cardsOfA: (place: 'row' | 'pinned-request') =>
       all(`[data-slot="${place}"] [data-run="run-a"]`).length,
     openOthers: () =>
@@ -131,11 +158,61 @@ const type = (field: HTMLTextAreaElement, text: string): void =>
   });
 
 describe('useManagerDock', () => {
+  beforeEach(() => forgetThread('manager-run'));
+
+  it('opens what other chats ask by itself, a card that arrives taking no place of the one being read', () => {
+    const { redraw, openCard } = draw(question('b'));
+    expect(openCard()).toBe('b');
+    redraw(question('b'), question('c'));
+    expect(openCard()).toBe('b');
+    redraw(question('c'));
+    expect(openCard()).toBe('c');
+  });
+
+  it('keeps folded what the user folded, through updates, answers and a return to the chat, until a new request comes', () => {
+    const { redraw, fold, openCard } = draw(question('b'), question('c'));
+    fold();
+    expect(openCard()).toBeNull();
+    redraw(question('b'), question('c'));
+    expect(openCard()).toBeNull();
+    redraw(question('b'));
+    expect(openCard()).toBeNull();
+
+    const back = draw(question('b'));
+    expect(back.openCard()).toBeNull();
+    back.redraw(question('b'), question('d'));
+    expect(back.openCard()).toBe('d');
+    back.redraw(question('b'));
+    expect(back.openCard()).toBeNull();
+  });
+
+  it('shows the Manager’s own card first, and the others by themselves once it is answered, unless they were folded', () => {
+    const { redraw, openCard, openOthers, all, fold } = draw(
+      OWN,
+      question('b'),
+    );
+    expect(openCard()).toBe('own');
+    openOthers();
+    expect(openCard()).toBe('b');
+    act(() => all('button[data-part="own"]:not([hidden])')[0]!.click());
+    expect(openCard()).toBe('own');
+    redraw(question('b'));
+    expect(openCard()).toBe('b');
+
+    redraw(OWN, question('b'));
+    expect(openCard()).toBe('b');
+    fold();
+    expect(openCard()).toBe('own');
+    redraw(question('b'));
+    expect(openCard()).toBeNull();
+  });
+
   it('draws a started chat’s question once: in its row, and in the dock while that is open, with what was typed', () => {
     const { all, cardsOfA, openOthers, fold } = draw(
       question('a'),
       question('b'),
     );
+    fold();
     expect([cardsOfA('row'), cardsOfA('pinned-request')]).toEqual([1, 0]);
     type(
       all<HTMLTextAreaElement>('[data-slot="row"] textarea')[0]!,
@@ -165,7 +242,11 @@ describe('useManagerDock', () => {
           refuse = () => reject(new Error('refused'));
         }),
     );
-    const { all, cardsOfA, openOthers } = draw(question('a'), question('b'));
+    const { all, cardsOfA, openOthers, fold } = draw(
+      question('a'),
+      question('b'),
+    );
+    fold();
     act(() =>
       all(
         '[data-slot="row"] [role="group"] button, [data-slot="row"] [data-option]',
@@ -180,18 +261,10 @@ describe('useManagerDock', () => {
     expect([cardsOfA('row'), cardsOfA('pinned-request')]).toEqual([0, 1]);
   });
 
-  it('comes back folded once every request of other chats was answered', () => {
-    const { redraw, openOthers, cardsOfA } = draw(question('a'));
-    openOthers();
-    expect(cardsOfA('pinned-request')).toBe(1);
-    redraw();
-    redraw(question('a'));
-    expect([cardsOfA('row'), cardsOfA('pinned-request')]).toEqual([1, 0]);
-  });
-
   it('on a phone types the answer in the dock, focused in the press itself', () => {
     stubPhoneViewport();
-    const { all } = draw(question('b'), question('untouched'));
+    const { all, fold } = draw(question('b'), question('untouched'));
+    fold();
     expect(all('[data-slot="row"] textarea')).toHaveLength(0);
     act(() => all('[data-slot="answer-below"]')[0]!.click());
     expect(document.activeElement).toBe(

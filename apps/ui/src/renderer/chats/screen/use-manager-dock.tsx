@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { useLatestCallback } from '../../components/use-latest-callback';
@@ -9,6 +9,7 @@ import {
   useDockSelection,
 } from '../pinned-requests';
 import { threadQuestionRelayOfRow } from '../thread-question-card';
+import { useThreadFlags } from '../thread-ui-memory';
 import { payloadString } from '../transcript-item';
 import { AnsweringContext, type WorkAsks } from '../work-asks';
 import type { ChatDockCard, ShownDockCard } from './chats-shared';
@@ -25,11 +26,16 @@ const threadOf = (card: ShownDockCard): string | null =>
 const requestOf = (card: ShownDockCard): string =>
   payloadString(card.payload, 'id') ?? card.id;
 
+const foldedKey = (card: ShownDockCard): string =>
+  `manager-dock:folded:${requestOf(card)}`;
+
 /**
  * What waits above the Manager's message box: its own cards, and apart from
- * them the ones of other chats. A started chat's card stands in that chat's row
- * until the dock's own part is opened, and never in both. Every other chat's
- * dock is one list, as it is given.
+ * them the ones of other chats, open unless the user folded them. A fold is
+ * kept for each request it put away, so only a new one opens them again. They
+ * wait as a line while the Manager's own card has the place. A started chat's
+ * card stands in the dock while they are open and in that chat's row while they
+ * are not, never in both. Every other chat's dock is one list, as it is given.
  */
 export function useManagerDock({
   composerDrafts,
@@ -50,15 +56,19 @@ export function useManagerDock({
   const own = managerChat
     ? dockShown.filter((card) => !foldsInManager(card))
     : dockShown;
-  const [open, setOpen] = useState(false);
-  const anyRelayed = relayed.length > 0;
-  const hadRelayedRef = useRef(anyRelayed);
-  useEffect(() => {
-    if (hadRelayedRef.current && !anyRelayed) {
-      setOpen(false);
-    }
-    hadRelayedRef.current = anyRelayed;
-  }, [anyRelayed, setOpen]);
+  const folds = useThreadFlags();
+  const isFolded = (card: ShownDockCard): boolean =>
+    folds.get(foldedKey(card)) === true;
+  const [overOwn, setOverOwn] = useState(false);
+  const open =
+    (own.length === 0 || overOwn) && relayed.some((card) => !isFolded(card));
+  useEffect(() => setOverOwn(open), [open]);
+  const setOpen = (next: boolean): void => {
+    setOverOwn(next);
+    folds.setAll(
+      relayed.map((card) => [foldedKey(card), next ? null : true] as const),
+    );
+  };
 
   const [pressed, setPressed] = useState<ReadonlyMap<string, Place>>(
     () => new Map(),
@@ -103,6 +113,14 @@ export function useManagerDock({
   const [shownId, show] = useDockSelection(
     relayed.filter(({ id }) => !elsewhere.has(id)),
   );
+  const arrived = relayed.some(isFolded)
+    ? relayed.findLast((card) => !isFolded(card))?.id
+    : undefined;
+  useLayoutEffect(() => {
+    if (open && arrived !== undefined) {
+      show(arrived);
+    }
+  }, [open]);
   const answerBelow = useLatestCallback(
     (cardId: string): void => {
       flushSync(() => {
@@ -143,7 +161,14 @@ export function useManagerDock({
         open,
         onOpenChange: setOpen,
         shownId,
-        onShow: show,
+        onYield: () => setOverOwn(false),
+        onShow: (id) => {
+          const shown = relayed.find((card) => card.id === id);
+          if (shown !== undefined && isFolded(shown)) {
+            folds.set(foldedKey(shown), null);
+          }
+          show(id);
+        },
       }
     : undefined;
   return {

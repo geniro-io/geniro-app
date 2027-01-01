@@ -161,8 +161,10 @@ export function StorageRowSkeleton({
   description?: string;
 }): React.JSX.Element {
   return (
-    <div data-slot="storage-row-skeleton" className={ROW_CLASS}>
-      <div className="flex min-w-0 flex-1 basis-[220px] flex-col gap-[1px]">
+    <div
+      data-slot="storage-row-skeleton"
+      className={cn(ROW_CLASS, 'flex-nowrap')}>
+      <div className="flex min-w-0 flex-1 flex-col gap-[1px]">
         <span className="flex h-[1lh] items-center text-[13px] leading-[1.4]">
           <Skeleton className={cn('animate-fade-in-late', name)} />
         </span>

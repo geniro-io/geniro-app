@@ -283,11 +283,12 @@ export class GrokAdapter extends AgentAdapter {
         logoutUnavailableReason: null,
         loginCodePromptMarkers: [],
         loginUrlPattern: null,
-        loginHosts: ['auth.x.ai', 'accounts.x.ai'],
+        // 2.0.31 signs in by Cursor's page, with `--oauth` and `--device-auth` too.
+        loginHosts: ['cursor.com', 'auth.x.ai', 'accounts.x.ai'],
         signInPage: {
-          host: 'accounts.x.ai',
-          asks: 'Allow Grok on this computer?',
-          press: 'Allow',
+          host: 'cursor.com',
+          asks: 'Log in to Cursor on this computer?',
+          press: 'Log in',
         },
         // `session/new` without a login answers -32000 'Authentication required'
         // (recorded), which the driver renders as `acp session failed: <message>`.

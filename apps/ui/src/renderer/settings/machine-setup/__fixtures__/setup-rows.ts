@@ -43,9 +43,9 @@ const PAGE: Record<string, SignInPage> = {
     press: 'Log in',
   },
   grok: {
-    host: 'accounts.x.ai',
-    asks: 'Allow Grok on this computer?',
-    press: 'Allow',
+    host: 'cursor.com',
+    asks: 'Log in to Cursor on this computer?',
+    press: 'Log in',
   },
 };
 

@@ -2,6 +2,7 @@ import type { spawn } from 'node:child_process';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { vendorPage } from '../../../machines/utils/sign-in-page';
 import type { FakeChild } from '../../__tests__/fake-child';
 import { fakeSpawn } from '../../__tests__/fake-child';
 import { AgentAdapterRegistry } from '../../services/agent-adapter.registry';
@@ -307,6 +308,17 @@ describe('GrokAdapter commands', () => {
       ),
     ).toEqual(['compact', GROK_ALWAYS_APPROVE_COMMAND]);
     expect(adapter.reservesCommandName('Always-Approve')).toBe(true);
+  });
+});
+
+describe('GrokAdapter sign-in', () => {
+  it('lets the page grok names be opened on the Mac, for a sign-in run on a server (recorded, grok 2.0.31)', () => {
+    const page =
+      'https://cursor.com/api/auth/login?redirect_uri=%2FloginDeepControl%3Fchallenge%3Dc&force_authkit=1';
+    const { loginHosts } = newAdapter({
+      vocabularyStore: freshVocabularyStore(),
+    }).getConfig().auth;
+    expect(vendorPage(page, loginHosts)).toBe(page);
   });
 });
 

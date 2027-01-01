@@ -89,6 +89,9 @@ export const AsTable: Story = {
 
 export const Lines: Story = { args: { metric: 'lines' } };
 
+/** Before the first read answers; its words change once the wait runs long. */
+export const Waiting: Story = { args: { days: null, linesMeasured: false } };
+
 export const PullRequests: Story = { args: { metric: 'pullRequests' } };
 
 export const Chats: Story = { args: { metric: 'threads' } };

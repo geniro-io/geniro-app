@@ -748,7 +748,7 @@ export function ContextMeter({
             className="text-muted-foreground/60"
           />
         }>
-        <span className="block max-w-64 text-xs text-muted-foreground">
+        <span className="block text-xs text-muted-foreground">
           {unmeasured}
         </span>
       </MeterReadout>

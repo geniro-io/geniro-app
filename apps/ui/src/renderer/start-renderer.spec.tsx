@@ -13,6 +13,7 @@ import {
 
 import { DEFAULT_THEME_PREFERENCE } from '../shared/themes';
 import { PairingScreen } from './components/pairing-screen';
+import { StartupScreen } from './components/startup-screen';
 import type * as remoteSessionModule from './remote/remote-session';
 import { startRenderer } from './start-renderer';
 import { setThemePreference } from './theme/apply-theme';
@@ -66,7 +67,11 @@ vi.mock('./remote/install-remote-bridge', () => ({
 
 interface RenderedElement {
   type: unknown;
-  props: { children?: unknown; scannedKey?: unknown };
+  props: {
+    children?: unknown;
+    scannedKey?: unknown;
+    onPaired?: () => void;
+  };
 }
 
 function elementOf(node: unknown, type: unknown): RenderedElement | null {
@@ -276,6 +281,28 @@ describe('startRenderer', () => {
     expect(containsType(render.mock.calls.at(-1)?.[0], PairingScreen)).toBe(
       true,
     );
+  });
+
+  it('leaves the pairing screen the moment the phone is let in, before the app has loaded', async () => {
+    mocks.remote = true;
+    mocks.pairing = 'unpaired';
+    mocks.getSettings.mockReturnValue(new Promise(() => {}));
+    const render = vi.fn();
+    mocks.createRoot.mockImplementation(() => ({ render, unmount: vi.fn() }));
+    onTestFinished(() => {
+      mocks.remote = false;
+      mocks.pairing = 'paired';
+    });
+    const shows = (type: unknown): boolean =>
+      containsType(render.mock.calls.at(-1)?.[0], type);
+
+    startRenderer();
+    await vi.waitFor(() => expect(shows(PairingScreen)).toBe(true));
+    elementOf(render.mock.calls.at(-1)?.[0], PairingScreen)?.props.onPaired?.();
+
+    expect(shows(PairingScreen)).toBe(false);
+    expect(shows(StartupScreen)).toBe(true);
+    await vi.waitFor(() => expect(shows(mocks.App)).toBe(true));
   });
 
   describe('a scanned key', () => {

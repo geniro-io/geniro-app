@@ -10,6 +10,7 @@ import { parsePairKeyHash } from '../shared/remote';
 import { renderLoadedApp } from './boot-app';
 import { ErrorBoundary } from './components/error-boundary';
 import { PairingScreen } from './components/pairing-screen';
+import { StartupScreen } from './components/startup-screen';
 import { shrinkPageForKeyboard } from './keyboard-shrinks-page';
 import {
   installRemoteBridge,
@@ -116,6 +117,11 @@ export function startRenderer(): void {
               key={key ?? 'number'}
               onPaired={() => {
                 signedIn = true;
+                root.render(
+                  <StrictMode>
+                    <StartupScreen since={Date.now()} />
+                  </StrictMode>,
+                );
                 renderApp();
               }}
               scannedKey={key}

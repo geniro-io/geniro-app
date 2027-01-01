@@ -610,7 +610,7 @@ describe('a project’s board', () => {
     const listeners: Parameters<DaemonClient['onTaskChanged']>[0][] = [];
     vi.spyOn(client, 'onTaskChanged').mockImplementation((listener) => {
       listeners.push(listener);
-      return () => undefined;
+      return () => void listeners.splice(listeners.indexOf(listener), 1);
     });
     const el = await board({ client });
 
@@ -2362,7 +2362,7 @@ describe('a new task', () => {
     const announced: Parameters<DaemonClient['onProjectsChanged']>[0][] = [];
     vi.spyOn(client, 'onProjectsChanged').mockImplementation((listener) => {
       announced.push(listener);
-      return () => undefined;
+      return () => void announced.splice(announced.indexOf(listener), 1);
     });
     const el = await board({ client });
     await pressButton('New task', el);
@@ -2918,7 +2918,7 @@ describe('on a phone', () => {
     const listeners: Parameters<DaemonClient['onTaskChanged']>[0][] = [];
     vi.spyOn(client, 'onTaskChanged').mockImplementation((listener) => {
       listeners.push(listener);
-      return () => undefined;
+      return () => void listeners.splice(listeners.indexOf(listener), 1);
     });
     const el = await board({ client });
     await openBoard(el);

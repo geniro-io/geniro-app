@@ -429,6 +429,7 @@ import {
   type UsageFigures,
   usageFiguresFrom,
 } from '../../agents/utils/usage-figures';
+import { TURN_CONFIG_DIR_KEY } from '../../agents/utils/used-accounts';
 import {
   cliTurnDurationMs,
   endsCliTimedTurn,
@@ -9645,16 +9646,19 @@ export class TeamExecutorService
       // after it: which CLI and model that spend is filed under
       // (`turnMemberOf`), and on a member's own turn the CLI alone, which a
       // later move to another one must not change (`turnAgentKindOf`).
-      const usageOwner = (kind: string): Record<string, string> => {
+      const usageOwner = (kind: string): Record<string, string | null> => {
         if (!carriesUsage(kind)) {
           return {};
         }
-        return stampUsage
-          ? {
-              agentKind: node.agent,
-              ...(node.model !== undefined ? { agentModel: node.model } : {}),
-            }
-          : { turnAgentKind: node.agent };
+        return {
+          [TURN_CONFIG_DIR_KEY]: node.configDir ?? null,
+          ...(stampUsage
+            ? {
+                agentKind: node.agent,
+                ...(node.model !== undefined ? { agentModel: node.model } : {}),
+              }
+            : { turnAgentKind: node.agent }),
+        };
       };
       // A sub-agent can outweigh the turn in `usage.contextModel`, so the announced model is stamped.
       const turnStamp = (

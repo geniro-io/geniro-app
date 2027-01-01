@@ -25134,7 +25134,12 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     const { service, claude, callBroker, itemDao, registry } = setup();
     const run = await service.startRun({
       slug: 'bg',
-      team: CALL_TEAM,
+      team: {
+        ...CALL_TEAM,
+        members: CALL_TEAM.members.map((member) =>
+          member.id === 'callee' ? { ...member, configDir: dir } : member,
+        ),
+      },
       cwd: dir,
       prompt: 'go',
     });
@@ -25161,8 +25166,13 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
         .filter((i) => i.kind === 'turn_cancelled')
         .map((i) => JSON.parse(i.payload) as Record<string, unknown>),
     ).toEqual([
-      { nodeId: 'a', turnAgentKind: 'claude' },
-      { nodeId: 'callee', callId: 'call-1', turnAgentKind: 'claude' },
+      { nodeId: 'a', turnAgentKind: 'claude', turnConfigDir: null },
+      {
+        nodeId: 'callee',
+        callId: 'call-1',
+        turnAgentKind: 'claude',
+        turnConfigDir: dir,
+      },
     ]);
     expect(
       rows
@@ -25218,6 +25228,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
             nodeId: 'callee',
             callId: 'call-1',
             turnAgentKind: 'claude',
+            turnConfigDir: null,
           },
         },
         {
@@ -25227,6 +25238,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
             continues: true,
             nodeId: 'a',
             turnAgentKind: 'claude',
+            turnConfigDir: null,
           },
         },
       ]);
@@ -25265,6 +25277,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
         usage: { ...NO_USAGE, costUsd: 0.24 },
         nodeId: 'a',
         turnAgentKind: 'claude',
+        turnConfigDir: null,
       },
     ]);
   });

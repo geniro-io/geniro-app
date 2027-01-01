@@ -192,6 +192,8 @@ const api = vi.hoisted(() => ({
   setRunColor: vi.fn(),
   reorderPinnedRuns: vi.fn(),
   readChatMetrics: vi.fn(),
+  listChatPlanLimits: vi.fn(),
+  readChatPlanLimits: vi.fn(),
   listReviewComments: vi.fn(),
   sendChatReview: vi.fn(),
   readChatTotals: vi.fn(),
@@ -10381,6 +10383,89 @@ describe('Chats team runs', () => {
     await openContextRing(container);
     expect(document.body.textContent).toContain('Auto-compact');
     expect(popoverButton('Compact now')).toBeUndefined();
+  });
+
+  it('a team’s ring reads the plan of every account and the spend of the whole chat, one agent’s its own', async () => {
+    const team = (...ids: string[]) => ({
+      slug: 'review-team',
+      team: {
+        name: 'Review team',
+        members: ids.map((id) => ({
+          id,
+          name: id,
+          agent: 'claude',
+          approval: 'auto',
+        })),
+        triggers: [{ kind: 'first-message', member: 'a1' }],
+        instructionBlocks: [],
+      },
+    });
+    const figure = (label: string): string | undefined =>
+      document.body.querySelector(`[data-thread-figure="${label}"] dd`)
+        ?.textContent;
+    api.listChatPlanLimits.mockResolvedValue({
+      accounts: [
+        {
+          agent: 'claude',
+          configDir: null,
+          members: [{ id: 'a1', name: 'a1', lead: true }],
+          state: 'no_limits',
+          plan: null,
+          limiting: [],
+          takenAt: null,
+        },
+      ],
+    });
+    api.readChatPlanLimits.mockImplementation(() => new Promise(() => {}));
+    api.readChatMetrics.mockResolvedValue(contextMetricsReading());
+    api.readChatTotals.mockResolvedValue({
+      totals: {
+        ...contextMetricsReading().totals,
+        turns: 41,
+        costUsd: 9.5,
+      },
+      activeSpans: [],
+      pausedSpans: [],
+      workingSince: null,
+    });
+    const open = async (ids: string[]): Promise<void> => {
+      teamApi.listTeamRuns.mockResolvedValue([
+        { ...wfRun, status: 'completed' },
+      ]);
+      teamApi.getTeam.mockResolvedValue(team(...ids));
+      const { client, emitLiveText } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'Review team');
+      await act(async () => {
+        emitLiveText({
+          runId: 'w1',
+          memberId: 'a1',
+          text: 'working',
+          ownerKey: null,
+          thinkingTokens: null,
+          ...LIVE_DELTA_REST,
+          contextTokens: 120_000,
+          contextWindowTokens: 200_000,
+        });
+      });
+      await openContextRing(container);
+    };
+
+    await open(['a1']);
+    expect(api.listChatPlanLimits).not.toHaveBeenCalled();
+    expect(figure('Turns')).toBe(String(contextMetricsReading().totals.turns));
+    act(() => roots.pop()!.unmount());
+
+    await open(['a1', 'a2']);
+    expect(api.listChatPlanLimits).toHaveBeenCalledWith({ runId: 'w1' });
+    expect(api.readChatMetrics.mock.lastCall?.[0]).toMatchObject({
+      memberId: 'a1',
+      plan: 'false',
+    });
+    expect(figure('Turns')).toBe('41');
+    expect(
+      document.body.querySelector('[data-slot="thread-cost"]')?.textContent,
+    ).toBe('$9.50');
   });
 
   it('keeps the working state past a NODE terminal item, clears it on the RUN terminal', async () => {

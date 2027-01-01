@@ -20,14 +20,27 @@ import {
   markEstimate,
 } from './agent-activity';
 import type { LiveCost } from './call-context';
-import { ChatMetricsLoaderContext, planReadingIsStale } from './chat-metrics';
+import {
+  ChatMetricsLoaderContext,
+  LIVE_REREAD_MS,
+  planReadingIsStale,
+} from './chat-metrics';
 import type { ContextRingReading } from './context-headline';
 import {
   type ContextCompaction,
   ContextPanel,
   type ContextPanelLayout,
   type PlanPress,
+  type WholeChatPanel,
 } from './context-panel';
+import { type PlanAccountNames, PlanAccounts } from './plan-accounts';
+import { type PlanAccountsApi, usePlanAccounts } from './use-plan-accounts';
+
+/** What makes a team's ring answer for the whole chat rather than for its lead alone. */
+export interface WholeChatReadout extends Omit<WholeChatPanel, 'plans'> {
+  api: PlanAccountsApi | null;
+  names: PlanAccountNames;
+}
 
 const FILLING_FROM_PERCENT = 70;
 const NEARLY_FULL_FROM_PERCENT = 90;
@@ -43,25 +56,6 @@ function contextTone(percent: number): string | null {
       ? 'text-attention'
       : null;
 }
-
-/**
- * How often an OPEN readout re-reads while the agent is working.
- *
- * The readout used to be taken once per open and never again, and its own copy
- * said so — "send a message in this chat to take a fresh reading" — while every
- * figure in it moved underneath: measured across one turn, the thread went from
- * 0 turns to 1, its cost from nothing to $0.03, and the window from 32,560 to
- * 32,105 tokens. Somebody watching an agent work was reading the moment they
- * opened the panel.
- *
- * Ten seconds and not one, because this is not a cheap read: for claude it is a
- * control request onto the live agent's stdin, measured at 1.1s on a 411k-token
- * session, and the CLI serialises them. It runs only while the panel is OPEN
- * and only while the agent is actually working — a settled chat's figures
- * cannot change on their own, so polling one would be a question with a known
- * answer.
- */
-const LIVE_REREAD_MS = 10_000;
 
 /**
  * A ring with a readout behind it: the shell BOTH ring branches are drawn on —
@@ -87,6 +81,7 @@ function MeterReadout({
   compaction,
   layout,
   reading,
+  wholeChat,
   children,
 }: {
   ring: React.ReactNode;
@@ -110,6 +105,8 @@ function MeterReadout({
   layout: ContextPanelLayout;
   /** What the ring and the card row show, which the readout's headline repeats. */
   reading: ContextRingReading;
+  /** See {@link ContextMeter}'s `wholeChat`. */
+  wholeChat?: WholeChatReadout;
   children: React.ReactNode;
 }): React.JSX.Element {
   // Mirrors `HoverPopover`'s own open state, which this needs and cannot see:
@@ -124,6 +121,13 @@ function MeterReadout({
     open,
     live,
     reading.window,
+    wholeChat === undefined,
+  );
+  const plans = usePlanAccounts(
+    wholeChat?.api ?? null,
+    runId ?? null,
+    open,
+    live,
   );
   return (
     <HoverPopover
@@ -162,7 +166,11 @@ function MeterReadout({
       panelClassName={
         metrics === null
           ? 'w-max max-w-[20rem]'
-          : 'max-h-[26rem] w-[22rem] overflow-x-hidden overflow-y-auto break-words'
+          : cn(
+              'w-[22rem] overflow-x-hidden overflow-y-auto break-words',
+              // The list of accounts is as tall as the window leaves it room.
+              wholeChat === undefined && 'max-h-[26rem]',
+            )
       }
       trigger={ring}>
       {/* The summary steps aside as soon as a breakdown is COMING, not once it
@@ -189,6 +197,17 @@ function MeterReadout({
           onRefresh={metrics.refresh}
           layout={layout}
           reading={reading}
+          wholeChat={
+            wholeChat === undefined || plans === null
+              ? undefined
+              : {
+                  totals: wholeChat.totals,
+                  runningTurns: wholeChat.runningTurns,
+                  plans: (
+                    <PlanAccounts reading={plans} names={wholeChat.names} />
+                  ),
+                }
+          }
         />
       ) : null}
     </HoverPopover>
@@ -282,6 +301,7 @@ export function useChatMetrics(
   open: boolean,
   live: boolean,
   ringWindow: number | null,
+  withPlan = true,
 ): ChatMetricsHandle | null {
   const load = useContext(ChatMetricsLoaderContext);
   const [state, setState] = useState<MetricsState>({
@@ -399,7 +419,7 @@ export function useChatMetrics(
         inFlight.current = null;
       }
     };
-    void load(runId, memberId, callId, refreshing)
+    void load(runId, memberId, callId, refreshing, withPlan)
       .then((data) => {
         settle();
         if (!current) {
@@ -465,6 +485,7 @@ export function useChatMetrics(
     live,
     nonce,
     requestRefresh,
+    withPlan,
   ]);
   useWhenBack(
     () => open && state.target === target && state.error !== null,
@@ -518,8 +539,15 @@ export function ContextMeter({
   withFigures = false,
   compaction,
   layout = 'popover',
+  wholeChat,
   className: callerClassName,
 }: {
+  /**
+   * Given on a team's own ring: the readout then lists the plan of every
+   * account the run's agents have worked on, and states what the whole chat
+   * has spent. The window stays {@link memberId}'s.
+   */
+  wholeChat?: WholeChatReadout;
   /**
    * Which TEAM node of {@link runId} the readout reports on, or null for a
    * chat's own agent. A team run holds one window per node, so without it
@@ -651,6 +679,7 @@ export function ContextMeter({
         compaction={compaction}
         layout={layout}
         reading={reading}
+        wholeChat={wholeChat}
         label={awaitingReading}
         ring={
           <ProgressRing
@@ -733,6 +762,7 @@ export function ContextMeter({
         compaction={compaction}
         layout={layout}
         reading={reading}
+        wholeChat={wholeChat}
         label={unscaled ?? 'No context reading yet'}
         ring={
           <ProgressRing
@@ -780,6 +810,7 @@ export function ContextMeter({
       compaction={compaction}
       layout={layout}
       reading={reading}
+      wholeChat={wholeChat}
       // Deliberately still the bare reading, with no "which measurement"
       // qualifier: this is the control's accessible NAME, and a name that
       // explains itself stops being one — it is announced on every focus, and

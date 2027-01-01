@@ -34,6 +34,8 @@ export type ChatMetricsLoader = (
    * otherwise serve — the readout's own refresh.
    */
   refresh: boolean,
+  /** False leaves the plan limits out, unasked. */
+  withPlan: boolean,
 ) => Promise<ChatMetricsDto>;
 
 /** Whose plan a reading is, as the panel names it: the CLI and the profile it runs under. */
@@ -88,6 +90,25 @@ export function planReadingIsStale(
   return Number.isFinite(at) && now - at >= PLAN_STALE_AFTER_MS;
 }
 
+/**
+ * How often an OPEN readout re-reads while the agent is working.
+ *
+ * The readout used to be taken once per open and never again, and its own copy
+ * said so — "send a message in this chat to take a fresh reading" — while every
+ * figure in it moved underneath: measured across one turn, the thread went from
+ * 0 turns to 1, its cost from nothing to $0.03, and the window from 32,560 to
+ * 32,105 tokens. Somebody watching an agent work was reading the moment they
+ * opened the panel.
+ *
+ * Ten seconds and not one, because this is not a cheap read: for claude it is a
+ * control request onto the live agent's stdin, measured at 1.1s on a 411k-token
+ * session, and the CLI serialises them. It runs only while the panel is OPEN
+ * and only while the agent is actually working — a settled chat's figures
+ * cannot change on their own, so polling one would be a question with a known
+ * answer.
+ */
+export const LIVE_REREAD_MS = 10_000;
+
 export const ChatMetricsLoaderContext = createContext<ChatMetricsLoader | null>(
   null,
 );
@@ -119,13 +140,14 @@ export function useChatMetricsLoader(
     if (chats === null) {
       return null;
     }
-    return (runId, memberId, callId, refresh) =>
+    return (runId, memberId, callId, refresh, withPlan) =>
       chats
         .readChatMetrics({
           runId,
           memberId: memberId ?? undefined,
           callId: callId ?? undefined,
           refresh: refresh ? 'true' : undefined,
+          plan: withPlan ? undefined : 'false',
         })
         .then((metrics) => {
           if (memberId === null && callId === null) {

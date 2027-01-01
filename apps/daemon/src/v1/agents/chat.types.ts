@@ -4493,6 +4493,8 @@ export const StoredMetricsReadingSchema = z.object({
   configDir: z.string().nullable(),
   context: ContextBreakdownWireSchema.nullable(),
   plan: PlanLimitsWireSchema.nullable(),
+  /** When `plan` was read, where the breakdown beside it is newer. */
+  planTakenAt: z.string().optional(),
 });
 export type StoredMetricsReading = z.infer<typeof StoredMetricsReadingSchema>;
 
@@ -4706,6 +4708,54 @@ export const ChatMetricsWireSchema = z.object({
 // request on. The nested shapes above carry ids precisely because they are not
 // roots.
 export type ChatMetricsWire = z.infer<typeof ChatMetricsWireSchema>;
+
+/** One account agents of a run have taken a turn on, with its plan as last read. */
+export const AccountPlanWireSchema = z
+  .object({
+    agent: AgentKindSchema,
+    configDir: z
+      .string()
+      .nullable()
+      .describe(
+        "the account's config folder as the agents name it, null for the CLI's default login",
+      ),
+    members: z
+      .array(
+        z
+          .object({
+            id: z.string(),
+            name: z.string(),
+            lead: z.boolean(),
+          })
+          .meta({ id: 'AccountPlanMember' }),
+      )
+      .describe('who has taken a turn on it in this run, the lead first'),
+    state: z
+      .enum(['read', 'not_read', 'failed', 'no_limits'])
+      .describe(
+        "'not_read': nobody has asked this account yet; 'failed': the last ask got no answer, and `plan` is then the reading before it; 'no_limits': the account answered that it has none",
+      ),
+    plan: PlanLimitsWireSchema.nullable(),
+    limiting: z
+      .array(z.boolean())
+      .describe(
+        "for each window of `plan`, in order, whether it holds for a model the run uses there: another model's own window stops nobody here",
+      ),
+    takenAt: z.string().nullable().describe('when `plan` was read'),
+  })
+  .meta({ id: 'AccountPlan' });
+export type AccountPlanWire = z.infer<typeof AccountPlanWireSchema>;
+
+/** Every account a run's agents have taken a turn on, the lead's first. */
+export const ChatPlanLimitsWireSchema = z.object({
+  accounts: z.array(AccountPlanWireSchema),
+});
+export type ChatPlanLimitsWire = z.infer<typeof ChatPlanLimitsWireSchema>;
+
+export const AccountPlanReadWireSchema = z.object({
+  account: AccountPlanWireSchema,
+});
+export type AccountPlanReadWire = z.infer<typeof AccountPlanReadWireSchema>;
 
 /**
  * One image attached to a user message. Only the METADATA lives in the item

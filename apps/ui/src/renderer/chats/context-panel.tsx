@@ -17,6 +17,7 @@ import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
+import { PHONE_TOUCH_REACH_UP_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useFlash } from '../components/use-flash';
 import { usePersistedFlag } from '../components/use-persisted-flag';
@@ -73,7 +74,10 @@ export function ContextPanel({
   layout = 'popover',
   compaction,
   reading = null,
+  wholeChat,
 }: {
+  /** The readout of a whole team chat: what stands in the place of one agent's plan and spend. */
+  wholeChat?: WholeChatPanel;
   /** Null until the first fetch lands. */
   metrics: ChatMetricsDto | null;
   /** What the ring and the card row show for this agent, so the headline states the same figure against the same window. */
@@ -181,7 +185,11 @@ export function ContextPanel({
           layout="inline"
           data-slot="context-load-failed"
           className="pt-[4px]"
-          what="the agent’s context and plan limits"
+          what={
+            wholeChat === undefined
+              ? 'the agent’s context and plan limits'
+              : 'the agent’s context'
+          }
           message={error}
           onRetry={onRefresh}
         />
@@ -196,7 +204,9 @@ export function ContextPanel({
       {metrics && !metrics.context && metrics.breakdownReason && !loading ? (
         <p className="text-muted-foreground">{metrics.breakdownReason}</p>
       ) : null}
-      {metrics?.plan ? (
+      {wholeChat !== undefined ? (
+        wholeChat.plans
+      ) : metrics?.plan ? (
         <Plan
           plan={metrics.plan}
           model={unnamedModel}
@@ -236,8 +246,20 @@ export function ContextPanel({
       {unnamedModel !== null && !metrics?.plan ? (
         <ModelLine model={unnamedModel} />
       ) : null}
-      {metrics ? (
-        <Totals totals={metrics.totals} live={live} runningCost={runningCost} />
+      {wholeChat !== undefined ? (
+        wholeChat.totals === null ? null : (
+          <Totals
+            totals={wholeChat.totals}
+            running={wholeChat.runningTurns}
+            runningCost={runningCost}
+          />
+        )
+      ) : metrics ? (
+        <Totals
+          totals={metrics.totals}
+          running={live ? 1 : 0}
+          runningCost={runningCost}
+        />
       ) : null}
       {metrics?.context ? <ContextDetail context={metrics.context} /> : null}
       {/* `ErrorText`, not a hand-rolled `<p>`: it carries `role="alert"`, and
@@ -251,6 +273,14 @@ export function ContextPanel({
       ) : null}
     </div>
   );
+}
+
+/** The parts of the readout that are the whole chat's, not one agent's. */
+export interface WholeChatPanel {
+  plans: React.ReactNode;
+  /** What the run has spent, every called agent included; null until it is read. */
+  totals: ChatMetricsDto['totals'] | null;
+  runningTurns: number;
 }
 
 interface NamedModel {
@@ -567,7 +597,7 @@ const PLAN_STAMP_AFTER_MS = 60_000;
  * Each settled press then flashes ✓ or ✗: the answer usually lands within a
  * frame and changes no figure, so the spin alone is never seen.
  */
-function PlanRefreshButton({
+export function PlanRefreshButton({
   refreshing,
   settledPresses,
   failed,
@@ -594,7 +624,7 @@ function PlanRefreshButton({
       variant="ghost"
       size="icon"
       data-slot="plan-limits-refresh"
-      className="shrink-0"
+      className={cn('shrink-0', PHONE_TOUCH_REACH_UP_CLASS)}
       aria-label="Refresh plan limits"
       title="Refresh — ask the agent for its current plan limits"
       busy={refreshing}
@@ -667,7 +697,7 @@ function pressOutcomeText(
 }
 
 /** The CLI's word for the subscription, given a plan's name: `max` reads "Max plan". */
-function planTagOf(plan: string): string {
+export function planTagOf(plan: string): string {
   return `${plan.charAt(0).toUpperCase()}${plan.slice(1)} plan`;
 }
 
@@ -861,11 +891,12 @@ function Plan({
 
 function Totals({
   totals,
-  live,
+  running: runningTurns,
   runningCost,
 }: {
   totals: ChatMetricsDto['totals'];
-  live: boolean;
+  /** Turns still in flight, which the totals do not count yet. */
+  running: number;
   runningCost: LiveCost | null;
 }): React.JSX.Element {
   const recorded =
@@ -885,10 +916,10 @@ function Totals({
   // daemon counts finished turns, and `0` under a working agent reads as broken.
   const turns =
     totals.turns === 0
-      ? live
-        ? '1 running'
+      ? runningTurns > 0
+        ? `${runningTurns} running`
         : '0'
-      : `${totals.turns}${live ? ' + 1 running' : ''}`;
+      : `${totals.turns}${runningTurns > 0 ? ` + ${runningTurns} running` : ''}`;
   const figures = [
     { label: 'Turns', value: turns },
     totals.workedMs === null
@@ -952,7 +983,9 @@ function Totals({
                 formatExactUsd(running.costUsd),
                 running.estimatedCostUsd,
               )}{' '}
-              the running turn has spent so far
+              {runningTurns > 1
+                ? 'the running turns have spent so far'
+                : 'the running turn has spent so far'}
             </span>
           )}
           {estimate === null ? null : (

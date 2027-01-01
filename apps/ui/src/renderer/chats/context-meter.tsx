@@ -515,6 +515,7 @@ export function ContextMeter({
   live = false,
   runningCost = null,
   awaitingReading = null,
+  unmeasured = null,
   withFigures = false,
   compaction,
   layout = 'popover',
@@ -601,6 +602,11 @@ export function ContextMeter({
    * anybody needs explained.
    */
   awaitingReading?: string | null;
+  /**
+   * Why there is no figure at all, drawn behind an empty ring; null leaves the
+   * meter absent until the first figure.
+   */
+  unmeasured?: string | null;
   /** Draws the figures beside the ring, as an agent card does. */
   withFigures?: boolean;
   /**
@@ -690,7 +696,34 @@ export function ContextMeter({
     // useful half ("send a message to take a fresh reading"). The daemon
     // capability is still published, so an agent that genuinely reports
     // neither can have this rebuilt against a true premise.
-    return null;
+    if (unmeasured === null) {
+      return null;
+    }
+    return (
+      <MeterReadout
+        side={side}
+        className={className}
+        runId={runId}
+        memberId={memberId}
+        callId={callId}
+        live={live}
+        runningCost={runningCost}
+        compaction={compaction}
+        layout={layout}
+        reading={reading}
+        label={unmeasured}
+        ring={
+          <ProgressRing
+            fraction={0}
+            size={14}
+            className="text-muted-foreground/60"
+          />
+        }>
+        <span className="block max-w-64 text-xs text-muted-foreground">
+          {unmeasured}
+        </span>
+      </MeterReadout>
+    );
   }
 
   // A reading with no window to scale it against. It keeps the RING — muted,

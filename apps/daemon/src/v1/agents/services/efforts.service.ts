@@ -1,33 +1,12 @@
-import { randomUUID } from 'node:crypto';
-
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
 import type { AgentKind } from '../../runs/runs.types';
-import type { AgentEffortListing } from '../adapters/adapter.types';
+import type {
+  AgentCommandOptions,
+  AgentEffortListing,
+} from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
-import { childProcessHandle } from '../utils/child-handle';
-import {
-  ModelVocabularyCache,
-  volatile,
-  type VolatileAnswer,
-} from '../utils/model-vocabulary-cache';
-import { AgentAdapterRegistry } from './agent-adapter.registry';
-import { AgentVersionService } from './agent-version.service';
-import { ProcessRegistry } from './process-registry';
-
-/** Constructor options — test seams, not user config. */
-export interface EffortsServiceOptions {
-  /** How long a cached answer stays fresh. */
-  ttlMs?: number;
-  /** Clock (test seam). */
-  now?: () => number;
-}
-
-/**
- * Re-ask no more than this often. A model's effort axis moves when the CLI or
- * the account changes, and asking cursor costs a real handshake.
- */
-const DEFAULT_TTL_MS = 10 * 60_000;
+import { ModelVocabularyService } from './model-vocabulary.service';
 
 /**
  * The composer's reasoning-effort list, per agent kind AND per model.
@@ -50,41 +29,8 @@ const DEFAULT_TTL_MS = 10 * 60_000;
  * or a model with none — and it always arrives with the sentence saying which.
  */
 @Injectable()
-export class EffortsService {
-  private readonly logger = new Logger(EffortsService.name);
-  private readonly cache: ModelVocabularyCache<AgentEffortListing>;
-
-  constructor(
-    private readonly adapters: AgentAdapterRegistry,
-    private readonly processes: ProcessRegistry,
-    private readonly versions: AgentVersionService,
-    private readonly options: EffortsServiceOptions = {},
-  ) {
-    this.cache = new ModelVocabularyCache({
-      ttlMs: options.ttlMs ?? DEFAULT_TTL_MS,
-      now: options.now ?? Date.now,
-    });
-  }
-
-  async list(
-    kind: AgentKind,
-    model: string | null = null,
-    configDir: string | null = null,
-  ): Promise<AgentEffortListing> {
-    const version = await this.versions.resolve(kind, {
-      onSpawn: (child, spawnInfo) =>
-        this.processes.register(
-          `efforts:version:${randomUUID()}`,
-          childProcessHandle(child, spawnInfo),
-        ),
-    });
-    // Keyed by the PROFILE as well, because this is an account fact — the
-    // adapter says whether its own account is a directory at all.
-    const profile = this.adapters.for(kind).vocabularyProfile(configDir);
-    return this.cache.read(kind, model, profile, version, (previous) =>
-      this.fetch(kind, model, configDir, previous),
-    );
-  }
+export class EffortsService extends ModelVocabularyService<AgentEffortListing> {
+  protected readonly noun = 'efforts';
 
   /**
    * Whether a run may be created carrying this effort.
@@ -127,7 +73,7 @@ export class EffortsService {
     model: string | null = null,
     configDir: string | null = null,
   ): boolean {
-    const adapter = this.adapterFor(kind);
+    const adapter = this.adapters.for(kind);
     const levels = adapter.listEfforts();
     if (adapter.getConfig().effortsAreExhaustive) {
       return levels.some((e) => e.id === effort);
@@ -171,60 +117,21 @@ export class EffortsService {
     );
   }
 
-  private async fetch(
-    kind: AgentKind,
+  protected ask(
+    adapter: AgentAdapter,
     model: string | null,
-    configDir: string | null,
-    previous: AgentEffortListing | undefined,
-  ): Promise<AgentEffortListing | VolatileAnswer<AgentEffortListing>> {
-    const adapter: AgentAdapter = this.adapters.for(kind);
-    try {
-      return await adapter.listModelEfforts(model, {
-        configDir,
-        onSpawn: (child, spawnInfo) =>
-          this.processes.register(
-            `efforts:list:${randomUUID()}`,
-            childProcessHandle(child, spawnInfo),
-          ),
-      });
-    } catch (err) {
-      // An adapter must not throw here, but a picker with no rows is a dead
-      // control — keep the last good answer rather than propagate.
-      //
-      // VOLATILE, so the cache serves this without storing it: nothing was
-      // learned about the model, and remembering the stand-in would answer
-      // every request for the rest of the TTL instead of re-asking on the next.
-      this.logger.warn(
-        `listing ${kind} efforts failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      return volatile(
-        previous ?? {
-          efforts: [...adapter.listEfforts()],
-          unavailableReason: adapter.getConfig().effortsUnavailableReason,
-          // The union standing in for an answer nobody could get — a picker
-          // takes it, a refusal must not.
-          exact: false,
-        },
-      );
-    }
+    options: AgentCommandOptions,
+  ): Promise<AgentEffortListing> {
+    return adapter.listModelEfforts(model, options);
   }
 
-  private adapterFor(kind: AgentKind): AgentAdapter {
-    return this.adapters.for(kind);
-  }
-  /**
-   * Forget every cached effort levels, and say how many went — see
-   * `CacheResetService`.
-   */
-  clearCache(): number {
-    return this.cache.clear();
-  }
-
-  /**
-   * Forget ONE agent's cached effort levels, because it is now a different account —
-   * see `CacheResetService.forgetAgent` and `ModelVocabularyCache.forget`.
-   */
-  forgetAgent(kind: AgentKind): number {
-    return this.cache.forget(kind);
+  protected standIn(adapter: AgentAdapter): AgentEffortListing {
+    return {
+      efforts: [...adapter.listEfforts()],
+      unavailableReason: adapter.getConfig().effortsUnavailableReason,
+      // The union standing in for an answer nobody could get — a picker
+      // takes it, a refusal must not.
+      exact: false,
+    };
   }
 }

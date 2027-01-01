@@ -7,6 +7,7 @@ alwaysApply: false
 # MCP servers page
 
 - Viewing the MCP servers page connects to no server and starts none.
+- Linear and Jira are connected on Settings → Integrations alone (user decision); this page lists a connected one as any other server.
 - The page lists Geniro's own servers alone (user decision). A window of an agent or a chat that lists what a CLI's account brings names the account and carries the switch that keeps it out of every agent: no other place has one.
 - A server stands under an account's name only where something read of that account names it, and the switch for all is named after the connectors it turns off, never after every server of the account.
 - A project's switches are written through `useProjectMcpSwitches` alone.

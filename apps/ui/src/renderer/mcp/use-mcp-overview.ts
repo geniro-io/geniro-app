@@ -11,16 +11,12 @@ import {
   withServer,
 } from '../settings/use-mcp-server-list';
 
-export type McpOverviewTracker = McpRegistryOverviewDto['trackers'][number];
-
 export type McpOverviewProject = McpRegistryOverviewDto['projects'][number];
 
 /** Every place's MCP servers: what the menu counts and the MCP page draws, read once for both. */
 export interface McpOverviewStore extends McpServerList {
   /** Every project, in the order the projects are listed; null until the first answer. */
   projects: readonly McpOverviewProject[] | null;
-  /** The issue trackers Connect can add, and which of them every project already has. */
-  trackers: readonly McpOverviewTracker[] | null;
 }
 
 /** Off the page only the menu's count follows the changes, and each read asks the Keychain once per keyed server. */
@@ -129,7 +125,6 @@ export function useMcpOverview(
   return {
     servers: overview?.servers ?? null,
     projects: overview?.projects ?? null,
-    trackers: overview?.trackers ?? null,
     redirectUri: overview?.redirectUri ?? null,
     error,
     read,

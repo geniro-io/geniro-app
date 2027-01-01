@@ -1,6 +1,16 @@
 import { defineSettings } from '../settings-catalog';
 
 export const INTEGRATIONS_SETTINGS = defineSettings('integrations', {
+  linear: {
+    label: 'Linear',
+    words:
+      'linear issue tracker tasks take tasks connect sign in mcp board tickets',
+  },
+  jira: {
+    label: 'Jira',
+    words:
+      'jira atlassian issue tracker tasks take tasks connect sign in mcp board tickets',
+  },
   github: {
     label: 'GitHub accounts',
     words:

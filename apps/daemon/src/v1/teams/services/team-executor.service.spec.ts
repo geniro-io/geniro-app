@@ -476,6 +476,7 @@ class FakeItemDao {
     itemId: string,
     clientMessageId: string,
     pressTrace?: unknown,
+    fromManager = false,
   ): Promise<Item> {
     const item = this.items.find(
       (row) => row.runId === runId && row.id === itemId,
@@ -487,6 +488,7 @@ class FakeItemDao {
       ...JSON.parse(item.payload),
       clientMessageId,
       ...(pressTrace === undefined ? {} : { pressTrace }),
+      ...(fromManager ? { fromManager } : {}),
     });
     return item;
   }
@@ -2765,6 +2767,45 @@ describe('TeamExecutorService', () => {
     );
     await drain();
     expect(walked.payload).toMatchObject({ pressTrace: fresh });
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
+  it('marks the user row of a message sent from the Manager, through live delivery and a new pass', async () => {
+    const { service, claude } = setup();
+    const run = await service.startRun({
+      slug: 'from-manager',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const send = (text: string, id: string, fromManager?: boolean) =>
+      service.sendMessage(
+        run.id,
+        text,
+        [],
+        id,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        fromManager,
+      );
+    const delivered = await send('more', 'manager-1', true);
+    const own = await send('and this', 'own-1');
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    const walked = await send('next', 'manager-2', true);
+    await drain();
+    expect(delivered.payload).toMatchObject({ fromManager: true });
+    expect(own.payload).not.toHaveProperty('fromManager');
+    expect(walked.payload).toMatchObject({ fromManager: true });
     completeTurn(claude.starts[1]!, 'done');
     await drain();
   });

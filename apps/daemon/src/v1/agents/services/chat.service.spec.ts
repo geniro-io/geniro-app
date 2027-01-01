@@ -702,6 +702,7 @@ class FakeItemDao {
     itemId: string,
     clientMessageId: string,
     pressTrace?: unknown,
+    fromManager = false,
   ): Promise<Item> {
     const item = this.items.find(
       (row) => row.runId === runId && row.id === itemId,
@@ -713,6 +714,7 @@ class FakeItemDao {
       ...JSON.parse(item.payload),
       clientMessageId,
       ...(pressTrace === undefined ? {} : { pressTrace }),
+      ...(fromManager ? { fromManager } : {}),
     });
     return item;
   }
@@ -12730,6 +12732,27 @@ describe('ChatService', () => {
       clientMessageId: 'phone-3',
     });
     expect(plain.payload).not.toHaveProperty('pressTrace');
+    claude.finish();
+    await drain();
+  });
+
+  it('marks the user row of a message sent from the Manager, on a new turn and on a delivered follow-up', async () => {
+    const { service, claude } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    const opening = await service.sendMessage(run.id, 'first', [], {
+      clientMessageId: 'manager-1',
+      fromManager: true,
+    });
+    const followUp = await service.sendMessage(run.id, 'second', [], {
+      clientMessageId: 'manager-2',
+      fromManager: true,
+    });
+    const own = await service.sendMessage(run.id, 'third', [], {
+      clientMessageId: 'own-1',
+    });
+    expect(opening.payload).toMatchObject({ fromManager: true });
+    expect(followUp.payload).toMatchObject({ fromManager: true });
+    expect(own.payload).not.toHaveProperty('fromManager');
     claude.finish();
     await drain();
   });

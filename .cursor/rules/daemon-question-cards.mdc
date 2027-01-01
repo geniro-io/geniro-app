@@ -10,7 +10,7 @@ alwaysApply: false
 
 - Two asks are the same question by title, questions and option labels: an agent that retypes a card words an option's description anew.
 - A question answered in this turn and asked again fails `ALREADY_ANSWERED` with the old answer quoted apart as history: an answer can reach the call and miss the model, and a script must not read a new yes.
-- The user may answer a question with one of their own. Whether they did is the asking agent's to judge, never the code's by words: it asks the same question again with `reply`, and the card comes back with what they asked, the reply and the same options. What they asked is read off their own answer (`utils/asked-back.ts`), never taken from the agent.
+- The user may answer a question with one of their own. Whether they did is the asking agent's to judge, never the code's by words: it asks the same question again with `reply`, and the card comes back with what they asked, the reply and the same options. What they asked is read off their own answer (`utils/asked-back.ts`), never taken from the agent, and a picked option is never a question of theirs. Only an answer the user gave is ever called their own words: not a calling agent's, nor a question Geniro gave back.
 - Every CLI is offered `ask_user_question`, in chat and member turns alike (user decision): it is the only question tool that carries pages. A CLI's own question tool stays beside it (it is the one `plan` mode can call).
 - Every question to the user goes through a question tool, never into the reply text.
 

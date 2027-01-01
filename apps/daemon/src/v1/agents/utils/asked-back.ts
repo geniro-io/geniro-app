@@ -81,6 +81,7 @@ export async function askedBackFields(
   if (
     newest === undefined ||
     !asksOneOf(questions, cards.get(newest.id)!) ||
+    (newest.words !== null && picksOnly(newest.words, cards.get(newest.id)!)) ||
     (await wroteAfter(itemDao, runId, newest.seq, em))
   ) {
     return { askedBack: { reply } };

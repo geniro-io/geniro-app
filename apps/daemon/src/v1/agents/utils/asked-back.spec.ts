@@ -83,9 +83,17 @@ describe('askedBackFields', () => {
         ),
     ],
     [
+      'the user picked an option on a card with the same ones',
+      async () =>
+        card('q1', 1, [{ ...ASKED[0]!, question: 'And in the other list?' }], {
+          allow: true,
+          answer: 'Keep it',
+        }),
+    ],
+    [
       'the user wrote a message since',
       async () => {
-        await card('q1', 1, ASKED, { allow: true, answer: 'Keep it' });
+        await card('q1', 1, ASKED, { allow: true, answer: 'Hm?' });
         await db.seedItem(
           RUN,
           3,

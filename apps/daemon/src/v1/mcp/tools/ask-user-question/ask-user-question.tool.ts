@@ -10,6 +10,7 @@ import {
 } from '../../../agents/utils/host-question';
 import { MAX_QUESTION_ATTACHMENTS } from '../../../agents/utils/question-attachments';
 import { rowOriginOf } from '../../../agents/utils/row-origin';
+import { isReturnedQuestion } from '../../../agents/utils/thread-message-text';
 import { callerKey } from '../../../teams/utils/caller-key';
 import type {
   McpCallContext,
@@ -141,6 +142,9 @@ export class AskUserQuestionTool extends BaseMcpTool {
     // question the user has already declined.
     const answer = this.answerTo(outcome, hostQuestionResultText(outcome));
     return outcome.status !== 'answered' ||
+      // In a call the agent that made it answers, not the user.
+      context.conversationId !== null ||
+      isReturnedQuestion(outcome.answer) ||
       picksOnly(outcome.answer, hostCardQuestions(questions))
       ? answer
       : {

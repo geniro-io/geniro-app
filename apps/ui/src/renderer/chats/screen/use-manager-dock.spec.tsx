@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { feedRow } from '../../__fixtures__/start-groups';
 import { mountRoots } from '../../__tests__/mount-into-document';
@@ -8,6 +15,7 @@ import { stubPhoneViewport } from '../../__tests__/phone-viewport';
 import { ApprovalCard } from '../approval-card';
 import { PinnedRequests } from '../pinned-requests';
 import { forgetThread, ThreadUiMemoryContext } from '../thread-ui-memory';
+import { LEFT_ALONE_MS } from '../use-own-card-first';
 import { AnsweringContext, WorkAsksContext } from '../work-asks';
 import { WorkAsk } from '../work-rows';
 import type { ChatDockCard } from './chats-shared';
@@ -199,12 +207,89 @@ describe('useManagerDock', () => {
     redraw(question('b'));
     expect(openCard()).toBe('b');
 
-    redraw(OWN, question('b'));
-    expect(openCard()).toBe('b');
     fold();
+    redraw(OWN, question('b'));
     expect(openCard()).toBe('own');
     redraw(question('b'));
     expect(openCard()).toBeNull();
+  });
+
+  describe('the Manager’s own question that arrives while a card of another chat is open', () => {
+    const answerTo = (all: ReturnType<typeof draw>['all'], id: string) =>
+      all<HTMLTextAreaElement>(`[data-dock-card="${id}"] textarea`)[0]!;
+    const touch = (on: Element, type: string, fingers: number): void => {
+      const event = new Event(type, { bubbles: true });
+      Object.defineProperty(event, 'touches', {
+        value: Array.from({ length: fingers }),
+      });
+      act(() => void on.dispatchEvent(event));
+    };
+    const wait = (ms: number): void =>
+      act(() => void vi.advanceTimersByTime(ms));
+    const atOpenCard = (...cards: ChatDockCard[]) => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      const drawn = draw(...cards);
+      wait(LEFT_ALONE_MS);
+      return drawn;
+    };
+
+    it('comes first at once, and what was typed in the other card is there when it opens again', () => {
+      const { redraw, openCard, openOthers, all } = atOpenCard(question('b'));
+      type(answerTo(all, 'b'), 'Left, but slowly');
+      wait(LEFT_ALONE_MS);
+
+      redraw(OWN, question('b'));
+      expect(openCard()).toBe('own');
+      openOthers();
+      expect(openCard()).toBe('b');
+      expect(answerTo(all, 'b').value).toBe('Left, but slowly');
+      wait(LEFT_ALONE_MS * 5);
+      expect(openCard()).toBe('b');
+    });
+
+    it('waits while an answer is typed, and comes once the field is left', () => {
+      const { redraw, openCard, all } = atOpenCard(question('b'));
+      answerTo(all, 'b').focus();
+      wait(LEFT_ALONE_MS * 5);
+
+      redraw(OWN, question('b'));
+      wait(LEFT_ALONE_MS * 5);
+      expect(openCard()).toBe('b');
+      expect(document.activeElement).toBe(answerTo(all, 'b'));
+
+      act(() => answerTo(all, 'b').blur());
+      expect(openCard()).toBe('b');
+      wait(LEFT_ALONE_MS * 2);
+      expect(openCard()).toBe('own');
+    });
+
+    it('waits while a finger rests on the card, and comes once it is lifted', () => {
+      const { redraw, openCard, all } = atOpenCard(question('b'));
+      const card = all('[data-dock-card="b"]')[0]!;
+      touch(card, 'touchstart', 1);
+
+      redraw(OWN, question('b'));
+      wait(LEFT_ALONE_MS * 5);
+      expect(openCard()).toBe('b');
+
+      touch(card, 'touchend', 0);
+      expect(openCard()).toBe('b');
+      wait(LEFT_ALONE_MS * 2);
+      expect(openCard()).toBe('own');
+    });
+
+    it('comes before the next card of another chat once the one in hand is answered', () => {
+      const { redraw, openCard, all } = atOpenCard(
+        question('c'),
+        question('b'),
+      );
+      answerTo(all, 'b').focus();
+      redraw(OWN, question('c'), question('b'));
+      expect(openCard()).toBe('b');
+      redraw(OWN, question('c'));
+      expect(openCard()).toBe('own');
+    });
   });
 
   it('draws a started chat’s question once: in its row, and in the dock while that is open, with what was typed', () => {

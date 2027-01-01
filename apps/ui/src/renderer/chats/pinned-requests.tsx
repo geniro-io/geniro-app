@@ -40,6 +40,7 @@ import { TRANSCRIPT_SCROLL_CLASS } from './transcript-row';
 import { useDockTyping } from './use-dock-typing';
 import { useDraftRoom } from './use-draft-room';
 import { useKeepFieldInView } from './use-keep-field-in-view';
+import { useOwnCardFirst } from './use-own-card-first';
 import { usePullToFold } from './use-pull-to-fold';
 
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
@@ -433,7 +434,7 @@ export interface OthersInDock<T extends DockCard> {
   elsewhere: ReadonlySet<string>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The Manager's own card was pressed open in their place, which folds none of them. */
+  /** The Manager's own card takes their place, which folds none of them. */
   onYield: () => void;
   shownId: string | undefined;
   onShow: (id: string) => void;
@@ -455,7 +456,8 @@ const NOWHERE_ELSE: ReadonlySet<string> = new Set();
  *
  * `others` are the requests of other chats the Manager's chat relays: one line
  * under its own card, or, open, in that card's place while its own cards are the
- * line, so one card is on screen at a time.
+ * line, so one card is on screen at a time. Its own card that arrives takes the
+ * place from them (`useOwnCardFirst`).
  *
  * Under a phone's keyboard what is typed in keeps the room: an answer hides
  * the message box and the rows over the card; a message folds the cards to the
@@ -583,6 +585,20 @@ export function PinnedRequests<T extends DockCard>({
   const answering = typing === 'answer';
   const asLine = folded || typing === 'message';
   const lentRoom = useRef(false);
+  useOwnCardFirst(dockRef, {
+    own: ownFolded ? [] : requests.map(({ id }) => id),
+    others: othersOpen ? relayedHere.map(({ id }) => id) : null,
+    shownId,
+    onYield: () => others?.onYield(),
+  });
+  const cardsRef = useRef<HTMLDivElement>(null);
+  const atTop = useRef(shownId);
+  useLayoutEffect(() => {
+    if (!asLine && atTop.current !== shownId && cardsRef.current !== null) {
+      atTop.current = shownId;
+      cardsRef.current.scrollTop = 0;
+    }
+  }, [asLine, shownId]);
   useDraftRoom(
     dockRef,
     `${asLine}:${shownId}:${requests.length}:${relayed.length}:${part}`,
@@ -604,11 +620,14 @@ export function PinnedRequests<T extends DockCard>({
     ) {
       return;
     }
-    const next = entering
-      ? '[data-dock-card]:not([hidden])'
-      : line === null
-        ? null
-        : `button[data-part="${line}"]:not([hidden])`;
+    const leftBehind =
+      dockRef.current?.contains(document.activeElement) === true;
+    const next =
+      line !== null
+        ? `button[data-part="${line}"]:not([hidden])`
+        : entering || leftBehind
+          ? '[data-dock-card]:not([hidden])'
+          : null;
     if (next !== null) {
       dockRef.current
         ?.querySelector<HTMLElement>(next)
@@ -739,6 +758,7 @@ export function PinnedRequests<T extends DockCard>({
           </div>
         )}
         <div
+          ref={cardsRef}
           data-slot="pinned-request-cards"
           data-steps={shownCards.length > 1 ? '' : undefined}
           hidden={asLine}

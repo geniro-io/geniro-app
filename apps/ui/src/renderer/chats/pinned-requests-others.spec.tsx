@@ -219,6 +219,25 @@ describe('PinnedRequests over the requests of other chats', () => {
     expect(openCard(el)).toBe('a');
   });
 
+  it('opens each card at its start, so a plan is never approved from its foot', () => {
+    const { el, redraw } = draw(
+      <Dock own={[]} others={[asked('a'), asked('b'), asked('c')]} />,
+    );
+    press(el, 'button[data-part="others"]');
+    const cards = el.querySelector('[data-slot="pinned-request-cards"]')!;
+    cards.scrollTop = 452;
+    redraw(<Dock own={[]} others={[asked('a'), asked('b')]} />);
+    expect(openCard(el)).toBe('b');
+    expect(cards.scrollTop).toBe(0);
+
+    cards.scrollTop = 150;
+    redraw(<Dock own={[]} others={[asked('a'), asked('b')]} />);
+    expect(cards.scrollTop).toBe(150);
+    press(el, '[aria-label="Previous request"]');
+    expect(openCard(el)).toBe('a');
+    expect(cards.scrollTop).toBe(0);
+  });
+
   it('takes the keyboard from the line onto the card it opens, so Escape folds it again', () => {
     const { el } = draw(<Dock own={[OWN]} others={[asked('a')]} />);
     const line = el.querySelector<HTMLButtonElement>(

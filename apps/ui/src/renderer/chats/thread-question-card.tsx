@@ -201,6 +201,9 @@ const NAME_UNDER_STEPS = {
   name: 'in-data-steps:inline-block in-data-steps:max-w-full in-data-steps:align-top in-data-steps:before:content-none!',
 } as const;
 
+/** What of a name its glyphs stay beside: its last word, or the end of one too long to keep whole. */
+const NAME_END = /\S{1,12}\s*$/u;
+
 /**
  * The docked header on a phone: the thread's whole name, folded beside and
  * under the dock's controls rather than cut, with its state and the way in at
@@ -223,17 +226,21 @@ function ThreadRequestPhoneHead({
     TITLE_BESIDE_CONTROLS_CLASS,
     NAME_UNDER_STEPS.name,
   );
+  const nameEnd = NAME_END.exec(identity.title)?.[0] ?? '';
   const name = (
     <>
-      {identity.title}{' '}
-      <span className="ml-[3px] inline-flex h-[24px] items-center gap-[6px] align-top">
-        <DockStateGlyph state={state} />
-        {onOpen === null ? null : (
-          <ArrowUpRight
-            aria-hidden="true"
-            className="size-[14px] text-muted-foreground"
-          />
-        )}
+      {identity.title.slice(0, identity.title.length - nameEnd.length)}
+      <span className="whitespace-nowrap">
+        {nameEnd}{' '}
+        <span className="ml-[3px] inline-flex h-[24px] items-center gap-[6px] align-top">
+          <DockStateGlyph state={state} />
+          {onOpen === null ? null : (
+            <ArrowUpRight
+              aria-hidden="true"
+              className="size-[14px] text-muted-foreground"
+            />
+          )}
+        </span>
       </span>
     </>
   );

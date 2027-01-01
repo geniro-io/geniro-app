@@ -285,14 +285,12 @@ describe('a sign-in of several hosts on its line of the setup', () => {
 
   it('has no line where neither the Mac nor the server knows a host, not for a moment', async () => {
     login.onMac = [];
-    const shown = vi.fn();
-    setup.onChanged(() => shown(row()));
+    const shown: (SetupRow | undefined)[] = [];
+    setup.onChanged(() => void shown.push(row()));
     await start();
     expect(row()).toBeUndefined();
-    expect(shown).toHaveBeenCalled();
-    expect(shown.mock.calls.flat().every((one) => one === undefined)).toBe(
-      true,
-    );
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown.every((one) => one === undefined)).toBe(true);
   });
 
   it('has no line where the Geniro there is too old to know of it', async () => {

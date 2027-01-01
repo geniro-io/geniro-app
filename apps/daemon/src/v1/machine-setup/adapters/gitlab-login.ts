@@ -362,10 +362,8 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
   }
 
   private endsSoon(made: Made | undefined): boolean {
-    return (
-      made?.until != null &&
-      Date.parse(made.until) - this.now() < RENEW_BEFORE_MS
-    );
+    const until = made?.until ?? null;
+    return until !== null && Date.parse(until) - this.now() < RENEW_BEFORE_MS;
   }
 
   async grant(
@@ -881,7 +879,8 @@ function isOfAnother(
   made: Pick<Made, 'user'> | undefined,
   mac: MacHost | null,
 ): boolean {
-  return made?.user != null && mac?.user != null && made.user !== mac.user;
+  const [one, other] = [made?.user ?? null, mac?.user ?? null];
+  return one !== null && other !== null && one !== other;
 }
 
 function isGiven(mark: string, entry: GivenHost | null): boolean {

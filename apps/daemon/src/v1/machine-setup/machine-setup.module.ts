@@ -37,7 +37,7 @@ import {
 } from './services/machine-setup.service';
 import { SeenSignIns } from './services/seen-sign-ins.service';
 import { UnendedSignIns } from './services/unended-sign-ins.service';
-import { hostCliRunner, type HostCliRunner } from './utils/host-cli';
+import { type HostCliRunner, hostCliRunner } from './utils/host-cli';
 
 const OPEN_TIMEOUT_MS = 15_000;
 /** Sends the browser on to the sign-in page, whose address belongs on no command line (`browser-return.ts`). */

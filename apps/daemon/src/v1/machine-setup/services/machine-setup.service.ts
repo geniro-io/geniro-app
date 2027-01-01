@@ -15,13 +15,13 @@ import { SYSTEM_LOCALE_ENV } from '../../agents/utils/child-locale';
 import { isInstalled } from '../../agents/utils/installed-agent';
 import { type LoginSession, LoginSessionSchema } from '../../auth/auth.types';
 import {
-  MachineSync,
-  type SyncLine,
-} from '../../machine-sync/services/machine-sync.service';
-import {
   type CodeSignInSession,
   CodeSignInSessionSchema,
 } from '../../code-accounts/code-accounts.types';
+import {
+  MachineSync,
+  type SyncLine,
+} from '../../machine-sync/services/machine-sync.service';
 import {
   type HostStand,
   type LoginBlock,
@@ -539,11 +539,12 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     for (const known of this.wanted()) {
       const waits = (): void =>
         add(this.rowOf(known, { state: 'waiting' }, { standing: 'waits' }));
-      if (known.login?.isOnMac == null) {
+      const isOnMac = known.login?.isOnMac?.();
+      if (isOnMac === undefined) {
         waits();
       } else {
         // Not waited for: a host that is silent may take a minute to say so.
-        void known.login.isOnMac().then(
+        void isOnMac.then(
           (isOn) => (isOn ? waits() : undefined),
           () => undefined,
         );
@@ -1200,7 +1201,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
     const stands = await this.standsNow(link, login).catch(() => null);
     if (stands !== null) {
-      this.showHosts(link.id, setup, known as SharedLogin, stands);
+      this.showHosts(link.id, setup, known, stands);
     }
     this.start(link.id, 'logins');
   }

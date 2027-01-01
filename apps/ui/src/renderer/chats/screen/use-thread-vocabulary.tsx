@@ -159,6 +159,8 @@ export function useThreadVocabulary({
    * has loaded.
    */
   const runLead = activeRun?.teamId ? wfNodes.rootId : null;
+  /** The lead as the transcript draws it: known from the run's row even while its team copy is unread. */
+  const shownLead = activeRun?.leadMemberId ?? wfNodes.rootId;
   const runMembers =
     snapshotRunId === activeRun?.id ? wfNodes.agents : NO_MEMBERS;
   const runAgentsView = useRunAgentsView(activeRun, {
@@ -450,6 +452,7 @@ export function useThreadVocabulary({
     setWfNodes,
     teamFeedAgents,
     runLead,
+    shownLead,
     queued,
     feedIds,
     queueRows,

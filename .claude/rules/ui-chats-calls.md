@@ -42,6 +42,7 @@ paths:
 
 ## Calls and instances
 
+- The lead's own turns are never drawn in a block, whatever has loaded or failed (user decision): who leads is read from the run's row (`leadMemberId`) first, never only from the team copy, whose read can be out or fail.
 - Never time a wait from the agent's last row.
 - The call-message queue is keyed by call block id, because call ids restart per pass.
 

@@ -12,7 +12,7 @@ export function needOf(server: McpRegistryServer): McpNeed | null {
     case 'disabled':
       return null;
     case 'failed':
-      return 'failed';
+      return server.retrying ? null : 'failed';
     case 'not_approved':
       return 'approve';
     case 'invalid':
@@ -49,9 +49,13 @@ export function waitsOnUser(
   }
 }
 
-/** Waits on the user, or could not be reached: what the Needs you group holds and the menu counts. */
-export function needsYou(server: Pick<McpRegistryServer, 'status'>): boolean {
-  return waitsOnUser(server) || server.status === 'failed';
+/** Waits on the user, or could not be reached and is no longer tried in silence: what the Needs you group holds and the menu counts. */
+export function needsYou(
+  server: Pick<McpRegistryServer, 'status' | 'retrying'>,
+): boolean {
+  return (
+    waitsOnUser(server) || (server.status === 'failed' && !server.retrying)
+  );
 }
 
 function sentence(text: string): string {
@@ -64,7 +68,7 @@ const SAID_BY_ITS_STATE =
 
 /** What a state's own words leave out: a sentence to read, and what was reported, for a copy. */
 export function problemOf(
-  server: Pick<McpRegistryServer, 'status' | 'detail'>,
+  server: Pick<McpRegistryServer, 'status' | 'detail' | 'retrying'>,
 ): { text: string | null; raw: string | null } {
   const { status, detail } = server;
   switch (status) {
@@ -83,7 +87,12 @@ export function problemOf(
       };
     case 'failed': {
       const { advice, raw } = failureOf(detail);
-      return { text: sentence(advice), raw };
+      return {
+        text: server.retrying
+          ? 'It stopped answering. Geniro is trying again by itself.'
+          : sentence(advice),
+        raw,
+      };
     }
     default:
       return { text: null, raw: null };

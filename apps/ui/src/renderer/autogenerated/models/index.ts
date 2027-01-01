@@ -17022,6 +17022,12 @@ export interface McpRegistryServer {
      */
     checking: boolean;
     /**
+     * It worked before, stopped answering, and Geniro is trying it again by itself: nothing for the user to do yet
+     * @type {boolean}
+     * @memberof McpRegistryServer
+     */
+    retrying: boolean;
+    /**
      * 
      * @type {string}
      * @memberof McpRegistryServer

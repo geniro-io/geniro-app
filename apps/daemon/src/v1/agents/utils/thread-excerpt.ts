@@ -1,6 +1,6 @@
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import type { CardQuestion } from '../adapters/adapter.types';
-import type { WireRow } from '../chat.types';
+import { HOST_THREAD_QUESTION_CARD, type WireRow } from '../chat.types';
 import { asksForSecret } from './card-questions';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
 
@@ -10,6 +10,7 @@ const LAST_REPLY_TAIL_CHARS = 4_000;
 const USER_CHARS = 12_000;
 const MESSAGE_CHARS = 1_200;
 const QUESTION_CHARS = 600;
+export const ANSWERED_ANOTHER_CHAT = "User answered another chat's question.";
 
 export type ExcerptRow = Pick<WireRow, 'seq' | 'memberId' | 'payload'>;
 
@@ -81,6 +82,12 @@ export function threadExcerpt(
     since = Math.min(since, row.seq);
   }
 
+  // Never their words: this model's account may be one that chat never used.
+  const elsewhere = answeredAnotherChatAt(rows.verdicts, rows.requests);
+  if (elsewhere !== null) {
+    keep(elsewhere, ANSWERED_ANOTHER_CHAT);
+  }
+
   const requests = new Map(
     rows.requests.map((row) => {
       const fields = fieldsOf(row);
@@ -117,6 +124,32 @@ export function threadExcerpt(
     lastUserMessage:
       lastUserMessage === undefined ? null : saidIn(lastUserMessage),
   };
+}
+
+/**
+ * When the user last answered a card relayed here from another chat; null when
+ * they never did. A card's first verdict row is the answer and later ones say
+ * what became of it. An answer the manager passed on came as a message to it.
+ */
+export function answeredAnotherChatAt(
+  verdicts: readonly ExcerptRow[],
+  requests: readonly ExcerptRow[],
+): number | null {
+  const relayed = new Set(
+    requests.flatMap((row) => {
+      const fields = fieldsOf(row);
+      return fields?.toolName === HOST_THREAD_QUESTION_CARD ? [fields.id] : [];
+    }),
+  );
+  const answers = new Map<unknown, number>();
+  for (const row of verdicts) {
+    const verdict = fieldsOf(row);
+    if (relayed.has(verdict?.id) && verdict?.via !== 'manager') {
+      const first = answers.get(verdict?.id) ?? row.seq;
+      answers.set(verdict?.id, Math.min(first, row.seq));
+    }
+  }
+  return answers.size === 0 ? null : Math.max(...answers.values());
 }
 
 function answeredCard(

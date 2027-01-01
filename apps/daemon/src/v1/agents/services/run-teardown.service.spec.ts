@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import {
   defineConfig,
+  EntityRepository,
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
@@ -278,6 +279,20 @@ describe('RunTeardownService (in-memory sqlite)', () => {
       } as unknown as AnswerOutbox,
     );
   });
+
+  /** Runs `act` in place of the `nth` delete statement the purge sends. */
+  const stopAtDelete = (nth: number, act: () => Promise<number>) => {
+    const original = EntityRepository.prototype.nativeDelete;
+    let sent = 0;
+    const spy = vi
+      .spyOn(EntityRepository.prototype, 'nativeDelete')
+      .mockImplementation(function (this: EntityRepository<object>, ...args) {
+        sent += 1;
+        return sent === nth ? act() : original.apply(this, args);
+      });
+    onTestFinished(() => spy.mockRestore());
+    return spy;
+  };
 
   /** A run holding one member, two of its call threads, and a transcript row. */
   const seedRun = async (runId: string): Promise<void> => {
@@ -992,6 +1007,66 @@ describe('RunTeardownService (in-memory sqlite)', () => {
     ]);
   });
 
+  it('takes an uploaded file with the chat even when the first delete was cut off half-way', async () => {
+    await seedRun('run-a');
+    const message = (seq: number, role: string, text: string) =>
+      itemDao.create({
+        runId: 'run-a',
+        seq,
+        kind: 'message',
+        role,
+        payload: JSON.stringify({ text }),
+      });
+    await message(1, 'user', 'see /uploads/a.zip');
+    for (let seq = 2; seq < 150; seq += 1) {
+      await message(seq, 'assistant', 'working');
+    }
+    const cut = stopAtDelete(2, () => Promise.reject(new Error('killed')));
+
+    await expect(
+      teardown.purge(orm.em.fork(), 'run-a', undefined),
+    ).rejects.toThrow('killed');
+    cut.mockRestore();
+    await teardown.purge(orm.em.fork(), 'run-a', undefined);
+
+    expect(referencedTexts).toEqual([
+      [JSON.stringify({ text: 'see /uploads/a.zip' })],
+    ]);
+  });
+
+  it('reads as already gone while its rows go, so nothing else is done to it, and is back if the delete fails', async () => {
+    await seedRun('run-a');
+    await itemDao.create({
+      runId: 'run-a',
+      seq: 1,
+      kind: 'reasoning',
+      payload: '{}',
+    });
+    let meanwhile: unknown[] = [];
+    const cut = stopAtDelete(1, async () => {
+      const em = orm.em.fork();
+      meanwhile = [
+        await runDao.getById('run-a', em),
+        await runDao.advanceReadSeq('run-a', 1, em),
+        await runDao.advanceSeenAt('run-a', new Date(), em),
+        await runDao.replaceNotes('run-a', null, 'a note', em),
+      ];
+      throw new Error('disk full');
+    });
+
+    await expect(
+      teardown.purge(orm.em.fork(), 'run-a', undefined),
+    ).rejects.toThrow('disk full');
+    cut.mockRestore();
+
+    expect(meanwhile).toEqual([null, false, false, false]);
+    expect(await runDao.getById('run-a', orm.em.fork())).toMatchObject({
+      lastReadRootSeq: null,
+      seenAt: null,
+      notes: null,
+    });
+  });
+
   describe('the transcript purge', () => {
     /** Seed `count` transcript rows on a run, each carrying a real payload. */
     const seedTranscript = async (
@@ -1030,11 +1105,13 @@ describe('RunTeardownService (in-memory sqlite)', () => {
 
       const sql = await itemStatementsOf('run-a');
 
-      // ONE read is allowed, and it is not the transcript: the user's own
-      // messages, payload column only, for the uploads they name.
+      // ONE read of payloads is allowed, and it is not the transcript: the
+      // user's own messages, for the uploads they name.
       // Matched without `\b`: the logged line carries a colour code glued to
       // the keyword, which leaves no word boundary in front of it.
-      const selects = sql.filter((line) => /select /i.test(line));
+      const selects = sql.filter((line) =>
+        /select .*(`payload`|\.\*).* from /i.test(line),
+      );
       expect(selects).toHaveLength(1);
       expect(selects[0]).toMatch(
         /select `i0`\.`id`, `i0`\.`payload` from `items`/,

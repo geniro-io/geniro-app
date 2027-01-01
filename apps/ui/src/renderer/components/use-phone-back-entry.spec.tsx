@@ -93,6 +93,45 @@ describe('usePhoneBackEntry', () => {
     expect(push).toHaveBeenCalledTimes(1);
   });
 
+  it('draws the page under a Back the browser animated settled at once, and plays it under any other Back', async () => {
+    const begun = (endTime: number, startTime: number | null = null) => ({
+      startTime,
+      effect: { getComputedTiming: () => ({ endTime }) },
+      finish: vi.fn(),
+    });
+    const row = begun(120);
+    const spinner = begun(Infinity);
+    const earlier = begun(120, 400);
+    Object.assign(document, {
+      timeline: { currentTime: 500 },
+      getAnimations: () => [row, spinner, earlier],
+    });
+    const painted = (): Promise<void> =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => resolve());
+      });
+    try {
+      await draw(true, vi.fn());
+
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await painted();
+      expect(row.finish).not.toHaveBeenCalled();
+
+      window.dispatchEvent(
+        Object.assign(new PopStateEvent('popstate'), {
+          hasUAVisualTransition: true,
+        }),
+      );
+      await painted();
+      expect(row.finish).toHaveBeenCalledOnce();
+      expect(spinner.finish).not.toHaveBeenCalled();
+      expect(earlier.finish).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(document, 'getAnimations');
+      Reflect.deleteProperty(document, 'timeline');
+    }
+  });
+
   it('takes focus off a field before the platform Back closes its page, so what saves on blur saves', async () => {
     const order: string[] = [];
     function Page(): React.JSX.Element {

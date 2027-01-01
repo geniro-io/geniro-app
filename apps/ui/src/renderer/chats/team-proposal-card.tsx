@@ -16,6 +16,7 @@ import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { WRITTEN_NAME_CLASS } from '../components/ui/written-name';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plural } from '../plural';
@@ -112,7 +113,7 @@ function ProposalSection({
   children,
 }: {
   /** Null for the only section of a card. */
-  title: string | null;
+  title: React.ReactNode | null;
   slot: string;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -656,9 +657,13 @@ function LibraryTeamCard({
               {overlay === null ? null : (
                 <ProposalSection
                   title={
-                    diff?.identical === true && project === null && summedUp
-                      ? null
-                      : basedName(proposal, overlay)
+                    diff?.identical === true &&
+                    project === null &&
+                    summedUp ? null : (
+                      <span className={WRITTEN_NAME_CLASS}>
+                        {basedName(proposal, overlay)}
+                      </span>
+                    )
                   }
                   slot="team-proposal-overlay">
                   {!summedUp ? (
@@ -675,7 +680,14 @@ function LibraryTeamCard({
               )}
               {project === null ? null : (
                 <ProposalSection
-                  title={`${project.projectName} instructions`}
+                  title={
+                    <>
+                      <span className={WRITTEN_NAME_CLASS}>
+                        {project.projectName}
+                      </span>{' '}
+                      instructions
+                    </>
+                  }
                   slot="team-proposal-project">
                   <UnifiedDiff diff={project.diffText} prose />
                 </ProposalSection>

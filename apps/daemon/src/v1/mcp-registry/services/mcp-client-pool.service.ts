@@ -23,8 +23,8 @@ import {
   answeredError,
   authRefusal,
   connectionProblem,
-  gotNoAnswer,
   mayBeNetwork,
+  mayPass,
   wordlessProblem,
 } from '../utils/connection-problem';
 import { maskIn, maskOf } from '../utils/mask-server-secrets';
@@ -245,11 +245,9 @@ export class McpClientPool implements OnApplicationShutdown {
     );
   }
 
-  /** Whether a remote server's last connection got no answer. */
-  remoteGaveNoAnswer(id: string): boolean {
-    return (
-      this.hosts.has(id) && gotNoAnswer(this.outcomes.get(id)?.error ?? null)
-    );
+  /** Whether a server's last connection failed in a way that may pass by itself. */
+  failureMayPass(id: string): boolean {
+    return mayPass(this.outcomes.get(id)?.error ?? null, this.hosts.has(id));
   }
 
   /** Whether a client of this launch is open now. */
@@ -554,7 +552,8 @@ export class McpClientPool implements OnApplicationShutdown {
       previous === undefined ||
       previous.ok !== (error === null) ||
       previous.unauthorized !== refused ||
-      gotNoAnswer(previous.error) !== gotNoAnswer(error) ||
+      mayPass(previous.error, launch.remote !== undefined) !==
+        mayPass(error, launch.remote !== undefined) ||
       previous.revision !== launch.revision
     ) {
       if (error !== null) {

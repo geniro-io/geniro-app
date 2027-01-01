@@ -37,7 +37,6 @@ export function RunMemberChip({
   memberId,
   offer: given,
   look = 'flat',
-  oneLine = false,
   openRequest = 0,
   trigger,
   named = true,
@@ -47,7 +46,6 @@ export function RunMemberChip({
   /** The run's offer; read from `MemberSettingsContext` when absent. */
   offer?: MemberSettingsOffer | null;
   look?: React.ComponentProps<typeof WhoChip>['look'];
-  oneLine?: boolean;
   openRequest?: number;
   trigger?: React.ComponentProps<typeof WhoChip>['trigger'];
   /** False for an ordinary chat's own agent, which goes by its CLI as before it called others. */
@@ -233,7 +231,6 @@ export function RunMemberChip({
         onAutoCompactChange: applyPercent,
       }}
       look={look}
-      oneLine={oneLine}
       {...(note === undefined ? {} : { note })}
       failure={offer.failureOf(memberId)}
       openRequest={openRequest}

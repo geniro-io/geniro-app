@@ -22,6 +22,7 @@ import { useScheduleNotifications } from '../notifications/use-schedule-notifica
 import { isRemoteRuntime } from '../remote/remote-session';
 import { useSchedules } from '../scheduled/use-schedules';
 import { needsYou as serverNeedsYou } from '../settings/mcp-server-needs';
+import type { SettingsSection } from '../settings/Settings';
 import { useTerminalShortcut } from '../terminal/use-terminal-shortcut';
 import {
   useBackgroundJobHistory,
@@ -142,7 +143,7 @@ export function useShellActions({
   const openMostUrgent = useLatestCallback((): void => {
     const { needs } = inbox.view.get();
     if (jumpAmong(waiting.filter(({ runId }) => needs.has(runId))) === null) {
-      inbox.opening.set({ key: null, option: null });
+      inbox.opening.set({ key: null });
     }
   }, [waiting, view, openRunId, inbox]);
   useNextWaitingShortcut(jumpToNextWaiting);
@@ -342,6 +343,16 @@ export function useShellActions({
     setSettingsSectionOpen(true);
     setView('settings');
   }, []);
+  const openSettings = useLatestCallback((section: SettingsSection): void => {
+    noteJump('settings', section);
+    setSettingsSection(section);
+    setSettingsSectionOpen(true);
+    setView('settings');
+  }, []);
+  const openFastActions = useLatestCallback(
+    (): void => openSettings('fast-actions'),
+    [openSettings],
+  );
   const openLessonsReview = useLatestCallback((): void => {
     noteJump('settings', 'memory');
     setSettingsSection('memory');
@@ -366,6 +377,8 @@ export function useShellActions({
     openMostUrgent,
     openThreadFromPage,
     openMemoryConflicts,
+    openSettings,
+    openFastActions,
     mcpOverview,
     leaveQuestion,
     noteFocus,

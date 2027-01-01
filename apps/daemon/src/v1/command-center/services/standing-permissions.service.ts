@@ -57,6 +57,8 @@ export interface CheckedPermission {
   words: string;
   wordsRowId: string;
   until: Date;
+  /** How many earlier messages of the turn were too long to go with these words. */
+  leftOut: number;
 }
 
 export interface RefusedPermission {
@@ -145,7 +147,10 @@ export class StandingPermissionsService
     managerRunId: string,
     { until }: { until?: string },
   ): Promise<CheckedPermission | RefusedPermission> {
-    const said = await this.words.saidWhole(managerRunId);
+    const said = await this.words.saidWhole(
+      managerRunId,
+      THREAD_MESSAGE_MAX_CHARS,
+    );
     if (said === null) {
       return {
         code: 'NO_USER_MESSAGE',
@@ -188,16 +193,19 @@ export class StandingPermissionsService
       words,
       wordsRowId: said.rowId,
       until: same?.expiresAt ?? new Date(ends ?? now + PERMISSION_DEFAULT_MS),
+      leftOut: said.leftOut,
     };
   }
 
   async give(
     managerRunId: string,
     thread: { runId: string; handle: string },
-    { until, ...permission }: CheckedPermission,
+    { groupId, words, wordsRowId, until }: CheckedPermission,
   ): Promise<GivenPermission> {
     const row = await this.dao.create({
-      ...permission,
+      groupId,
+      words,
+      wordsRowId,
       managerRunId,
       threadRunId: thread.runId,
       handle: thread.handle,

@@ -44,7 +44,8 @@ paths:
 - A GLOBAL server that a package runner starts is found from `<userData>/mcp-servers/npx/`, never from the chat's folder, whose packages, settings and programs would otherwise run with the server's keys (user decision). How each runner is held to that: `mcp-package-runners.md`.
 - Switching the Geniro side (the global, project or member switch) never flips a CLI copy's own switch, nor the other way round. A project's or a member's switch never closes the server's clients, since other chats use the same client and process. How long a turn waits for a first contact depends on what is known of the server (user decision).
 - **A plugin's agent step** (`plugins-checks.md`) reaches the global servers and those of its project under a token and a run id of its own that end with it. It is offered only the servers it names, no code-mode bridge, and each tool only while its mark is what the user approved. A look reads the lists and calls nothing.
-- Geniro tries a remote server whose last connection got no answer again by itself a few times (user decision). Only that and a plugin's agent step connect without a turn or a press.
+- Geniro tries a server whose last failure may pass by itself (`mayPass`; for a command server silence only) again on its own a few times. Only that and a plugin's agent step connect without a turn or a press.
+- The user asked for this automatic reconnect instead of an immediate report (user decision). A server that has answered under its file before is reported only once the third try failed (`QUIET_TRIES`); the user's own check reports at once.
 - A turn running without a CLI copy is told so for that server, so the agent does not read the CLI's refusal as a ban.
 
 - `McpTrackerReadsService` is the one way the daemon itself calls an issue tracker. Its limits: `network-constraints.md`, item 10.

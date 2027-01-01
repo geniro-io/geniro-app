@@ -738,23 +738,40 @@ describe('RemoteAccess — the public address', () => {
     );
   });
 
-  it('encodes the PUBLIC url in a QR of its own, beside the LAN one', async () => {
-    geniro.getRemoteAccess.mockResolvedValue(OPEN);
+  /** Each code on screen, by its label, with what it encodes. */
+  const codes = (): [string | null, string | null | undefined][] =>
+    [...container.querySelectorAll('svg[role="img"]')].map((qr) => [
+      qr.getAttribute('aria-label'),
+      qr.querySelector('path')?.getAttribute('d'),
+    ]);
+
+  it('shows one code to scan: the open link’s, and the Wi-Fi one on a press', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+    geniro.startRemoteTunnel.mockResolvedValue(OPEN);
     await mount();
-
-    const labels = [...container.querySelectorAll('svg[role="img"]')].map(
-      (qr) => qr.getAttribute('aria-label'),
-    );
-    expect(labels).toContain('Scan to open the link on your phone');
-
-    const publicQr = [...container.querySelectorAll('svg[role="img"]')].find(
-      (qr) =>
-        qr.getAttribute('aria-label') === 'Scan to open the link on your phone',
-    )!;
-    // Pins WHICH url is encoded — the tunnel's, never the `.local` one.
-    expect(publicQr.querySelector('path')!.getAttribute('d')).toBe(
+    const wifi = [
+      'Scan to open Geniro on your phone',
+      qrPathFor(`http://geniro-mac.local:47616/#pair=${KEY}`),
+    ];
+    const link = [
+      'Scan to open the link on your phone',
       qrPathFor(`https://keyword-portsmouth.trycloudflare.com/#pair=${KEY}`),
-    );
+    ];
+    expect(codes()).toEqual([wifi]);
+
+    await act(async () => tunnelButton().click());
+    expect(codes()).toEqual([link]);
+
+    const pick = (label: string): Promise<void> =>
+      act(async () =>
+        [...container.querySelectorAll<HTMLButtonElement>('[aria-pressed]')]
+          .find((button) => button.textContent === label)!
+          .click(),
+      );
+    await pick('This Wi-Fi');
+    expect(codes()).toEqual([wifi]);
+    await pick('Anywhere');
+    expect(codes()).toEqual([link]);
   });
 
   it('shows and copies every address without the key the codes carry', async () => {
@@ -765,18 +782,25 @@ describe('RemoteAccess — the public address', () => {
       vi.unstubAllGlobals();
     });
     await mount();
-    for (const button of container.querySelectorAll('button')) {
-      if (button.getAttribute('aria-label')?.startsWith('Copy')) {
-        await act(async () => button.click());
+    const copyAll = async (): Promise<unknown[]> => {
+      writeText.mockClear();
+      for (const button of container.querySelectorAll('button')) {
+        if (button.getAttribute('aria-label')?.startsWith('Copy')) {
+          await act(async () => button.click());
+        }
       }
-    }
+      expect(container.innerHTML).not.toContain(KEY);
+      return writeText.mock.calls.flat();
+    };
 
-    expect(writeText.mock.calls.flat()).toEqual([
-      LISTENING.hostUrl,
-      LISTENING.addressUrl,
-      OPEN.tunnel.url,
-    ]);
-    expect(container.innerHTML).not.toContain(KEY);
+    expect(await copyAll()).toEqual([OPEN.tunnel.url, LISTENING.hostUrl]);
+
+    await act(async () =>
+      [...container.querySelectorAll<HTMLButtonElement>('[aria-pressed]')]
+        .at(-1)!
+        .click(),
+    );
+    expect(await copyAll()).toEqual([LISTENING.hostUrl, LISTENING.addressUrl]);
   });
 
   it('warns, beside the address, when this Mac could not verify it', async () => {
@@ -834,7 +858,7 @@ describe('RemoteAccess — the public address', () => {
   });
 
   it.each([{ remote: false }, { remote: true }])(
-    'stands below every other control, with a refusal under its own row, so neither moves one (remote: $remote)',
+    'stands with the code and the addresses, above the paired devices, with a refusal under its own row (remote: $remote)',
     async ({ remote }) => {
       geniro.getRemoteAccess.mockResolvedValue({
         ...LISTENING,
@@ -850,14 +874,13 @@ describe('RemoteAccess — the public address', () => {
       const row = container.querySelector(
         `[data-setting-id="${REMOTE_ACCESS_SETTINGS.internetAddress.id}"]`,
       )!;
-      const after = [...container.querySelectorAll('button')].filter(
-        (button) =>
-          !row.contains(button) &&
-          (row.compareDocumentPosition(button) &
-            Node.DOCUMENT_POSITION_FOLLOWING) !==
-            0,
-      );
-      expect(after).toEqual([]);
+      const panel = row.closest('[data-slot="settings-panel"]')!;
+      expect(panel.textContent).toContain('geniro-mac.local:47616');
+      expect(
+        panel.compareDocumentPosition(
+          container.querySelector('[data-slot="remote-device-row"]')!,
+        ),
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       expect(row.textContent).not.toContain('a long reason');
       expect(container.textContent).toContain(
         'cloudflared stopped (exit 1): a long reason.',

@@ -368,6 +368,7 @@ function element({
         onOpenThread={onOpenThread}
         onOpenManager={onOpenManager}
         onOpenMemoryConflicts={onOpenMemoryConflicts}
+        onManagePrompts={() => undefined}
         onOpenMemory={onOpenMemory}
         onOpenKnowledge={onOpenKnowledge}
         onBoardWaits={() => undefined}
@@ -427,11 +428,8 @@ async function pastTheGuard(): Promise<void> {
   });
 }
 
-async function openInbox(
-  key: string,
-  option: string | null = null,
-): Promise<void> {
-  act(() => store.opening.set({ key, option }));
+async function openInbox(key: string): Promise<void> {
+  act(() => store.opening.set({ key }));
   await settle();
 }
 
@@ -790,27 +788,6 @@ describe('InboxHost — what the cards’ presses reach', () => {
       expect(gallery()).toBeNull();
     },
   );
-
-  it('marks the option pressed in the list on that question, never over an answer already begun, and sends nothing', async () => {
-    const answer = vi.fn();
-    fakes.board = boardOf([]);
-    fakes.requests = requestsOf({
-      requests: [questionRequest('run-q', 'q-1')],
-      answer,
-    });
-    listRead([]);
-    await draw();
-    const checked = (): string | null | undefined =>
-      gallery()?.querySelector('[aria-pressed="true"]')?.textContent;
-
-    await openInbox('request:run-q:q-1', 'Blue');
-    expect(checked()).toContain('Blue');
-
-    act(() => store.opening.set(null));
-    await openInbox('request:run-q:q-1', 'Red');
-    expect(checked()).toContain('Blue');
-    expect(answer).not.toHaveBeenCalled();
-  });
 
   it('draws a project in the colour of its chat group, and one without a group in the app’s own', async () => {
     const at = '2026-11-27T09:00:00.000Z';

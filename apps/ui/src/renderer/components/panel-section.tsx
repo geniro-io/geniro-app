@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { FoldChevron } from './ui/fold-chevron';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
+import { WRITTEN_NAME_CLASS } from './ui/written-name';
 
 /**
  * A titled block at the foot of a side panel — Artifacts, Pull requests.
@@ -17,9 +18,12 @@ import { cn } from './ui/utils';
  *
  * With `onToggle` the heading folds the section: a chevron before the label
  * says which way, and `open` is the caller's.
+ *
+ * `written` says the label is a name someone wrote, which keeps its own case.
  */
 export function PanelSection({
   label,
+  written = false,
   count,
   action,
   open,
@@ -27,6 +31,7 @@ export function PanelSection({
   children,
 }: {
   label: string;
+  written?: boolean;
   count?: number;
   /** A control for the whole section — a filter — at the heading's end. */
   action?: ReactNode;
@@ -37,7 +42,7 @@ export function PanelSection({
 }): React.JSX.Element {
   const caption = (
     <>
-      {label}
+      <span className={cn(written && WRITTEN_NAME_CLASS)}>{label}</span>
       {count === undefined ? null : (
         <span
           data-slot="panel-section-count"
@@ -67,7 +72,9 @@ export function PanelSection({
         onMouseDown={(event) => event.preventDefault()}
         onClick={onToggle}>
         <FoldChevron open={open === true} className="size-3 self-center" />
-        <span className="truncate">{label}</span>
+        <span className={cn('truncate', written && WRITTEN_NAME_CLASS)}>
+          {label}
+        </span>
         {count === undefined ? null : (
           <span
             data-slot="panel-section-count"

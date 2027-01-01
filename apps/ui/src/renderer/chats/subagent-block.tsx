@@ -4,6 +4,7 @@ import { memo, useContext, useEffect } from 'react';
 import { LoadFailed } from '../components/load-state';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
+import { WRITTEN_NAME_CLASS } from '../components/ui/written-name';
 import { plural } from '../plural';
 import { formatExactUsd, formatTokens } from './agent-activity';
 import {
@@ -463,7 +464,11 @@ export function SubagentThread({
       <DelegateWindow block={block} />
       {block.prompt ? (
         <BlockRequest
-          label={`Task for ${title}`}
+          label={
+            <>
+              Task for <span className={WRITTEN_NAME_CLASS}>{title}</span>
+            </>
+          }
           text={block.prompt}
           memoryKey={`subagent:${block.id}:request`}
         />
@@ -508,9 +513,13 @@ export function SubagentThread({
           // come, and calling that "Result from X" beside a spinner reporting X
           // as working is the card contradicting itself in two inches.
           label={
-            block.resultIsOwn
-              ? `Result from ${title}`
-              : 'Reply to the launching call'
+            block.resultIsOwn ? (
+              <>
+                Result from <span className={WRITTEN_NAME_CLASS}>{title}</span>
+              </>
+            ) : (
+              'Reply to the launching call'
+            )
           }
           text={block.result}
           status={status}

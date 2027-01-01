@@ -2307,32 +2307,31 @@ describe('a chat of this Mac on the user’s server', () => {
     await settled(runId);
   });
 
-  it('ends a permission on the server when this Mac is taken out of it, and before the server is taken out of this Mac', async () => {
+  /** A chat there the user let go on without them. */
+  const allowed = async (words: string) => {
     const manager = await ask(mac, 'POST', '/v1/command-center/chat', {
       agentKind: 'claude',
     });
-    const allow = async (words: string) => {
-      const runId = await start('Hello');
-      await settled(runId);
-      await (
-        await permits(manager.body.id, words, runId)
-      )();
-      await vi.waitFor(() => expect(allowedThere(runId)).toHaveLength(1));
-      await settled(runId);
-      return runId;
-    };
-    const first = await allow('The first may merge');
-    const look = await ask(
-      mac,
-      'POST',
-      '/v1/machines/dev-server/look',
-      undefined,
-    );
-    expect(look.status).toBe(204);
-    expect(allowedThere(first)).toEqual([]);
-    expect(await standingFor(first)).toEqual([]);
+    const runId = await start('Hello');
+    await settled(runId);
+    await (
+      await permits(manager.body.id, words, runId)
+    )();
+    await vi.waitFor(() => expect(allowedThere(runId)).toHaveLength(1));
+    await settled(runId);
+    return runId;
+  };
 
-    const second = await allow('The second may merge');
+  it('ends a permission on the server before the server is taken out of this Mac', async () => {
+    const runId = await allowed('The first may merge');
+    const look = await ask(mac, 'POST', '/v1/machines/dev-server/look');
+    expect(look.status).toBe(204);
+    expect(allowedThere(runId)).toEqual([]);
+    expect(await standingFor(runId)).toEqual([]);
+  });
+
+  it('ends a permission on the server when this Mac is taken out of it', async () => {
+    const runId = await allowed('The second may merge');
     const erased = await ask(
       server,
       'DELETE',
@@ -2341,7 +2340,7 @@ describe('a chat of this Mac on the user’s server', () => {
       { 'x-geniro-main': server.info.mainToken },
     );
     expect(erased.status, JSON.stringify(erased.body)).toBe(200);
-    expect(allowedThere(second)).toEqual([]);
+    expect(allowedThere(runId)).toEqual([]);
   });
 
   it(

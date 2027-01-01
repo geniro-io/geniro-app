@@ -3096,9 +3096,14 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(configured.status, JSON.stringify(configured.body)).toBe(200);
     const runId = await start('Weigh it');
     await settled(runId);
-    await say(runId, 'No, that is wrong');
+    await say(
+      runId,
+      `TOOL flag_issue ${JSON.stringify({ cost: 'disagreement', category: 'other', summary: 'The user says the weight is wrong' })}`,
+    );
     await vi.waitFor(() =>
-      expect(rowsOf('mac', 'usage_events', runId)).toHaveLength(2),
+      expect(rowsOf('mac', 'agent_flags', runId)).toMatchObject([
+        { cost: 'disagreement' },
+      ]),
     );
     await settled(runId);
     await ask(mac, 'POST', `/v1/chats/${runId}/archive?lessons=skip`);

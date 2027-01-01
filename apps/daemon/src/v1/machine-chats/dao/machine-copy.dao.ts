@@ -3,6 +3,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 
 import { MACHINE_LOCATION_PREFIX } from '../../machines/machines.types';
+import { AgentFlag } from '../../runs/entity/agent-flag.entity';
 import { CallContext } from '../../runs/entity/call-context.entity';
 import { Goal } from '../../runs/entity/goal.entity';
 import { GoalCheck } from '../../runs/entity/goal-check.entity';
@@ -37,6 +38,7 @@ const SIDE_TABLES: readonly EntityClass<object>[] = [
   UsageActivity,
   ToolCallEvent,
   MemberCommit,
+  AgentFlag,
 ];
 
 /** Rows of one statement: SQLite takes a bounded number of values. */

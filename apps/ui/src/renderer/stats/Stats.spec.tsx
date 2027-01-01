@@ -986,6 +986,92 @@ describe('Stats', () => {
     expect(tile(other, 'Spent').node.dataset.state).toBe('loading');
   });
 
+  it('opens again on the reply it showed, never a late one of the same period', async () => {
+    let settleLate: (value: UsageStatsDto) => void = () => undefined;
+    mocks.readUsageStats.mockReturnValueOnce(
+      new Promise<UsageStatsDto>((resolve) => {
+        settleLate = resolve;
+      }),
+    );
+    const first = await render(
+      <Stats onBack={() => undefined} handle={HANDLE} />,
+    );
+    await act(async () => {
+      buttonNamed(first, '7 days').click();
+    });
+    mocks.readUsageStats.mockResolvedValueOnce(
+      stats({ totals: totals({ costUsd: 9 }) }),
+    );
+    await act(async () => {
+      buttonNamed(first, '30 days').click();
+    });
+    await act(async () => {
+      settleLate(stats());
+    });
+    expect(tile(first, 'Spent').value).toBe('$9.00');
+    act(() => root!.unmount());
+    mocks.readUsageStats.mockReturnValueOnce(
+      new Promise<UsageStatsDto>(() => {}),
+    );
+
+    const again = await render(
+      <Stats onBack={() => undefined} handle={HANDLE} />,
+    );
+
+    expect(tile(again, 'Spent').value).toBe('$9.00');
+  });
+
+  it('takes the figures of the daemon before a restart off the open page', async () => {
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
+    mocks.readUsageStats.mockReturnValueOnce(
+      new Promise<UsageStatsDto>(() => {}),
+    );
+
+    await act(async () => {
+      root!.render(
+        <Stats
+          onBack={() => undefined}
+          handle={{ ...HANDLE, token: 'restarted' }}
+        />,
+      );
+    });
+
+    expect(el.querySelector('[data-slot="loading-state"]')).not.toBeNull();
+    expect(tile(el, 'Spent').node.dataset.state).toBe('loading');
+  });
+
+  it('drops remembered figures when the daemon restarts before their refresh lands', async () => {
+    await render(<Stats onBack={() => undefined} handle={HANDLE} />);
+    act(() => root!.unmount());
+    mocks.readUsageStats.mockReturnValueOnce(
+      new Promise<UsageStatsDto>(() => {}),
+    );
+    const el = await render(<Stats onBack={() => undefined} handle={HANDLE} />);
+    expect(tile(el, 'Spent').value).toBe('$2.50');
+    let fail: (err: Error) => void = () => undefined;
+    mocks.readUsageStats.mockReturnValueOnce(
+      new Promise<UsageStatsDto>((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+
+    await act(async () => {
+      root!.render(
+        <Stats
+          onBack={() => undefined}
+          handle={{ ...HANDLE, token: 'restarted' }}
+        />,
+      );
+    });
+    expect(el.querySelector('[data-slot="loading-state"]')).not.toBeNull();
+    await act(async () => {
+      fail(new Error('daemon is busy'));
+    });
+
+    expect(el.querySelector('[data-slot="load-failed"]')).not.toBeNull();
+    expect(el.textContent).not.toContain('$2.50');
+  });
+
   it('ignores a superseded response that lands after a newer one', async () => {
     let settleFirst: (value: UsageStatsDto) => void = () => undefined;
     let failFirst: (err: Error) => void = () => undefined;

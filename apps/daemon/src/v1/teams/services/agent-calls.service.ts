@@ -44,6 +44,7 @@ import {
   parseJsonColumn,
   payloadString,
 } from '../../agents/utils/json-util';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { isChatRun, type TeamRun } from '../../agents/utils/run-kind';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
@@ -155,7 +156,7 @@ interface StartRoster {
 export class AgentCallsService implements OnModuleInit {
   private readonly logger = new Logger(AgentCallsService.name);
   /** Changes of one run's roster made one after another, so two joining at once both land. */
-  private readonly joining = new Map<string, Promise<unknown>>();
+  private readonly joining = new KeyedChain();
   /** The calls a chat made since `from`, those whose row is not written yet included. */
   private readonly taken = new Map<string, { from: number; calls: number }>();
   /** Chats whose waiting calls are being started; true once more came meanwhile. */
@@ -451,7 +452,7 @@ export class AgentCallsService implements OnModuleInit {
 
   /** The user takes an agent out: it finishes the call it answers, and is called no more. */
   async removeByUser(runId: string, memberId: string): Promise<void> {
-    await this.inTurn(runId, async () => {
+    await this.joining.run(runId, async () => {
       const run = await this.runTaking(runId);
       if (run.teamId === null) {
         throw new BadRequestException('NOT_A_TEAM_RUN', 'nobody joined it');
@@ -748,7 +749,7 @@ export class AgentCallsService implements OnModuleInit {
     entry: SavedAgentWire,
     by: RunJoinedAgent['by'],
   ): Promise<Joining | Refusal> {
-    return this.inTurn(runId, async () => {
+    return this.joining.run(runId, async () => {
       const run = await this.runTaking(runId);
       const { team, members, gone } = await this.membersHere(run);
       if (team === null) {
@@ -822,20 +823,6 @@ export class AgentCallsService implements OnModuleInit {
     });
   }
 
-  private inTurn<T>(runId: string, work: () => Promise<T>): Promise<T> {
-    const before = this.joining.get(runId) ?? Promise.resolve();
-    const next = before.catch(() => undefined).then(work);
-    this.joining.set(runId, next);
-    void next
-      .catch(() => undefined)
-      .finally(() => {
-        if (this.joining.get(runId) === next) {
-          this.joining.delete(runId);
-        }
-      });
-    return next;
-  }
-
   private async runTaking(runId: string): Promise<Run> {
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null) {
@@ -870,7 +857,7 @@ export class AgentCallsService implements OnModuleInit {
     if (asks !== null) {
       return asks;
     }
-    return this.inTurn(run.id, async () => {
+    return this.joining.run(run.id, async () => {
       const now = await this.runTaking(run.id);
       const paused = await this.pauseOf(now, caller);
       if (paused !== null) {
@@ -919,7 +906,7 @@ export class AgentCallsService implements OnModuleInit {
     orders: readonly StartOrder[],
     { patch, words, ...told }: StartGroup,
   ): Promise<PendingAgentCall[]> {
-    const accepted = await this.inTurn(runId, async () => {
+    const accepted = await this.joining.run(runId, async () => {
       const run = await this.runTaking(runId);
       const pending = readPendingCalls(run.pendingAgentCalls);
       const calls: PendingAgentCall[] = [];
@@ -951,7 +938,7 @@ export class AgentCallsService implements OnModuleInit {
 
   /** The user takes back one accepted start before it begins. */
   async dontStart(runId: string, launchId: string): Promise<void> {
-    await this.inTurn(runId, async () => {
+    await this.joining.run(runId, async () => {
       const run = await this.runTaking(runId);
       const pending = readPendingCalls(run.pendingAgentCalls);
       const dropped = pending.find((call) => call.launchId === launchId);
@@ -999,7 +986,7 @@ export class AgentCallsService implements OnModuleInit {
 
   /** The user stopped the chat: what has not begun does not begin. */
   private dropWaiting(runId: string): Promise<void> {
-    return this.inTurn(runId, async () => {
+    return this.joining.run(runId, async () => {
       const run = await this.runDao.getById(runId, this.em.fork());
       const pending = readPendingCalls(run?.pendingAgentCalls ?? null);
       clearTimeout(this.retries.get(runId));
@@ -1023,7 +1010,7 @@ export class AgentCallsService implements OnModuleInit {
     clearTimeout(this.retries.get(runId));
     this.retries.delete(runId);
     try {
-      await this.inTurn(runId, () => this.startNow(runId));
+      await this.joining.run(runId, () => this.startNow(runId));
     } catch (error) {
       this.logger.error(
         `run ${runId} could not start the agents it called: ${messageOf(error)}`,
@@ -1102,7 +1089,7 @@ export class AgentCallsService implements OnModuleInit {
         hand(true);
         void this.launch(runId, lead, ready)
           .then((made) =>
-            this.inTurn(runId, () => this.settle(runId, lead, made)),
+            this.joining.run(runId, () => this.settle(runId, lead, made)),
           )
           .catch((error: unknown) => {
             this.logger.error(
@@ -1562,7 +1549,7 @@ export class AgentCallsService implements OnModuleInit {
     runId: string,
     caller: string,
   ): Promise<Refusal | { giveBack: () => void }> {
-    return this.inTurn(runId, async () => {
+    return this.joining.run(runId, async () => {
       const run = await this.runTaking(runId);
       const paused = await this.pauseOf(run, caller);
       if (paused !== null) {

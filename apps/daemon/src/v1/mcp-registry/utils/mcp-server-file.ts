@@ -1,5 +1,4 @@
-import { Document, isMap, parseDocument } from 'yaml';
-
+import { orderedYamlText, yamlValue } from '../../../utils/yaml-merge';
 import {
   type McpServerFile,
   McpServerFileSchema,
@@ -29,14 +28,11 @@ export type McpServerRead =
 
 /** One server file's text read and checked against its file name; never throws. */
 export function readMcpServerText(text: string, name: string): McpServerRead {
-  const doc = parseDocument(text);
-  if (doc.errors.length > 0) {
-    return {
-      ok: false,
-      error: `/: YAML parse error: ${doc.errors[0]!.message}`,
-    };
+  const read = yamlValue(text);
+  if (!read.ok) {
+    return { ok: false, error: `/: YAML parse error: ${read.error}` };
   }
-  const parsed = McpServerFileSchema.safeParse(doc.toJS() ?? {});
+  const parsed = McpServerFileSchema.safeParse(read.value ?? {});
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const pointer =
@@ -54,43 +50,12 @@ export function readMcpServerText(text: string, name: string): McpServerRead {
   return { ok: true, value: parsed.data };
 }
 
-/**
- * The file's text for `server`, merged into `existing` when it is a YAML map
- * so the user's comments on untouched keys survive. Keys `server` leaves out
- * are removed.
- */
+/** The file's text for `server`, the user's comments in `existing` kept (`orderedYamlText`). */
 export function mcpServerFileText(
   server: McpServerFile,
   existing?: string | null,
 ): string {
-  const plain = JSON.parse(JSON.stringify(server)) as Record<string, unknown>;
-  const ordered: Record<string, unknown> = {};
-  for (const key of KEY_ORDER) {
-    if (plain[key] !== undefined) {
-      ordered[key] = plain[key];
-    }
-  }
-  if (existing) {
-    const doc = parseDocument(existing);
-    if (doc.errors.length === 0 && isMap(doc.contents)) {
-      const current = doc.toJS() as Record<string, unknown>;
-      for (const key of Object.keys(current)) {
-        if (ordered[key] === undefined) {
-          doc.delete(key);
-        }
-      }
-      for (const key of KEY_ORDER) {
-        if (
-          ordered[key] !== undefined &&
-          JSON.stringify(current[key]) !== JSON.stringify(ordered[key])
-        ) {
-          doc.set(key, ordered[key]);
-        }
-      }
-      return doc.toString();
-    }
-  }
-  return new Document(ordered).toString();
+  return orderedYamlText(server, KEY_ORDER, existing);
 }
 
 /** The names of the values kept in the Keychain rather than the file. */

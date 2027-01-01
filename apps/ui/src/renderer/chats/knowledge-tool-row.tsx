@@ -24,19 +24,11 @@ import {
 import { plural } from '../plural';
 import type { BlockStatus } from './block-shell';
 import { type GeniroKnowledgeTool, geniroKnowledgeToolOf } from './geniro-tool';
-import { formatClockTime } from './relative-time';
+import { ownToolCallOf } from './own-tool-call';
 import { RowAuthorContext } from './row-author-context';
-import {
-  knowledgeHandleArg,
-  recordOf,
-  refusalReason,
-  resultTextOf,
-  textArg,
-  toolCallArgsOf,
-} from './tool-result-text';
+import { knowledgeHandleArg, refusalReason, textArg } from './tool-result-text';
 import { Dot } from './tool-row-parts';
 import type { ToolPair } from './transcript-groups';
-import { payloadString } from './transcript-payload';
 
 /** A document to open: its row when the panel read one, else its handle. */
 export type KnowledgeOpenTarget =
@@ -548,25 +540,12 @@ function ownEntryOf(
 export function knowledgeToolEntryOf(
   pair: ToolPair,
 ): KnowledgeToolEntry | null {
-  const name = payloadString(pair.call.payload, 'name') ?? '';
-  const tool = geniroKnowledgeToolOf(name, pair.call.runId);
-  if (tool === null) {
+  const call = ownToolCallOf(pair, geniroKnowledgeToolOf);
+  if (call === null) {
     return null;
   }
-  const args = toolCallArgsOf(pair.call.payload);
-  if (args === null) {
-    return null;
-  }
-  const resultPayload = recordOf(pair.result?.payload);
-  const entry = entryOf(
-    tool,
-    args,
-    resultTextOf(resultPayload?.result),
-    resultPayload?.isError === true,
-  );
-  return entry === null
-    ? null
-    : { ...entry, at: formatClockTime(pair.call.createdAt) };
+  const entry = entryOf(call.tool, call.args, call.text, call.failed);
+  return entry === null ? null : { ...entry, at: call.at };
 }
 
 const TOOL_ICON = {

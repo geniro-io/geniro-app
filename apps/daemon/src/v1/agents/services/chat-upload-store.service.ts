@@ -6,6 +6,7 @@ import { Injectable } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
 import { environment } from '../../../environments';
+import { fitFileName } from '../../../utils/fit-file-name';
 import { CHAT_UPLOAD_MAX_BYTES, type ChatUploadWire } from '../chat.types';
 
 /** Constructor options — test seams, not user config. */
@@ -124,19 +125,4 @@ export class ChatUploadStoreService {
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/** A file name cut to the 255 bytes a file system allows, extension kept. */
-function fitFileName(name: string): string {
-  const limit = 255;
-  if (Buffer.byteLength(name) <= limit) {
-    return name;
-  }
-  const dot = name.lastIndexOf('.');
-  const extension = dot > 0 ? name.slice(dot) : '';
-  let stem = dot > 0 ? name.slice(0, dot) : name;
-  while (stem.length > 0 && Buffer.byteLength(stem + extension) > limit) {
-    stem = stem.slice(0, -1);
-  }
-  return stem + extension;
 }

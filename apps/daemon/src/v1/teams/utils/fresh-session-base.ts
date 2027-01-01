@@ -1,3 +1,4 @@
+import { median } from '../../../utils/median';
 import type {
   ContextBreakdownWire,
   MemberTurnReading,
@@ -170,18 +171,6 @@ function foldGroup(starts: FreshStart[], perMember: number): FreshStartFold {
     newestRunId: head.run.id,
     newestCwd: head.run.cwd,
   };
-}
-
-/** The middle value, the two middle ones averaged and rounded; null for none. */
-export function median(values: readonly number[]): number | null {
-  if (values.length === 0) {
-    return null;
-  }
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? sorted[middle]!
-    : Math.round((sorted[middle - 1]! + sorted[middle]!) / 2);
 }
 
 /**

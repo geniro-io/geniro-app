@@ -1,4 +1,5 @@
 import type { ToolCallMetric } from '../../adapter.types';
+import { mcpToolCallMetric } from '../../utils/mcp-tool-name.utils';
 import {
   CLAUDE_DISALLOWED_TOOLS_FLAG,
   CLAUDE_MCP_TOOL_PREFIX,
@@ -100,12 +101,5 @@ export function claudeSwitchedOffServers(
  * every other name is one of claude's own tools.
  */
 export function claudeToolCallMetric(name: string): ToolCallMetric {
-  if (!name.startsWith(CLAUDE_MCP_TOOL_PREFIX)) {
-    return { tool: name, server: null };
-  }
-  const rest = name.slice(CLAUDE_MCP_TOOL_PREFIX.length);
-  const split = rest.indexOf('__');
-  return split <= 0 || split + 2 >= rest.length
-    ? { tool: name, server: null }
-    : { tool: rest.slice(split + 2), server: rest.slice(0, split) };
+  return mcpToolCallMetric(name, CLAUDE_MCP_TOOL_PREFIX);
 }

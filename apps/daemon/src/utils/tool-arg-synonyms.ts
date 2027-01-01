@@ -162,3 +162,12 @@ export function clampCount(
     ? { ...args, [key]: max }
     : args;
 }
+
+/** A text argument trimmed and cut to `max`; null when it is not text or says nothing. */
+export function cappedText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed.slice(0, max);
+}

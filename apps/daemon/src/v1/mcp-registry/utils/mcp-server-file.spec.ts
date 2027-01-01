@@ -64,6 +64,27 @@ describe('readMcpServerText', () => {
   });
 });
 
+describe('a file holding an unquoted *.example.com', () => {
+  const ALIAS = `${REMOTE}headers:\n  X-Site: *.example.com\n`;
+
+  it('is refused like any other broken file instead of failing the whole list', () => {
+    expect(errorOf(readMcpServerText(ALIAS, 'linear'))).toContain(
+      'needs quotes',
+    );
+  });
+
+  it('is written whole when the server is saved over it', () => {
+    const server = serverOf({
+      name: 'linear',
+      kind: 'remote',
+      url: 'https://mcp.linear.app/mcp',
+    });
+    expect(
+      readMcpServerText(mcpServerFileText(server, ALIAS), 'linear'),
+    ).toMatchObject({ ok: true, value: { url: 'https://mcp.linear.app/mcp' } });
+  });
+});
+
 describe('mcpServerFileText', () => {
   it("keeps a user's comment on a key the server leaves unchanged", () => {
     const existing =

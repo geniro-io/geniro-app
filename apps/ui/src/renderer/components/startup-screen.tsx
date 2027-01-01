@@ -1,10 +1,15 @@
 import { TriangleAlert, WifiOff } from 'lucide-react';
+import { useState } from 'react';
 
 import type { DaemonMigration } from '../../shared/contracts';
+import { ChatListOutline } from '../chats/chat-list-outline';
+import { isRemoteRuntime } from '../remote/remote-session';
+import { parseRoute } from '../routing';
 import { FailureScreen } from './failure-screen';
 import { Logo } from './logo';
 import { ProgressBar } from './ui/progress-bar';
 import { cn } from './ui/utils';
+import { useNarrowViewport } from './use-narrow-viewport';
 import { useSecondNow } from './use-second-tick';
 
 /** After this long the wait is counted out loud, so a slow start reads as working. */
@@ -12,6 +17,18 @@ const SHOW_ELAPSED_AFTER_MS = 4_000;
 
 /** After this long the screen says why a start can be slow. */
 const EXPLAIN_AFTER_MS = 12_000;
+
+const SLOW_START =
+  'Taking longer than usual. A long history opens slowly right after a restart.';
+
+/** Whether the address opens a chat straight away: the chat list is then the page under it. */
+function opensChat(): boolean {
+  const route = parseRoute(window.location.hash);
+  return (
+    route?.view === 'command-center' ||
+    (route?.view === 'chats' && route.runId !== null)
+  );
+}
 
 /**
  * What the window shows until the local engine first answers, and — when it
@@ -22,6 +39,10 @@ const EXPLAIN_AFTER_MS = 12_000;
  * began waiting, so a re-render never restarts it. The explanation below the
  * detail line has its two lines reserved from the first frame: it fades in
  * when the wait runs long, and nothing above or below it moves.
+ *
+ * A phone that opens a chat straight away starts on the outline of the chat
+ * list: the browser takes its picture as the chat covers it, and a swipe back
+ * slides the chat off that picture.
  */
 export function StartupScreen({
   since,
@@ -46,6 +67,9 @@ export function StartupScreen({
   const failed = reason !== null;
   const now = useSecondNow(!failed);
   const elapsedMs = Math.max(0, now - since);
+  const narrow = useNarrowViewport();
+  // Asked once: the shell writes its own address as it mounts.
+  const [underChat] = useState(opensChat);
   const title = migrating ? 'Updating your data' : 'Opening your chats';
   const detail = migrating
     ? migrating.of > 1
@@ -88,6 +112,19 @@ export function StartupScreen({
     );
   }
 
+  if (underChat && narrow && migrating === null && isRemoteRuntime()) {
+    return (
+      <ChatListOutline
+        waiting={
+          elapsedMs >= SHOW_ELAPSED_AFTER_MS
+            ? `${title} · ${Math.floor(elapsedMs / 1000)}s`
+            : null
+        }
+        explanation={elapsedMs >= EXPLAIN_AFTER_MS ? SLOW_START : null}
+      />
+    );
+  }
+
   return (
     <div
       data-slot="startup-screen"
@@ -123,7 +160,7 @@ export function StartupScreen({
           aria-hidden={elapsedMs < EXPLAIN_AFTER_MS}>
           {migrating
             ? 'This runs once, on the first launch of a new version. Keep Geniro open until it finishes.'
-            : 'Taking longer than usual. A long history opens slowly right after a restart.'}
+            : SLOW_START}
         </p>
       </div>
     </div>

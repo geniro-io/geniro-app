@@ -32,7 +32,8 @@ alwaysApply: false
 - Never push an entry after a Back with no press since: a browser's own Back skips every entry of the page from then on.
 - A confirm about the open thread (Archive, Delete, Send now that stops sub-agents) takes the first Back itself; a Back or ‹ that leaves that thread withdraws it, unless its request is already on its way.
 - A pick that closes a sheet leaves its entry in place (`passWhenClosed`): popping it would race whatever the pick opens. A page whose address names what is picked on it says so (`addressFollowsPicks`), or the changed address would read as a navigation and one Back would do nothing.
-- Check a change of the phone's history with a browser-initiated Back (`chrome.tabs.goBack`), never `history.back()` alone.
+- Check a change of the phone's history with a browser-initiated Back (`chrome.tabs.goBack`), never `history.back()` alone. `history.back()` never raises `hasUAVisualTransition` (a phone's edge swipe); a `WKWebView`'s `_beginBackSwipeForTesting` in the iOS simulator does.
+- One blank frame can still follow that swipe and no page code can order it away: WebKit takes its picture away and puts the page back on two separate replies (`endSwipeGesture`).
 - With no press at all a Back leaves the app, and no history entry can prevent it.
 
 ## Tab bar

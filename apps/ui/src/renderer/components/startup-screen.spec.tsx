@@ -10,6 +10,7 @@ const { writeClipboardMock } = vi.hoisted(() => ({
 vi.mock('../clipboard', () => ({ writeClipboard: writeClipboardMock }));
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { pinWholeSecond } from '../__tests__/whole-second';
 import { StartupScreen } from './startup-screen';
 
@@ -24,6 +25,8 @@ beforeEach(pinWholeSecond);
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/');
 });
 
 const openRoot = mountRoots();
@@ -35,6 +38,19 @@ function render(props: React.ComponentProps<typeof StartupScreen>): string {
 }
 
 describe('StartupScreen', () => {
+  it('starts a phone that opens a chat on the chat list’s outline, so a swipe back never uncovers the startup screen', () => {
+    stubPhoneViewport();
+    const starting = (hash: string): string | undefined => {
+      window.history.replaceState(null, '', hash);
+      render({ since: Date.now() });
+      return container!.querySelector<HTMLElement>('[data-slot]')?.dataset.slot;
+    };
+
+    expect(starting('#/chats/run-1')).toBe('chat-list-outline');
+    expect(starting('#/command-center')).toBe('chat-list-outline');
+    expect(starting('#/chats')).toBe('startup-screen');
+  });
+
   it('says the data is being updated, with the step, while the engine migrates', () => {
     const text = render({
       since: Date.now(),

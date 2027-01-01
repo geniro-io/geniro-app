@@ -24,7 +24,6 @@ import { BrowserGrid } from './browser-grid';
 import { BrowserPane } from './browser-pane';
 import { useBrowserPane } from './browser-pane-context';
 import { BROWSER_PANE_OPEN_KEY } from './browser-pane-store';
-import { BrowserToggleButton } from './browser-toggle-button';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -905,7 +904,6 @@ describe('the chat grid and the pane it hosts', () => {
   const grid = (): React.ReactElement => (
     <ThreadUiMemoryContext.Provider value={RUN}>
       <BrowserGrid runId={RUN}>
-        <BrowserToggleButton runId={RUN} />
         <BrowserColumn narrow={false} chatTitle="Chat" />
       </BrowserGrid>
     </ThreadUiMemoryContext.Provider>
@@ -938,7 +936,7 @@ describe('the chat grid and the pane it hosts', () => {
     expect(paneShown()).toBe(false);
   });
 
-  it('marks an agent tab opened in another chat on its globe, not the open pane', async () => {
+  it("leaves the pane shut for an agent's tab in another chat", async () => {
     await render(grid());
     emit({
       state: { ...run([tab()]), runId: 'run-2' },
@@ -946,40 +944,6 @@ describe('the chat grid and the pane it hosts', () => {
       dockedBack: false,
     });
     expect(paneShown()).toBe(false);
-
-    await render(
-      <ThreadUiMemoryContext.Provider value="run-2">
-        <BrowserToggleButton runId="run-2" />
-      </ThreadUiMemoryContext.Provider>,
-    );
-    expect(
-      container.querySelector('[data-slot="browser-unseen-dot"]'),
-    ).not.toBeNull();
-  });
-
-  it('marks an agent tab opened while no thread is on show', async () => {
-    await render(
-      <ThreadUiMemoryContext.Provider value={null}>
-        <BrowserGrid runId={null} offered>
-          <span />
-        </BrowserGrid>
-      </ThreadUiMemoryContext.Provider>,
-    );
-    emit({
-      state: { ...run([tab()]), runId: 'run-3' },
-      agentOpenedTabId: 't1',
-      dockedBack: false,
-    });
-
-    await render(
-      <ThreadUiMemoryContext.Provider value="run-3">
-        <BrowserToggleButton runId="run-3" />
-      </ThreadUiMemoryContext.Provider>,
-    );
-
-    expect(
-      container.querySelector('[data-slot="browser-unseen-dot"]'),
-    ).not.toBeNull();
   });
 
   it('opens a link in the system browser when the pane cannot take it', async () => {

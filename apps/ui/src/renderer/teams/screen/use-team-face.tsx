@@ -665,5 +665,3 @@ export function useTeamFace({
 
   return { teamFace, sectionContent };
 }
-
-export type TeamFacePart = ReturnType<typeof useTeamFace>;

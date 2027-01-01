@@ -633,6 +633,37 @@ describe('a project’s board', () => {
     expect(el.textContent).toContain('the database is busy');
   });
 
+  it('keeps the cards view picked in one project when another, or All projects, is opened', async () => {
+    mocks.listProjects.mockResolvedValue([project, other]);
+    boards({ p1: [card()], p2: [card({ id: 'o1', projectId: 'p2' })] });
+    const el = await board();
+    const asCards = (within: HTMLElement): boolean =>
+      within.querySelector('[data-slot="task-columns"]') !== null;
+    await chooseProject(el, 'One');
+    await openDisplay(el);
+    await pressButton('Board');
+
+    await chooseProject(el, 'Other');
+    expect(asCards(el)).toBe(true);
+    await chooseProject(el, 'All projects');
+    expect(asCards(el)).toBe(true);
+
+    expect(asCards(await board())).toBe(true);
+  });
+
+  it('shows cards to who picked them for a single project before the choice was one for all', async () => {
+    localStorage.setItem('geniro:board:layout:p2', 'board');
+    const el = await board();
+    expect(el.querySelector('[data-slot="task-columns"]')).not.toBeNull();
+
+    await openDisplay(el);
+    await pressButton('List');
+
+    const again = await board();
+    expect(again.querySelector('[data-slot="task-columns"]')).toBeNull();
+    expect(localStorage.getItem('geniro:board:layout:p2')).toBe('board');
+  });
+
   it('lists every task by default, put-off and finished ones too', async () => {
     mocks.reconcileTasks.mockResolvedValue([
       card({ id: 'open' }),
@@ -2869,7 +2900,7 @@ describe('on a phone', () => {
   const drawsColumns = (el: HTMLElement): boolean =>
     el.querySelector('[data-slot="phone-columns"]') !== null;
 
-  it('draws the board in columns once Display says so, for the project it was picked in alone', async () => {
+  it('draws the board in columns once Display says so, for every project', async () => {
     mocks.listProjects.mockResolvedValue([project, other]);
     boards({ p1: [card()], p2: [card({ id: 'far', projectId: 'p2' })] });
     const el = await board({ chosen: 'p1' });
@@ -2878,10 +2909,9 @@ describe('on a phone', () => {
     await openBoard(el);
     expect(drawsColumns(el)).toBe(true);
     await chooseProject(el, 'Other');
-    expect(drawsColumns(el)).toBe(false);
+    expect(drawsColumns(el)).toBe(true);
 
-    expect(drawsColumns(await board({ chosen: 'p1' }))).toBe(true);
-    expect(drawsColumns(await board({ chosen: 'p2' }))).toBe(false);
+    expect(drawsColumns(await board({ chosen: 'p2' }))).toBe(true);
   });
 
   it('says of dragging only what a phone does: nothing over a list, whose rows stay put', async () => {
@@ -3310,7 +3340,7 @@ describe('tasks linked to Linear or Jira', () => {
     expect(mocks.refreshTrackerCards).not.toHaveBeenCalled();
   });
 
-  it('offers Take tasks beside New task only where a tracker was added, on a phone too', async () => {
+  it('offers Take tasks beside New task only where a tracker was added, and under a phone’s ⋯', async () => {
     const without = await board();
     expect(buttonNamed('Take tasks', without)).toBeUndefined();
 
@@ -3321,7 +3351,9 @@ describe('tasks linked to Linear or Jira', () => {
       ],
     });
     mocks.listTrackerConnections.mockResolvedValue({ connections: [] });
-    await pressButton('Take tasks', phone);
+    expect(buttonNamed('Take tasks', phone)).toBeUndefined();
+    await pressButton('More task actions', phone);
+    await pickRow('Take tasks from Linear or Jira');
     expect(mocks.listTrackerConnections).toHaveBeenCalledExactlyOnceWith({
       projectId: 'p1',
     });

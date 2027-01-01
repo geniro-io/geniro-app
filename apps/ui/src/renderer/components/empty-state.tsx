@@ -2,10 +2,6 @@ import * as React from 'react';
 
 import { cn } from './ui/utils';
 
-/** While a capped page column holds an empty state it spans its content area, so the state stands in that area's middle. */
-export const HOLDS_EMPTY_STATE_CLASS =
-  'has-data-[slot=empty-state]:max-w-none has-data-[slot=empty-state]:px-[24px]';
-
 /**
  * The one message for "nothing here", once a read has answered or where nothing
  * is read (a loader before the first answer is `load-state.tsx`). A bare message

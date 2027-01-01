@@ -9,7 +9,6 @@ import type { DaemonClient } from '../daemon-client';
 import {
   type NodeDurableReading,
   ownPoolOf,
-  useNodeDurableReadings,
   useNodeDurableReadingsState,
 } from './use-node-context';
 
@@ -83,7 +82,7 @@ function drive(
     client,
     refresh,
   }: typeof initial): React.JSX.Element {
-    const readings = useNodeDurableReadings(
+    const { readings } = useNodeDurableReadingsState(
       runId,
       isTeam,
       api,
@@ -122,7 +121,7 @@ async function settle(): Promise<void> {
   });
 }
 
-describe('useNodeDurableReadings', () => {
+describe('the readings of useNodeDurableReadingsState', () => {
   it('carries the PER-CALL readings through, not only the node’s own', async () => {
     // The reader hop of the wire field. The node figures collapse to whichever
     // call wrote last, so a node called twice needs both rows here or the

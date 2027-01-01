@@ -346,10 +346,6 @@ const REASON_WORDS: Record<ThreadMessageReason, string> = {
     'waits for its next turn, because other chats reached that chat too often this hour',
 };
 
-export function threadMessageReasonWords(reason: ThreadMessageReason): string {
-  return REASON_WORDS[reason];
-}
-
 /** What became of a sent message, as a sentence under it. */
 export function sentOutcomeWords(sent: ThreadMessageSent): string {
   if (sent.outcome === 'joined') {

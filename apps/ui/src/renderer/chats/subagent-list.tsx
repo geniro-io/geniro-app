@@ -1,5 +1,3 @@
-import { Bot } from 'lucide-react';
-
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
@@ -40,17 +38,6 @@ import { countTools, type SubagentBlockEntry } from './transcript-groups';
  * per thread, since which delegates are worth a second look is the thread's.
  */
 const SETTLED_OPEN_FLAG = 'subagent-rows:settled-open';
-
-/** The glyph that marks a delegate, wherever one is summarized. */
-export function SubagentIcon({
-  className,
-}: {
-  className?: string;
-}): React.JSX.Element {
-  return (
-    <Bot aria-hidden="true" className={cn('size-3.5 shrink-0', className)} />
-  );
-}
 
 /**
  * Running first, then the unfinished ones that are not running (untracked,

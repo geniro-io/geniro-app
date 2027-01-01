@@ -7,11 +7,7 @@ import {
   writeThreadFlag,
 } from '../thread-ui-memory';
 import { BrowserPaneContext } from './browser-pane-context';
-import {
-  BROWSER_PANE_OPEN_KEY,
-  clearAgentTabUnseen,
-  markAgentTabUnseen,
-} from './browser-pane-store';
+import { BROWSER_PANE_OPEN_KEY } from './browser-pane-store';
 
 /**
  * The chat screen's grid, with the open chat's browser offered to everything in
@@ -53,13 +49,10 @@ export function BrowserGrid({
     };
     return window.geniro.onBrowserState((event) => {
       const id = event.state.runId;
-      if (event.dockedBack) {
-        openColumn(id);
-      } else if (event.agentOpenedTabId === null) {
-        return;
-      } else if (id !== runIdRef.current) {
-        markAgentTabUnseen(id);
-      } else {
+      if (
+        event.dockedBack ||
+        (event.agentOpenedTabId !== null && id === runIdRef.current)
+      ) {
         openColumn(id);
       }
     });
@@ -76,7 +69,6 @@ export function BrowserGrid({
       if (runId === null) {
         return;
       }
-      clearAgentTabUnseen(runId);
       if (tabId !== null) {
         void window.geniro.browserSelectTab(runId, tabId);
       }
@@ -91,7 +83,6 @@ export function BrowserGrid({
       }
       void window.geniro.browserOpenTab(runId, url).then(
         () => {
-          clearAgentTabUnseen(runId);
           showPane(true);
         },
         () => {

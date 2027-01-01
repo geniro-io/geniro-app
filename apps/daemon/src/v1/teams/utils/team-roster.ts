@@ -63,20 +63,3 @@ export function callMapOf(
     ]),
   );
 }
-
-/**
- * Every member a member may call: all the others. A team of one has nobody
- * to call, so it maps no caller and runs no call runtime.
- */
-export function calleesOf(
-  members: readonly TeamMember[],
-): Map<string, readonly TeamMember[]> {
-  return members.length < 2
-    ? new Map<string, readonly TeamMember[]>()
-    : new Map(
-        members.map((member) => [
-          member.id,
-          members.filter((other) => other.id !== member.id),
-        ]),
-      );
-}

@@ -517,7 +517,7 @@ The user asked for this window to look better and picked, out of two drawn, one 
 
 The owner asked for the columns on a phone ("If I want to see by columns, I must be able to"), and picked, out of two drawn, columns side by side as on the Mac; the other showed one column under a strip of statuses. It replaces "a phone has one list" of 2026-12-26 and `tk-phone`.
 
-- **Switching:** the button beside the filter says the view, **List** or **Board**, and opens Display, where the two stand first. The list is what a phone opens with; the choice is kept on the device for each project and for All projects apart.
+- **Switching:** the button beside the filter says the view, **List** or **Board**, and opens Display, where the two stand first. The list is what a phone opens with; the choice is one for every project and All projects, kept on each device (user decision 2027-01-01).
 - **Columns:** 300px each, so 390 and 360 show one and the edge of the next. A swipe goes from one to another and stops at a column; each scrolls by itself under its own head, whose **+** adds a task there. Columns are statuses whatever the list is grouped by, and that grouping is kept for the list.
 - **The column on screen stays** when a change made elsewhere adds or removes one beside it. A board opens at the column last seen in the project, else at the first one with tasks in the order of the list.
 - **Card:** the Mac's, in a phone's sizes: the status stands in the corner as a press of its own, the day it was created ends the line of its labels. An initiative has no such press, its status being its plan's.
@@ -599,7 +599,7 @@ These replace the matching lines of the proposal below; the two panes, the table
 - Review page: "← Waiting for review", "When to read:", the proposed text drawn raw or as a unified diff, Copy proposed text, Approve (confirm: "The next read returns this text. A run already going keeps its index until it ends.") and Reject; a stale proposal offers its text, never Approve.
 - Elsewhere: deleting a project or team asks what happens to its documents (Move them to Global / Delete them too).
 
-### Kept (`ui-settings.md` → Knowledge)
+### Kept (`ui-knowledge.md`)
 
 Three places (Global, a project, a team); the handle and Copy reference; a document is either in every chat's index or Search only; archive and delete; revisions with restore; agent writes wait for the user's review when the setting says so; a stale proposal can only be copied and rejected; text under review and an unreviewed document are drawn raw, never as rendered Markdown; the editor has no live preview or syntax colouring (a 256 KB document would redo it on every key); lists are the daemon's and re-read on its event; Markdown export is refused on a paired device.
 

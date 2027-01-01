@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { fakeSpawn } from '../__tests__/fake-child';
+import { runHeadlessCli } from '../__tests__/run-headless-cli';
 import { freshVocabularyStore } from '../adapters/__tests__/fresh-vocabulary-store';
 import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
 import { CursorAcpAdapter } from '../adapters/cursor-acp/cursor-acp.adapter';
 import { AgentAdapterRegistry } from '../services/agent-adapter.registry';
-import { runHeadlessCli } from './spawn-cli';
 
 // The credential-isolation boundary is an AGENTS.md hard rule: a spawned agent
 // must never inherit the daemon's GENIRO_-prefixed config/secrets, and the

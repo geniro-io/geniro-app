@@ -93,7 +93,13 @@ describe('MemoryReviewService', () => {
     input: MemorySaveInput,
     place: RunPlace = NONE,
   ) {
-    return entryOf(await db.service.save(actor, input, place));
+    return entryOf(
+      await db.service.save(
+        actor,
+        actor === AGENT ? { isRule: false, ...input } : input,
+        place,
+      ),
+    );
   }
 
   async function addProject(id: string, folder: string) {
@@ -190,8 +196,11 @@ describe('MemoryReviewService', () => {
     });
     await save(AGENT, { title: 'About the user', body: 'x', type: 'user' });
     await save(USER, { title: 'Mine', body: 'x' });
-    await save(AGENT, { title: 'Pnpm only', body: 'Never run npm here.' });
-    const clean = await save(AGENT, { title: 'Colima restarts', body: 'x' });
+    await save(AGENT, { title: 'Pnpm only', body: 'x', isRule: true });
+    const clean = await save(AGENT, {
+      title: 'Colima restarts',
+      body: 'It never stops by itself.',
+    });
 
     expect(await review.ids({}, NOW)).toEqual({
       ids: [clean.id],
@@ -211,28 +220,33 @@ describe('MemoryReviewService', () => {
     });
   });
 
-  it('an entry not swept yet counts as warned until the sweep reads it', async () => {
-    const clean = await save(AGENT, { title: 'Colima restarts', body: 'x' });
-    await db.em
-      .fork()
-      .nativeUpdate(Memory, { id: clean.id }, { statesRule: null });
+  it('an entry whose writer said nothing of a rule is kept out of the clean-up', async () => {
+    await save(AGENT, {
+      title: 'Colima restarts',
+      body: 'x',
+      isRule: undefined,
+    });
 
     expect(
       rowTitled(await review.page({}, NOW), 'Colima restarts').warning,
     ).toBe('notChecked');
     expect(await review.ids({}, NOW)).toEqual({ ids: [], warnedSkipped: 1 });
+  });
+
+  it('the sweep reads the paths of every entry older than the path column, past its first batch', async () => {
+    for (let n = 0; n < 201; n += 1) {
+      await save(USER, { title: `Note ${n}`, body: `word${n}` });
+    }
+    const last = await save(USER, {
+      title: 'Build entry',
+      body: 'See apps/daemon/src/main.ts.',
+    });
+    await db.em.fork().nativeUpdate(Memory, {}, { referencedPaths: null });
 
     await review.sweepQuietly();
 
-    expect(
-      rowTitled(await review.page({}, NOW), 'Colima restarts').warning,
-    ).toBeNull();
-    expect(await review.ids({}, NOW)).toEqual({
-      ids: [clean.id],
-      warnedSkipped: 0,
-    });
-    const row = await db.em.fork().findOneOrFail(Memory, { id: clean.id });
-    expect(row.statesRule).toBe(false);
+    const row = await db.em.fork().findOneOrFail(Memory, { id: last.id });
+    expect(row.referencedPaths).toBe('["apps/daemon/src/main.ts"]');
   });
 
   it('filters by type, scope, warnings only/hide and reference gone', async () => {
@@ -256,7 +270,8 @@ describe('MemoryReviewService', () => {
     });
     await save(AGENT, {
       title: 'Changelog format',
-      body: 'Never edit the changelog by hand.',
+      body: 'x',
+      isRule: true,
     });
 
     const titles = async (query: MemoryReviewQuery) =>
@@ -355,7 +370,7 @@ describe('MemoryReviewService', () => {
 
   it('summary counts every row over its statuses, read and kept marks', async () => {
     const read = await save(USER, { title: 'Pnpm workspace', body: 'x' });
-    await save(AGENT, { title: 'Edit rule', body: 'Never edit it.' });
+    await save(AGENT, { title: 'Edit rule', body: 'x', isRule: true });
     const kept = await save(AGENT, { title: 'Loopback binding', body: 'x' });
     await db.service.setKept(kept.id, true);
     db.service.setConfig({

@@ -8,6 +8,10 @@ paths:
   - "apps/ui/src/renderer/teams/Teams.tsx"
   - "apps/ui/src/renderer/teams/screen/**"
   - "apps/ui/scripts/react-compiler*"
+  - "apps/ui/src/renderer/components/use-read-now*"
+  - "apps/ui/src/renderer/chats/relative-age*"
+  - "apps/ui/src/renderer/chats/use-minute-clock*"
+  - "apps/ui/src/renderer/with-cleanup*"
 ---
 # React Compiler
 

@@ -10,6 +10,7 @@ import type { Subscription } from 'rxjs';
 
 import { environment } from '../../../environments';
 import { HOST_LESSONS_TOOL } from '../../agents/chat.types';
+import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -89,6 +90,7 @@ export class LessonReflectionService implements OnModuleInit, OnModuleDestroy {
     private readonly runDao: RunDao,
     private readonly itemDao: ItemDao,
     private readonly goalDao: GoalDao,
+    private readonly flagDao: AgentFlagDao,
     private readonly chats: ChatService,
     private readonly bus: AgentEventBus,
     private readonly memory: MemoryService,
@@ -213,7 +215,11 @@ export class LessonReflectionService implements OnModuleInit, OnModuleDestroy {
       );
     }
     const signals = await readLessonSignals(
-      { itemDao: this.itemDao, goalDao: this.goalDao },
+      {
+        itemDao: this.itemDao,
+        goalDao: this.goalDao,
+        flagDao: this.flagDao,
+      },
       source.id,
       fromSeq,
       snapshotSeq,

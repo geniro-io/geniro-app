@@ -60,8 +60,8 @@ const WARNING_LABEL: Record<MemoryReviewRowWarningEnum, string> = {
   feedback: 'It reads like a correction you gave.',
   user: 'It says something about you.',
   writtenByYou: 'You wrote it yourself.',
-  statesLimit: 'It states a limit.',
-  notChecked: 'Not checked yet.',
+  statesLimit: 'It is a rule for agents.',
+  notChecked: 'Nobody said if it is a rule.',
 };
 
 const SUGGESTIONS_SHOWN = 6;

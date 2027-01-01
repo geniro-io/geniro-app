@@ -64,7 +64,7 @@ paths:
 
 - A row is new only if it came while the reader was away from THIS thread on screen: past the run's read position at an opening, or since they left it and before they were back, never because it came while they looked. A new row kind that `TranscriptItem` draws as nothing, or that has nothing new to show in the feed, is named in `isNewToReader` or `quietRowIds`, or the line stands at the very end over nothing.
 - **Unread from above the newest page** (user decision): the opening shows half a page either side of the read position and lands on the line, so nothing in between is passed over unseen.
-- Only an OPENING lands on the `New messages` line. Coming back moves nothing: the reader is exactly where they were, and nothing scrolls the transcript while they are away (`shownRef`).
+- Only an OPENING lands on the `New messages` line. Coming back moves nothing: the reader is exactly where they were, and nothing scrolls the transcript while they are away (`shownRef`). iOS gives a transcript that was hidden a wrong scroll back, so a return sets its place again.
 - The line is never a scroll target nor an anchor. A line that goes takes its room with it, never leaving a blank (user decision).
 - A line that stands never moves for a row that comes under the reader's eyes, and stays while the thread is open, though every row under it is read (user decision): scrolling to the end or Latest never takes it away. It goes when they send a message, when another device read past it, or, once the thread was read to its end, on the next opening or return to it.
 

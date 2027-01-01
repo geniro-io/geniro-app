@@ -178,6 +178,8 @@ function fit(column: Column): void {
     giveBack(column);
     return;
   }
+  // Measuring the panels hides them for a moment, and a taller transcript loses its scroll.
+  const stood = transcript.scrollTop;
   const style = getComputedStyle(draft);
   const line = numberOf(style.lineHeight) || 24;
   const typed = document.activeElement;
@@ -234,6 +236,9 @@ function fit(column: Column): void {
   });
   panels?.toggleAttribute(NO_ROOM, !shared.panels);
   transcript.toggleAttribute(NO_ROOM, !shared.messages);
+  if (transcript.scrollTop !== stood) {
+    transcript.scrollTop = stood;
+  }
   if (endHeld) {
     draft.scrollTop = draft.scrollHeight;
   }
@@ -317,7 +322,14 @@ export function useRoomOverKeyboard(
         frame = requestAnimationFrame(refit);
       }
     });
-    const parts = new MutationObserver(() => read());
+    // A letter typed rewrites the text inside its field; the field's own size tells of a new line.
+    const parts = new MutationObserver((changes) => {
+      if (
+        changes.some(({ target }) => !(target instanceof HTMLTextAreaElement))
+      ) {
+        read();
+      }
+    });
     const read = (): void => {
       const next = columnOf(pane);
       if (column !== null && next === null) {

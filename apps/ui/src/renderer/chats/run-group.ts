@@ -30,24 +30,6 @@ import { isSystemChat } from './system-chat';
  */
 export const GROUP_DOT_CLASS: Record<RunGroupColor, string> = PALETTE_DOT_CLASS;
 
-/**
- * The rail a group's chats hang off — the same hue as its dot, as a BORDER.
- *
- * Spelled in full for the same reason {@link GROUP_DOT_CLASS} is: Tailwind
- * scans source text, so an interpolated class name is never emitted and every
- * rail would render in the default border colour.
- */
-export const GROUP_RAIL_CLASS: Record<RunGroupColor, string> = {
-  blue: 'border-group-blue/40',
-  purple: 'border-group-purple/40',
-  green: 'border-group-green/40',
-  orange: 'border-group-orange/40',
-  pink: 'border-group-pink/40',
-  indigo: 'border-group-indigo/40',
-  teal: 'border-group-teal/40',
-  red: 'border-group-red/40',
-};
-
 /** Human labels for the colour picker — the palette's, narrowed as above. */
 export const GROUP_COLOR_LABEL: Record<RunGroupColor, string> = PALETTE_LABEL;
 

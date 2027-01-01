@@ -15,7 +15,7 @@ import {
   autopilotResumesAt,
   autopilotWords,
   FAILURE_BREAKER_THRESHOLD,
-} from '../components/autopilot-mark';
+} from '../components/autopilot-state';
 import { Button } from '../components/ui/button';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { PaletteDot } from '../components/ui/palette-dot';

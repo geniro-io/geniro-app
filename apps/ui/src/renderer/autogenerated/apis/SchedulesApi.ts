@@ -60,10 +60,6 @@ export interface SchedulesApiMarkScheduleNotifiedRequest {
     scheduleNotifiedDto: ScheduleNotifiedDto;
 }
 
-export interface SchedulesApiReadScheduleRequest {
-    scheduleId: string;
-}
-
 export interface SchedulesApiReportScheduleFireFailedRequest {
     fireId: string;
     scheduleFireFailedDto: ScheduleFireFailedDto;
@@ -454,51 +450,6 @@ export class SchedulesApi extends runtime.BaseAPI {
      */
     async markScheduleNotified(requestParameters: SchedulesApiMarkScheduleNotifiedRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Schedule> {
         const response = await this.markScheduleNotifiedRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * 
-     */
-    async readScheduleRaw(requestParameters: SchedulesApiReadScheduleRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Schedule>> {
-        if (requestParameters['scheduleId'] == null) {
-            throw new runtime.RequiredError(
-                'scheduleId',
-                'Required parameter "scheduleId" was null or undefined when calling readSchedule().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/schedules/{scheduleId}`;
-        urlPath = urlPath.replace(`{${"scheduleId"}}`, encodeURIComponent(String(requestParameters['scheduleId'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'GET',
-            headers: headerParameters,
-            query: queryParameters,
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async readSchedule(requestParameters: SchedulesApiReadScheduleRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Schedule> {
-        const response = await this.readScheduleRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

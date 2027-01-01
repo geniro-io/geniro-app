@@ -18,7 +18,7 @@ import {
 
 /** Most of geniro's own threads (thread and team analyses, lessons reflections and checks, earlier system analyses) one system analysis reads, beside the user's. */
 export const SYSTEM_DIGEST_SYSTEM_THREADS = 10;
-/** Candidates whose transcripts a digest reads for corrections and refused approvals. */
+/** Candidates whose transcripts a digest reads for refused approvals. */
 export const SYSTEM_DIGEST_PAYLOAD_CANDIDATES = 200;
 /** Flags of deleted threads a digest still lists. */
 export const SYSTEM_DIGEST_GONE_FLAGS = 20;
@@ -110,7 +110,6 @@ export const DigestIncidentSchema = z
     error: z.string(),
   })
   .meta({ id: 'DigestIncident' });
-export type DigestIncident = z.infer<typeof DigestIncidentSchema>;
 
 export const DigestIncidentsSchema = z
   .object({
@@ -124,7 +123,6 @@ export const DigestIncidentsSchema = z
     rows: z.array(DigestIncidentSchema),
   })
   .meta({ id: 'DigestIncidents' });
-export type DigestIncidents = z.infer<typeof DigestIncidentsSchema>;
 
 export const DigestSignalsSchema = z
   .object({
@@ -133,7 +131,8 @@ export const DigestSignalsSchema = z
     outcome: z.enum(['failed', 'partial']).nullable(),
     unmetGoals: z.number().int(),
     refusedApprovals: z.number().int(),
-    corrections: z.number().int(),
+    /** Only on a digest built before the user's disagreements were counted from flags alone. */
+    corrections: z.number().int().optional(),
     analysisRefusals: z.number().int(),
     failedToolCalls: z.number().int(),
     /** Absent from a digest built before failures were split. */
@@ -200,7 +199,6 @@ export const SystemDigestTotalsSchema = z
       .optional(),
   })
   .meta({ id: 'SystemDigestTotals' });
-export type SystemDigestTotals = z.infer<typeof SystemDigestTotalsSchema>;
 
 export const DigestFlagSchema = AgentFlagWireSchema.extend({
   /** False on a flag whose thread the digest does not read. */
@@ -370,7 +368,6 @@ export const SYSTEM_APPLY_ACTIONS = ['cards', 'implement', 'report'] as const;
 export const SystemApplyActionSchema = z
   .enum(SYSTEM_APPLY_ACTIONS)
   .meta({ id: 'SystemApplyAction' });
-export type SystemApplyAction = z.infer<typeof SystemApplyActionSchema>;
 
 export const SystemApplySchema = z.object({
   cardSeq: z.number().int().min(0),

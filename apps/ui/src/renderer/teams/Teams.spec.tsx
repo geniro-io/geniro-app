@@ -315,7 +315,6 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       startTeamChat,
       listTeamChats,
       reopenTeamChat,
-      discardTeamChat: vi.fn(async () => ({ deleted: 0 })),
       listTeamRuns: vi.fn(async () => []),
       deleteTeam,
       measureInstructionSizes,

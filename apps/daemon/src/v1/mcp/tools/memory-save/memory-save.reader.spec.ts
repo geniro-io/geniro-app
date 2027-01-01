@@ -57,6 +57,12 @@ describe('readMemorySaveArgs', () => {
     });
   });
 
+  it('reads the writer’s word on whether it is a rule', () => {
+    expect(readMemorySaveArgs({ title: 't', body: 'b', isRule: true })).toEqual(
+      { ok: true, query: { title: 't', body: 'b', isRule: true } },
+    );
+  });
+
   it('reads scope team', () => {
     expect(
       readMemorySaveArgs({ title: 't', body: 'b', scope: 'team' }),

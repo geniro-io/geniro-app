@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import {
   ActionNotice,
   CoveringNoticeHost,
@@ -13,6 +14,7 @@ import {
   type NoticeInput,
   useNotice,
 } from './action-notice';
+import { CreatePill } from './create-pill';
 import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 
 (
@@ -58,6 +60,21 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.useRealTimers();
+});
+
+describe('a phone page’s create button', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('never raises the notice over itself, which then stands at the bottom', () => {
+    stubPhoneViewport();
+
+    act(() => root.render(<CreatePill label="New task" onPress={vi.fn()} />));
+
+    expect(container.querySelector('[data-slot="create-pill"]')).not.toBeNull();
+    expect(container.querySelector('[data-notice-above]')).toBeNull();
+  });
 });
 
 describe('ActionNotice', () => {

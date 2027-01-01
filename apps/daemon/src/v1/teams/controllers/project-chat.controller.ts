@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
@@ -12,10 +12,7 @@ import {
   RunDto,
   SystemChatLookupDto,
 } from '../../agents/dto/chat.dto';
-import {
-  ProjectChatsDiscardedDto,
-  StartProjectChatDto,
-} from '../dto/project-chat.dto';
+import { StartProjectChatDto } from '../dto/project-chat.dto';
 import { ProjectChatService } from '../services/project-chat.service';
 
 @Controller('v1/projects')
@@ -66,16 +63,5 @@ export class ProjectChatController {
     @Param('runId') runId: string,
   ): Promise<RunWire> {
     return this.chats.reopen(projectId, runId);
-  }
-
-  /**
-   * **Destructive and irreversible**: throw the project's conversation away so
-   * the next open starts a fresh one. The project itself is untouched.
-   */
-  @Delete(':projectId/chat')
-  @ApiOperation({ operationId: 'discardProjectChat' })
-  @ZodResponse({ status: 200, type: ProjectChatsDiscardedDto })
-  discard(@Param('projectId') projectId: string): Promise<{ deleted: number }> {
-    return this.chats.discard(projectId);
   }
 }

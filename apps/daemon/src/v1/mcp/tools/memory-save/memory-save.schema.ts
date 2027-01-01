@@ -21,6 +21,6 @@ export function memorySaveSchema(): Record<string, unknown> {
 
 export function memorySaveIndexHint(): McpToolIndexHint {
   return {
-    input: `{title: string /* one line, ≤${MEMORY_TITLE_SHOWN_CHARS} characters; put details in body */, body: string /* ≤${MEMORY_BODY_MAX_BYTES} UTF-8 bytes */}`,
+    input: `{title: string /* one line, ≤${MEMORY_TITLE_SHOWN_CHARS} characters */, body: string /* ≤${MEMORY_BODY_MAX_BYTES} bytes */, isRule: boolean}`,
   };
 }

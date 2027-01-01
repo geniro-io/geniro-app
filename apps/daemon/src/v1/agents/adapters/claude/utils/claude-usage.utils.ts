@@ -585,17 +585,6 @@ export class ClaudeSessionCostLedger {
     return sessionId !== null && this.compacted.delete(sessionId);
   }
 
-  /** Drop a finished session's entry. */
-  forget(sessionId: string): void {
-    this.totals.delete(sessionId);
-    this.extraUsage.delete(sessionId);
-    this.pendingResumes.delete(sessionId);
-    this.compacted.delete(sessionId);
-    this.unconfirmedResumes.delete(sessionId);
-    this.freshSessions.delete(sessionId);
-    this.measured.delete(sessionId);
-  }
-
   /**
    * Record the new high-water mark, evicting the oldest entry past the cap.
    *

@@ -24,7 +24,7 @@ export function callAgentSchema(): Record<string, unknown> {
         },
         title: {
           type: 'string',
-          description: `Always give one: a short headline for this call in plain words, as the user would say what the callee is doing (e.g. "Get concrete UAT links from the DB"), shown on the call's card and in the history. Never the language, a commit SHA, a branch or a path; a pull request or ticket number only when the call is about it. At most ${MAX_CALL_TITLE_LENGTH} characters. Left out, Geniro writes one from \`message\`, skipping its setup lines, which reads worse than yours.`,
+          description: `Always give one: a short headline for this call in plain words, as the user would say what the callee is doing (e.g. "Get concrete UAT links from the DB"), shown on the call's card and in the history. Never the language, a commit SHA, a branch or a path; a pull request or ticket number only when the call is about it. At most ${MAX_CALL_TITLE_LENGTH} characters.`,
         },
         thread: {
           type: 'string',
@@ -61,7 +61,7 @@ export function callAgentSchema(): Record<string, unknown> {
             'Optional, only when the user requests a specific member of an "agent pool" (CLI, model, or account): its member number. The call starts on that member — tried even when it is only signed out — and still falls back to the next available member when it hits a usage limit or is signed out; the conversation returns to it once it is available again, and a thread keeps it as its preferred member. When another member runs the call, the envelope names it in "preferred_member" and says why in "preferred_member_note". Otherwise omit to use the first available member in priority order. A thread starts on the member holding its latest session and may fall back.',
         },
       },
-      required: ['agent', 'message'],
+      required: ['agent', 'message', 'title'],
     },
     CALL_AGENT_SYNONYMS,
   );

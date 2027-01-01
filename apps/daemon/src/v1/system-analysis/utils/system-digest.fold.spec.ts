@@ -47,7 +47,6 @@ function candidate(
     outcome: null,
     unmetGoals: 0,
     refusedApprovals: 0,
-    corrections: 0,
     analysisRefusals: 0,
     ...over,
   };
@@ -68,7 +67,6 @@ const NO_SIGNALS = {
   outcome: null,
   unmetGoals: 0,
   refusedApprovals: 0,
-  corrections: 0,
   analysisRefusals: 0,
   failedToolCalls: 0,
   failedToolCallsByKind: { geniro: 0, otherMcp: 0, shell: 0 },
@@ -123,12 +121,11 @@ describe('digestScore', () => {
         outcome: 'partial',
         unmetGoals: 2,
         refusedApprovals: 1,
-        corrections: 1,
         analysisRefusals: 1,
         failedToolCalls: 40,
         failedToolCallsByKind: { geniro: 30, otherMcp: 10, shell: 0 },
       }),
-    ).toBe(35);
+    ).toBe(33);
   });
 
   it('weighs failed geniro and other MCP calls, and never shell or file tool failures', () => {

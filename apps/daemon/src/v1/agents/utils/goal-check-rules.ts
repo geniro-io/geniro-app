@@ -197,11 +197,6 @@ export function readTouched(column: string | null): string[] {
   return parsed.success ? parsed.data : [];
 }
 
-/** Two stamps of one content: the commit and the branch may differ. */
-export function sameCode(a: CodeStamp, b: CodeStamp): boolean {
-  return a.root === b.root && a.tree === b.tree;
-}
-
 type CheckIdentity = Pick<GoalCheckSpec, 'command' | 'folder'> & {
   kind?: GoalCheckKind | null;
 };

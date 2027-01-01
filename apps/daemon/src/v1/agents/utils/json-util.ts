@@ -48,21 +48,3 @@ export function parseJsonColumn(raw: unknown): unknown {
     return raw;
   }
 }
-
-/**
- * Return the first string value among the given keys of a record. Used to read
- * a session id from CLIs that name the field differently across versions
- * (`session_id` vs `chatId` vs `chat_id`).
- */
-export function firstString(
-  record: Record<string, unknown>,
-  keys: readonly string[],
-): string | null {
-  for (const key of keys) {
-    const value = asString(record[key]);
-    if (value !== null && value.length > 0) {
-      return value;
-    }
-  }
-  return null;
-}

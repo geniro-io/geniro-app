@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   parseCursorContextBlob,
   parseStoreHeader,
-  readCursorContextUsage,
+  readCursorContextCheckpoint,
 } from './cursor-context-store.utils';
 
 /**
@@ -214,7 +214,7 @@ describe('parseCursorContextBlob', () => {
   });
 });
 
-describe('readCursorContextUsage', () => {
+describe('readCursorContextCheckpoint', () => {
   /**
    * The id the header names. Deliberately NOT a round name a bypass could
    * plausibly hardcode: an earlier draft called it `root-1`, and replacing the
@@ -250,7 +250,9 @@ describe('readCursorContextUsage', () => {
   }
 
   it('reads one session’s breakdown end to end', () => {
-    const usage = readCursorContextUsage(writeStore({ readable: true }));
+    const usage = readCursorContextCheckpoint(
+      writeStore({ readable: true }),
+    )?.usage;
 
     expect(usage?.totalTokens).toBe(119_801);
     expect(usage?.categories).toHaveLength(7);
@@ -267,7 +269,7 @@ describe('readCursorContextUsage', () => {
     const warnings: string[] = [];
 
     expect(
-      readCursorContextUsage(path, (message) => warnings.push(message)),
+      readCursorContextCheckpoint(path, (message) => warnings.push(message)),
     ).toBeNull();
     expect(existsSync(path)).toBe(false);
     // The failure is SAID out loud — when the format moves, a quiet panel is
@@ -281,7 +283,7 @@ describe('readCursorContextUsage', () => {
     // Nothing threw and nothing is broken — the blob is simply not a breakdown
     // this parser recognises, so there is nothing to warn about.
     expect(
-      readCursorContextUsage(writeStore({ readable: false }), (message) =>
+      readCursorContextCheckpoint(writeStore({ readable: false }), (message) =>
         warnings.push(message),
       ),
     ).toBeNull();

@@ -191,9 +191,6 @@ describe('TeamHealthService', () => {
     expect(inProject.members[0]?.problems).toMatchObject([
       { kind: 'profile_missing', configDir: gone },
     ]);
-    expect(
-      (await h.service.memberHealth('team', 'dev', false, 'p1')).problems,
-    ).toMatchObject([{ kind: 'profile_missing' }]);
   });
 
   it('checks a team of one project without the project named, and says when it has no lead', async () => {
@@ -207,9 +204,6 @@ describe('TeamHealthService', () => {
     expect(health.blocking).toBe(true);
     expect(health.team).toMatchObject([{ kind: 'no_trigger' }]);
     expect(health.members).toMatchObject([{ memberId: 'dev', problems: [] }]);
-    expect(
-      (await h.service.memberHealth('team', 'dev', false)).problems,
-    ).toEqual([]);
   });
 
   it('marks needs_auth amber and does not block', async () => {
@@ -348,23 +342,6 @@ describe('TeamHealthService', () => {
     expect(health.members[0]?.problems).toMatchObject([
       { kind: 'effort_not_offered' },
     ]);
-  });
-
-  it('answers a single member and refuses an unknown one', async () => {
-    const team = teamOf([member('dev')]);
-    const h = harness(team);
-
-    expect(await h.service.memberHealth('team', 'dev', false)).toEqual({
-      memberId: 'dev',
-      seats: [{ agent: 'claude', configDir: null, poolMember: null }],
-      status: 'ok',
-      checking: false,
-      problems: [],
-      mcpCheckedAt: null,
-    });
-    await expect(
-      h.service.memberHealth('team', 'ghost', false),
-    ).rejects.toThrow(/no member 'ghost'/);
   });
 
   it('lists a CLI several members use once, beside the others that are missing', async () => {

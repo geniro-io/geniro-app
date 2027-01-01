@@ -11,13 +11,6 @@ export class ScheduleDao extends BaseDao<Schedule> {
     super(em, Schedule);
   }
 
-  read(
-    id: string,
-    em: EntityManager = this.em.fork(),
-  ): Promise<Schedule | null> {
-    return this.getRepo(em).findOne({ id }, { disableIdentityMap: true });
-  }
-
   /** A schedule tracked by `em`, for a caller that changes it and flushes. */
   load(id: string, em: EntityManager): Promise<Schedule | null> {
     return this.getRepo(em).findOne({ id });
@@ -46,16 +39,6 @@ export class ScheduleDao extends BaseDao<Schedule> {
       enabled: true,
       repeatKind: { $ne: 'manual' },
     });
-  }
-
-  listForProjects(
-    projectIds: readonly string[],
-    em: EntityManager = this.em.fork(),
-  ): Promise<Schedule[]> {
-    return this.getRepo(em).find(
-      { projectId: { $in: [...projectIds] } },
-      { disableIdentityMap: true },
-    );
   }
 
   async deleteForProject(projectId: string): Promise<string[]> {

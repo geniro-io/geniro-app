@@ -163,8 +163,6 @@
   --text-title: var(--title-size);
   --text-title--line-height: var(--title-line-height);
   --text-title--letter-spacing: var(--title-tracking);
-  --text-kpi: var(--kpi-size);
-  --text-kpi--line-height: var(--kpi-line-height);
   --shadow-panel-sm: var(--shadow-sm);
   --shadow-panel-md: var(--shadow-md);
   --shadow-panel-lg: var(--shadow-lg);
@@ -902,71 +900,6 @@
 }
 
 /*
- * React Flow -> our design tokens, for the graph canvas (`graphs/Graphs.tsx`).
- *
- * `@xyflow/react/dist/style.css` is imported unmodified and hardcodes a light
- * and a dark palette of its own — a #b1b1b7 edge, a #91919a dot grid. Every
- * NODE on the canvas is a component of ours and was already token-driven; this
- * is everything around them, which had no owner and would have stayed built for
- * a white page under a dark theme.
- *
- * The vendor's `light-dark()` values follow the OS unless told otherwise, and
- * its dark arm paints the canvas near-black. `color-scheme: inherit` ties them
- * to our theme's, and the ground stays the page's own.
- * Overriding the `-default` variables instead keeps the vendor's own precedence
- * intact — a per-component prop still wins, exactly as upstream intends.
- *
- * Unlayered: the vendor's declarations sit in `@layer xyflow`, which loads after
- * ours, so a rule in `@layer components` would lose on layer order however
- * specific it was.
- *
- * MiniMap is not mapped — this canvas renders `Background` and `Controls` only.
- */
-.react-flow.react-flow {
-  color-scheme: inherit;
-  --xy-background-color-default: transparent;
-
-  --xy-edge-stroke-default: var(--border);
-  --xy-edge-stroke-selected-default: var(--primary);
-  --xy-connectionline-stroke-default: var(--primary);
-  --xy-edge-label-background-color-default: var(--card);
-  --xy-edge-label-color-default: var(--card-foreground);
-
-  --xy-background-pattern-dots-color-default: var(--border);
-  --xy-background-pattern-lines-color-default: var(--border);
-  --xy-background-pattern-cross-color-default: var(--border);
-
-  --xy-controls-button-background-color-default: var(--card);
-  --xy-controls-button-background-color-hover-default: var(--accent);
-  --xy-controls-button-color-default: var(--muted-foreground);
-  --xy-controls-button-color-hover-default: var(--foreground);
-  --xy-controls-button-border-color-default: var(--border);
-  --xy-controls-box-shadow-default: var(--shadow-md);
-
-  --xy-handle-background-color-default: var(--primary);
-  --xy-handle-border-color-default: var(--card);
-
-  --xy-node-color-default: var(--foreground);
-  --xy-node-boxshadow-selected-default: 0 0 0 2px var(--ring);
-
-  /* `color-mix` rather than an rgba(): the selection wash has to be the
-     theme's own primary at low alpha, and a literal would be both a second
-     spelling of that colour and wrong under the other theme. */
-  --xy-selection-background-color-default: color-mix(
-    in srgb,
-    var(--primary) 8%,
-    transparent
-  );
-  --xy-selection-border-default: 1px dotted var(--primary);
-  --xy-resize-background-color-default: var(--primary);
-  --xy-attribution-background-color-default: color-mix(
-    in srgb,
-    var(--card) 70%,
-    transparent
-  );
-}
-
-/*
  * The zoomable picture stays HIT-TESTABLE, against its own zoom library.
  *
  * `react-zoom-pan-pinch` injects `.transform-component-module_content__… img
@@ -1382,15 +1315,6 @@
 
 .cc-flash {
   animation: cc-flash 600ms ease-in-out 2;
-}
-
-/*
- * A flow that never pans or zooms hands every swipe and pinch back to the
- * browser. Unlayered, because the vendor's `.react-flow__pane { touch-action:
- * none }` sits in a layer that loads after ours and would beat any utility.
- */
-.flow-touch-scroll .react-flow__pane {
-  touch-action: manipulation;
 }
 
 @media (prefers-reduced-motion: reduce) {

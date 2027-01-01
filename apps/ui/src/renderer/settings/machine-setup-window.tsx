@@ -189,11 +189,20 @@ export function SetupWindow({
           {machine.fix === null ? null : <CopyCommand command={machine.fix} />}
         </div>
       )}
-      {remote ? (
-        <p className="m-0 px-[18px] pt-[14px] pb-[4px] text-[14px] leading-[20px] text-muted-foreground max-sm:px-[16px]">
-          Sign in to any of them on your Mac. This page follows.
-        </p>
-      ) : null}
+      <p
+        data-slot="setup-intro"
+        className="m-0 flex items-start gap-[8px] px-[18px] pt-[12px] pb-[4px] text-[13px] leading-[18px] text-muted-foreground max-sm:px-[16px] max-sm:text-[14px] max-sm:leading-[20px]">
+        {remote ? (
+          'Sign in to any of them on your Mac. This page follows.'
+        ) : (
+          <>
+            <span className="flex h-[18px] shrink-0 items-center max-sm:h-[20px]">
+              <Lock aria-hidden="true" className="size-[14px]" />
+            </span>
+            Sign-ins open in your browser. Geniro never sees your password.
+          </>
+        )}
+      </p>
       <ul
         aria-label="Sign-ins"
         className="m-0 list-none py-[6px] pr-[10px] pl-[18px] max-sm:px-[16px] max-sm:py-[4px]">
@@ -207,16 +216,6 @@ export function SetupWindow({
         )}
         {hosts.map(rowOf)}
       </ul>
-      {remote ? null : (
-        <p className="m-0 flex items-center gap-[12px] px-[18px] pb-[12px] text-[12px] leading-[17px] text-muted-foreground max-sm:px-[16px] max-sm:text-[13px] max-sm:leading-[18px]">
-          <span className="flex w-[32px] shrink-0 justify-center max-sm:w-[36px]">
-            <Lock aria-hidden="true" className="size-[14px]" />
-          </span>
-          <span>
-            Sign-ins open in your browser. Geniro never sees your password.
-          </span>
-        </p>
-      )}
       {refused === null ||
       signIns.some(({ id }) => id === refused.row) ? null : (
         <ErrorText className="m-0 px-[18px] pb-[8px]">{refused.why}</ErrorText>

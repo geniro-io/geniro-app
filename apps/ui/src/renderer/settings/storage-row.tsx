@@ -33,13 +33,16 @@ const SIZE_CLASS = 'text-right text-[13px] tabular-nums';
 const ROW_CLASS =
   'flex min-h-[46px] flex-wrap items-center gap-x-[12px] gap-y-[6px] px-[14px] py-[9px]';
 
+const NAME_COLUMN_CLASS =
+  'flex min-w-0 flex-1 basis-[220px] flex-col gap-[1px]';
+
 export interface StorageRowProps {
   name: string;
   /** One short line, only where the name is not enough. */
   description?: string;
   /** Behind a "?" after the name, for what one line cannot say. */
   hint?: ReactNode;
-  size?: string;
+  size?: ReactNode;
   /** The part's bytes; from 1 GiB the row warns Large, from 5 GiB Very large. */
   bytes?: number | null;
   action?: ReactNode;
@@ -86,7 +89,7 @@ export function StorageRow({
       data-setting-id={settingId}
       className="flex flex-col transition-colors duration-base ease-standard first:rounded-t-card last:rounded-b-card data-[highlight=true]:bg-info-soft">
       <div className={ROW_CLASS}>
-        <div className="relative flex min-w-0 flex-1 basis-[220px] flex-col gap-[1px]">
+        <div className={cn('relative', NAME_COLUMN_CLASS)}>
           <span className="flex min-w-0 items-center gap-[6px]">
             {details === undefined ? (
               label
@@ -148,16 +151,43 @@ export function StorageRow({
   );
 }
 
-/** A row while its figures are measured: the same height, static. */
-export function StorageRowSkeleton(): React.JSX.Element {
+/**
+ * A row not yet named: a real row's two lines and its size and action slots, so
+ * the row that takes its place is as tall. `name` and `description` are the
+ * widths of the bars standing for them; `oneLine` stands for a row with no size,
+ * which a narrow window does not wrap.
+ */
+export function StorageRowSkeleton({
+  name,
+  description,
+  oneLine = false,
+}: {
+  name: string;
+  description?: string;
+  oneLine?: boolean;
+}): React.JSX.Element {
   return (
-    <div data-slot="storage-row-skeleton" className={ROW_CLASS}>
-      <div className="flex min-w-0 flex-1 basis-[220px] flex-col gap-[6px]">
-        <Skeleton variant="line" className="w-[120px]" />
-        <Skeleton variant="line" className="h-[9px] w-[210px]" />
+    <div
+      data-slot="storage-row-skeleton"
+      className={cn(ROW_CLASS, oneLine && 'flex-nowrap')}>
+      <div className={NAME_COLUMN_CLASS}>
+        <span className="flex h-[1lh] items-center text-[13px] leading-[1.4]">
+          <Skeleton className={cn('animate-fade-in-late', name)} />
+        </span>
+        {description === undefined ? null : (
+          <span className="flex h-[1lh] items-center text-[12.5px] leading-[1.45]">
+            <Skeleton
+              className={cn(
+                'h-[9px] max-w-full animate-fade-in-late',
+                description,
+              )}
+            />
+          </span>
+        )}
       </div>
       <div className="ml-auto flex items-center gap-[12px]">
-        <Skeleton variant="line" className="h-[10px] w-[68px]" />
+        <Skeleton className="w-[56px] animate-fade-in-late" />
+        <Skeleton variant="button" className="w-[72px] animate-fade-in-late" />
       </div>
     </div>
   );

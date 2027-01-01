@@ -48,7 +48,7 @@ function described(
 export function runTeamSchema(): Record<string, unknown> {
   const schema = described(toolInputSchema(ListedArgsSchema), {
     user_words:
-      'When the user asked for other agents: the words they asked with, copied exactly from their own message. Leave it out when the idea is yours, and send everything else all the same: the user is then asked whether to split the work',
+      'When the user asked for other agents: the words they asked with, copied exactly from their own message. Never a bare yes ("да", "ok"), which asks for nobody. Leave it out when the idea is yours, also when they said yes to it, and send everything else all the same: the user is then asked whether to split the work',
     summary:
       'One line for the card: what the agents will do, or what the change does',
     reason:

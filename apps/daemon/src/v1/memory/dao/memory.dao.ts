@@ -75,9 +75,10 @@ export interface MemoryReviewHit {
   warned: boolean;
 }
 
-/** A live row the sweep has not read for a rule or paths yet. */
+/** A live row whose text may not have been read for the paths it names. */
 export interface MemoryUnmarkedRow {
   id: string;
+  handle: number;
   rev: number;
   title: string;
   body: string;
@@ -978,33 +979,37 @@ export class MemoryDao extends BaseDao<Memory> {
     return { forget: total - warned, warned };
   }
 
-  /** Live rows the sweep has not read for a rule or paths yet, oldest handle first. */
+  /**
+   * Live rows after `afterHandle` that name no path and whose writer said
+   * nothing of a rule, which is how a row older than both columns stands,
+   * oldest handle first.
+   */
   async unmarked(
+    afterHandle: number,
     limit: number,
     em: EntityManager = this.em,
   ): Promise<MemoryUnmarkedRow[]> {
     return this.database(em)
       .selectFrom('memories')
-      .select(['id', 'rev', 'title', 'body'])
+      .select(['id', 'handle', 'rev', 'title', 'body'])
       .where('deleted_at', 'is', null)
       .where('states_rule', 'is', null)
+      .where('referenced_paths', 'is', null)
+      .where('handle', '>', afterHandle)
       .orderBy('handle')
       .limit(limit)
       .execute();
   }
 
-  /** Store what the sweep read, unless the row was written since it was read. */
-  async mark(
+  /** Store the paths the sweep read, unless the row was written since it was read. */
+  async markPaths(
     row: Pick<MemoryUnmarkedRow, 'id' | 'rev'>,
-    marks: { statesRule: boolean; referencedPaths: string | null },
+    referencedPaths: string,
     em: EntityManager = this.em,
   ): Promise<void> {
     await this.database(em)
       .updateTable('memories')
-      .set({
-        states_rule: marks.statesRule ? 1 : 0,
-        referenced_paths: marks.referencedPaths,
-      })
+      .set({ referenced_paths: referencedPaths })
       .where('id', '=', row.id)
       .where('rev', '=', row.rev)
       .execute();
@@ -1386,8 +1391,8 @@ type MemoryRow = MemoryTextDatabase['memories'];
 
 /**
  * Whether a row carries the "looks like a rule" warning: a correction or an
- * entry about the user, one the user wrote, one whose text states a limit,
- * or one the sweep has not read yet.
+ * entry about the user, one the user wrote, one its writer called a rule, or
+ * one nobody said that of either way.
  */
 function warnedExpression<DB extends { m: MemoryRow }>(
   eb: ExpressionBuilder<DB, 'm'>,

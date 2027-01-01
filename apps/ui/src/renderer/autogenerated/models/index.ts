@@ -6720,6 +6720,12 @@ export interface CommandCenterCardRun {
      * @type {string}
      * @memberof CommandCenterCardRun
      */
+    leadMemberId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
     cwd: string | null;
     /**
      * 
@@ -9207,7 +9213,7 @@ export interface DigestSignals {
      * @type {number}
      * @memberof DigestSignals
      */
-    corrections: number;
+    corrections?: number;
     /**
      * 
      * @type {number}
@@ -23152,19 +23158,6 @@ export interface ProcessFigures {
 /**
  * 
  * @export
- * @interface ProjectChatsDiscardedDto
- */
-export interface ProjectChatsDiscardedDto {
-    /**
-     * 
-     * @type {number}
-     * @memberof ProjectChatsDiscardedDto
-     */
-    deleted: number;
-}
-/**
- * 
- * @export
  * @interface ProjectCliProfiles
  */
 export interface ProjectCliProfiles {
@@ -26393,6 +26386,12 @@ export interface RunDto {
      * @memberof RunDto
      */
     teamHash: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    leadMemberId: string | null;
     /**
      * 
      * @type {string}
@@ -36205,19 +36204,6 @@ export interface TeamChangesBlockTextsValue {
 /**
  * 
  * @export
- * @interface TeamChatsDiscardedDto
- */
-export interface TeamChatsDiscardedDto {
-    /**
-     * 
-     * @type {number}
-     * @memberof TeamChatsDiscardedDto
-     */
-    deleted: number;
-}
-/**
- * 
- * @export
  * @interface TeamDeletedDto
  */
 export interface TeamDeletedDto {
@@ -36818,65 +36804,6 @@ export interface TeamImprovementsDtoSuggestionsInner {
      */
     expected: string | null;
 }
-/**
- * 
- * @export
- * @interface TeamLoggedChangesDto
- */
-export interface TeamLoggedChangesDto {
-    /**
-     * 
-     * @type {Array<TeamLoggedChangesDtoChangesInner>}
-     * @memberof TeamLoggedChangesDto
-     */
-    changes: Array<TeamLoggedChangesDtoChangesInner>;
-}
-/**
- * 
- * @export
- * @interface TeamLoggedChangesDtoChangesInner
- */
-export interface TeamLoggedChangesDtoChangesInner {
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamLoggedChangesDtoChangesInner
-     */
-    changedAt: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamLoggedChangesDtoChangesInner
-     */
-    source: TeamLoggedChangesDtoChangesInnerSourceEnum;
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamLoggedChangesDtoChangesInner
-     */
-    summary: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamLoggedChangesDtoChangesInner
-     */
-    reason: string | null;
-}
-
-
-/**
- * @export
- */
-export const TeamLoggedChangesDtoChangesInnerSourceEnum = {
-    Analysis: 'analysis',
-    Builder: 'builder',
-    Chat: 'chat',
-    Restore: 'restore',
-    Migration: 'migration',
-    Lesson: 'lesson'
-} as const;
-export type TeamLoggedChangesDtoChangesInnerSourceEnum = typeof TeamLoggedChangesDtoChangesInnerSourceEnum[keyof typeof TeamLoggedChangesDtoChangesInnerSourceEnum];
-
 /**
  * 
  * @export
@@ -39076,6 +39003,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     teamHash: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    leadMemberId: string | null;
     /**
      * 
      * @type {string}

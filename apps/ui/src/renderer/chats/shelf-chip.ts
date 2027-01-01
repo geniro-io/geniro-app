@@ -1,4 +1,4 @@
-import { cva, type VariantProps } from 'class-variance-authority';
+import { cva } from 'class-variance-authority';
 
 import { TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 
@@ -88,8 +88,6 @@ export const shelfChip = cva(SHELF_CHIP_BASE, {
   ],
   defaultVariants: { role: 'counter', tone: 'neutral', interactive: true },
 });
-
-export type ShelfChipTone = NonNullable<VariantProps<typeof shelfChip>['tone']>;
 
 export const SHELF_COUNTER_CLASS = shelfChip({ role: 'counter' });
 export const SHELF_ACTION_CLASS = shelfChip({ role: 'action' });

@@ -158,11 +158,6 @@ export const ALWAYS_MOCKED = [
     }),
   },
   {
-    url: '/v1/teams/[^/]+/members/[^/]+/health(\\?|$)',
-    pattern: '*/v1/teams/*/members/*/health*',
-    body: healthy,
-  },
-  {
     url: '/v1/agents/vocabulary(\\?|$)',
     pattern: '*/v1/agents/vocabulary*',
     body: (real) => ({ ...real, models: README_MODELS }),
@@ -491,7 +486,10 @@ export const SHOTS = [
   {
     name: 'sharing',
     out: `${DOCS}/sharing.png`,
-    steps: [{ go: '#/settings/sharing' }, { waitText: 'Where shared artifacts are stored' }],
+    steps: [
+      { go: '#/settings/sharing' },
+      { waitText: 'Where shared artifacts are stored' },
+    ],
   },
   {
     name: 'remote-access',

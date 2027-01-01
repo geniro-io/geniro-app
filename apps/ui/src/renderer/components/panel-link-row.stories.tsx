@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { FileText, GitPullRequest } from 'lucide-react';
+import { GitPullRequest } from 'lucide-react';
 
-import { PanelActionRow, PanelLinkRow } from './panel-link-row';
+import { PanelLinkRow } from './panel-link-row';
 
 const meta = {
   title: 'Components/PanelLinkRow',
@@ -40,15 +40,4 @@ export const WithDetailLine: Story = {
     title: 'feat(ui): migrate the settings store to the new schema',
     detail: '#321 · 6 files · +120 −30',
   },
-};
-
-export const InAppAction: Story = {
-  render: () => (
-    <PanelActionRow
-      onClick={() => undefined}
-      title="Open the team builder"
-      icon={<FileText className="size-3.5 shrink-0 text-muted-foreground" />}
-      meta="⌥⌘L"
-    />
-  ),
 };

@@ -185,7 +185,6 @@ function signalWords(signals: DigestSignals): string[] {
     [signals.disagreementFlags, 'disagreement flag', 'disagreement flags'],
     [signals.unmetGoals, 'unmet goal', 'unmet goals'],
     [signals.refusedApprovals, 'refused approval', 'refused approvals'],
-    [signals.corrections, 'correction', 'corrections'],
     [signals.analysisRefusals, 'refused analysis', 'refused analyses'],
     [signals.failedToolCalls, 'failed tool call', 'failed tool calls'],
   ];

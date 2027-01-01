@@ -440,13 +440,6 @@ describe('TeamChatService', () => {
     );
   });
 
-  it('discards every chat about one team without reading the library', async () => {
-    await expect(service.discard('already-deleted')).resolves.toEqual({
-      deleted: 2,
-    });
-    expect(chats.deleteTeamChats).toHaveBeenCalledWith('already-deleted');
-  });
-
   it('deletes a team, the chat about it and its analyses, and settles its memories as the user chose', async () => {
     const { slug } = await store.create(WF);
 

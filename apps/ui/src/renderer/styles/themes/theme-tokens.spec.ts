@@ -169,7 +169,6 @@ describe('theme token files', () => {
     ['--color-surface-raised', '--surface-raised'],
     ['--color-field-border', '--field-border'],
     ['--text-title', '--title-size'],
-    ['--text-kpi', '--kpi-size'],
   ])(
     'exposes the %s utility from the %s token every theme declares',
     (utility, token) => {

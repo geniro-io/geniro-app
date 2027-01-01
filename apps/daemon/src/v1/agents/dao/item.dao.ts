@@ -16,7 +16,7 @@ import type {
 
 import { readAllOffThread, readOffThread } from '../../../db/off-thread-read';
 import { Item } from '../../runs/entity/item.entity';
-import type { ItemKind } from '../../runs/runs.types';
+import { type ItemKind, ItemKindSchema } from '../../runs/runs.types';
 import type {
   ChatTextDatabase,
   HistoryWindow,
@@ -58,6 +58,7 @@ import { newestItemAt } from '../utils/run-activity';
 import { BUMP_QUESTION_KINDS, BUMP_TURN_END_KINDS } from '../utils/run-bump';
 import { LESSONS_PURPOSES } from '../utils/system-analysis-filter';
 import type { ToolUsageGroup } from '../utils/tool-usage';
+import { isGeniroWritten } from '../utils/typed-words';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import {
   CHAT_WALL_CLOCK_ROW_KINDS,
@@ -68,11 +69,7 @@ import {
 
 type SaidField = 'name' | 'text';
 
-type PushBackRow = Pick<Item, 'seq' | 'kind' | 'role' | 'payload'>;
-
-/** A row {@link ItemDao.pushBackRowsOf} reads; a turn's end comes without its payload. */
-type StoredPushBack = Pick<ChatTextDatabase['items'], 'run_id' | 'seq'> &
-  Partial<Pick<ChatTextDatabase['items'], 'payload'>>;
+type VerdictRow = Pick<Item, 'seq' | 'kind' | 'role' | 'payload'>;
 
 /**
  * The SIDEBAR PREVIEW's one exclusion: a message a DELEGATE wrote.
@@ -364,6 +361,9 @@ function inSeqOrder<T extends Pick<Item, 'runId' | 'seq'>>(rows: T[]): T[] {
 /** Spine rows read per statement; the event loop turns between windows. */
 const SPINE_WINDOW_ROWS = 5_000;
 
+/** How far back {@link ItemDao.userMessageBefore} looks past rows Geniro wrote itself. */
+const USER_MESSAGES_BEFORE = 10;
+
 /** How many seqs of a run one statement of a whole-run read covers. */
 const SEQS_PER_READ = 2_000;
 
@@ -610,14 +610,14 @@ export class ItemDao extends BaseDao<Item> {
     if (delegateId !== undefined) {
       return this.delegateRows(runId, afterSeq, delegateId, window, txEm);
     }
-    const conversation =
-      inCalls === undefined ? {} : { inCall: { $in: [...inCalls] } };
+    if (window && inCalls !== undefined) {
+      return this.pageOfCalls(runId, inCalls, afterSeq, window, txEm);
+    }
     if (window) {
       const oldestFirst = window.take === 'oldest';
       const rows = await this.getRepo(txEm).find(
         {
           runId,
-          ...conversation,
           seq: {
             $gt: afterSeq,
             ...(window.beforeSeq === undefined
@@ -641,11 +641,55 @@ export class ItemDao extends BaseDao<Item> {
       runId,
       afterSeq,
       txEm,
-      conversation,
+      inCalls === undefined ? {} : { inCall: { $in: [...inCalls] } },
     )) {
       rows.push(...page);
     }
     return rows;
+  }
+
+  /**
+   * {@link getByRun}'s window over the rows of these calls only. Each call is
+   * asked by itself and through its own index, as {@link KIND_ROWS_ORDER} asks a
+   * kind: over several calls, or between two seqs, SQLite walks every row of the
+   * run until the page is full.
+   */
+  private async pageOfCalls(
+    runId: string,
+    inCalls: readonly string[],
+    afterSeq: number,
+    window: HistoryWindow,
+    txEm?: EntityManager,
+  ): Promise<Item[]> {
+    const em = txEm ?? this.em.fork();
+    const order = window.take === 'oldest' ? 'asc' : 'desc';
+    const heads: Pick<Item, 'id' | 'seq'>[] = [];
+    for (const inCall of new Set(inCalls)) {
+      let rows = em
+        .getKysely<ChatTextDatabase>({ convertValues: false })
+        .selectFrom('items')
+        .select(['id', 'seq'])
+        .where('run_id', '=', runId)
+        .where('in_call', 'in', [inCall, inCall])
+        .where('seq', '>', afterSeq)
+        .where('deleted_at', 'is', null);
+      if (window.beforeSeq !== undefined) {
+        rows = rows.where('seq', '<', window.beforeSeq);
+      }
+      heads.push(
+        ...(await rows
+          .orderBy('run_id', order)
+          .orderBy('in_call', order)
+          .orderBy('seq', order)
+          .limit(window.limit)
+          .execute()),
+      );
+    }
+    heads.sort((a, b) => (order === 'asc' ? a.seq - b.seq : b.seq - a.seq));
+    return this.rowsWithIds(
+      heads.slice(0, window.limit).map((head) => head.id),
+      em,
+    );
   }
 
   /** The run's rows after `afterSeq` in seq order, a page at a time. */
@@ -689,6 +733,39 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * Up to `limit` of a run's rows after `range.after`, newest first, for a
+   * filter no index serves: `read` is asked one window of
+   * {@link SEQS_PER_READ} seqs at a time, so a row far back, or none at all,
+   * never holds the event loop for a walk of the whole run.
+   */
+  private async newestInWindows<Row>(
+    runId: string,
+    limit: number,
+    read: (
+      seq: { $gt: number; $lte: number },
+      limit: number,
+    ) => Promise<readonly Row[]>,
+    txEm?: EntityManager,
+    range: { after: number; through: number } = {
+      after: -1,
+      through: Infinity,
+    },
+  ): Promise<Row[]> {
+    const rows: Row[] = [];
+    const slice = eventLoopSlicer();
+    let through = Math.min(range.through, await this.maxSeq(runId, txEm));
+    while (through > range.after && rows.length < limit) {
+      await slice();
+      const after = Math.max(through - SEQS_PER_READ, range.after);
+      rows.push(
+        ...(await read({ $gt: after, $lte: through }, limit - rows.length)),
+      );
+      through = after;
+    }
+    return rows;
+  }
+
+  /**
    * One delegate's rows of a run, read as {@link nodePoolContextRows} reads its
    * picks: the ids come from a Kysely read on the copied column or, on a run the
    * boot sweep has not reached, the payload; the rows then load as entities. A
@@ -708,19 +785,21 @@ export class ItemDao extends BaseDao<Item> {
       .selectFrom('items')
       .select('id')
       .where('run_id', '=', runId)
+      // Every kind: the index on `parentToolUseId` has the kind before it.
+      .where('kind', 'in', ItemKindSchema.options)
       .where('deleted_at', 'is', null)
-      .where('seq', '>', afterSeq)
+      .where(unindexedSeq, '>', afterSeq)
       .where(
         (eb) => payloadRef(eb, 'parent_tool_use_id', stamped),
         '=',
         delegateId,
       );
     if (window?.beforeSeq !== undefined) {
-      picks = picks.where('seq', '<', window.beforeSeq);
+      picks = picks.where(unindexedSeq, '<', window.beforeSeq);
     }
     if (window !== undefined) {
       picks = picks
-        .orderBy('seq', window.take === 'oldest' ? 'asc' : 'desc')
+        .orderBy(unindexedSeq, window.take === 'oldest' ? 'asc' : 'desc')
         .limit(window.limit);
     }
     const ids = (await picks.execute()).map((row) => row.id);
@@ -736,38 +815,47 @@ export class ItemDao extends BaseDao<Item> {
     const em = txEm ?? this.em.fork();
     const stamped = await this.payloadRefsStamped(runId, em);
     // The newest 200, picked newest first, then read back oldest first.
-    const ids = (
-      await em
-        .getKysely<ChatTextDatabase>({ convertValues: false })
-        .selectFrom('items')
-        .select('id')
-        .where('run_id', '=', runId)
-        .where('deleted_at', 'is', null)
-        .where((eb) =>
-          eb.or([
-            eb.and([
-              eb('member_id', '=', memberId),
-              eb('kind', 'in', ['message', 'tool_call', 'tool_result']),
-              eb(payloadRef(eb, 'call_id', stamped), 'is', null),
-              eb(payloadRef(eb, 'parent_tool_use_id', stamped), 'is', null),
+    const heads = await this.newestInWindows(
+      runId,
+      200,
+      (seq, limit) =>
+        em
+          .getKysely<ChatTextDatabase>({ convertValues: false })
+          .selectFrom('items')
+          .select('id')
+          .where('run_id', '=', runId)
+          .where('seq', '>', seq.$gt)
+          .where('seq', '<=', seq.$lte)
+          .where('deleted_at', 'is', null)
+          .where((eb) =>
+            eb.or([
+              eb.and([
+                eb('member_id', '=', memberId),
+                eb('kind', 'in', ['message', 'tool_call', 'tool_result']),
+                eb(payloadRef(eb, 'call_id', stamped), 'is', null),
+                eb(payloadRef(eb, 'parent_tool_use_id', stamped), 'is', null),
+              ]),
+              eb.and([
+                eb('member_id', '=', memberId),
+                eb('kind', 'in', ['call_started', 'call_result']),
+                eb(payloadPath(eb, '$.callerConversationId'), 'is', null),
+              ]),
+              eb.and([
+                eb('member_id', 'is', null),
+                eb('kind', '=', 'message'),
+                eb('role', '=', 'user'),
+              ]),
             ]),
-            eb.and([
-              eb('member_id', '=', memberId),
-              eb('kind', 'in', ['call_started', 'call_result']),
-              eb(payloadPath(eb, '$.callerConversationId'), 'is', null),
-            ]),
-            eb.and([
-              eb('member_id', 'is', null),
-              eb('kind', '=', 'message'),
-              eb('role', '=', 'user'),
-            ]),
-          ]),
-        )
-        .orderBy('seq', 'desc')
-        .limit(200)
-        .execute()
-    ).map((head) => head.id);
-    return this.rowsWithIds(ids, em);
+          )
+          .orderBy('seq', 'desc')
+          .limit(limit)
+          .execute(),
+      em,
+    );
+    return this.rowsWithIds(
+      heads.map((head) => head.id),
+      em,
+    );
   }
 
   /**
@@ -1082,7 +1170,7 @@ export class ItemDao extends BaseDao<Item> {
         .selectFrom('items')
         .select('id')
         .where('run_id', '=', window.runId)
-        .where('kind', '=', window.kind)
+        .where('kind', 'in', kindList([window.kind]))
         .where('deleted_at', 'is', null)
         .where('payload', 'not like', DELEGATED_PAYLOAD)
         .where('payload', 'not like', IN_CALL_PAYLOAD);
@@ -1099,6 +1187,8 @@ export class ItemDao extends BaseDao<Item> {
       return db
         .selectFrom(
           rows
+            .orderBy('run_id', order)
+            .orderBy('kind', order)
             .orderBy('seq', order)
             .orderBy('created_at', order)
             .orderBy('id', order)
@@ -1546,18 +1636,24 @@ export class ItemDao extends BaseDao<Item> {
       : {};
     const [rows, messages, cards] = await Promise.all([
       this.getRepo(txEm).find(
-        { runId, memberId, kind: { $in: plainKinds }, ...bounds },
+        { runId, memberId, kind: { $in: kindList(plainKinds) }, ...bounds },
         {
-          orderBy: { seq: 'asc' },
+          orderBy: KIND_ROWS_ORDER,
           fields: ['seq', 'kind', 'memberId', 'role', 'createdAt', 'payload'],
           disableIdentityMap: true,
         },
       ),
       kinds.includes('message')
         ? this.getRepo(txEm).find(
-            { runId, memberId, kind: 'message', role: 'user', ...bounds },
             {
-              orderBy: { seq: 'asc' },
+              runId,
+              memberId,
+              kind: { $in: kindList(['message']) },
+              role: 'user',
+              ...bounds,
+            },
+            {
+              orderBy: KIND_ROWS_ORDER,
               fields: ['seq', 'kind', 'memberId', 'role', 'createdAt'],
               disableIdentityMap: true,
             },
@@ -1589,6 +1685,8 @@ export class ItemDao extends BaseDao<Item> {
             .where('seq', '>', window?.after ?? -1)
             .where('seq', '<=', window?.through ?? -1),
         )
+        .orderBy('run_id', 'asc')
+        .orderBy('kind', 'asc')
         .orderBy('seq', 'asc')
         .execute(),
     ]);
@@ -1862,10 +1960,8 @@ export class ItemDao extends BaseDao<Item> {
    * is for.
    *
    * The `LIKE` cannot use an index (its leading wildcard defeats any B-tree),
-   * so what carries the cost is the `runId` equality on the leading column of
-   * the `(run_id, seq)` index: the scan is one conversation's rows, ordered,
-   * with the match as a residual filter — the same bargain
-   * {@link pullRequestCandidates} makes.
+   * so this walks the run's rows with the match as a residual filter, a window
+   * of seqs at a time ({@link newestInWindows}).
    *
    * `%`, `_` and `\` in a term are read as typed, never as wildcards.
    */
@@ -1875,22 +1971,29 @@ export class ItemDao extends BaseDao<Item> {
     limit: number,
     txEm?: EntityManager,
   ): Promise<Pick<Item, 'seq' | 'kind' | 'role' | 'payload' | 'createdAt'>[]> {
-    return this.getRepo(txEm).find(
-      {
-        runId,
-        $and: terms.map((term) => ({
-          [raw(
-            (alias) => `${alias}.search_text like ? escape '\\'`,
-            [`%${term.replace(/[\\%_]/g, '\\$&')}%`],
-          )]: [],
-        })),
-      },
-      {
-        orderBy: { seq: 'desc' },
-        limit,
-        fields: ['seq', 'kind', 'role', 'payload', 'createdAt'],
-        disableIdentityMap: true,
-      },
+    return this.newestInWindows(
+      runId,
+      limit,
+      (seq, left) =>
+        this.getRepo(txEm).find(
+          {
+            runId,
+            seq,
+            $and: terms.map((term) => ({
+              [raw(
+                (alias) => `${alias}.search_text like ? escape '\\'`,
+                [`%${term.replace(/[\\%_]/g, '\\$&')}%`],
+              )]: [],
+            })),
+          },
+          {
+            orderBy: { seq: 'desc' },
+            limit: left,
+            fields: ['seq', 'kind', 'role', 'payload', 'createdAt'],
+            disableIdentityMap: true,
+          },
+        ),
+      txEm,
     );
   }
 
@@ -2193,9 +2296,11 @@ export class ItemDao extends BaseDao<Item> {
       .where('kind', 'in', [...MEMBER_TURN_ENDINGS])
       .where('member_id', 'is not', null)
       .where('deleted_at', 'is', null)
-      .orderBy('seq')
+      .orderBy('run_id', 'asc')
+      .orderBy('kind', 'asc')
+      .orderBy('seq', 'asc')
       .execute();
-    return rows.map((row) => ({
+    const readings = rows.map((row) => ({
       runId: row.run_id,
       seq: row.seq,
       kind: row.kind as MemberTurnReading['kind'],
@@ -2210,6 +2315,7 @@ export class ItemDao extends BaseDao<Item> {
       model: row.agent_model,
       poolMember: row.pool_member,
     }));
+    return inSeqOrder(readings);
   }
 
   /**
@@ -2499,13 +2605,21 @@ export class ItemDao extends BaseDao<Item> {
     range: { afterSeq: number; maxSeq: number; at: Date },
     txEm?: EntityManager,
   ): Promise<number | null> {
-    const row = await this.getRepo(txEm).findOne(
-      {
-        runId,
-        seq: { $gt: range.afterSeq, $lte: range.maxSeq },
-        createdAt: { $lte: range.at },
-      },
-      { orderBy: { seq: 'desc' }, fields: ['seq'], disableIdentityMap: true },
+    const [row] = await this.newestInWindows(
+      runId,
+      1,
+      (seq, limit) =>
+        this.getRepo(txEm).find(
+          { runId, seq, createdAt: { $lte: range.at } },
+          {
+            orderBy: { seq: 'desc' },
+            limit,
+            fields: ['seq'],
+            disableIdentityMap: true,
+          },
+        ),
+      txEm,
+      { after: range.afterSeq, through: range.maxSeq },
     );
     return row?.seq ?? null;
   }
@@ -2528,69 +2642,70 @@ export class ItemDao extends BaseDao<Item> {
     },
     txEm?: EntityManager,
   ): Promise<Item[]> {
-    return this.getRepo(txEm).find(
-      {
-        runId,
-        seq: { $gt: page.afterSeq, $lte: page.maxSeq },
-        ...(page.fromTime === undefined
-          ? {}
-          : { createdAt: { $gte: page.fromTime } }),
-        ...(page.memberId === undefined ? {} : { memberId: page.memberId }),
-        ...(page.kinds === undefined ? {} : { kind: { $in: [...page.kinds] } }),
-        ...(page.role === undefined ? {} : { role: page.role }),
-      },
-      { orderBy: { seq: 'asc' }, limit: page.limit, disableIdentityMap: true },
-    );
+    const last = Math.min(page.maxSeq, await this.maxSeq(runId, txEm));
+    const rows: Item[] = [];
+    for await (const { after, through } of this.seqWindows(
+      runId,
+      page.afterSeq,
+      txEm,
+      last,
+    )) {
+      rows.push(
+        ...(await this.getRepo(txEm).find(
+          {
+            runId,
+            seq: { $gt: after, $lte: through },
+            ...(page.fromTime === undefined
+              ? {}
+              : { createdAt: { $gte: page.fromTime } }),
+            ...(page.memberId === undefined ? {} : { memberId: page.memberId }),
+            ...(page.kinds === undefined
+              ? {}
+              : { kind: { $in: [...page.kinds] } }),
+            ...(page.role === undefined ? {} : { role: page.role }),
+          },
+          {
+            orderBy: { seq: 'asc' },
+            limit: page.limit - rows.length,
+            disableIdentityMap: true,
+          },
+        )),
+      );
+      if (rows.length >= page.limit) {
+        break;
+      }
+    }
+    return rows;
   }
 
   /**
-   * What a user's push-back and a declined approval are read from, per run in
-   * seq order: the run's user messages and approval verdicts, and every
-   * finished turn without its payload. No tool row or agent text leaves the
-   * database. Read off the event loop, since a run's messages lie scattered over
-   * the whole file; the caller bounds how many runs one call reads.
+   * Each run's approval verdicts, in seq order. Read off the event loop, since
+   * a run's rows lie scattered over the whole file; the caller bounds how many
+   * runs one call reads.
    */
-  async pushBackRowsOf(
+  async approvalVerdictsOf(
     runIds: readonly string[],
     txEm?: EntityManager,
-  ): Promise<Map<string, PushBackRow[]>> {
+  ): Promise<Map<string, VerdictRow[]>> {
     const em = txEm ?? this.em.fork();
-    const ofKind = (kind: ItemKind) =>
+    const [verdicts = []] = await readAllOffThread<
+      Pick<ChatTextDatabase['items'], 'run_id' | 'seq' | 'payload'>
+    >(em, [
       em
         .getKysely<ChatTextDatabase>({ convertValues: false })
         .selectFrom('items')
         .where('run_id', 'in', [...runIds])
-        .where('kind', '=', kind)
-        .where('deleted_at', 'is', null);
-    const [said = [], verdicts = [], turns = []] =
-      await readAllOffThread<StoredPushBack>(em, [
-        ofKind('message')
-          .where('role', '=', 'user')
-          .select(['run_id', 'seq', 'payload']),
-        ofKind('approval_verdict').select(['run_id', 'seq', 'payload']),
-        ofKind('turn_complete').select(['run_id', 'seq']),
-      ]);
-    const byRun = new Map<string, PushBackRow[]>();
-    const add = (
-      rows: readonly StoredPushBack[],
-      kind: ItemKind,
-      role: Item['role'],
-    ): void => {
-      for (const { run_id: runId, seq, payload = '{}' } of rows) {
-        const row = { seq, kind, role, payload };
-        const held = byRun.get(runId);
-        if (held === undefined) {
-          byRun.set(runId, [row]);
-        } else {
-          held.push(row);
-        }
-      }
-    };
-    add(said, 'message', 'user');
-    add(verdicts, 'approval_verdict', null);
-    add(turns, 'turn_complete', null);
-    for (const rows of byRun.values()) {
-      rows.sort((a, b) => a.seq - b.seq);
+        .where('kind', '=', 'approval_verdict')
+        .where('deleted_at', 'is', null)
+        .select(['run_id', 'seq', 'payload'])
+        .orderBy('run_id')
+        .orderBy('seq'),
+    ]);
+    const byRun = new Map<string, VerdictRow[]>();
+    for (const { run_id: runId, seq, payload } of verdicts) {
+      const rows = byRun.get(runId) ?? [];
+      rows.push({ seq, kind: 'approval_verdict', role: null, payload });
+      byRun.set(runId, rows);
     }
     return byRun;
   }
@@ -2820,6 +2935,38 @@ export class ItemDao extends BaseDao<Item> {
         disableIdentityMap: true,
       },
     );
+  }
+
+  /**
+   * The newest thing the user said after `afterSeq` and at or before
+   * `throughSeq`: in the run's own flow, or to the callee of `callId`. A row
+   * Geniro wrote for a pressed card is no word of theirs.
+   */
+  async userMessageBefore(
+    runId: string,
+    range: { afterSeq: number; throughSeq: number; callId: string | null },
+    txEm?: EntityManager,
+  ): Promise<Pick<Item, 'seq' | 'payload'> | null> {
+    const rows = await this.getRepo(txEm).find(
+      {
+        runId,
+        kind: 'message',
+        role: 'user',
+        seq: { $gt: range.afterSeq, $lte: range.throughSeq },
+        $or: [
+          { inCall: '' },
+          { inCall: null },
+          ...(range.callId === null ? [] : [{ inCall: range.callId }]),
+        ],
+      },
+      {
+        orderBy: { seq: 'desc' },
+        limit: USER_MESSAGES_BEFORE,
+        fields: ['seq', 'payload'],
+        disableIdentityMap: true,
+      },
+    );
+    return rows.find((row) => !isGeniroWritten(row)) ?? null;
   }
 
   /** The user messages these `deliveryId`s were given to, oldest first. */
@@ -3240,16 +3387,11 @@ export class ItemDao extends BaseDao<Item> {
         .where((eb) => payloadRef(eb, 'call_id', stamped), 'in', [...callIds])
         .execute()
     ).map((row) => row.id);
-    return this.getRepo(em).find(
-      {
-        runId,
-        $or: [
-          ...(starts.length === 0 ? [] : [{ id: { $in: starts } }]),
-          { kind: 'call_result', inCall: { $in: [...callIds] } },
-        ],
-      },
-      { orderBy: { seq: 'asc' }, disableIdentityMap: true },
+    const results = await this.getRepo(em).find(
+      { runId, kind: 'call_result', inCall: { $in: [...callIds] } },
+      { fields: ['id'], disableIdentityMap: true },
     );
+    return this.rowsWithIds([...starts, ...results.map((row) => row.id)], em);
   }
 
   /**
@@ -3982,15 +4124,19 @@ export class ItemDao extends BaseDao<Item> {
       .where('seq', '>', afterSeq)
       .where('deleted_at', 'is', null)
       .where((eb) => insideTurnOf(eb), '=', 0)
+      .orderBy('run_id', 'asc')
+      .orderBy('kind', 'asc')
       .orderBy('seq', 'asc')
       .execute();
-    return rows.map((row) => ({
-      seq: row.seq,
-      memberId: row.member_id,
-      inCall: row.in_call,
-      kind: row.kind,
-      payload: row.payload,
-    }));
+    return rows
+      .map((row) => ({
+        seq: row.seq,
+        memberId: row.member_id,
+        inCall: row.in_call,
+        kind: row.kind,
+        payload: row.payload,
+      }))
+      .sort((a, b) => a.seq - b.seq);
   }
 
   /**
@@ -4112,24 +4258,46 @@ export class ItemDao extends BaseDao<Item> {
     return row?.action === 'report';
   }
 
-  /** The seq of the row that ended a 1:1 chat's last turn; undefined before its first. */
+  /**
+   * The newest ending of one conversation's turns; a continuation that finished
+   * inside a turn ended none. Each kind is asked by itself: over a list of
+   * kinds SQLite walks back every row since that ending.
+   */
   private async lastTurnEndSeq(
     runId: string,
+    conversation: { memberId: string | null; inCall: string | null },
     txEm?: EntityManager,
   ): Promise<number | undefined> {
-    const ending = await (txEm ?? this.em.fork())
-      .getKysely<ChatTextDatabase>({ convertValues: false })
-      .selectFrom('items')
-      .select('seq')
-      .where('run_id', '=', runId)
-      .where('member_id', 'is', null)
-      .where('kind', 'in', ['turn_complete', 'turn_cancelled', 'error'])
-      .where('deleted_at', 'is', null)
-      .where((eb) => insideTurnOf(eb), '=', 0)
-      .orderBy('seq', 'desc')
-      .limit(1)
-      .executeTakeFirst();
-    return ending?.seq;
+    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
+      convertValues: false,
+    });
+    const { memberId, inCall } = conversation;
+    const newest = await Promise.all(
+      MEMBER_TURN_ENDINGS.map((kind) =>
+        db
+          .selectFrom('items')
+          .select('seq')
+          .where('run_id', '=', runId)
+          .where('kind', '=', kind)
+          .where('member_id', memberId === null ? 'is' : '=', memberId)
+          .$if(inCall !== null, (query) => query.where('in_call', '=', inCall))
+          .where('deleted_at', 'is', null)
+          .where(
+            (eb) =>
+              eb.fn<number>('coalesce', [
+                payloadField<number>(eb, '$.insideTurn'),
+                eb.val(0),
+              ]),
+            '=',
+            0,
+          )
+          .orderBy('seq', 'desc')
+          .limit(1)
+          .executeTakeFirst(),
+      ),
+    );
+    const seqs = newest.flatMap((row) => (row === undefined ? [] : [row.seq]));
+    return seqs.length === 0 ? undefined : Math.max(...seqs);
   }
 
   /**
@@ -4141,7 +4309,11 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     txEm?: EntityManager,
   ): Promise<Pick<Item, 'id' | 'seq' | 'payload'> | null> {
-    const ended = await this.lastTurnEndSeq(runId, txEm);
+    const ended = await this.lastTurnEndSeq(
+      runId,
+      { memberId: null, inCall: null },
+      txEm,
+    );
     const [user, host] = await Promise.all([
       this.firstTurnOpenerAfter(runId, ended, txEm),
       this.getRepo(txEm)
@@ -4190,7 +4362,11 @@ export class ItemDao extends BaseDao<Item> {
     const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
       convertValues: false,
     });
-    const ended = await this.lastTurnEndSeq(runId, txEm);
+    const ended = await this.lastTurnEndSeq(
+      runId,
+      { memberId: null, inCall: null },
+      txEm,
+    );
     const opener = await this.firstTurnOpenerAfter(runId, ended, txEm);
     if (opener === undefined) {
       return ended === undefined
@@ -4301,14 +4477,7 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     txEm?: EntityManager,
   ): Promise<Pick<Item, 'kind' | 'payload' | 'memberId'>[]> {
-    return this.getRepo(txEm).find(
-      { runId, kind: { $in: ['shell_open', 'shell_info'] } },
-      {
-        orderBy: { seq: 'asc' },
-        fields: ['kind', 'payload', 'memberId'],
-        disableIdentityMap: true,
-      },
-    );
+    return this.shellRowsOfRuns([runId], txEm);
   }
 
   /**
@@ -4442,34 +4611,7 @@ export class ItemDao extends BaseDao<Item> {
     txEm?: EntityManager,
   ): Promise<Item[]> {
     const em = txEm ?? this.em.fork();
-    let endings = em
-      .getKysely<ChatTextDatabase>({ convertValues: false })
-      .selectFrom('items')
-      .select('seq')
-      .where('run_id', '=', runId)
-      .where('kind', 'in', ['turn_complete', 'turn_cancelled', 'error'])
-      .where('deleted_at', 'is', null)
-      // A continuation's result inside a turn ends nothing.
-      .where(
-        (eb) =>
-          eb.fn<number>('coalesce', [
-            payloadField<number>(eb, '$.insideTurn'),
-            eb.val(0),
-          ]),
-        '=',
-        0,
-      );
-    endings =
-      conversation.memberId === null
-        ? endings.where('member_id', 'is', null)
-        : endings.where('member_id', '=', conversation.memberId);
-    if (conversation.inCall !== null) {
-      endings = endings.where('in_call', '=', conversation.inCall);
-    }
-    const ending = await endings
-      .orderBy('seq', 'desc')
-      .limit(1)
-      .executeTakeFirst();
+    const ended = await this.lastTurnEndSeq(runId, conversation, em);
     const scope = {
       runId,
       memberId: conversation.memberId,
@@ -4477,7 +4619,7 @@ export class ItemDao extends BaseDao<Item> {
     };
     const calls = (
       await this.getRepo(em).find(
-        { ...scope, kind: 'tool_call', seq: { $gt: ending?.seq ?? -1 } },
+        { ...scope, kind: 'tool_call', seq: { $gt: ended ?? -1 } },
         { orderBy: { seq: 'asc' }, disableIdentityMap: true },
       )
     ).filter(
@@ -4563,10 +4705,28 @@ export class ItemDao extends BaseDao<Item> {
     /** One team member's newest row; absent means the run's. */
     memberId?: string,
   ): Promise<number> {
+    if (memberId !== undefined) {
+      const [newest] = await this.newestInWindows(
+        runId,
+        1,
+        (seq, limit) =>
+          this.getRepo(txEm).find(
+            { runId, memberId, seq },
+            {
+              orderBy: { seq: 'desc' },
+              limit,
+              fields: ['seq'],
+              disableIdentityMap: true,
+            },
+          ),
+        txEm,
+      );
+      return newest?.seq ?? -1;
+    }
     // Project ONLY `seq` — this runs on every sendMessage; hydrating the full
     // newest Item (incl. its text payload) just to read one integer is wasteful.
     const last = await this.getRepo(txEm).findOne(
-      memberId === undefined ? { runId } : { runId, memberId },
+      { runId },
       { orderBy: { seq: 'desc' }, fields: ['seq'], disableIdentityMap: true },
     );
     return last ? last.seq : -1;

@@ -454,7 +454,8 @@ export function useThreadProcesses({
   // several agents share a flow. Keyed on the RUN (a team run always keeps
   // them), never on "how many agents happened to speak so far" — that would
   // make the frame pop in mid-run as a second node starts.
-  const soloAgent = activeRun !== null && activeRun.teamId === null;
+  // A run whose row has not landed yet reads as a chat.
+  const soloAgent = (activeRun?.teamId ?? null) === null;
   /**
    * The open chat's sub-agents, listed as threads of the agent that launched
    * them, newest last.

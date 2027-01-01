@@ -129,3 +129,14 @@ export function StartupScreen({
     </div>
   );
 }
+
+/** The startup screen before the shell is drawn: on a phone it stands where the shell, with its tab bar, will show it. */
+export function StartupPage(
+  props: React.ComponentProps<typeof StartupScreen>,
+): React.JSX.Element {
+  return (
+    <div className="h-full bg-background max-sm:pb-tab-bar">
+      <StartupScreen {...props} />
+    </div>
+  );
+}

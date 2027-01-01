@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { environment } from '../../../environments';
 import type { RunStatusEvent } from '../../agents/chat.types';
+import type { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import type { GoalDao } from '../../agents/dao/goal.dao';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
@@ -42,6 +43,8 @@ type Item = {
   kind: string;
   role: string | null;
   payload: string;
+  /** What the agent flagged the message as, when the user disagreed in it. */
+  disagreement?: string;
 };
 
 const SNAPSHOT_SEQ = 9;
@@ -52,6 +55,13 @@ function userMessage(seq: number, text: string): Item {
     kind: 'message',
     role: 'user',
     payload: JSON.stringify({ text }),
+  };
+}
+
+function correction(seq: number): Item {
+  return {
+    ...userMessage(seq, 'put the old layout back'),
+    disagreement: 'The user wants the old layout back',
   };
 }
 
@@ -143,6 +153,19 @@ function build(
     maxSeq: vi.fn(() => Promise.resolve(maxSeq)),
     getByRun: vi.fn(() => Promise.resolve(options.runItems ?? [])),
     maxSeqExcept: vi.fn(() => Promise.resolve(options.newestOwn ?? maxSeq)),
+    userMessageBefore: vi.fn(
+      (_runId: string, range: { afterSeq: number; throughSeq: number }) =>
+        Promise.resolve(
+          items
+            .filter(
+              (item) =>
+                item.role === 'user' &&
+                item.seq > range.afterSeq &&
+                item.seq <= range.throughSeq,
+            )
+            .at(-1) ?? null,
+        ),
+    ),
     analysisPage: vi.fn(
       (
         _runId: string,
@@ -218,6 +241,17 @@ function build(
     runDao as unknown as RunDao,
     itemDao as unknown as ItemDao,
     { listByRun: vi.fn(() => Promise.resolve([])) } as unknown as GoalDao,
+    {
+      forRun: vi.fn(() =>
+        Promise.resolve(
+          items.flatMap(({ seq, disagreement }) =>
+            disagreement === undefined
+              ? []
+              : [{ seq, cost: 'disagreement', summary: disagreement }],
+          ),
+        ),
+      ),
+    } as unknown as AgentFlagDao,
     chats as unknown as ChatService,
     {
       allDeleted: () => deleted.asObservable(),
@@ -375,11 +409,7 @@ describe('LessonReflectionService.start', () => {
     const fixture = build({
       source: { reflectedThroughSeq: 0 },
       maxSeq: 3,
-      items: [
-        turnComplete(1),
-        userMessage(2, 'no, that is wrong'),
-        userMessage(3, 'thanks'),
-      ],
+      items: [turnComplete(1), correction(2), userMessage(3, 'thanks')],
       rejected: [{ title: 'Old rule', rejectReason: 'too broad' }],
     });
 
@@ -388,7 +418,9 @@ describe('LessonReflectionService.start', () => {
     const [runId, brief] = fixture.chats.sendMessage.mock.calls[0]!;
     expect(runId).toBe('refl-run');
     expect(brief).toContain('the items after seq 0 up to and including seq 3');
-    expect(brief).toContain('- seq 2 · user_correction · "no, that is wrong"');
+    expect(brief).toContain(
+      '- seq 2 · user_correction · "put the old layout back"',
+    );
     expect(brief).toContain('- "Old rule" — reason: "too broad"');
   });
 
@@ -396,7 +428,7 @@ describe('LessonReflectionService.start', () => {
     const fixture = build({
       source: { reflectedThroughSeq: 0 },
       maxSeq: 3,
-      items: [turnComplete(1), userMessage(2, 'no, that is wrong')],
+      items: [turnComplete(1), correction(2)],
       rejected: [{ title: 'Old rule', rejectReason: 'too broad' }],
       forgotten: [
         {
@@ -419,7 +451,7 @@ describe('LessonReflectionService.start', () => {
     const fixture = build({
       source: { reflectedThroughSeq: 0 },
       maxSeq: 3,
-      items: [turnComplete(1), userMessage(2, 'no, that is wrong')],
+      items: [turnComplete(1), correction(2)],
     });
 
     await fixture.service.start('src', {});
@@ -440,7 +472,7 @@ describe('LessonReflectionService.start', () => {
     const fixture = build({
       source: { reflectedThroughSeq: 0 },
       maxSeq: 3,
-      items: [turnComplete(1), userMessage(2, 'no, that is wrong')],
+      items: [turnComplete(1), correction(2)],
       seen: [{ handle: 'm3', title: 'Use pnpm, not npm!' }],
     });
 
@@ -455,7 +487,7 @@ describe('LessonReflectionService.start', () => {
     const fixture = build({
       source: { reflectedThroughSeq: 0 },
       maxSeq: 3,
-      items: [turnComplete(1), userMessage(2, 'no, that is wrong')],
+      items: [turnComplete(1), correction(2)],
       memoryEnabled: false,
       seen: [{ handle: 'm3', title: 'Use pnpm, not npm!' }],
     });
@@ -469,9 +501,9 @@ describe('LessonReflectionService.start', () => {
     expect(fixture.memory.seenEntries).not.toHaveBeenCalled();
   });
 
-  it('tells the reflection that the daemon found no signal when a correction follows no finished turn', async () => {
+  it('tells the reflection that the daemon found no signal when no agent flagged one', async () => {
     const fixture = build({
-      items: [userMessage(2, 'no, that is wrong')],
+      items: [turnComplete(1), userMessage(2, 'no, add the tests too')],
     });
 
     await fixture.service.start('src', {});
@@ -729,32 +761,19 @@ describe('LessonReflectionService.start', () => {
 });
 
 describe('LessonReflectionService — review findings', () => {
-  it('reads the signals of a stretch past its first page of 500 rows', async () => {
-    const items = Array.from({ length: 520 }, (_, index) => index + 1).map(
-      (seq) =>
-        seq === 510 ? userMessage(510, 'no, that is wrong') : turnComplete(seq),
-    );
-    const fixture = build({ maxSeq: 520, items });
-
-    await fixture.service.start('src', {});
-
-    const [, brief] = fixture.chats.sendMessage.mock.calls[0]!;
-    expect(brief).toContain(
-      '- seq 510 · user_correction · "no, that is wrong"',
-    );
-  });
-
-  it('finds a correction that opens a stretch after a reflected one, which starts on a finished turn', async () => {
+  it('finds a correction that opens a stretch after a reflected one', async () => {
     const fixture = build({
       source: { reflectedThroughSeq: 9 },
       maxSeq: 10,
-      items: [userMessage(10, 'no, that is wrong')],
+      items: [correction(10)],
     });
 
     await fixture.service.start('src', {});
 
     const [, brief] = fixture.chats.sendMessage.mock.calls[0]!;
-    expect(brief).toContain('- seq 10 · user_correction · "no, that is wrong"');
+    expect(brief).toContain(
+      '- seq 10 · user_correction · "put the old layout back"',
+    );
   });
 
   it('lets one of two simultaneous starts through and refuses the other as already reflecting', async () => {

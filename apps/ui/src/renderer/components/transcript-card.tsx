@@ -328,31 +328,6 @@ export function TranscriptCardFooter({
       : footer;
 }
 
-/** The age of a gallery card, the last item of its footer bar; nothing in the chat. */
-export function CardAge({
-  children,
-}: {
-  children?: React.ReactNode;
-}): React.JSX.Element | null {
-  const layout = useCardLayout();
-  if (
-    layout !== 'gallery' ||
-    children === null ||
-    children === undefined ||
-    children === false ||
-    children === ''
-  ) {
-    return null;
-  }
-  return (
-    <span
-      data-slot="transcript-card-age"
-      className="text-[12px] whitespace-nowrap text-hint tabular-nums">
-      {children}
-    </span>
-  );
-}
-
 /**
  * An event in the transcript — a milestone, a memory write, a team note, a
  * goal: one quiet line, icon, what happened, the time. Never a card.

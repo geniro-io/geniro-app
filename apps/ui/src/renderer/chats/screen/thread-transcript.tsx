@@ -42,6 +42,7 @@ import {
   PANELS_NO_ROOM_CLASS,
   TRANSCRIPT_NO_ROOM_CLASS,
 } from '../use-room-over-keyboard';
+import { WaitingConversation } from '../waiting-conversation';
 import { WaitingMessagesStrip } from '../waiting-messages-strip';
 import { AnsweringContext } from '../work-asks';
 import type { ChatsScreen } from './chats-screen';
@@ -129,7 +130,7 @@ export function ThreadTranscript({
     active,
     onDismissDecision,
   } = screen;
-  const { isHosted, apis, compactComposer } = shell;
+  const { isHosted, apis, compactComposer, phoneViewport } = shell;
   const { attachments } = composerDrafts;
   const { collapseToolSteps, transcriptEndRef, aboveTail } = place;
   const {
@@ -172,7 +173,7 @@ export function ThreadTranscript({
   } = requestCards;
   const { threadOpening, shownCatchUp } = threadOpen;
   const { activeRunOutcomes, markedAnswers, stoppedBills } = threadChanges;
-  const { wfNodes, insertRequest } = vocabulary;
+  const { shownLead, insertRequest } = vocabulary;
   const { nodeMeta } = teamSnapshot;
   const {
     dockedIds,
@@ -265,7 +266,7 @@ export function ThreadTranscript({
               TRANSCRIPT_SCROLL_CLASS,
               'flex min-h-[40px] flex-1 flex-col gap-2.5 py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto',
               // Room for Latest, or it covers a field typed in at the foot.
-              'max-sm:scroll-pb-[56px]',
+              'max-sm:scroll-pb-[64px]',
               // A search typed over a phone's keyboard keeps the messages and the queue's chips, and the message box goes under it.
               'max-sm:has-[~[data-slot=composer-lines]_[data-slot=queue-pause]]:[--queue-chips:44px] max-sm:[[data-searching]>&]:min-h-[max(40px,calc(var(--visible-viewport-height,0px)-106px-var(--queue-chips,0px)))]',
               TRANSCRIPT_NO_ROOM_CLASS,
@@ -283,7 +284,11 @@ export function ThreadTranscript({
                     pane has no scroll to give. REPORTED as "it cannot load
                     messages" over a team whose newest page folded into ONE
                     call card — "Scroll up" above nothing to scroll. */}
-            {threadOpening ? (
+            {threadOpening && phoneViewport ? (
+              <WaitingConversation data-slot="thread-loading">
+                Loading conversation…
+              </WaitingConversation>
+            ) : threadOpening ? (
               <div
                 data-slot="thread-loading"
                 role="status"
@@ -439,7 +444,7 @@ export function ThreadTranscript({
                     nodes={nodeMeta}
                     chatAgentName={chatAgentName}
                     soloAgent={soloAgent}
-                    soloNodeId={wfNodes.rootId}
+                    soloNodeId={shownLead}
                   />,
                 );
               }
@@ -456,13 +461,14 @@ export function ThreadTranscript({
                   ? (nodeMeta.get(item.memberId)?.name ?? item.memberId)
                   : chatAgentName) ?? 'agent';
               const requestId = payloadString(item.payload, 'id');
-              // An answered card is a line of its own; an open one names its asker.
+              // An answered card is a line of its own; an open one names its asker, the lead apart.
               const answered =
                 requestId !== null &&
                 verdicts.has(requestId) &&
                 unsentAnswerOf(item) === undefined;
+              const asksAsLead = (item.memberId ?? shownLead) === shownLead;
               return wrap(
-                soloAgent || answered ? (
+                soloAgent || answered || asksAsLead ? (
                   body
                 ) : (
                   <SenderRow

@@ -203,7 +203,7 @@ describe('a read_analyzed_thread call starts no read past its deadline', () => {
     expect(stats.calls).toEqual([]);
   });
 
-  it('stops view=pr’s look for a pull request a run links to after a slow search, before its done marks and its life', async () => {
+  it('stops view=pr’s look for a pull request a run links to after a slow search, before its life', async () => {
     const search = recorder(
       {
         runRowsMatching: [

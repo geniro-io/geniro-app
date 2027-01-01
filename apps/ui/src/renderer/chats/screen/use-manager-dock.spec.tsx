@@ -1,13 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import {
-  beforeEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { feedRow } from '../../__fixtures__/start-groups';
 import { mountRoots } from '../../__tests__/mount-into-document';

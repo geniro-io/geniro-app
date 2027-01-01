@@ -33,7 +33,6 @@ import type {
   MeasureFreshSessionBasesDto,
   MeasureInstructionSizesDto,
   MeasureRecommendationsDto,
-  MemberHealth,
   MoveTeamRunStageDto,
   NodeStateDto,
   PlaceTeamDto,
@@ -70,11 +69,9 @@ import type {
   TeamAnalysesDto,
   TeamAvatarDataDto,
   TeamAvatarIdDto,
-  TeamChatsDiscardedDto,
   TeamDeletedDto,
   TeamFileDto,
   TeamHealthDto,
-  TeamLoggedChangesDto,
   TeamPlacesDto,
   TeamRemovedDto,
   TeamSummaryDto,
@@ -137,10 +134,6 @@ export interface TeamsApiDeleteTeamRunRequest {
     runId: string;
 }
 
-export interface TeamsApiDiscardTeamChatRequest {
-    slug: string;
-}
-
 export interface TeamsApiDismissTeamActionRequest {
     runId: string;
     seq: number;
@@ -175,10 +168,6 @@ export interface TeamsApiListTeamAnalysesRequest {
 }
 
 export interface TeamsApiListTeamChatsRequest {
-    slug: string;
-}
-
-export interface TeamsApiListTeamLoggedChangesRequest {
     slug: string;
 }
 
@@ -242,13 +231,6 @@ export interface TeamsApiPressTeamSurfaceRequest {
     runId: string;
     surfaceId: string;
     pressSurfaceDto: PressSurfaceDto;
-}
-
-export interface TeamsApiReadMemberHealthRequest {
-    slug: string;
-    memberId: string;
-    projectId?: string;
-    probe?: ReadMemberHealthProbeEnum;
 }
 
 export interface TeamsApiReadTeamHealthRequest {
@@ -940,51 +922,6 @@ export class TeamsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async discardTeamChatRaw(requestParameters: TeamsApiDiscardTeamChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamChatsDiscardedDto>> {
-        if (requestParameters['slug'] == null) {
-            throw new runtime.RequiredError(
-                'slug',
-                'Required parameter "slug" was null or undefined when calling discardTeamChat().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/teams/{slug}/chat`;
-        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'DELETE',
-            headers: headerParameters,
-            query: queryParameters,
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async discardTeamChat(requestParameters: TeamsApiDiscardTeamChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamChatsDiscardedDto> {
-        const response = await this.discardTeamChatRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * 
-     */
     async dismissTeamActionRaw(requestParameters: TeamsApiDismissTeamActionRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ActionPressDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
@@ -1429,51 +1366,6 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async listTeamChats(requestParameters: TeamsApiListTeamChatsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ChangeChatsDto> {
         const response = await this.listTeamChatsRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * 
-     */
-    async listTeamLoggedChangesRaw(requestParameters: TeamsApiListTeamLoggedChangesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamLoggedChangesDto>> {
-        if (requestParameters['slug'] == null) {
-            throw new runtime.RequiredError(
-                'slug',
-                'Required parameter "slug" was null or undefined when calling listTeamLoggedChanges().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/teams/{slug}/logged-changes`;
-        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'GET',
-            headers: headerParameters,
-            query: queryParameters,
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async listTeamLoggedChanges(requestParameters: TeamsApiListTeamLoggedChangesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamLoggedChangesDto> {
-        const response = await this.listTeamLoggedChangesRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -2157,67 +2049,6 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async pressTeamSurface(requestParameters: TeamsApiPressTeamSurfaceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SurfaceDto> {
         const response = await this.pressTeamSurfaceRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * 
-     */
-    async readMemberHealthRaw(requestParameters: TeamsApiReadMemberHealthRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MemberHealth>> {
-        if (requestParameters['slug'] == null) {
-            throw new runtime.RequiredError(
-                'slug',
-                'Required parameter "slug" was null or undefined when calling readMemberHealth().'
-            );
-        }
-
-        if (requestParameters['memberId'] == null) {
-            throw new runtime.RequiredError(
-                'memberId',
-                'Required parameter "memberId" was null or undefined when calling readMemberHealth().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        if (requestParameters['projectId'] != null) {
-            queryParameters['projectId'] = requestParameters['projectId'];
-        }
-
-        if (requestParameters['probe'] != null) {
-            queryParameters['probe'] = requestParameters['probe'];
-        }
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/teams/{slug}/members/{memberId}/health`;
-        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
-        urlPath = urlPath.replace(`{${"memberId"}}`, encodeURIComponent(String(requestParameters['memberId'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'GET',
-            headers: headerParameters,
-            query: queryParameters,
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async readMemberHealth(requestParameters: TeamsApiReadMemberHealthRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MemberHealth> {
-        const response = await this.readMemberHealthRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -3481,14 +3312,6 @@ export const ListTeamRunsIncludeSystemEnum = {
     False: 'false'
 } as const;
 export type ListTeamRunsIncludeSystemEnum = typeof ListTeamRunsIncludeSystemEnum[keyof typeof ListTeamRunsIncludeSystemEnum];
-/**
- * @export
- */
-export const ReadMemberHealthProbeEnum = {
-    True: 'true',
-    False: 'false'
-} as const;
-export type ReadMemberHealthProbeEnum = typeof ReadMemberHealthProbeEnum[keyof typeof ReadMemberHealthProbeEnum];
 /**
  * @export
  */

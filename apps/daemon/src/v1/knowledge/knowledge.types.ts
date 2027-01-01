@@ -20,7 +20,6 @@ export const KNOWLEDGE_LIST_STATUSES = [
   'waiting',
   'archived',
 ] as const;
-export type KnowledgeListStatus = (typeof KNOWLEDGE_LIST_STATUSES)[number];
 
 /** When agents last read a document; one nobody read counts as not read in 30 days. */
 export const KNOWLEDGE_READ_FILTERS = [
@@ -48,7 +47,6 @@ export const KNOWLEDGE_ACTOR_KINDS = [
 export type KnowledgeActorKind = (typeof KNOWLEDGE_ACTOR_KINDS)[number];
 
 export const KNOWLEDGE_AGENT_WRITES = ['review', 'direct', 'off'] as const;
-export type KnowledgeAgentWrites = (typeof KNOWLEDGE_AGENT_WRITES)[number];
 
 /**
  * A level a run may file under; which project or team is the run's own.
@@ -484,7 +482,6 @@ export type KnowledgeRevisionDetail = z.infer<
 export const KnowledgeApproveSchema = z
   .object({ place: KnowledgePlaceKeySchema.optional() })
   .default({});
-export type KnowledgeApproveInput = z.infer<typeof KnowledgeApproveSchema>;
 
 /** Restoring an old version writes it as a new one, at the `rev` read. */
 export const KnowledgeRevisionRestoreSchema = z.object({
@@ -680,7 +677,6 @@ export const KnowledgeMoveSchema = z
       ),
     { message: 'title, whenToRead and body go together' },
   );
-export type KnowledgeMoveInput = z.infer<typeof KnowledgeMoveSchema>;
 
 /** The active document the user saw as they confirmed its delete; one that stands otherwise is left alone. */
 export const KnowledgeShownSchema = z.object({

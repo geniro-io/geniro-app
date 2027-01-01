@@ -2,9 +2,6 @@ import { DICTATION_MAX_SECONDS } from '../../shared/dictation';
 
 export const DICTATION_SAMPLE_RATE = 16_000;
 
-/** How many level readings a second the worklet gives: its blocks are 2,000 samples long. */
-export const LEVELS_PER_SECOND = 8;
-
 const MAX_SAMPLES = DICTATION_MAX_SECONDS * DICTATION_SAMPLE_RATE;
 const FLUSH_TIMEOUT_MS = 1_000;
 

@@ -151,19 +151,22 @@ export function useTeamSnapshot({
         if (cancelled) {
           return;
         }
-        setWfNodes({
-          agents: [],
-          triggers: [],
-          allIds: new Set(),
-          rootId: null,
-          teamName: null,
-        });
+        const teamGone = daemonErrorStatus(err) === 404;
+        if (teamGone || seen === undefined) {
+          setWfNodes({
+            agents: [],
+            triggers: [],
+            allIds: new Set(),
+            rootId: null,
+            teamName: null,
+          });
+        }
         setSnapshotRunId(runId);
         // A deleted team is not a failure to report as one: the request
         // worked, the graph is simply gone. Say that in the user's terms and
         // let the banner offer the way out, instead of pasting a 404 body
         // under a caption about "terminal targets".
-        if (daemonErrorStatus(err) === 404) {
+        if (teamGone) {
           snapshotUnreadRef.current = false;
           setMissingTeam(teamId);
           const agentId = agentIdOfTeamId(teamId);

@@ -107,35 +107,21 @@ describe('foldRunCalls', () => {
     expect(call!.briefCut).toBeUndefined();
   });
 
-  it('titles a call stored with its message’s first line by what the call does, and keeps a title its caller wrote', () => {
+  it('titles a call as it was stored, and gives none to a call stored without one', () => {
     const message =
-      'Language: Russian. Work: screenshots for the presentation (no code change). Stand slot 3 is up.';
-    const [onlySetup] = foldRunCalls([
-      row(1, 'call_started', {
-        callId: 'call-1',
-        title: 'Language: Russian',
-        message: 'Language: Russian\nBranch: main',
-      }),
-    ]);
-    expect(onlySetup!.title).toBeNull();
-
+      'Language: Russian. Work: screenshots for the presentation.';
     const calls = foldRunCalls([
       row(1, 'call_started', {
         callId: 'call-1',
-        title:
-          'Language: Russian. Work: screenshots for the presentation (no code change). Sta…',
+        title: 'Screenshots for the presentation',
         message,
       }),
-      row(2, 'call_started', {
-        callId: 'call-2',
-        title: 'Language: Russian — the caller’s own title',
-        message,
-      }),
+      row(2, 'call_started', { callId: 'call-2', title: '', message }),
     ]);
 
     expect(calls.map((call) => call.title)).toEqual([
-      'Screenshots for the presentation (no code change)',
-      'Language: Russian — the caller’s own title',
+      'Screenshots for the presentation',
+      null,
     ]);
   });
 

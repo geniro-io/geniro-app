@@ -1107,6 +1107,37 @@ describe('RunTaskDialog saying who runs the task and where', () => {
     expect(words()).toBe('acme · worktree');
   });
 
+  it('offers the server of its project as it stands while no agent is chosen, finding no fault with it', async () => {
+    await openWith(
+      aTask({ agentKind: null }),
+      { ...inCheckout, place: 'machine', location: 'machine:dev' },
+      { projectLocation: 'machine:dev', onChooseLocation: vi.fn() },
+      [
+        {
+          location: 'machine:dev',
+          name: 'dev',
+          state: 'ready',
+          silentSince: null,
+          agents: ['claude'],
+        },
+      ],
+    );
+
+    await act(async () =>
+      document.querySelector<HTMLElement>('[aria-label="Runs on"]')!.click(),
+    );
+
+    const options = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ];
+    expect(options.map(({ textContent }) => textContent)).toEqual([
+      'Same as project',
+      'This Mac',
+      'dev',
+    ]);
+    expect(options[2]!.disabled).toBe(false);
+  });
+
   it('names the server a card goes to, whoever chose it', async () => {
     await openWith(
       aTask({ agentKind: 'claude' }),

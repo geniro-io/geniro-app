@@ -355,7 +355,12 @@ function PanelRowView({
               {item.icon}
             </span>
           )}
-          <span className="flex min-w-0 flex-1 flex-col">
+          <span
+            className={cn(
+              'flex min-w-0 flex-1 flex-col',
+              // What a level is called stays whole; the value beside it gives way.
+              opens && item.subLabel === undefined && 'min-w-fit',
+            )}>
             <RowText wrapOnPhone={item.wrap}>{item.label}</RowText>
             {item.subLabel === undefined ? null : (
               <RowText className="text-[12px]/[16px] text-hint max-sm:text-[13px]/[18px]">

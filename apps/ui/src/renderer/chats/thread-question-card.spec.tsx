@@ -802,7 +802,10 @@ describe('a thread question relayed into the manager chat', () => {
   });
 
   it.each([
-    ['not-delivered', 'Not delivered — the chat no longer waited on this.'],
+    [
+      'not-delivered',
+      'Not delivered — the chat did not take this. If it still waits, it asks again.',
+    ],
     [
       'unconfirmed',
       'Geniro restarted and cannot confirm the chat took this. Open the chat to check.',
@@ -1089,7 +1092,7 @@ describe('a relayed question once settled', () => {
     });
     expect(card().dataset.folded).toBe('true');
     expect(container.textContent).toContain(
-      'Not delivered — the chat no longer waited on this.',
+      'Not delivered — the chat did not take this.',
     );
   });
 

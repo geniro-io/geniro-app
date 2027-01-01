@@ -348,7 +348,8 @@ function serverAccountRow(server: string): MenuItem {
           {
             value: SERVER_ACCOUNT,
             label: `The account on ${server}`,
-            subLabel: 'Sign-ins of a server are in Settings, Machines.',
+            wrap: true,
+            subLabel: 'Sign-ins are in Settings, Machines.',
             icon: <IdCard />,
             checked: true,
           },

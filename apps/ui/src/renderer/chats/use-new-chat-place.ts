@@ -19,7 +19,7 @@ export function usePlacing({
   savedAgent: SavedAgentWire | null;
   /** The place of the project it is for. */
   project?: string | null;
-  /** The agent apps it needs; empty while they are unknown. */
+  /** The agent apps it needs; empty while nobody is chosen or they are unknown, which rules no machine out. */
   agents: readonly AgentKind[];
   /** Undefined leaves the agent its own place. */
   picked: string | null | undefined;
@@ -32,10 +32,10 @@ export function usePlacing({
   const onLocationChange = useLatestCallback(onPick, []);
   const runsOn = useMemo(
     (): RunsOn => ({
-      places:
-        needed === ''
-          ? []
-          : placesWith(places, needed.split(' ') as AgentKind[]),
+      places: placesWith(
+        places,
+        needed === '' ? [] : (needed.split(' ') as AgentKind[]),
+      ),
       location,
       name: placeNameAt(places, location),
       onLocationChange,

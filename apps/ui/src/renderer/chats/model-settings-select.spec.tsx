@@ -318,7 +318,7 @@ describe('ModelSettingsSelect', () => {
     expect(submenuListRows(el)).toEqual([
       {
         label: 'The account on Dev server',
-        subLabel: 'Sign-ins of a server are in Settings, Machines.',
+        subLabel: 'Sign-ins are in Settings, Machines.',
         checked: true,
       },
     ]);

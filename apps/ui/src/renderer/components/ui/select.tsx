@@ -233,6 +233,7 @@ export function Select({
                 .map((item) => ({
                   value: item.value,
                   label: item.label,
+                  subLabel: item.subLabel,
                   hint: item.hint,
                   disabled: item.disabled,
                 })),

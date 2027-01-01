@@ -15,6 +15,7 @@ import {
   type KeptState,
 } from './kept-presses';
 import { readRunById } from './read-run';
+import { pressActionOfRun, pressSurfaceOfRun } from './run-route';
 import { isSettledRunStatus } from './run-status';
 
 /** How often a press refused RUN_BUSY with no turn open (a compaction, a team's agent) asks again. */
@@ -68,6 +69,8 @@ type Phases = ReadonlyMap<string, PressPhase>;
 interface Thread {
   groups: Map<string, LiveValue<Phases>>;
   waiting: Set<Press>;
+  /** A chat that started agents since its presses were made: it is asked as a team is. */
+  leads: boolean;
   turnOpen: boolean;
   /** The daemon's own word on whether a turn runs; null until it is asked again. */
   running: boolean | null;
@@ -91,6 +94,7 @@ function threadOf(runId: string): Thread {
   const thread: Thread = {
     groups: new Map(),
     waiting: new Set(),
+    leads: false,
     turnOpen: false,
     running: null,
     asked: 0,
@@ -131,6 +135,7 @@ export function setPressPhase(
 function held(thread: Thread, press: Press): boolean {
   return (
     !press.isTeam &&
+    !thread.leads &&
     (thread.turnOpen || (press.busy === true && thread.running === true))
   );
 }
@@ -157,7 +162,12 @@ function forgetTurn(thread: Thread): void {
 /** A press refused as busy goes again only on the daemon's word that no turn runs. */
 async function mayGo(thread: Thread, press: Press): Promise<boolean> {
   const now = connected.at(-1);
-  if (press.isTeam || press.busy !== true || now === undefined) {
+  if (
+    press.isTeam ||
+    thread.leads ||
+    press.busy !== true ||
+    now === undefined
+  ) {
     return true;
   }
   if (thread.running === null) {
@@ -165,7 +175,10 @@ async function mayGo(thread: Thread, press: Press): Promise<boolean> {
     const running = await readRunById(now.chats, now.teams, press.runId, {
       includeSystem: true,
     }).then(
-      (run) => run !== undefined && !isSettledRunStatus(run.status),
+      (run) => {
+        thread.leads ||= typeof run?.teamId === 'string';
+        return run !== undefined && !isSettledRunStatus(run.status);
+      },
       () => null,
     );
     // A status heard during the read is the newer word.
@@ -173,7 +186,7 @@ async function mayGo(thread: Thread, press: Press): Promise<boolean> {
       thread.running ??= running;
     }
   }
-  return thread.running === false;
+  return thread.leads || thread.running === false;
 }
 
 /** One after another: the first one taken opens the turn the next waits for. */
@@ -295,9 +308,7 @@ function sendAgain(
           seq: request.seq,
           pressActionDto: { clientMessageId },
         };
-        await (isTeam
-          ? now.teams.pressTeamAction(action)
-          : now.chats.pressChatAction(action));
+        await pressActionOfRun(now, isTeam, action);
         return;
       }
       const { surfaceId, sourceComponentId, userMessage, context } = request;
@@ -312,9 +323,7 @@ function sendAgain(
           clientMessageId,
         },
       };
-      await (isTeam
-        ? now.teams.pressTeamSurface(card)
-        : now.chats.pressChatSurface(card));
+      await pressSurfaceOfRun(now, isTeam, card);
     },
   };
 }
@@ -397,7 +406,10 @@ export function notePressTurn(runId: string, open: boolean): void {
 /** Keeps waiting presses going out through `apis`, whichever thread is on screen. */
 export function connectPresses(
   apis: PressApis,
-  client: Pick<DaemonClient, 'onFirstConnect' | 'onReconnect' | 'onRunStatus'>,
+  client: Pick<
+    DaemonClient,
+    'onFirstConnect' | 'onReconnect' | 'onRunStatus' | 'onRunsChanged'
+  >,
 ): () => void {
   connected.push(apis);
   restorePresses();
@@ -421,6 +433,15 @@ export function connectPresses(
       turnSaid(thread, open, open);
     }
   });
+  const offRuns = client.onRunsChanged((runs) => {
+    for (const { id, teamId } of runs) {
+      const thread = threads.get(id);
+      if (teamId !== null && thread?.leads === false) {
+        thread.leads = true;
+        schedule(thread, ACTION_RETRY_MS);
+      }
+    }
+  });
   const offFirstConnect = client.onFirstConnect(askAgain);
   const offReconnect = client.onReconnect(askAgain);
   askAgain();
@@ -428,6 +449,7 @@ export function connectPresses(
     connected.splice(connected.indexOf(apis), 1);
     window.removeEventListener('storage', dropBorrowedNotice);
     offStatus();
+    offRuns();
     offFirstConnect();
     offReconnect();
   };

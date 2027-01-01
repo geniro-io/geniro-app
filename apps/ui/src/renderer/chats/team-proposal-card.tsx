@@ -545,6 +545,7 @@ function LibraryTeamCard({
           notSaved ? null : what,
         )}
         summaryWhole={notSaved}
+        note={note}
         icon={<TeamIcon aria-hidden="true" />}
         title={
           proposal.mode === 'create'
@@ -1038,6 +1039,7 @@ function RunChangeCard({
           outcomeLine.failure ?? what,
         )}
         summaryWhole={verdict === true && outcomeLine.failure !== null}
+        note={note}
         icon={<TeamIcon aria-hidden="true" />}
         title={
           <span id={titleId}>

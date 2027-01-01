@@ -178,6 +178,15 @@ describe('ScheduleProposalCard', () => {
     );
     expect(container.textContent).toContain('You approved');
     expect(container.textContent).toContain('Not applied — no schedule s1');
+    expect(container.textContent).not.toContain('You wrote');
+  });
+
+  it('keeps the note typed beside Approve in sight, folded', async () => {
+    const container = await mount(
+      card({ verdict: true, answer: 'mornings only' }),
+    );
+
+    expect(container.textContent).toContain('mornings only');
   });
 });
 

@@ -21,6 +21,16 @@ describe('the one line a finished agent is shown by', () => {
     expect(resultLine('```\n\n---')).toBeNull();
   });
 
+  it('passes over a table for the words under it, and is its first row when there is nothing else', () => {
+    const table = '| File | Change |\n| --- | :---: |\n| `a.ts` | **new** |';
+
+    expect(resultLine(`${table}\n\nBoth files are in.`)).toBe(
+      'Both files are in.',
+    );
+    expect(resultLine(table)).toBe('a.ts · new');
+    expect(resultLine(`## Changed files\n\n${table}`)).toBe('Changed files');
+  });
+
   it('is cut between words', () => {
     const line = resultLine('word '.repeat(100))!;
 
@@ -40,11 +50,11 @@ describe('the one line a finished agent is shown by', () => {
 
   it.each([
     [
-      'No network',
+      'CALLEE_FAILED[crashed]: No network',
       calleeFailedEnvelopeError(failed({ error: 'No network' }), 'call-1'),
     ],
     [
-      'Usage limit reached — resets Sun 16:00',
+      'CALLEE_FAILED[rate_limited]: Usage limit reached — resets Sun 16:00',
       withResetWakeHint(
         calleeFailedEnvelopeError(
           failed({
@@ -57,7 +67,7 @@ describe('the one line a finished agent is shown by', () => {
       ),
     ],
     [
-      'the callee\'s CLI did not start, because the user has not trusted the folder "/shop".',
+      'CALLEE_BLOCKED[workspace_trust_required]: the callee\'s CLI did not start, because the user has not trusted the folder "/shop".',
       calleeFailedEnvelopeError(
         failed({
           untrustedFolder: {
@@ -70,7 +80,7 @@ describe('the one line a finished agent is shown by', () => {
       ),
     ],
     [
-      'the callee ended its turn with its question to you unanswered: "Which one?".',
+      'CALLEE_ENDED_ASKING: the callee ended its turn with its question to you unanswered: "Which one?".',
       calleeFailedEnvelopeError(
         failed({ unansweredQuestion: 'Which one?' }),
         'call-1',
@@ -83,13 +93,13 @@ describe('the one line a finished agent is shown by', () => {
     },
   );
 
-  it('says why a call failed without its code, and nothing of a stopped one', () => {
+  it('says why a call failed with its code, which the client words, and nothing of a stopped one', () => {
     expect(
       callResultLine(
         { error: 'CALLEE_FAILED[crashed]: codex exited with code 1' },
         'failed',
       ),
-    ).toBe('codex exited with code 1');
+    ).toBe('CALLEE_FAILED[crashed]: codex exited with code 1');
     expect(callResultLine({ result: 'Half' }, 'cancelled')).toBeNull();
   });
 });

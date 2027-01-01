@@ -2887,7 +2887,12 @@ describe('the second line of a call row in an ordinary chat', () => {
     });
     expect(line()).toBe('Waves rise and retreat, then rest');
 
-    draw({ ...working, entries: [], status: 'completed', result: null });
+    draw({
+      ...working,
+      status: 'completed',
+      result: null,
+      resultLine: null,
+    });
     expect(line()).toBe('Done, no report');
   });
 

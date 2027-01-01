@@ -15,6 +15,7 @@ import {
   mostUrgentStanding,
   standingsSummary,
 } from './agent-standing';
+import { callErrorOf } from './call-error';
 import { RunStatusIcon, type RunStatusKind } from './run-status';
 
 /** The lines a group never exceeds: the last one counts what it leaves out. */
@@ -25,6 +26,11 @@ const linesOf = (rows: readonly RunAgentRow[]): number =>
 
 const joined = (...parts: (string | null)[]): string =>
   parts.filter(Boolean).join(' · ');
+
+/** How the agent's work ended, in the words its card in the chat has. */
+function endingOf({ status, line }: RunAgentRow): string | null {
+  return status === 'failed' && line !== null ? callErrorOf(line).text : line;
+}
 
 export function agentRowText(
   row: RunAgentRow,
@@ -37,7 +43,7 @@ export function agentRowText(
     case 'completed':
       return row.line ?? 'Done, no report';
     case 'failed':
-      return joined(standing.words, row.line);
+      return joined(standing.words, endingOf(row));
     case 'cancelled':
       return row.callId === null ? 'Not started' : standing.words;
     case 'running':
@@ -54,7 +60,9 @@ function agentRowName(row: RunAgentRow, standing: AgentStanding): string {
     standing.status === 'cancelled' && row.callId === null
       ? 'Not started'
       : standing.words;
-  const about = isOver(standing.status) ? (row.line ?? row.title) : row.title;
+  const about = isOver(standing.status)
+    ? (endingOf(row) ?? row.title)
+    : row.title;
   return `${row.name}, ${state.toLowerCase()}. ${about}`.trim();
 }
 

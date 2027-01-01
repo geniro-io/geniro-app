@@ -13,6 +13,7 @@ import { AgentLibraryStore } from '../../agent-library/services/agent-library-st
 import { lookUp, namesOf } from '../../agent-library/utils/library-scope';
 import {
   type AgentStartHold,
+  CARD_VERDICT_ROW,
   type HostRowWire,
   type RowOrigin,
   SINGLE_AGENT_NODE,
@@ -61,7 +62,7 @@ import {
   isUnattendedApproval,
 } from '../utils/unattended';
 import { CallBroker } from './call-broker.service';
-import { chatLeadOf, ChatTeamService } from './chat-team.service';
+import { chatLeadOf, ChatTeamService, shownNameOf } from './chat-team.service';
 import { RunAgentRowsService } from './run-agent-rows.service';
 import { RunTeamService } from './run-team.service';
 import { TeamExecutorService } from './team-executor.service';
@@ -119,8 +120,8 @@ export interface StartOrder {
 export interface StartGroup {
   /** Told to the lead once the group starts. */
   leadNote?: string;
-  /** `leadNote` is the user's note on Start, which allows one change without a card. */
-  remark?: boolean;
+  /** What the user wrote beside Start: the lead is told it too, and may make one change without a card. */
+  userNote?: string;
   /** The user's own words that started it without a card. */
   words?: string;
   /** Written in the same statement as the calls. */
@@ -581,10 +582,10 @@ export class AgentCallsService implements OnModuleInit {
     const members = new Map<string, string>();
     const gone = new Set<string>();
     for (const member of team.members) {
-      const agentId =
-        agentOf.get(member.id) ??
-        uses[member.id] ??
-        (member.id === lead ? run.agentId : member.id);
+      // One described in the chat is nobody's saved agent, whatever its id reads like.
+      const agentId = agentOf.has(member.id)
+        ? (agentOf.get(member.id) ?? null)
+        : (uses[member.id] ?? (member.id === lead ? run.agentId : member.id));
       if (agentId === null) {
         continue;
       }
@@ -786,7 +787,7 @@ export class AgentCallsService implements OnModuleInit {
         message:
           by === 'user'
             ? `${member.name} joined this chat, added by you`
-            : `${member.name} joined this chat, added by ${lead.name}`,
+            : `${member.name} joined this chat, added by ${shownNameOf(lead, this.adapters)}`,
         agentJoined: {
           memberId,
           agentId: entry.id,
@@ -893,7 +894,7 @@ export class AgentCallsService implements OnModuleInit {
   async acceptStarts(
     runId: string,
     orders: readonly StartOrder[],
-    { patch, ...told }: StartGroup,
+    { patch, words, ...told }: StartGroup,
   ): Promise<PendingAgentCall[]> {
     const accepted = await this.inTurn(runId, async () => {
       const run = await this.runTaking(runId);
@@ -907,6 +908,7 @@ export class AgentCallsService implements OnModuleInit {
           launchId: randomUUID(),
           message: task,
           mode: 'async',
+          ...(words === undefined ? {} : { words }),
           ...(calls.length === 0 ? told : {}),
         });
       }
@@ -938,10 +940,12 @@ export class AgentCallsService implements OnModuleInit {
       }
       const left = pending.filter((call) => call !== dropped);
       await this.rows.ended(runId, dropped, 'cancelled', null);
-      await this.leave(run, left, [
-        dropped.leadNote,
-        `The user chose not to start ${dropped.name}.`,
-      ]);
+      await this.leave(
+        run,
+        left,
+        [dropped],
+        [`The user chose not to start ${dropped.name}.`],
+      );
     });
   }
 
@@ -949,18 +953,25 @@ export class AgentCallsService implements OnModuleInit {
   private async leave(
     run: Run,
     left: readonly PendingAgentCall[],
-    told: readonly (string | undefined)[],
+    gone: readonly PendingAgentCall[],
+    told: readonly string[],
   ): Promise<void> {
     const [first, ...rest] = left;
-    const words = [first?.leadNote, ...told]
-      .filter((part) => part !== undefined)
-      .join(' ');
+    const carriers = first === undefined ? gone : [first, ...gone];
+    const leadNote = [
+      ...carriers.flatMap((call) => call.leadNote ?? []),
+      ...told,
+    ].join(' ');
+    const userNote = carriers.flatMap((call) => call.userNote ?? []).join(' ');
     if (first !== undefined) {
-      await this.keepPending(run.id, [{ ...first, leadNote: words }, ...rest]);
+      await this.keepPending(run.id, [
+        { ...first, leadNote, ...(userNote === '' ? {} : { userNote }) },
+        ...rest,
+      ]);
       return;
     }
     await this.keepPending(run.id, []);
-    await this.tellChat(run, words);
+    await this.tellChat(run, leadNote, userNote);
   }
 
   /** The user stopped the chat: what has not begun does not begin. */
@@ -1036,7 +1047,6 @@ export class AgentCallsService implements OnModuleInit {
       return;
     }
     await this.noteWhoIsHere(runId);
-    const words = waiting.find((call) => call.words !== undefined)?.words;
     const notice = {
       severity: 'info',
       message: startedWords(ready.map(({ call }) => call.name)),
@@ -1049,8 +1059,8 @@ export class AgentCallsService implements OnModuleInit {
           agent: member.agent,
           name: call.name,
           title: call.title,
+          ...(call.words === undefined ? {} : { words: call.words }),
         })),
-        ...(words === undefined ? {} : { words }),
       },
     };
     const lead = triggerMemberId(roster.team) ?? SINGLE_AGENT_NODE;
@@ -1103,7 +1113,7 @@ export class AgentCallsService implements OnModuleInit {
     waiting: readonly PendingAgentCall[],
   ): Promise<StartRoster | null> {
     // Held from the check to the flip, so no message starts a chat turn between them.
-    if (!this.chats.claimTurn(run.id)) {
+    if (!(await this.chats.claimTurn(run.id))) {
       await this.holdBack(run.id, 'a turn of this chat is still running', {
         kind: 'turn',
         count: null,
@@ -1356,8 +1366,8 @@ export class AgentCallsService implements OnModuleInit {
       await this.failStarts(runId, refused);
     }
     for (const { call, error } of settled) {
-      if (error === null && call.leadNote !== undefined) {
-        this.tellLeadNote(runId, lead, call.leadNote, call.remark === true);
+      if (error === null) {
+        this.tellLeadNote(runId, lead, call);
       }
     }
     if (left.length > 0) {
@@ -1368,14 +1378,19 @@ export class AgentCallsService implements OnModuleInit {
   private tellLeadNote(
     runId: string,
     lead: string,
-    note: string,
-    remark: boolean,
+    { leadNote, userNote }: Pick<PendingAgentCall, 'leadNote' | 'userNote'>,
   ): void {
+    if (leadNote === undefined && userNote === undefined) {
+      return;
+    }
+    const remark = userNote !== undefined;
     this.executor.wakeConversation(
       runId,
       lead,
-      `(${note}${remark ? ' If it asks to add an agent or change one, call run_team with that ONE change first: it applies without a card.' : ''})`,
-      { severity: 'info', message: note, woke: true },
+      `(${[remark ? `${pressedStart(userNote)} If it asks to add an agent or change one, call run_team with that ONE change first: it applies without a card.` : null, leadNote].filter(Boolean).join(' ')})`,
+      leadNote === undefined
+        ? CARD_VERDICT_ROW
+        : { severity: 'info', message: leadNote, woke: true },
       () => undefined,
       'host',
       () => {
@@ -1406,10 +1421,11 @@ export class AgentCallsService implements OnModuleInit {
       readPendingCalls(run.pendingAgentCalls).filter(
         ({ launchId }) => !gone.has(launchId),
       ),
-      failed.flatMap(({ call, reason }) => [
-        call.leadNote,
-        `${call.name} could not start: ${reason.replace(/\.$/, '')}.`,
-      ]),
+      failed.map(({ call }) => call),
+      failed.map(
+        ({ call, reason }) =>
+          `${call.name} could not start: ${reason.replace(/\.$/, '')}.`,
+      ),
     );
   }
 
@@ -1474,8 +1490,8 @@ export class AgentCallsService implements OnModuleInit {
   }
 
   /** Tell the chat's agent, starting its turn when none runs. */
-  private async tellChat(run: Run, text: string): Promise<void> {
-    const said = `(${text} Go on without it, or tell the user.)`;
+  private async tellChat(run: Run, text: string, userNote = ''): Promise<void> {
+    const said = `(${userNote === '' ? '' : `${pressedStart(userNote)} `}${text} Go on without it, or tell the user.)`;
     if (run.teamId !== null) {
       const team = await this.runTeams.teamOf(run as TeamRun, this.em.fork());
       const row: HostRowWire = {
@@ -1593,13 +1609,6 @@ export class AgentCallsService implements OnModuleInit {
         `${CALLS_PER_MESSAGE} calls were made and nobody is here to allow more — finish with what you have`,
       );
     }
-    const standing = standingCardMode(run);
-    if (standing === 'run-start') {
-      return refuse(
-        'CALLS_PAUSED',
-        `${CALLS_PER_MESSAGE} calls were made since the user last wrote, and another card waits for them. End your turn: you are started again with their answer`,
-      );
-    }
     const refusal = await this.raisePause(run, calls);
     return refuse(
       'CALLS_PAUSED',
@@ -1610,8 +1619,11 @@ export class AgentCallsService implements OnModuleInit {
     );
   }
 
-  /** Ask the user whether the chat may go on calling; why the card could not be shown, or null. */
+  /** Ask the user whether the chat may go on calling; why the card could not be shown, or null. Never in place of a start they have yet to answer. */
   async raisePause(run: Run, calls: number): Promise<string | null> {
+    if (standingCardMode(run) === 'run-start') {
+      return `${CALLS_PER_MESSAGE} calls were made since the user last wrote, and another card waits for them. End your turn: you are started again with their answer`;
+    }
     const outcome = await this.proposals.proposeRunTeam(run.id, async () => ({
       ok: true,
       proposal: await this.pauseCard(run, calls),
@@ -1680,6 +1692,10 @@ function nextCallId(pending: readonly PendingAgentCall[]): string {
     ...pending.map(({ callId }) => Number(callId.slice('call-'.length)) || 0),
   );
   return `call-${highest + 1}`;
+}
+
+function pressedStart(note: string): string {
+  return `The user pressed Start and wrote: ${note}`;
 }
 
 function startedWords(names: readonly string[]): string {

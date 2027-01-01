@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 
 import {
+  receiptOutcome,
   ReceiptRow,
   TranscriptCardHeader,
   useCardLayout,
@@ -157,23 +158,26 @@ export function RelayedReceipt({
   verb,
   line,
   lineTitle,
+  wrote = null,
   fold,
 }: {
   relayed: CardFold;
-  outcome: boolean;
+  outcome: boolean | null;
   verb: string;
   line: string;
   lineTitle?: string;
+  wrote?: string | null;
   fold: ThreadReceiptFold;
 }): React.JSX.Element {
   return (
     <>
       <ThreadReceipt
-        outcome={outcome ? 'yes' : 'no'}
+        outcome={receiptOutcome(outcome)}
         verb={verb}
         name={relayed.askedBy}
         line={fold.open ? undefined : line}
         lineTitle={lineTitle}
+        wrote={fold.open ? null : wrote}
         note={relayed.note}
         actions={fold.open ? relayed.actions : null}
         onOpenChat={relayed.onOpenChat}
@@ -204,6 +208,7 @@ export function SettledCardHeader({
   meta,
   aside,
   wraps = false,
+  note = null,
 }: {
   fold: SettledFold;
   /** The open card's title wraps; folded, it stays one line. */
@@ -212,8 +217,8 @@ export function SettledCardHeader({
   summary: string;
   /** A summary of a word or two: the title gives way, never it. */
   summaryWhole?: boolean;
-  /** Whether it went through: the glyph's colour. */
-  outcome: boolean;
+  /** Whether it went through, null when it closed with no answer: the glyph. */
+  outcome: boolean | null;
   /** The verdict's time (ISO). */
   time?: string | null;
   icon?: React.ReactNode;
@@ -221,6 +226,8 @@ export function SettledCardHeader({
   meta?: React.ReactNode;
   /** Drawn at the right while the card is open, before the fold's chevron. */
   aside?: React.ReactNode;
+  /** The user's own words, sent with the verdict: in sight while the card is folded. */
+  note?: string | null;
 }): React.JSX.Element {
   if (!fold.foldable) {
     return (
@@ -249,6 +256,7 @@ export function SettledCardHeader({
                 : ''
               : summary.slice(cut + 3)
           }
+          wrote={note}
           fold={{
             open: !fold.collapsed,
             onToggle: fold.toggle,
@@ -271,7 +279,7 @@ export function SettledCardHeader({
   if (fold.collapsed) {
     return (
       <ReceiptRow
-        outcome={outcome ? 'yes' : 'no'}
+        outcome={receiptOutcome(outcome)}
         verb={verb}
         whole={summaryWhole}
         detail={cut === -1 ? title : summary.slice(cut + 3)}
@@ -280,6 +288,7 @@ export function SettledCardHeader({
         onToggle={fold.toggle}
         slot="settled-card-toggle"
         toggleRef={fold.toggleRef}
+        note={note}
         title={typeof title === 'string' ? `${title}\n${summary}` : summary}
       />
     );

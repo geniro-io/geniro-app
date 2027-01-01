@@ -11,11 +11,11 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { daemonErrorCode, describeDaemonError } from '../daemon-api';
 import { randomId } from '../random-id';
 import { type KeptRequest, lostPressId } from './kept-presses';
+import { dismissActionOfRun, pressActionOfRun } from './run-route';
 import type { ReplyTo } from './use-answered-requests';
 import {
   dropPress,
   notePressTurn,
-  type PressApis,
   type PressPhase,
   pressPhases,
   sendPress,
@@ -86,36 +86,10 @@ export interface PressHooks {
   onPressSettled?: (taken: boolean, action: LiveAction) => void;
 }
 
-/**
- * Where a run's buttons are pressed: a chat's route, or a team's, which
- * delivers to the agents the run's trigger feeds. The chat route refuses a
- * team run, so the caller hands over the one matching the open run.
- */
-export type ActionApi =
-  | Pick<ChatsApi, 'pressChatAction' | 'dismissChatAction'>
-  | Pick<TeamsApi, 'pressTeamAction' | 'dismissTeamAction'>;
-
-function pressVia(
-  api: ActionApi,
-  now: PressApis | undefined,
-  runId: string,
-  seq: number,
-  clientMessageId: string,
-): Promise<unknown> {
-  const request = { runId, seq, pressActionDto: { clientMessageId } };
-  return 'pressTeamAction' in api
-    ? (now?.teams ?? api).pressTeamAction(request)
-    : (now?.chats ?? api).pressChatAction(request);
-}
-
-function dismissVia(
-  api: ActionApi,
-  runId: string,
-  seq: number,
-): Promise<unknown> {
-  return 'dismissTeamAction' in api
-    ? api.dismissTeamAction({ runId, seq })
-    : api.dismissChatAction({ runId, seq });
+/** Where a run's buttons are pressed: a chat's route, or a team's, which delivers to the agents the run's trigger feeds. */
+export interface ActionApis {
+  chats: Pick<ChatsApi, 'pressChatAction' | 'dismissChatAction'>;
+  teams: Pick<TeamsApi, 'pressTeamAction' | 'dismissTeamAction'>;
 }
 
 /**
@@ -151,7 +125,8 @@ export function isActionBusy(
  * the same timer a compaction's is.
  */
 export function useChatActions(
-  api: ActionApi | null,
+  apis: ActionApis | null,
+  teamRun: boolean,
   runId: string | null,
   state: Pick<RunStateDto, 'actions' | 'turnStartedAt' | 'throughSeq'>,
   refresh: () => void,
@@ -180,7 +155,7 @@ export function useChatActions(
 
   const send = useLatestCallback(
     (action: LiveAction): void => {
-      if (api === null || runId === null) {
+      if (apis === null || runId === null) {
         return;
       }
       const { replyTo, beforePress, onPressSettled } = hooksRef.current;
@@ -202,14 +177,18 @@ export function useChatActions(
       reply?.hide();
       void sendPress({
         ...at,
-        isTeam: 'pressTeamAction' in api,
+        isTeam: teamRun,
         keep: request === null ? undefined : { clientMessageId, request },
         // A one-shot leaves with the re-read; a reusable one stays and says it went.
         doneForMs: action.once ? 0 : ACTION_DONE_MS,
         post: async (now) => {
           try {
             await beforePress?.(action);
-            await pressVia(api, now, runId, action.seq, clientMessageId);
+            await pressActionOfRun(now ?? apis, teamRun, {
+              runId,
+              seq: action.seq,
+              pressActionDto: { clientMessageId },
+            });
           } catch (err) {
             const code = daemonErrorCode(err);
             if (code === 'PRESS_ALREADY_TAKEN') {
@@ -230,7 +209,7 @@ export function useChatActions(
         },
       });
     },
-    [api, runId, refresh],
+    [apis, teamRun, runId, refresh],
   );
 
   const press = useLatestCallback(
@@ -259,10 +238,10 @@ export function useChatActions(
 
   const dismiss = useLatestCallback(
     (action: LiveAction): void => {
-      if (api === null || runId === null) {
+      if (apis === null || runId === null) {
         return;
       }
-      dismissVia(api, runId, action.seq).then(
+      dismissActionOfRun(apis, teamRun, { runId, seq: action.seq }).then(
         () => {
           if (runRef.current === runId) {
             dropPress(runId, ACTIONS, String(action.seq));
@@ -279,7 +258,7 @@ export function useChatActions(
         },
       );
     },
-    [api, runId, refresh],
+    [apis, teamRun, runId, refresh],
   );
 
   const turnOpen = state.turnStartedAt !== null;

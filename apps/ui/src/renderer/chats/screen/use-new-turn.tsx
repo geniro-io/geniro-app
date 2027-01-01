@@ -17,6 +17,7 @@ import { stripFailureOf } from '../../strip-failure';
 import { withCleanup } from '../../with-cleanup';
 import { readRowsAfter } from '../read-rows-after';
 import { readRunById } from '../read-run';
+import { sendToRun } from '../run-route';
 import {
   answeredOrReadBack,
   isCopyOfSent,
@@ -283,9 +284,11 @@ export function useNewTurn({
         // A team run's message goes to the agents its trigger feeds,
         // which only the executor knows — the chat route refuses one.
         const userItem = await answeredOrReadBack(
-          run?.teamId !== null && run?.teamId !== undefined
-            ? teamApi.sendTeamRunMessage({ runId, sendMessageDto })
-            : chatApi.sendChatMessage({ runId, sendMessageDto }),
+          sendToRun(
+            { chats: chatApi, teams: teamApi },
+            run?.teamId !== null && run?.teamId !== undefined,
+            { runId, sendMessageDto },
+          ),
           () => readSentRow(runId, { id: clientMessageId, text }),
         );
         reply.hide();

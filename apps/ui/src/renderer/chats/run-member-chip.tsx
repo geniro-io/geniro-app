@@ -40,6 +40,7 @@ export function RunMemberChip({
   oneLine = false,
   openRequest = 0,
   trigger,
+  named = true,
   className,
 }: {
   memberId: string;
@@ -49,6 +50,8 @@ export function RunMemberChip({
   oneLine?: boolean;
   openRequest?: number;
   trigger?: React.ComponentProps<typeof WhoChip>['trigger'];
+  /** False for an ordinary chat's own agent, which goes by its CLI as before it called others. */
+  named?: boolean;
   className?: string;
 }): React.JSX.Element | null {
   const fromContext = useContext(MemberSettingsContext);
@@ -219,7 +222,7 @@ export function RunMemberChip({
       onTargetChange={(next) =>
         apply({ ...AGENT_BLANK, agent: targetAgentKind(next) })
       }
-      who={target.name}
+      {...(named ? { who: target.name } : {})}
       settings={{
         ...settings,
         nextTurnOnly: true,

@@ -60,6 +60,22 @@ function pressedAt(row: WireRow, payload: Record<string, unknown>): number {
   return Number.isNaN(pressed) ? stored : Math.min(pressed, stored);
 }
 
+/** What the user typed beside a card's button; an act that failed keeps its reason in the same field. */
+function noteOn(
+  row: WireRow,
+  payload: Record<string, unknown>,
+  request: Record<string, unknown> | null,
+): string | null {
+  const note = textOf(payload.answer).trim();
+  return row.kind === 'approval_verdict' &&
+    note !== '' &&
+    request !== null &&
+    request.toolName !== HOST_THREAD_QUESTION_CARD &&
+    asRecord(payload.outcome)?.kind !== 'not-saved'
+    ? note
+    : null;
+}
+
 /** Whether this row ends a turn of the conversation the user talks to. */
 function endsLeadTurn(row: WireRow, lead: string | null): boolean {
   return (
@@ -84,9 +100,12 @@ export class UsersWordsService {
   async saidInOpenTurn(chatRunId: string): Promise<UsersWords[]> {
     const em = this.em.fork();
     const since = await this.itemDao.openTurnStartedAt(chatRunId, em);
-    if (since === null) {
+    const told = await this.verdictsToldInOpenTurn(chatRunId, em);
+    if (since === null && told.size === 0) {
       return [];
     }
+    const inTurn = (row: WireRow): boolean =>
+      since !== null && row.createdAt >= since;
     const rows = await this.itemDao.newestRowsOfKinds(
       chatRunId,
       ['message', 'approval_request', 'approval_verdict'],
@@ -100,7 +119,7 @@ export class UsersWordsService {
       if (row.kind === 'approval_request') {
         asked.set(textOf(payload?.id), row);
       }
-      if (row.role === 'user' && row.createdAt >= since) {
+      if (row.role === 'user' && inTurn(row)) {
         for (const id of asArray(payload?.cardIds)) {
           carried.add(textOf(id));
         }
@@ -109,13 +128,12 @@ export class UsersWordsService {
     return rows
       .flatMap((row): UsersWords[] => {
         const payload = asRecord(parseJsonColumn(row.payload));
-        const inTurn = row.createdAt >= since;
         if (payload === null) {
           return [];
         }
         if (row.kind === 'message') {
           return row.role === 'user' &&
-            inTurn &&
+            inTurn(row) &&
             asArray(payload.cardIds).length === 0 &&
             !isGeniroWritten(row)
             ? [
@@ -135,6 +153,20 @@ export class UsersWordsService {
         const id = textOf(payload.id);
         const request = asRecord(parseJsonColumn(asked.get(id)?.payload ?? ''));
         const questions = storedCardQuestions(request?.questions);
+        if (told.has(id) && questions.length === 0) {
+          const note = noteOn(row, payload, request);
+          return note === null
+            ? []
+            : [
+                {
+                  rowId: row.id,
+                  text: note,
+                  saidAt: row.createdAt.getTime(),
+                  images: [],
+                  card: null,
+                },
+              ];
+        }
         return row.kind === 'approval_verdict' &&
           payload.allow === true &&
           payload.via === undefined &&
@@ -142,7 +174,7 @@ export class UsersWordsService {
           request !== null &&
           request.toolName !== HOST_THREAD_QUESTION_CARD &&
           questions.length > 0 &&
-          (inTurn || carried.has(id))
+          (inTurn(row) || carried.has(id))
           ? [
               {
                 rowId: row.id,
@@ -158,6 +190,29 @@ export class UsersWordsService {
           : [];
       })
       .reverse();
+  }
+
+  /** The cards whose verdicts opened the turn the chat is in. */
+  private async verdictsToldInOpenTurn(
+    chatRunId: string,
+    em: EntityManager,
+  ): Promise<ReadonlySet<string>> {
+    const rows = await this.itemDao.newestRowsOfKinds(
+      chatRunId,
+      ['system', 'turn_complete', 'turn_cancelled', 'error'],
+      WORDS_LOOKBACK,
+      em,
+    );
+    const ended =
+      rows.findLast((row) => row.kind !== 'system' && endsLeadTurn(row, null))
+        ?.seq ?? -1;
+    return new Set(
+      rows
+        .filter(({ kind, seq }) => kind === 'system' && seq > ended)
+        .flatMap(({ payload }) =>
+          asArray(asRecord(parseJsonColumn(payload))?.verdictsOf).map(textOf),
+        ),
+    );
   }
 
   /** When and where a person last typed a message to this chat; null when none of its newest was typed. */

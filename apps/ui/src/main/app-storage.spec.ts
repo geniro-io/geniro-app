@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -113,6 +114,23 @@ describe('readAppStorage', () => {
     ]);
     expect(Object.keys(counted).sort()).toEqual(['loose.log', 't1']);
     expect(counted.t1).toBeGreaterThanOrEqual(40_000);
+  });
+
+  it('leaves out a worktree holding a folder it may not read, never calling it empty, and counts the rest', async () => {
+    const trees = join(mocks.userData, 'worktrees');
+    const closed = join(trees, 'denied', 'nested');
+    write(join(closed, 'big.bin'), 200_000);
+    write(join(trees, 'open', 'file'), 40_000);
+    chmodSync(closed, 0o000);
+
+    const counted = await countWorktrees(mocks.userData, [
+      'denied',
+      'open',
+      'gone',
+    ]).finally(() => chmodSync(closed, 0o700));
+
+    expect(Object.keys(counted)).toEqual(['open']);
+    expect(counted.open).toBeGreaterThanOrEqual(40_000);
   });
 
   it('stops a count still under way when another is asked for', async () => {

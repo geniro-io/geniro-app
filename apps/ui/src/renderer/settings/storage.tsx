@@ -1153,6 +1153,7 @@ export function Storage({
         measuredAt={daemon.scannedAt}
         loading={loading}
         uncounted={uncounted}
+        mayBeFreed={freeable > 0 || finishedCopies.length > 0}
         onMeasure={() => void measure()}
         jobText={
           running && job !== null
@@ -1220,6 +1221,7 @@ function TotalCard({
   measuredAt,
   loading,
   uncounted,
+  mayBeFreed,
   onMeasure,
   jobText,
   working,
@@ -1231,6 +1233,8 @@ function TotalCard({
   loading: boolean;
   /** The total is short of the worktrees, which have no size yet. */
   uncounted: boolean;
+  /** Something can be freed, counted or not, so the legend names it from the start. */
+  mayBeFreed: boolean;
   onMeasure: () => void;
   /** The clean-up running or waiting; it takes the place of how the total was measured. */
   jobText: string | null;
@@ -1259,10 +1263,10 @@ function TotalCard({
     <div
       data-slot="storage-total-card"
       data-setting-id={STORAGE_SETTINGS.total.id}
-      className="flex flex-col gap-[12px] rounded-card bg-card px-[18px] py-[16px] transition-colors duration-base ease-standard data-[highlight=true]:bg-info-soft">
+      className="@container/total flex flex-col gap-[12px] rounded-card bg-card px-[18px] py-[16px] transition-colors duration-base ease-standard data-[highlight=true]:bg-info-soft">
       <div
         data-slot="storage-total-row"
-        className="flex flex-wrap items-center gap-x-[12px] gap-y-[6px]">
+        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-[12px] gap-y-[6px] @max-[600px]/total:grid-cols-[auto_minmax(0,1fr)]">
         <span
           data-slot="storage-total"
           title={folder}
@@ -1271,14 +1275,16 @@ function TotalCard({
         </span>
         <span
           data-slot="storage-measured-at"
-          className="min-w-0 flex-1 basis-[200px] text-[13px] leading-[1.4] text-muted-foreground">
-          {counting ? <Spinner className="mr-[8px] align-[-1px]" /> : null}
-          {state}
+          className="flex items-center @max-[600px]/total:min-h-[2lh] text-[13px] leading-[1.4] text-muted-foreground">
+          <span>
+            {counting ? <Spinner className="mr-[8px] align-[-1px]" /> : null}
+            {state}
+          </span>
         </span>
         <Button
           size="sm"
           variant="ghost"
-          className="text-muted-foreground"
+          className="text-muted-foreground @max-[600px]/total:col-span-2 @max-[600px]/total:justify-self-start"
           busy={loading && !counting}
           disabled={counting}
           onClick={onMeasure}>
@@ -1314,17 +1320,17 @@ function TotalCard({
         )}
       </div>
       <ul className="m-0 flex list-none flex-wrap gap-x-[18px] gap-y-[4px] p-0 text-[12.5px] text-muted-foreground">
-        {PARTS.filter(({ key }) => parts[key] > 0).map(
-          ({ key, label, fill }) => (
-            <li key={key} className="flex items-center gap-[6px]">
-              <span
-                aria-hidden="true"
-                className={cn('size-[8px] rounded-full', fill)}
-              />
-              {label}
-            </li>
-          ),
-        )}
+        {PARTS.filter(
+          ({ key }) => parts[key] > 0 || (key === 'freeable' && mayBeFreed),
+        ).map(({ key, label, fill }) => (
+          <li key={key} className="flex items-center gap-[6px]">
+            <span
+              aria-hidden="true"
+              className={cn('size-[8px] rounded-full', fill)}
+            />
+            {label}
+          </li>
+        ))}
       </ul>
     </div>
   );

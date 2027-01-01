@@ -32,6 +32,7 @@ Style only from design tokens (Tailwind CSS v4, CSS-first `@theme`); never hardc
 - Shared components use the sheet's pixels (`h-[24px]`, `text-[12px]`), never Tailwind's rem steps: the root font is 15px.
 - Heights: `h-control` 28, `h-field` 32, `h-menu-item` 30 (44 on a phone), `min-h-row` 44, `h-page-header` 46, `h-touch` 44. Radii: `rounded-sm` 4, `rounded-md` 6, `rounded-control` 7, `rounded-lg` 8, `rounded-card` 10, `rounded-dialog` 14, `rounded-sheet` 16.
 - Type: one `type-*` utility per role. The face is the system font.
+- Capitals (`uppercase`) are for the interface's own words. A name someone wrote inside such a caption — a thread, agent, team, project or plugin, a sub-agent's task, an artifact's title — keeps its case with `WRITTEN_NAME_CLASS` (`components/ui/written-name.ts`) (user decision).
 
 ## Phone
 

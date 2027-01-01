@@ -3,6 +3,7 @@ import { Bot } from 'lucide-react';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
+import { WRITTEN_NAME_CLASS } from '../components/ui/written-name';
 import { useSecondNow } from '../components/use-second-tick';
 import {
   type AgentThread,
@@ -388,7 +389,7 @@ export function SubagentGroupRows({
               <span className="flex items-baseline gap-2">
                 <span
                   data-slot="subagent-group-agent"
-                  className="min-w-0 flex-1 truncate">
+                  className={cn('min-w-0 flex-1 truncate', WRITTEN_NAME_CLASS)}>
                   {group.agentName}
                 </span>
                 {running === 0 ? null : (

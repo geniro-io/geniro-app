@@ -32163,17 +32163,11 @@ export interface StandingPermission {
      */
     id: string;
     /**
-     * The user's own sentences that gave it
+     * The whole message of the user that gave it
      * @type {string}
      * @memberof StandingPermission
      */
     words: string;
-    /**
-     * 
-     * @type {Array<string>}
-     * @memberof StandingPermission
-     */
-    allows: Array<StandingPermissionAllowsEnum>;
     /**
      * 
      * @type {string}
@@ -32193,17 +32187,6 @@ export interface StandingPermission {
      */
     threads: Array<StandingPermissionThreadsInner>;
 }
-
-
-/**
- * @export
- */
-export const StandingPermissionAllowsEnum = {
-    Recommended: 'recommended',
-    Merge: 'merge'
-} as const;
-export type StandingPermissionAllowsEnum = typeof StandingPermissionAllowsEnum[keyof typeof StandingPermissionAllowsEnum];
-
 /**
  * 
  * @export
@@ -32222,12 +32205,6 @@ export interface StandingPermissionThreadsInner {
      * @memberof StandingPermissionThreadsInner
      */
     title: string;
-    /**
-     * Questions of this thread answered under it
-     * @type {number}
-     * @memberof StandingPermissionThreadsInner
-     */
-    answered: number;
 }
 /**
  * 

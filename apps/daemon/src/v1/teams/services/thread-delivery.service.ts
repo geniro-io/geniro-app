@@ -14,6 +14,7 @@ import {
   type HostRowWire,
   type HostWake,
   type HostWakeOwner,
+  type PermissionOver,
   type RowOrigin,
   type RunAwaiting,
   SINGLE_AGENT_NODE,
@@ -146,6 +147,9 @@ export class ThreadDeliveryService implements OnModuleInit {
     this.executor.onConversationTurnEnded((runId, caller) => {
       void this.releaseLead(runId, caller);
     });
+    this.approvals.onAnswered((runId, { handedOver }) => {
+      void this.tellEndsBehind(runId, handedOver);
+    });
   }
 
   /**
@@ -267,7 +271,7 @@ export class ThreadDeliveryService implements OnModuleInit {
     toRunId: string;
     text: string;
     replyCreditUntil?: Date | null;
-    /** What the user allowed the thread, already checked: then the message is theirs, and no limit holds it back. */
+    /** What the user allowed the thread: then the message is theirs, and no limit holds it back. */
     permission?: ThreadPermission;
     origin?: RowOrigin;
   }): Promise<ThreadMessageAnswer> {
@@ -342,26 +346,47 @@ export class ThreadDeliveryService implements OnModuleInit {
   }
 
   /**
-   * Tell the thread that the user took their permission back: inside its
-   * running turn, else with its next one. It opens no turn.
+   * Tell the thread that what the user allowed it is over: inside its running
+   * turn, behind the answer to a question it stands on, else with its next
+   * turn. It opens none.
    */
   async tellPermissionEnded(
     from: HostWakeOwner,
     runId: string,
     permission: ThreadPermission,
+    ended: PermissionOver,
   ): Promise<void> {
-    const note = await this.inbox.permissionEnded(from, runId, permission);
-    if (note === null) {
-      return;
+    await this.inbox.permissionEnded(from, runId, permission, ended);
+    await this.joinEnds(runId);
+  }
+
+  private async tellEndsBehind(
+    runId: string,
+    answer: Promise<void> | undefined,
+  ): Promise<void> {
+    try {
+      await answer;
+      await this.joinEnds(runId);
+    } catch (err) {
+      this.logger.error(
+        `run ${runId} could not be told its permission is over: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
+  }
+
+  private async joinEnds(runId: string): Promise<void> {
     await this.routing.run(runId, async () => {
+      const ends = await this.inbox.listWaitingEnds(runId);
+      if (ends.length === 0) {
+        return;
+      }
       const run = await this.runDao.getById(runId, this.em.fork());
       if (run === null || run.archivedAt !== null) {
         return;
       }
       await (run.teamId === null
-        ? this.joinChat(run, [note], false)
-        : this.joinTeam(run, [note], false));
+        ? this.joinChat(run, ends, false)
+        : this.joinTeam(run, ends, false));
     });
   }
 

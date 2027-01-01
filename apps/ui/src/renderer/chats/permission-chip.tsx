@@ -17,7 +17,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useUnread } from '../components/use-retried-read';
 import { describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import { allowsPhrase, untilWords } from './permission-payload';
+import { untilWords } from './permission-payload';
 import {
   RunStatusIcon,
   threadStatusPhrase,
@@ -38,7 +38,7 @@ type PermissionsApi = Pick<
   'listStandingPermissions' | 'endStandingPermission'
 >;
 
-/** What ending is under way or failed: of a whole permission, or of one of its threads. */
+/** The end that is under way or failed: of a whole permission, or of one of its threads. */
 interface Ending {
   permissionId: string;
   runId: string | null;
@@ -56,7 +56,7 @@ const endsThis = (
   ending.runId === runId;
 
 function PermissionThreadRow({
-  thread: { runId, title, answered },
+  thread: { runId, title },
   status,
   busy,
   onOpen,
@@ -72,7 +72,7 @@ function PermissionThreadRow({
     <li
       data-slot="permission-thread"
       data-run={runId}
-      className="grid min-h-[30px] grid-cols-[14px_minmax(0,1fr)_auto_auto] items-center gap-[8px] max-sm:min-h-touch max-sm:gap-[10px]">
+      className="grid min-h-[30px] grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-[8px] max-sm:min-h-touch max-sm:gap-[10px]">
       <span
         className="flex"
         title={
@@ -87,9 +87,6 @@ function PermissionThreadRow({
         className="flex min-w-0 items-center rounded-sm text-left text-[length:inherit] text-foreground transition-colors duration-fast is-hover:text-muted-foreground focus-outline max-sm:min-h-touch">
         <span className="min-w-0 truncate">{title}</span>
       </button>
-      <span className="text-[11.5px] whitespace-nowrap text-muted-foreground tabular-nums max-sm:text-[13px]">
-        {answered === 0 ? null : `${answered} answered`}
-      </span>
       <Button
         type="button"
         size="icon"
@@ -105,7 +102,7 @@ function PermissionThreadRow({
   );
 }
 
-/** The composer's chip for what the user allowed chats ahead of time: whom, in which words, and the way to end it. */
+/** The composer's chip for the chats the user let go on without them: which, in what message, and the way to end it. */
 export function PermissionChip({
   permissions,
   statuses = {},
@@ -137,7 +134,14 @@ export function PermissionChip({
       label={`Your permission until ${until}`}
       title={`Chats go on without you until ${until}`}
       panelLabel={PANEL_TITLE}
-      sheetTitle={PANEL_TITLE}
+      sheetTitle={
+        <span className="flex items-baseline justify-between gap-[10px] border-b border-border pb-[10px]">
+          <span className="truncate text-[15px] font-semibold text-foreground">
+            {PANEL_TITLE}
+          </span>
+          <span className="shrink-0 tabular-nums">until {until}</span>
+        </span>
+      }
       side="top"
       align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
@@ -166,9 +170,11 @@ export function PermissionChip({
             return (
               <section key={permission.id} data-slot="permission">
                 {phone ? (
-                  <p className="text-muted-foreground tabular-nums">
-                    Until {ends}
-                  </p>
+                  standing.length === 1 ? null : (
+                    <p className="text-muted-foreground tabular-nums">
+                      Until {ends}
+                    </p>
+                  )
                 ) : (
                   <ShelfPanelHeader
                     title={PANEL_TITLE}
@@ -176,7 +182,7 @@ export function PermissionChip({
                   />
                 )}
                 <div className="px-1 max-sm:px-0">
-                  <div className="mt-[8px]">
+                  <div className="mt-[8px] max-sm:mt-[2px]">
                     <ClampedText
                       text={`“${permission.words}”`}
                       lines={4}
@@ -184,8 +190,8 @@ export function PermissionChip({
                     />
                   </div>
                   <p className="mt-[6px] text-muted-foreground">
-                    {allowsPhrase(permission.allows)}.
-                    <span className="block">Anything else still asks you.</span>
+                    Each chat reads this message and decides what it covers.
+                    What it does not cover, it asks you.
                   </p>
                   <ul className="my-[8px] flex flex-col">
                     {permission.threads.map((thread) => (

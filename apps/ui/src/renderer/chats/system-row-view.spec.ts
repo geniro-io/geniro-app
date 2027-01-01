@@ -28,6 +28,28 @@ describe('readSystemRowView', () => {
     ).toMatchObject({ kind: 'info-note', message: payload.message });
   });
 
+  it.each(['user', 'time'])(
+    'reads what the user allowed chats as given, and as over by the %s',
+    (by) => {
+      const row = { severity: 'info', message: 'permission' };
+      expect(
+        readSystemRowView({
+          ...row,
+          permissionGiven: { threads: 2, until: '2027-01-01T09:19:00.000Z' },
+        }),
+      ).toMatchObject({ kind: 'permission-given', given: { threads: 2 } });
+      expect(
+        readSystemRowView({
+          ...row,
+          permissionEnded: { threads: 1, title: 'Billing', by },
+        }),
+      ).toEqual({
+        kind: 'permission-ended',
+        ended: { threads: 1, title: 'Billing', by },
+      });
+    },
+  );
+
   it('draws nothing for a row with no message', () => {
     expect(readSystemRowView({ severity: 'info' })).toEqual({ kind: 'empty' });
   });

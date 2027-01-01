@@ -146,9 +146,9 @@ describe('threadMessagesPrompt', () => {
 describe('a permission of the user beside a message', () => {
   const given = {
     words: 'вливайте сами',
+    handle: 't1',
     givenAt: '2026-12-31T21:19:00.000Z',
     until: '2027-01-01T09:19:00.000Z',
-    allows: ['merge' as const],
   };
   const message = {
     id: 'm1',
@@ -173,7 +173,7 @@ describe('a permission of the user beside a message', () => {
 
   it('once ended is told in the app’s voice, with no message of an agent', () => {
     const prompt = threadMessagesPrompt([
-      { ...message, permission: { ...given, ended: true } },
+      { ...message, permission: { ...given, ended: 'user' as const } },
     ]);
 
     expect(prompt).toContain('вливайте сами');

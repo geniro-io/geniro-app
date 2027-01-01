@@ -2,7 +2,9 @@ import { readAgentCallEvents } from './agent-event-payload';
 import { compactionFacts } from './compaction-payload';
 import { readMonitorNotice } from './monitor-payload';
 import {
+  type PermissionEnded,
   type PermissionGiven,
+  readPermissionEnded,
   readPermissionGiven,
 } from './permission-payload';
 import {
@@ -172,6 +174,7 @@ export type SystemRowView =
   | { readonly kind: 'monitor'; readonly notice: MonitorNoticeOf }
   | { readonly kind: 'goal-event'; readonly event: GoalEventView }
   | { readonly kind: 'permission-given'; readonly given: PermissionGiven }
+  | { readonly kind: 'permission-ended'; readonly ended: PermissionEnded }
   | {
       readonly kind: 'agent-joined';
       readonly message: string;
@@ -214,6 +217,7 @@ export function isPlainNoteRow(item: {
     kind === 'pull-request-news' ||
     kind === 'goal-event' ||
     kind === 'permission-given' ||
+    kind === 'permission-ended' ||
     kind === 'agent-joined' ||
     kind === 'agents-started' ||
     kind === 'pull-request-merged'
@@ -268,6 +272,10 @@ export function readSystemRowView(payload: unknown): SystemRowView {
   const given = readPermissionGiven(payload);
   if (given !== null) {
     return { kind: 'permission-given', given };
+  }
+  const ended = readPermissionEnded(payload);
+  if (ended !== null) {
+    return { kind: 'permission-ended', ended };
   }
   const joined = readAgentJoined(payload);
   if (joined !== null) {

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import {
   CustomInstructionsSchema,
-  PERMITS,
+  type PermissionOver,
   RunAwaitingSchema,
   RunWireSchema,
   SETTINGS_NOTICE_KINDS,
@@ -551,26 +551,20 @@ export interface CommandCenterChangedEvent {
 /** How long a standing permission lasts when the user named no time. */
 export const PERMISSION_DEFAULT_MS = 12 * HOUR_MS;
 export const PERMISSION_MAX_MS = 7 * 24 * HOUR_MS;
-/** How far back `read_command_center` reports what was answered under one. */
-export const PERMISSION_REPORTED_MS = 3 * 24 * HOUR_MS;
 
-export type PermissionEnd = 'user' | 'replaced' | 'archived' | 'deleted';
+export type PermissionEnd =
+  PermissionOver | 'replaced' | 'withdrawn' | 'archived' | 'deleted';
 
 export const StandingPermissionSchema = z
   .object({
     id: z.string(),
-    words: z.string().describe("The user's own sentences that gave it"),
-    allows: z.array(z.enum(PERMITS)),
+    words: z.string().describe('The whole message of the user that gave it'),
     givenAt: z.string(),
     until: z.string(),
     threads: z.array(
       z.object({
         runId: z.string(),
         title: z.string(),
-        answered: z
-          .number()
-          .int()
-          .describe('Questions of this thread answered under it'),
       }),
     ),
   })

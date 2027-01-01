@@ -146,7 +146,7 @@ export class TriggerRepliesService {
     if (!(await this.tellTurnEnds(thread, runId))) {
       return;
     }
-    for (const entry of this.approvals.waitingOnUser(runId)) {
+    for (const entry of this.approvals.listByRun(runId)) {
       await this.showCard(thread, runId, port, entry);
     }
   }

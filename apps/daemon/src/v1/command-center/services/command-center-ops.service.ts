@@ -16,10 +16,8 @@ import {
   type CloseTodoAnswer,
   type CloseTodoInput,
   type CommandCenterRequest,
-  type CommandCenterThreadPermission,
   type NoteThreadAnswer,
   type NoteThreadInput,
-  type PermissionRefusal,
   type ReadCommandCenterAnswer,
   type RestoreThreadsAnswer,
   type RestoreThreadsInput,
@@ -52,6 +50,7 @@ import { CommandCenterEventBus } from './command-center-events.bus';
 import { CommandCenterStartsService } from './command-center-starts.service';
 import {
   type CheckedPermission,
+  type RefusedPermission,
   StandingPermissionsService,
 } from './standing-permissions.service';
 import { UserItemsService } from './user-items.service';
@@ -71,7 +70,7 @@ function candidatesOf(threads: readonly RosterName[]) {
 function graphThreadOf(
   card: CommandCenterCard,
   requests: CommandCenterRequest[],
-  permissions: CommandCenterThreadPermission[],
+  permittedUntil: string | null,
 ) {
   return {
     handle: card.handle,
@@ -94,7 +93,7 @@ function graphThreadOf(
           },
     lastActivityAt: card.run.lastActivityAt,
     note: card.note,
-    permissions,
+    permittedUntil,
   };
 }
 
@@ -255,7 +254,6 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
                 permission: {
                   status: 'given',
                   until: given.until.toISOString(),
-                  allows: given.allows,
                 },
               }
             : {}),
@@ -266,12 +264,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     managerRunId: string,
     projectId: string | null,
     { permission }: TellThreadsInput,
-  ): Promise<
-    | CheckedPermission
-    | { end: true }
-    | { code: PermissionRefusal; reason: string }
-    | null
-  > {
+  ): Promise<CheckedPermission | { end: true } | RefusedPermission | null> {
     if (permission === undefined) {
       return null;
     }
@@ -290,7 +283,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
   private async sendOne(
     managerRunId: string,
     to: string,
-    thread: NameableThread,
+    thread: RosterName,
     text: string,
     replyCreditUntil: Date | null,
     permission: CheckedPermission | null,
@@ -298,7 +291,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     const given =
       permission === null
         ? null
-        : await this.permissions.give(managerRunId, thread.runId, permission);
+        : await this.permissions.give(managerRunId, thread, permission);
     try {
       const answer = await this.delivery.send({
         from: {
@@ -313,8 +306,8 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         replyCreditUntil,
         ...(given === null ? {} : { permission: given.permission }),
       });
-      if (given !== null && (await this.permissions.reviewOpen(thread.runId))) {
-        await this.delivery.deliverBehindAnswer(thread.runId);
+      if (given !== null) {
+        await this.permissions.settle(given);
       }
       return {
         to,
@@ -325,7 +318,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       };
     } catch (error) {
       if (given !== null) {
-        await this.permissions.withdraw(given.id, thread.runId);
+        await this.permissions.withdraw(given);
       }
       return {
         to,
@@ -639,15 +632,15 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       roster.map(({ entry }) => [entry.threadRunId, entry.handle]),
     );
     const runIds = cards.map(({ run }) => run.id);
-    const [requests, permissions] = await Promise.all([
+    const [requests, permitted] = await Promise.all([
       this.answers.openRequestsOf(runIds),
-      this.permissions.reportOf(runIds),
+      this.permissions.untilOf(runIds),
     ]);
     const threads = cards.map((card) =>
       graphThreadOf(
         card,
         requests.get(card.run.id) ?? [],
-        permissions.get(card.run.id) ?? [],
+        permitted.get(card.run.id) ?? null,
       ),
     );
     return {

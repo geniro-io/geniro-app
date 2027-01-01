@@ -189,6 +189,7 @@ export class RunNoticeWriter {
       | 'startFailed'
       | 'goalEvent'
       | 'permissionGiven'
+      | 'permissionEnded'
       | 'pluginMessage'
       | 'pluginStart'
     >,

@@ -15,12 +15,11 @@ const HOUR = 60 * 60_000;
 const permission = (over: Partial<StandingPermission> = {}) => ({
   id: 'p1',
   words: 'Пускай вмержат сами',
-  allows: ['merge' as const],
   givenAt: new Date(Date.now() - HOUR).toISOString(),
   until: new Date(Date.now() + HOUR).toISOString(),
   threads: [
-    { runId: 'a', title: 'Billing', answered: 2 },
-    { runId: 'b', title: 'Docs', answered: 0 },
+    { runId: 'a', title: 'Billing' },
+    { runId: 'b', title: 'Docs' },
   ],
   ...over,
 });
@@ -106,7 +105,6 @@ describe('the chip of what the user allowed chats', () => {
     await draw();
     await act(async () => chip()!.click());
     expect(document.body.textContent).toContain('Пускай вмержат сами');
-    expect(document.body.textContent).toContain('2 answered');
 
     api.endStandingPermission.mockResolvedValueOnce({
       permissions: [permission({ threads: [permission().threads[1]!] })],

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   isBareAssent,
-  isRecommended,
   namesNumber,
   speaksOfIrreversible,
   wordsWithin,
@@ -66,12 +65,6 @@ describe('speaksOfIrreversible', () => {
     'форс-пуш',
     'git reset',
     'сбрось',
-    'влить',
-    'влей',
-    'вольём',
-    'вмержат сами',
-    'появится от вашего имени',
-    'примерно $140',
   ])('hears it in "%s"', (text) => {
     expect(speaksOfIrreversible(text)).toBe(true);
   });
@@ -83,21 +76,8 @@ describe('speaksOfIrreversible', () => {
     'emerge later',
     'enforce the limit',
     'возьми второй вариант',
-    'не удалось открыть',
-    'что влияет на скорость',
   ])('hears none in "%s"', (text) => {
     expect(speaksOfIrreversible(text)).toBe(false);
-  });
-});
-
-describe('isRecommended', () => {
-  it('reads the mark in the words agents write it in', () => {
-    expect(
-      ['(Recommended)', '(рекомендую)', '(советую)', '(совет)'].map((mark) =>
-        isRecommended(`Да, влить ${mark}`),
-      ),
-    ).toEqual([true, true, true, true]);
-    expect(isRecommended('Да, влить (советский вариант)')).toBe(false);
   });
 });
 

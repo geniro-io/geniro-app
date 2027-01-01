@@ -8,12 +8,8 @@ import {
   type WireRow,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
-import {
-  answersByQuestion,
-  storedCardQuestions,
-} from '../utils/card-questions';
+import { storedCardQuestions } from '../utils/card-questions';
 import { asArray, asRecord, parseJsonColumn } from '../utils/json-util';
-import { passageAround } from '../utils/permission-words';
 import { isGeniroWritten, newestTyped, typedAt } from '../utils/typed-words';
 import { isBareAssent, withoutQuotes, wordsWithin } from '../utils/users-words';
 
@@ -267,30 +263,23 @@ export class UsersWordsService {
   }
 
   /**
-   * The user's own sentences `quote` stands in, among what a person typed in
-   * this chat's open turn or chose on the chat's own question: the words a
-   * standing permission is read from. Quotes, code, a card of another thread
-   * and an answer a manager passed on are nobody's permission.
+   * Everything a person said to this chat for its open turn, whole and in their
+   * order: what they typed, and what they answered the chat's own questions.
+   * Null when nobody typed anything.
    */
   async saidWhole(
     chatRunId: string,
-    quote: string,
-  ): Promise<{ rowId: string; passage: string } | null> {
-    if (isBareAssent(quote)) {
-      return null;
-    }
-    for (const { rowId, text, chosen } of await this.typedForRequest(
-      chatRunId,
-      null,
-    )) {
-      for (const said of chosen ?? [text]) {
-        const passage = passageAround(said, quote);
-        if (passage !== null) {
-          return { rowId, passage };
-        }
-      }
-    }
-    return null;
+  ): Promise<{ rowId: string; text: string } | null> {
+    const said = (await this.typedForRequest(chatRunId, null)).sort(
+      (a, b) => a.seq - b.seq,
+    );
+    const last = said.at(-1);
+    return last === undefined
+      ? null
+      : {
+          rowId: last.rowId,
+          text: said.map(({ whole }) => whole).join('\n\n'),
+        };
   }
 
   private async typedForRequest(
@@ -299,10 +288,11 @@ export class UsersWordsService {
   ): Promise<
     {
       rowId: string;
+      seq: number;
       text: string;
       card: string | null;
-      /** What the user answered each question of `card`, without the questions' own words. */
-      chosen: string[] | null;
+      /** The words as they were typed, quotes included; an answer behind the question it was given to. */
+      whole: string;
     }[]
   > {
     const em = this.em.fork();
@@ -367,16 +357,18 @@ export class UsersWordsService {
     }
     const typed = messages
       .filter(({ seq }) => seq > from)
-      .flatMap(({ id, payload }) => {
+      .flatMap(({ id, seq, payload }) => {
         const read = parseJsonColumn(payload);
+        const whole = textOf(asRecord(read)?.text);
         return typedAt(read) === null
           ? []
           : [
               {
                 rowId: id,
-                text: withoutQuotes(textOf(asRecord(read)?.text)),
+                seq,
+                text: withoutQuotes(whole),
                 card: null,
-                chosen: null,
+                whole,
               },
             ];
       });
@@ -391,12 +383,10 @@ export class UsersWordsService {
         ? [
             {
               rowId: row.id,
+              seq: row.seq,
               text: textOf(payload.answer),
               card: cardText(request!.questions),
-              chosen: answersByQuestion(
-                textOf(payload.answer),
-                request!.questions,
-              ).flatMap((value) => (value === null ? [] : [value])),
+              whole: `The manager asked: ${request!.questions.map(({ question }) => question).join(' ')}\nThe user answered: ${textOf(payload.answer)}`,
             },
           ]
         : [];

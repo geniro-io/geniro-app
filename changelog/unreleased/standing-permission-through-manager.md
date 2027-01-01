@@ -2,8 +2,4 @@
 
 - **Manager:** let chats finish without you
 
-  Tell the Manager which chats may merge their own work and take the recommended answers while you are away. Until the time you gave, or for 12 hours, those chats merge once every check has passed, and a question with one recommended answer is answered at once. Anything that deletes, publishes, sends, pays or can't be undone still waits for you. **Permission** above the Manager's message box shows your words and the chats they cover, and ends the permission for one chat or for all.
-
-### Fixed
-
-- **Manager:** it understands more ways to name the recommended answer and a merge in Russian, and no longer takes "не удалось" for a deletion
+  Tell the Manager which chats may go on while you are away: "finish and merge it yourselves, take what you recommend". Each chat gets your whole message and decides what it covers, for 12 hours or until the time you gave; what it does not cover, it still asks you. **Permission** above the Manager's message box shows your message and the chats it went to, and ends it for one chat or for all. What agents must leave to you, such as deleting or publishing, is an instruction to them, not a lock.

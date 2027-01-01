@@ -3,21 +3,24 @@ import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
 import { ThreadMessage } from '../../runs/entity/thread-message.entity';
-import type {
-  StoredMessageReason,
-  ThreadContact,
-  ThreadMessageReason,
-} from '../chat.types';
+import type { ThreadContact, ThreadMessageReason } from '../chat.types';
 
 /** What a turn still owes and a wake may open one for. */
 const OWED = {
   status: 'waiting',
+  permissionEnded: null,
   $or: [
     { reason: null },
     { reason: 'running_turn' },
     { reason: 'question' },
     { reason: 'sender_opted_out' },
   ],
+} satisfies FilterQuery<ThreadMessage>;
+
+/** Carries what the user allowed the thread, not the word that it is over. */
+const ALLOWS = {
+  permission: { $ne: null },
+  permissionEnded: null,
 } satisfies FilterQuery<ThreadMessage>;
 
 /** `thread_messages` — the mailbox between threads. */
@@ -52,6 +55,14 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         disableIdentityMap: true,
       },
+    );
+  }
+
+  /** The word that a permission is over, while the thread has not read it. */
+  async listWaitingEnds(toRunId: string): Promise<ThreadMessage[]> {
+    return this.getRepo(this.em.fork()).find(
+      { toRunId, status: 'waiting', permissionEnded: { $ne: null } },
+      { orderBy: { createdAt: 'asc' }, disableIdentityMap: true },
     );
   }
 
@@ -189,7 +200,6 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
 
   async returnToWaiting(
     ids: readonly string[],
-    reason: StoredMessageReason,
     txEm?: EntityManager,
   ): Promise<void> {
     await (txEm ?? this.em.fork()).nativeUpdate(
@@ -197,28 +207,53 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
       { id: { $in: [...ids] } },
       {
         status: 'waiting',
-        reason,
+        reason: 'running_turn',
         deliveredAt: null,
         deliveryId: null,
       },
     );
   }
 
-  /** The thread's messages no longer say what was allowed; true when one was still unread. */
-  async dropPermissions(
-    fromRunId: string,
+  /** No message the thread has not read yet still says what was allowed. */
+  async dropUnreadPermissions(
     toRunId: string,
-  ): Promise<{ unread: boolean }> {
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await (txEm ?? this.em.fork()).nativeUpdate(
+      ThreadMessage,
+      { toRunId, status: 'waiting', ...ALLOWS },
+      { permission: null },
+    );
+  }
+
+  /** No message of the thread says any more what was allowed; true when it had read one. */
+  async dropPermissions(toRunId: string): Promise<boolean> {
     const em = this.em.fork();
-    const given = {
-      fromRunId,
-      toRunId,
-      permission: { $ne: null },
-      $or: [{ reason: null }, { reason: { $ne: 'permission_ended' } }],
-    } satisfies FilterQuery<ThreadMessage>;
-    const unread = await this.count({ ...given, status: 'waiting' }, em);
-    await em.nativeUpdate(ThreadMessage, given, { permission: null });
-    return { unread: unread > 0 };
+    const read = await this.count(
+      { toRunId, status: 'delivered', ...ALLOWS },
+      em,
+    );
+    await em.nativeUpdate(
+      ThreadMessage,
+      { toRunId, ...ALLOWS },
+      { permission: null },
+    );
+    return read > 0;
+  }
+
+  /** The newest permission the thread has read, null once it was ended. */
+  async readPermission(
+    toRunId: string,
+    txEm?: EntityManager,
+  ): Promise<string | null> {
+    const row = await this.getRepo(txEm ?? this.em.fork()).findOne(
+      { toRunId, status: 'delivered', ...ALLOWS },
+      {
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        disableIdentityMap: true,
+      },
+    );
+    return row?.permission ?? null;
   }
 
   async cancel(ids: readonly string[], txEm?: EntityManager): Promise<void> {

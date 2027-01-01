@@ -90,95 +90,50 @@ export function wordsWithin(
   return null;
 }
 
-const MERGE = wordsOf([
-  'merg(?:e|es|ed|ing)(?!\\p{L})',
-  '(?:с|в|за|по|под)?мерд?ж',
-  'сли(?:ть|ва|я|т|в(?!\\p{L})|л)',
-  'вли(?:ть|ва|т|в(?!\\p{L})|л)',
-  '[св]ле(?:й|йте)(?!\\p{L})',
-  '[св]оль(?:ю|ем|ет|еш|ют)',
-]);
-
-const OTHER_IRREVERSIBLE = wordsOf([
-  'delet',
-  'eras(?:e|es|ed|ing)(?!\\p{L})',
-  'wip(?:e|es|ed|ing)(?!\\p{L})',
-  'purg(?:e|es|ed|ing)(?!\\p{L})',
-  'drop(?:s|ped|ping)?(?![\\p{L}-])',
-  'destroy',
-  'truncat',
-  'удал(?!ос|ас|ис(?!\\p{L})|ся)',
-  'уничтож',
-  '(?:о|вы)?чист(?:ить|им|ите?)(?!\\p{L})',
-  'стер(?:е|л|т|ет)',
-  'стир',
-  'сотр(?:и|у|ет|ем)',
-  'releas',
-  'выпус',
-  'выпущ',
-  '(?:за)?рели[зж]',
-  'deploy',
-  '(?:за|пере)?депло',
-  'выкат',
-  'выкач',
-  'prod(?!\\p{L})',
-  'production',
-  'прод(?:а|е|у|ом|акшн\\p{L}*|акшен\\p{L}*|уктив\\p{L}*)?(?!\\p{L})',
-  'publish',
-  '(?:о|за)?публик',
-  'sen(?:d|ds|ding|t)(?!\\p{L})',
-  'отправ',
-  'pa(?:y|ys|id|ying|yment|yments)(?!\\p{L})',
-  '(?:о|за)?пла(?:т|ч)',
-  'forc(?:e|es|ed|ing)(?!\\p{L})',
-  '(?:за)?форс',
-  'reset',
-  'сброс',
-  'сбрас',
-  'buy(?!\\p{L})',
-  'purchas',
-  'купи',
-  'покуп',
-  'on your behalf',
-  'in your name',
-  'от (?:вашего|твоего) имени',
-  '\\$ ?\\d{2}',
-]);
-
-function wordsOf(stems: readonly string[]): RegExp {
-  return new RegExp(`(?<!\\p{L})(?:${stems.join('|')})`, 'u');
-}
-
-function anySays(words: RegExp, texts: readonly (string | null)[]): boolean {
-  return texts.some((text) => text !== null && words.test(comparable(text)));
-}
-
-export function speaksOfMerge(...texts: (string | null)[]): boolean {
-  return anySays(MERGE, texts);
-}
-
-/** Whether a text speaks of an act, other than a merge, that cannot be taken back. */
-export function speaksOfOtherIrreversible(
-  ...texts: (string | null)[]
-): boolean {
-  return anySays(OTHER_IRREVERSIBLE, texts);
-}
+const IRREVERSIBLE = new RegExp(
+  `(?<!\\p{L})(?:${[
+    'merg(?:e|es|ed|ing)(?!\\p{L})',
+    'с?мерж',
+    'с?мердж',
+    'сли(?:ть|ва|я|т|в(?!\\p{L})|л)',
+    'сле(?:й|йте)(?!\\p{L})',
+    'сол(?:ью|ьем|ьет)',
+    'delet',
+    'удал',
+    'стер(?:е|л|т|ет)',
+    'стир',
+    'сотр(?:и|у|ет|ем)',
+    'releas',
+    'выпус',
+    'выпущ',
+    '(?:за)?рели[зж]',
+    'deploy',
+    '(?:за|пере)?депло',
+    'выкат',
+    'выкач',
+    'prod(?!\\p{L})',
+    'production',
+    'прод(?:а|е|у|ом|акшн\\p{L}*|акшен\\p{L}*|уктив\\p{L}*)?(?!\\p{L})',
+    'publish',
+    '(?:о|за)?публик',
+    'sen(?:d|ds|ding|t)(?!\\p{L})',
+    'отправ',
+    'pa(?:y|ys|id|ying|yment|yments)(?!\\p{L})',
+    '(?:о|за)?пла(?:т|ч)',
+    'forc(?:e|es|ed|ing)(?!\\p{L})',
+    '(?:за)?форс',
+    'reset',
+    'сброс',
+    'сбрас',
+  ].join('|')})`,
+  'u',
+);
 
 /** Whether a text speaks of an act that cannot be taken back. */
 export function speaksOfIrreversible(...texts: (string | null)[]): boolean {
-  return speaksOfMerge(...texts) || speaksOfOtherIrreversible(...texts);
-}
-
-const RECOMMENDED_MARK =
-  /\(\s*(?:recommended|рекоменд[^)]*|совет(?:ую[^)]*|уем)?)\s*\)/i;
-
-/** Whether an option's label is marked as the one its agent recommends. */
-export function isRecommended(label: string): boolean {
-  return RECOMMENDED_MARK.test(label);
-}
-
-export function withoutRecommendedMark(label: string): string {
-  return label.replace(RECOMMENDED_MARK, ' ').trim();
+  return texts.some(
+    (text) => text !== null && IRREVERSIBLE.test(comparable(text)),
+  );
 }
 
 const ASSENT = new Set(

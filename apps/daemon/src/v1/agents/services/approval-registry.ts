@@ -89,24 +89,14 @@ export interface PendingApproval {
    */
   handedOver?: Promise<void>;
   /** The accepted verdict itself, set with {@link handedOver}. */
-  given?: { allow: boolean; answer?: string; userWords?: string };
+  given?: { allow: boolean; answer?: string } & Partial<SpokenFor>;
 }
 
-/** What the user said that a verdict is given on, when no press of theirs gives it. */
+/** What the user said to the manager that a verdict passes on. */
 export interface SpokenFor {
   userWords: string;
-  /** Said ahead of the question, as a standing permission: nobody saw this card. */
-  ahead?: true;
-}
-
-/** Answers a question for the user under a permission of theirs. */
-export interface StandingAnswerer {
-  /** Whether the card may be answered at all; only then is it kept from the user meanwhile. */
-  mayAnswer(entry: PendingApproval): boolean;
-  /** Answers the card through {@link ApprovalRegistry.resolve}, or says it is the user's. */
-  answer(entry: PendingApproval): Promise<boolean>;
-  /** The card is the user's after all. */
-  left(entry: PendingApproval): void;
+  /** No answer: the question went back to its agent, which the user let go on without them. */
+  returned?: true;
 }
 
 /**
@@ -121,10 +111,9 @@ export interface StandingAnswerer {
 export class ApprovalRegistry {
   private readonly logger = new Logger(ApprovalRegistry.name);
   private readonly pending = new Map<string, PendingApproval>();
-  private readonly answered = new Set<(runId: string) => void>();
-  private standing: StandingAnswerer | null = null;
-  /** Cards a standing permission is being read for: nobody is asked yet. */
-  private readonly deciding = new Set<PendingApproval>();
+  private readonly answered = new Set<
+    (runId: string, entry: PendingApproval) => void
+  >();
   /** The user's words behind each verdict a manager passed on, until its row is written. */
   private readonly passedOn = new Map<string, SpokenFor>();
 
@@ -172,41 +161,6 @@ export class ApprovalRegistry {
       );
     }
     this.pending.set(key, approval);
-    void this.decide(approval);
-  }
-
-  answerBy(standing: StandingAnswerer | null): void {
-    this.standing = standing;
-  }
-
-  /** Offer one open card to the user's standing permission; true when it was answered. */
-  async decide(entry: PendingApproval): Promise<boolean> {
-    const { standing } = this;
-    if (
-      standing === null ||
-      !this.isOpen(entry) ||
-      !standing.mayAnswer(entry)
-    ) {
-      return false;
-    }
-    this.deciding.add(entry);
-    let answered = false;
-    try {
-      answered = await standing.answer(entry);
-    } catch (error) {
-      this.logger.error(
-        `run ${entry.runId}: card ${entry.requestId} is left to the user, its permission could not be read: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-    this.deciding.delete(entry);
-    if (!answered && this.isOpen(entry)) {
-      standing.left(entry);
-    }
-    return answered;
-  }
-
-  private isOpen(entry: PendingApproval): boolean {
-    return this.pending.get(this.key(entry.runId, entry.requestId)) === entry;
   }
 
   /**
@@ -262,12 +216,10 @@ export class ApprovalRegistry {
     entry.given = {
       allow,
       ...(answer === undefined ? {} : { answer }),
-      ...(spoken === undefined ? {} : { userWords: spoken.userWords }),
+      ...spoken,
     };
-    if (spoken?.ahead !== true) {
-      for (const listener of this.answered) {
-        listener(runId);
-      }
+    for (const listener of this.answered) {
+      listener(runId, entry);
     }
     return true;
   }
@@ -291,7 +243,7 @@ export class ApprovalRegistry {
   }
 
   /** Hear every card a person answered. */
-  onAnswered(listener: (runId: string) => void): void {
+  onAnswered(listener: (runId: string, entry: PendingApproval) => void): void {
     this.answered.add(listener);
   }
 
@@ -422,7 +374,7 @@ export class ApprovalRegistry {
   ): RunAwaiting | null {
     let found: RunAwaiting | null = null;
     for (const entry of this.pending.values()) {
-      if (entry.runId !== runId || this.deciding.has(entry) || ignore(entry)) {
+      if (entry.runId !== runId || ignore(entry)) {
         continue;
       }
       if (entry.question) {
@@ -440,11 +392,6 @@ export class ApprovalRegistry {
    */
   listByRun(runId: string): PendingApproval[] {
     return [...this.pending.values()].filter((p) => p.runId === runId);
-  }
-
-  /** {@link listByRun} without the cards a standing permission is being read for. */
-  waitingOnUser(runId: string): PendingApproval[] {
-    return this.listByRun(runId).filter((entry) => !this.deciding.has(entry));
   }
 
   /** Every run with at least one card pending, whatever kind. */

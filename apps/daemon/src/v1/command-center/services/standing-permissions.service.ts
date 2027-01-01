@@ -11,12 +11,9 @@ import { ConflictException, NotFoundException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
 import {
-  type CommandCenterThreadPermission,
-  type PermissionAnswer,
+  type PermissionOver,
   type PermissionRefusal,
-  type Permit,
   SINGLE_AGENT_NODE,
-  type TellPermission,
   type ThreadPermission,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -26,29 +23,26 @@ import {
   ApprovalRegistry,
   type PendingApproval,
 } from '../../agents/services/approval-registry';
-import { ChatService } from '../../agents/services/chat.service';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { UserQuestionBroker } from '../../agents/services/user-question.broker';
 import { UsersWordsService } from '../../agents/services/users-words.service';
 import {
   asksForSecret,
+  combinedAnswer,
   storedCardQuestions,
 } from '../../agents/utils/card-questions';
 import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
-import { KeyedChain } from '../../agents/utils/keyed-chain';
 import {
-  allowsMerge,
-  allowsRecommended,
-  namesATime,
-} from '../../agents/utils/permission-words';
-import { recommendedAnswer } from '../../agents/utils/recommended-answer';
-import { UNTITLED_THREAD } from '../../agents/utils/thread-message-text';
+  returnedQuestion,
+  THREAD_MESSAGE_MAX_CHARS,
+  UNTITLED_THREAD,
+} from '../../agents/utils/thread-message-text';
+import { redactSecrets } from '../../diagnostics/utils/redact';
 import { AnswerImagesService } from '../../teams/services/answer-images.service';
-import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
 import {
   PERMISSION_DEFAULT_MS,
   PERMISSION_MAX_MS,
-  PERMISSION_REPORTED_MS,
   type PermissionEnd,
   type StandingPermissionWire,
 } from '../command-center.types';
@@ -56,46 +50,33 @@ import { StandingPermissionDao } from '../dao/standing-permission.dao';
 import type { StandingPermission } from '../entity/standing-permission.entity';
 import { CommandCenterEventBus } from './command-center-events.bus';
 
-/** A permission checked against what the user typed, not given to any thread yet. */
+/** The user's message a permission rests on, not given to any thread yet. */
 export interface CheckedPermission {
   groupId: string;
   words: string;
   wordsRowId: string;
-  allows: Permit[];
   until: Date;
 }
 
-const SAID: Record<Permit, (passage: string) => boolean> = {
-  merge: allowsMerge,
-  recommended: allowsRecommended,
-};
-
-const NOT_SAID_WORDS: Record<Permit, string> = {
-  merge: 'merge by themselves',
-  recommended: 'take the recommended answers',
-};
-
-function refusedWith(
-  code: PermissionRefusal,
-  reason: string,
-): { code: PermissionRefusal; reason: string } {
-  return { code, reason };
+export interface RefusedPermission {
+  code: PermissionRefusal;
+  reason: string;
 }
 
-function permitsOf({ allows }: StandingPermission): Permit[] {
-  return JSON.parse(allows) as Permit[];
+/** One thread's permission, while the message that carries it is sent. */
+export interface GivenPermission {
+  id: string;
+  threadRunId: string;
+  permission: ThreadPermission;
 }
 
-function answersIn(answers: string): PermissionAnswer[] {
-  return JSON.parse(answers) as PermissionAnswer[];
-}
+const TIMER_MAX_MS = 2 ** 31 - 1;
 
 /**
- * What the user allowed threads ahead of time in words they typed to the
- * manager. An agent only points at the words: whether a person said them, what
- * they allow and until when is decided here, and so is every question answered
- * under them. Only the user's own threads that the call named are reached, and
- * nothing that cannot be undone goes out but a merge they named.
+ * The threads the user let go on without them, in a message they typed to the
+ * manager. Geniro vouches for where the words came from, hands each thread the
+ * whole message, and keeps the end: what the words allow is the agents' to
+ * read, and no question is ever answered here.
  */
 @Injectable()
 export class StandingPermissionsService
@@ -103,11 +84,7 @@ export class StandingPermissionsService
 {
   private readonly logger = new Logger(StandingPermissionsService.name);
   private readonly subscriptions: Subscription[] = [];
-  private readonly recording = new KeyedChain();
-  /** Ended in this process: an answer being worked out reads it in the tick it would go out. */
-  private readonly ended = new Set<string>();
-  /** The threads something may stand for, read by every card as it comes up. */
-  private readonly holders = new Set<string>();
+  private expiry: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly em: EntityManager,
@@ -117,30 +94,26 @@ export class StandingPermissionsService
     private readonly words: UsersWordsService,
     private readonly approvals: ApprovalRegistry,
     private readonly answers: AnswerImagesService,
+    private readonly questions: UserQuestionBroker,
     private readonly delivery: ThreadDeliveryService,
-    private readonly chats: ChatService,
-    private readonly executor: TeamExecutorService,
     private readonly agents: AgentEventBus,
     private readonly events: CommandCenterEventBus,
     private readonly notices: RunNoticeWriter,
   ) {}
 
-  async onModuleInit(): Promise<void> {
-    for (const { threadRunId } of await this.dao.listStanding(new Date())) {
-      this.holders.add(threadRunId);
-    }
-    this.approvals.answerBy({
-      mayAnswer: (entry) => entry.question && this.holders.has(entry.runId),
-      answer: (entry) => this.answerFor(entry),
-      left: (entry) => void this.leaveToUser(entry),
-    });
+  onModuleInit(): void {
     this.subscriptions.push(
       this.agents.allChanged().subscribe((runs) => {
         for (const run of runs) {
-          if (run.archivedAt !== null && this.holders.has(run.id)) {
-            void this.quietly(run.id, () =>
-              this.endFor({ threadRunIds: [run.id] }, 'archived'),
-            );
+          if (run.archivedAt !== null) {
+            void this.quietly(run.id, async () => {
+              await this.close(
+                await this.dao.listStanding(new Date(), {
+                  threadRunIds: [run.id],
+                }),
+                'archived',
+              );
+            });
           }
         }
       }),
@@ -151,148 +124,141 @@ export class StandingPermissionsService
   }
 
   onModuleDestroy(): void {
-    this.approvals.answerBy(null);
+    this.stopClock();
     for (const subscription of this.subscriptions) {
       subscription.unsubscribe();
     }
   }
 
-  /** Cards a restart put back before anything here was listening are offered now. */
-  async reviewStanding(): Promise<void> {
-    for (const runId of this.holders) {
-      await this.reviewOpen(runId);
-    }
+  /** What ran out while nothing was running is told now, and the next end is waited for. */
+  async endRunOut(): Promise<void> {
+    await this.quietly('permissions', async () => {
+      await this.close(await this.dao.listRunOut(new Date()), 'time');
+      await this.waitForNext();
+    });
   }
 
-  /** Whether the user said what the manager says they did, and until when it holds. */
+  /** The user's own message of this turn, and until when what it allows holds. */
   async check(
     managerRunId: string,
-    {
-      user_words: quote,
-      allows,
-      until,
-    }: Extract<TellPermission, { user_words: string }>,
-  ): Promise<CheckedPermission | { code: PermissionRefusal; reason: string }> {
-    const said = await this.words.saidWhole(managerRunId, quote);
+    { until }: { until?: string },
+  ): Promise<CheckedPermission | RefusedPermission> {
+    const said = await this.words.saidWhole(managerRunId);
     if (said === null) {
-      return refusedWith(
-        'NOT_USERS_WORDS',
-        'Those words are not in what the user typed to you this turn. Quote their own sentences exactly, or ask the user.',
-      );
+      return {
+        code: 'NO_USER_MESSAGE',
+        reason:
+          'The user typed nothing to you in this turn, so there is no message of theirs to give the threads. Ask the user.',
+      };
     }
     if (await this.dao.takenBack(said.rowId)) {
-      return refusedWith(
-        'NOT_USERS_WORDS',
-        'The user took back the permission these words gave. Only new words of theirs give another.',
-      );
+      return {
+        code: 'TAKEN_BACK',
+        reason:
+          'The user took back the permission this message gave. Only a new message of theirs gives another.',
+      };
     }
-    const unsaid = allows.filter((permit) => !SAID[permit](said.passage));
-    if (unsaid.length > 0) {
-      return refusedWith(
-        'NOT_SAID',
-        `The words "${said.passage}" do not say that the threads may ${unsaid.map((permit) => NOT_SAID_WORDS[permit]).join(' or ')}. Quote the sentence that does, allow only what is said, or ask the user.`,
-      );
+    const words = redactSecrets(said.text);
+    if (words.length > THREAD_MESSAGE_MAX_CHARS) {
+      return {
+        code: 'MESSAGE_TOO_LONG',
+        reason: `The user's message is longer than the ${THREAD_MESSAGE_MAX_CHARS} characters a thread takes, and Geniro never shortens it. Ask the user to say in a short message what the threads may do.`,
+      };
     }
     const now = Date.now();
     const ends = until === undefined ? null : Date.parse(until);
-    if (
-      ends !== null &&
-      (ends <= now ||
-        ends > now + PERMISSION_MAX_MS ||
-        (ends > now + PERMISSION_DEFAULT_MS && !namesATime(said.passage)))
-    ) {
-      return refusedWith(
-        'BAD_UNTIL',
-        '`until` must be ahead, at most 7 days, and past 12 hours only when the quoted words name the time. Leave it out for 12 hours.',
-      );
+    if (ends !== null && (ends <= now || ends > now + PERMISSION_MAX_MS)) {
+      return {
+        code: 'BAD_UNTIL',
+        reason:
+          '`until` must be ahead and at most 7 days away. Leave it out for 12 hours.',
+      };
     }
-    const permits = [...new Set(allows)].sort();
     const same = (
       await this.dao.listStanding(new Date(), { managerRunId })
     ).find(
       (row) =>
         row.wordsRowId === said.rowId &&
-        row.words === said.passage &&
-        row.allows === JSON.stringify(permits) &&
         (ends === null || row.expiresAt.getTime() === ends),
     );
     return {
       groupId: same?.groupId ?? randomUUID(),
-      words: said.passage,
+      words,
       wordsRowId: said.rowId,
-      allows: permits,
       until: same?.expiresAt ?? new Date(ends ?? now + PERMISSION_DEFAULT_MS),
     };
   }
 
-  /** Let one thread act on a checked permission; what the same words gave it before is replaced. */
   async give(
     managerRunId: string,
-    threadRunId: string,
-    { until, allows, ...permission }: CheckedPermission,
-  ): Promise<{ id: string; permission: ThreadPermission }> {
-    const before = (
-      await this.dao.listStanding(new Date(), { threadRunIds: [threadRunId] })
-    ).filter((row) => row.wordsRowId === permission.wordsRowId);
+    thread: { runId: string; handle: string },
+    { until, ...permission }: CheckedPermission,
+  ): Promise<GivenPermission> {
     const row = await this.dao.create({
       ...permission,
       managerRunId,
-      threadRunId,
-      allows: JSON.stringify(allows),
+      threadRunId: thread.runId,
+      handle: thread.handle,
       expiresAt: until,
     });
-    await this.close(before, 'replaced');
-    this.holders.add(threadRunId);
-    this.events.publishChanged([threadRunId], 'permission');
-    return { id: row.id, permission: threadPermissionOf(row) };
+    return {
+      id: row.id,
+      threadRunId: thread.runId,
+      permission: threadPermissionOf(row),
+    };
   }
 
-  /** One line in the manager's chat: how many threads were allowed what, and until when. */
+  /**
+   * The thread took the message: what it was allowed before is replaced, and a
+   * question it stands on goes back to it, since it may no longer need the user.
+   */
+  async settle({
+    id,
+    threadRunId,
+    permission,
+  }: GivenPermission): Promise<void> {
+    await this.quietly(threadRunId, async () => {
+      const standing = await this.dao.listStanding(new Date(), {
+        threadRunIds: [threadRunId],
+      });
+      await this.close(
+        standing.filter((row) => row.id !== id),
+        'replaced',
+      );
+      this.events.publishChanged([threadRunId], 'permission');
+      await this.waitForNext();
+      if (await this.returnOpen(threadRunId, permission)) {
+        await this.delivery.deliverBehindAnswer(threadRunId);
+      }
+    });
+  }
+
+  /** The thread did not take the message, so it was given nothing. */
+  async withdraw({ id }: GivenPermission): Promise<void> {
+    await this.dao.end(id, 'withdrawn', new Date());
+  }
+
+  /** One line in the manager's chat: how many threads go on without the user, and until when. */
   async announce(
     managerRunId: string,
-    { until, allows }: CheckedPermission,
+    { until }: CheckedPermission,
     threads: number,
   ): Promise<void> {
     await this.notices.info(
       managerRunId,
-      `${threads === 1 ? '1 chat has' : `${threads} chats have`} your permission.`,
-      { permissionGiven: { threads, until: until.toISOString(), allows } },
+      `You let ${chatsWord(threads)} go on without you.`,
+      { permissionGiven: { threads, until: until.toISOString() } },
     );
-  }
-
-  /** The thread did not take the message, so it was given nothing. */
-  async withdraw(id: string, threadRunId: string): Promise<void> {
-    this.ended.add(id);
-    await this.dao.end([id], 'replaced', new Date());
-    this.events.publishChanged([threadRunId], 'permission');
-  }
-
-  /** Offer the thread's open questions to what now stands; true when one was answered. */
-  async reviewOpen(threadRunId: string): Promise<boolean> {
-    let answered = false;
-    for (const entry of this.approvals.listByRun(threadRunId)) {
-      answered = (await this.approvals.decide(entry)) || answered;
-    }
-    return answered;
   }
 
   async list(): Promise<StandingPermissionWire[]> {
     const rows = await this.dao.listStanding(new Date());
-    const titles = new Map(
-      (
-        await this.runDao.getAll(
-          { id: { $in: rows.map(({ threadRunId }) => threadRunId) } },
-          { fields: ['id', 'title'], disableIdentityMap: true },
-          this.em.fork(),
-        )
-      ).map((run) => [run.id, run.title]),
-    );
+    const titles = await this.titlesOf(rows);
     const groups = new Map<string, StandingPermissionWire>();
     for (const row of rows) {
       const group = groups.get(row.groupId) ?? {
         id: row.groupId,
         words: row.words,
-        allows: permitsOf(row),
         givenAt: row.createdAt.toISOString(),
         until: row.expiresAt.toISOString(),
         threads: [],
@@ -300,7 +266,6 @@ export class StandingPermissionsService
       group.threads.push({
         runId: row.threadRunId,
         title: titles.get(row.threadRunId) ?? UNTITLED_THREAD,
-        answered: answersIn(row.answers).length,
       });
       groups.set(row.groupId, group);
     }
@@ -315,58 +280,51 @@ export class StandingPermissionsService
         `no permission ${groupId}`,
       );
     }
-    const rows = (await this.dao.listStanding(new Date())).filter(
-      (row) =>
-        row.groupId === groupId &&
-        (threadRunId === undefined || row.threadRunId === threadRunId),
+    await this.close(
+      (await this.dao.listStanding(new Date())).filter(
+        (row) =>
+          row.groupId === groupId &&
+          (threadRunId === undefined || row.threadRunId === threadRunId),
+      ),
+      'user',
     );
-    await this.close(rows, 'user');
   }
 
   /** The user took it back in words: whatever stands for these threads ends. */
   async endForThreads(threadRunIds: readonly string[]): Promise<void> {
-    await this.endFor({ threadRunIds }, 'user');
+    await this.close(
+      await this.dao.listStanding(new Date(), { threadRunIds }),
+      'user',
+    );
   }
 
-  /** What each thread was allowed in the last days and every question answered under it, for a report. */
-  async reportOf(
-    threadRunIds: readonly string[],
-  ): Promise<Map<string, CommandCenterThreadPermission[]>> {
-    const now = Date.now();
-    const report = new Map<string, CommandCenterThreadPermission[]>();
-    for (const row of await this.dao.listAllowedSince(
-      threadRunIds,
-      new Date(now - PERMISSION_REPORTED_MS),
-    )) {
-      const answered = answersIn(row.answers);
-      if (row.endedBy === 'replaced' && answered.length === 0) {
-        continue;
-      }
-      report.set(row.threadRunId, [
-        ...(report.get(row.threadRunId) ?? []),
-        {
-          words: row.words,
-          allows: permitsOf(row),
-          until: row.expiresAt.toISOString(),
-          stands: row.endedAt === null && row.expiresAt.getTime() > now,
-          answered: answered.map(({ at, question, answer }) => ({
-            at,
-            question,
-            answer,
-          })),
-        },
-      ]);
+  /** Until when each of these threads may go on without the user. */
+  async untilOf(threadRunIds: readonly string[]): Promise<Map<string, string>> {
+    return new Map(
+      (await this.dao.listStanding(new Date(), { threadRunIds })).map((row) => [
+        row.threadRunId,
+        row.expiresAt.toISOString(),
+      ]),
+    );
+  }
+
+  /** True when a question the thread stood on was given back to it. */
+  private async returnOpen(
+    runId: string,
+    permission: ThreadPermission,
+  ): Promise<boolean> {
+    let returned = false;
+    for (const entry of this.approvals.listByRun(runId)) {
+      returned = (await this.returnQuestion(entry, permission)) || returned;
     }
-    return report;
+    return returned;
   }
 
-  private async answerFor(entry: PendingApproval): Promise<boolean> {
-    const { runId, requestId } = entry;
-    const standing = await this.dao.listStanding(new Date(), {
-      threadRunIds: [runId],
-    });
-    if (standing.length === 0) {
-      this.holders.delete(runId);
+  private async returnQuestion(
+    { runId, requestId, question }: PendingApproval,
+    permission: ThreadPermission,
+  ): Promise<boolean> {
+    if (!question) {
       return false;
     }
     const [row] = await this.itemDao.rowsByPayloadId(
@@ -385,108 +343,59 @@ export class StandingPermissionsService
     ) {
       return false;
     }
-    const recommended = recommendedAnswer(questions);
-    const under =
-      recommended === null
-        ? undefined
-        : standing.find((permission) => {
-            const allowed = permitsOf(permission);
-            return (
-              !this.ended.has(permission.id) &&
-              permission.expiresAt.getTime() > Date.now() &&
-              recommended.needs.every((need) => allowed.includes(need))
-            );
-          });
-    if (recommended === null || under === undefined) {
-      return false;
-    }
+    this.questions.forgetRunAnswers(runId);
     try {
       this.answers.answer(
         runId,
         requestId,
         {
-          text: recommended.answer,
+          text: combinedAnswer(
+            questions.map((_, index) =>
+              index === 0 ? returnedQuestion(permission) : 'The same as above.',
+            ),
+            questions,
+          ),
           images: [],
-          spoken: { userWords: under.words, ahead: true },
+          spoken: { userWords: permission.words, returned: true },
         },
         'manager',
       );
+      return true;
     } catch (error) {
       if (error instanceof ConflictException) {
         return false;
       }
       throw error;
     }
-    await this.record(under, {
-      at: new Date().toISOString(),
-      request: requestId,
-      question: questions.map(({ question }) => question).join('\n'),
-      answer: recommended.answer,
-    });
-    return true;
   }
 
-  private async record(
-    { id, threadRunId }: StandingPermission,
-    answer: PermissionAnswer,
-  ): Promise<void> {
-    await this.recording.run(id, async () => {
-      const before = await this.dao.answersOf(id);
-      if (before !== null) {
-        await this.dao.writeAnswers(
-          id,
-          JSON.stringify([...answersIn(before), answer]),
-        );
-      }
-    });
-    this.events.publishChanged([threadRunId], 'permission');
-  }
-
-  private async leaveToUser({ runId }: PendingApproval): Promise<void> {
-    await this.quietly(runId, async () => {
-      const run = await this.runDao.getById(runId, this.em.fork());
-      if (run?.teamId === null) {
-        this.chats.announceAwaiting(runId);
-      } else {
-        this.executor.announceAwaiting(runId);
-      }
-    });
-  }
-
-  private async endFor(
-    of: { threadRunIds?: readonly string[]; managerRunId?: string },
-    by: PermissionEnd,
-  ): Promise<void> {
-    await this.close(await this.dao.listStanding(new Date(), of), by);
-  }
-
-  /** End these at once: what is being worked out under them no longer goes out. */
   private async close(
     rows: readonly StandingPermission[],
     by: PermissionEnd,
   ): Promise<void> {
-    if (rows.length === 0) {
-      return;
-    }
-    const ids = rows.map(({ id }) => id);
-    for (const id of ids) {
-      this.ended.add(id);
-    }
-    try {
-      await this.dao.end(ids, by, new Date());
-    } catch (error) {
-      for (const id of ids) {
-        this.ended.delete(id);
+    const ended: StandingPermission[] = [];
+    for (const row of rows) {
+      if (await this.dao.end(row.id, by, new Date())) {
+        ended.push(row);
       }
-      throw error;
+    }
+    if (ended.length === 0) {
+      return;
     }
     this.events.publishChanged(
-      rows.map(({ threadRunId }) => threadRunId),
+      ended.map(({ threadRunId }) => threadRunId),
       'permission',
     );
-    if (by === 'replaced' || by === 'archived') {
-      return;
+    if (by === 'user' || by === 'time') {
+      await this.tell(ended, by);
     }
+  }
+
+  /** The threads, and the manager's chat, hear that what the user allowed is over. */
+  private async tell(
+    rows: readonly StandingPermission[],
+    by: PermissionOver,
+  ): Promise<void> {
     for (const row of rows) {
       await this.quietly(row.threadRunId, () =>
         this.delivery.tellPermissionEnded(
@@ -499,37 +408,97 @@ export class StandingPermissionsService
           },
           row.threadRunId,
           threadPermissionOf(row),
+          by,
         ),
       );
+    }
+    const titles = await this.titlesOf(rows);
+    for (const managerRunId of new Set(rows.map((row) => row.managerRunId))) {
+      const ended = rows.filter((row) => row.managerRunId === managerRunId);
+      const title =
+        ended.length === 1
+          ? (titles.get(ended[0]!.threadRunId) ?? UNTITLED_THREAD)
+          : null;
+      const whose =
+        title === null ? chatsWord(ended.length) : `the chat "${title}"`;
+      await this.quietly(managerRunId, async () => {
+        await this.notices.info(
+          managerRunId,
+          by === 'user'
+            ? `You ended your permission for ${whose}.`
+            : `Your permission for ${whose} ran out.`,
+          { permissionEnded: { threads: ended.length, title, by } },
+        );
+      });
+    }
+  }
+
+  private async titlesOf(
+    rows: readonly StandingPermission[],
+  ): Promise<Map<string, string | null>> {
+    return new Map(
+      (
+        await this.runDao.getAll(
+          { id: { $in: rows.map(({ threadRunId }) => threadRunId) } },
+          { fields: ['id', 'title'], disableIdentityMap: true },
+          this.em.fork(),
+        )
+      ).map((run) => [run.id, run.title]),
+    );
+  }
+
+  private async waitForNext(): Promise<void> {
+    const next = await this.dao.nextExpiry();
+    this.stopClock();
+    if (next === null) {
+      return;
+    }
+    this.expiry = setTimeout(
+      () => void this.endRunOut(),
+      Math.min(Math.max(next.getTime() - Date.now(), 0), TIMER_MAX_MS),
+    );
+    this.expiry.unref();
+  }
+
+  private stopClock(): void {
+    if (this.expiry !== null) {
+      clearTimeout(this.expiry);
+      this.expiry = null;
     }
   }
 
   /** A deleted manager's chat takes its permissions with it, a deleted thread its own. */
   private async forget(runId: string): Promise<void> {
-    await this.endFor({ managerRunId: runId }, 'deleted');
-    this.holders.delete(runId);
+    await this.close(
+      await this.dao.listStanding(new Date(), { managerRunId: runId }),
+      'deleted',
+    );
     await this.dao.deleteOf(runId);
   }
 
   private async quietly(
-    runId: string,
+    subject: string,
     work: () => Promise<void>,
   ): Promise<void> {
     try {
       await work();
     } catch (error) {
       this.logger.error(
-        `run ${runId}: ${error instanceof Error ? error.message : String(error)}`,
+        `${subject}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
 }
 
+function chatsWord(count: number): string {
+  return count === 1 ? '1 chat' : `${count} chats`;
+}
+
 function threadPermissionOf(row: StandingPermission): ThreadPermission {
   return {
     words: row.words,
+    handle: row.handle,
     givenAt: row.createdAt.toISOString(),
     until: row.expiresAt.toISOString(),
-    allows: permitsOf(row),
   };
 }

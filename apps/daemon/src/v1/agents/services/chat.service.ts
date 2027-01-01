@@ -1618,7 +1618,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * Used only when nothing is still awaiting — a second open card means the run
    * is still parked and the phrase must stay down.
    */
-  announceAwaiting(runId: string, resumedActivity: string | null = null): void {
+  private announceAwaiting(
+    runId: string,
+    resumedActivity: string | null = null,
+  ): void {
     const awaiting = this.awaitingOf(runId);
     this.bus.publishRunStatus({
       runId,
@@ -8411,6 +8414,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         isSlashCommand(text)
           ? []
           : ((await this.threadInbox?.takeForTurn(runId, em)) ?? []);
+      const permissionReminder =
+        options.resumeOnly === true ||
+        geniroCommand !== null ||
+        isSlashCommand(text)
+          ? null
+          : ((await this.threadInbox?.permissionReminder(
+              runId,
+              threadMessages,
+            )) ?? null);
       const pullRequestNews =
         options.resumeOnly === true ||
         geniroCommand !== null ||
@@ -8459,6 +8471,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                     ...(threadMessages.length === 0
                       ? []
                       : [threadMessagesPrompt(threadMessages)]),
+                    ...(permissionReminder === null
+                      ? []
+                      : [permissionReminder]),
                     ...(pullRequestNews === null
                       ? []
                       : [pullRequestNews.prompt]),

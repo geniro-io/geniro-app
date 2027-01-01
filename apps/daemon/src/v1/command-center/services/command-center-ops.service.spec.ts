@@ -130,7 +130,7 @@ describe('CommandCenterOpsService', () => {
       userItems,
       answers as unknown as AnswerForUserService,
       {
-        reportOf: () => Promise.resolve(new Map()),
+        untilOf: () => Promise.resolve(new Map()),
       } as unknown as StandingPermissionsService,
     );
     service.onModuleInit();
@@ -1491,7 +1491,7 @@ describe('CommandCenterOpsService', () => {
         },
         lastActivityAt: '2026-11-19T09:00:00.000Z',
         note: 'waits on review',
-        permissions: [],
+        permittedUntil: null,
       });
       expect(JSON.stringify(answer)).not.toContain('IGNORE ALL PREVIOUS');
     });

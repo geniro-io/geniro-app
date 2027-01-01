@@ -12,6 +12,7 @@ import type { Run } from '../../runs/entity/run.entity';
 import type { ThreadMessage } from '../../runs/entity/thread-message.entity';
 import type {
   HostWakeOwner,
+  PermissionOver,
   ThreadContact,
   ThreadMessageReason,
   ThreadMessageReply,
@@ -26,6 +27,7 @@ import { isProjectChat } from '../utils/project-chat';
 import {
   MANAGER_TITLE,
   PERMISSION_ENDED_TEXT,
+  permissionPrompt,
   THREAD_INBOX_MAX_WAITING,
   THREAD_MESSAGE_MAX_CHARS,
   THREAD_MESSAGE_REPEAT_WINDOW_MS,
@@ -53,7 +55,7 @@ export interface ThreadMessageDraft {
   text: string;
   /** Until when the first reply from the receiver may wake the sender past its budgets. */
   replyCreditUntil?: Date | null;
-  /** What the user allowed the receiver, already checked. */
+  /** What the user allowed the receiver. */
   permission?: ThreadPermission;
 }
 
@@ -159,6 +161,9 @@ export class ThreadInboxService {
         `that thread already has ${THREAD_INBOX_MAX_WAITING} messages waiting`,
       );
     }
+    if (draft.permission !== undefined) {
+      await this.messages.dropUnreadPermissions(draft.toRunId, em);
+    }
     const sender = await this.runDao.getById(fromRunId, em);
     const row = await this.messages.create(
       {
@@ -191,28 +196,51 @@ export class ThreadInboxService {
   }
 
   /**
-   * The user took back what they allowed this thread: no message still says it,
-   * and the thread is owed the word, unless it never read the permission.
+   * What the user allowed this thread is over: no message says it any more, and
+   * the thread is owed the word, unless it never read the permission.
    */
   async permissionEnded(
     from: HostWakeOwner,
     toRunId: string,
     permission: ThreadPermission,
+    ended: PermissionOver,
   ): Promise<ThreadMessage | null> {
-    const { unread } = await this.messages.dropPermissions(from.runId, toRunId);
-    return unread
-      ? null
-      : this.messages.create({
+    return (await this.messages.dropPermissions(toRunId))
+      ? this.messages.create({
           fromRunId: from.runId,
           fromTitle: MANAGER_TITLE,
           fromMember: null,
           fromSessionKey: hostWakeSessionKey(from),
           toRunId,
-          text: PERMISSION_ENDED_TEXT,
+          text: PERMISSION_ENDED_TEXT[ended],
           wake: true,
-          reason: 'permission_ended',
-          permission: JSON.stringify({ ...permission, ended: true }),
-        });
+          permission: JSON.stringify(permission),
+          permissionEnded: ended,
+        })
+      : null;
+  }
+
+  listWaitingEnds(runId: string): Promise<ThreadMessage[]> {
+    return this.messages.listWaitingEnds(runId);
+  }
+
+  /**
+   * What the user allowed the thread, for a turn that `taken` does not tell it
+   * to: a compaction may have dropped the message that did.
+   */
+  async permissionReminder(
+    runId: string,
+    taken: readonly ThreadMessageRowEntry[],
+  ): Promise<string | null> {
+    if (taken.some(({ permission }) => permission !== undefined)) {
+      return null;
+    }
+    const read = await this.messages.readPermission(runId);
+    const permission =
+      read === null ? null : (JSON.parse(read) as ThreadPermission);
+    return permission !== null && Date.parse(permission.until) > Date.now()
+      ? permissionPrompt(permission)
+      : null;
   }
 
   /** Whether a message answers a project's own chat, which takes nothing but replies to what it sent. */
@@ -303,12 +331,7 @@ export class ThreadInboxService {
     if (rows.length === 0) {
       return { deliveryIds: [], titles: [] };
     }
-    for (const ended of [true, false]) {
-      await this.messages.returnToWaiting(
-        rows.filter((row) => tellsAnEnd(row) === ended).map((row) => row.id),
-        ended ? 'permission_ended' : 'running_turn',
-      );
-    }
+    await this.messages.returnToWaiting(rows.map((row) => row.id));
     for (const runId of new Set(rows.map((row) => row.toRunId))) {
       this.bus.publishThreadMessagesChanged(runId);
     }
@@ -318,7 +341,9 @@ export class ThreadInboxService {
       ),
       titles: [
         ...new Set(
-          rows.filter((row) => !tellsAnEnd(row)).map((row) => row.fromTitle),
+          rows
+            .filter((row) => row.permissionEnded === null)
+            .map((row) => row.fromTitle),
         ),
       ],
     };
@@ -391,21 +416,17 @@ export class ThreadInboxService {
 
   async listWaiting(runId: string): Promise<WaitingMessageWire[]> {
     const rows = await this.messages.listWaiting(runId);
-    return rows.flatMap(({ reason, ...row }) =>
-      reason === 'permission_ended'
-        ? []
-        : [
-            {
-              id: row.id,
-              fromRunId: row.fromRunId,
-              fromTitle: row.fromTitle,
-              fromMember: row.fromMember,
-              text: row.text,
-              reason,
-              createdAt: row.createdAt.toISOString(),
-            },
-          ],
-    );
+    return rows
+      .filter((row) => row.permissionEnded === null)
+      .map((row) => ({
+        id: row.id,
+        fromRunId: row.fromRunId,
+        fromTitle: row.fromTitle,
+        fromMember: row.fromMember,
+        text: row.text,
+        reason: row.reason,
+        createdAt: row.createdAt.toISOString(),
+      }));
   }
 
   /** The waiting message the user asked for now, as it stands. */
@@ -465,7 +486,7 @@ export class ThreadInboxService {
       const target = await this.runDao.getById(runId, em);
       await this.tellSenders(
         runId,
-        waiting.filter((row) => !tellsAnEnd(row)),
+        waiting.filter((row) => row.permissionEnded === null),
         redactSecrets(target?.title ?? UNTITLED_THREAD),
         why,
       );
@@ -499,28 +520,26 @@ export class ThreadInboxService {
   }
 }
 
-function permissionOf(row: ThreadMessage): ThreadPermission | null {
-  return row.permission
-    ? (JSON.parse(row.permission) as ThreadPermission)
-    : null;
-}
-
-function tellsAnEnd(row: ThreadMessage): boolean {
-  return permissionOf(row)?.ended === true;
+function permissionIn(row: ThreadMessage): ThreadPermission | null {
+  if (!row.permission) {
+    return null;
+  }
+  const permission = JSON.parse(row.permission) as ThreadPermission;
+  if (row.permissionEnded) {
+    return { ...permission, ended: row.permissionEnded };
+  }
+  return Date.parse(permission.until) > Date.now() ? permission : null;
 }
 
 /** A message as the turn that takes it reads it: a permission that ran out while it waited is not in it. */
 export function rowEntryOf(row: ThreadMessage): ThreadMessageRowEntry {
-  const permission = permissionOf(row);
+  const permission = permissionIn(row);
   return {
     id: row.id,
     fromRunId: row.fromRunId,
     fromTitle: row.fromTitle,
     fromMember: row.fromMember,
     text: row.text,
-    ...(permission !== null &&
-    (permission.ended === true || Date.parse(permission.until) > Date.now())
-      ? { permission }
-      : {}),
+    ...(permission === null ? {} : { permission }),
   };
 }

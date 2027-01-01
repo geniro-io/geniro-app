@@ -538,7 +538,7 @@ export function ThreadEventRow({
               {message.permission === undefined ? null : (
                 <ThreadPermissionRow permission={message.permission} at={at} />
               )}
-              {message.permission?.ended === true ? null : (
+              {(message.permission?.ended ?? null) !== null ? null : (
                 <ThreadMessageLine
                   runId={message.fromRunId}
                   title={message.fromTitle}

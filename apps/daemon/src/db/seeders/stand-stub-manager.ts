@@ -52,7 +52,7 @@ const DELETE_QUESTIONS = mergeQuestion(
  * Behaviours of the stub claude for a manager chat, spliced into
  * `WORKING_CLAUDE_STUB`: it asks for threads with `start_thread`, as many as the
  * message names, on every such message; it passes the user's permission on with
- * `tell_threads`, quoting the whole message, to the handles it names; and a
+ * `tell_threads` to the handles it names; and a
  * thread asks permission to run a command, or whether to merge.
  */
 export const STAND_STUB_MANAGER = `const START_CHATS = ${JSON.stringify(START_CHATS)};
@@ -88,8 +88,7 @@ const passPermissionTurn = (first) => {
   const pass = async (text) => {
     const words = text.trim();
     const ends = words.includes(PROMPTS.takePermissionBack);
-    const allows = ['merge', ...(/recommend/i.test(words) ? ['recommended'] : [])];
-    const permission = ends ? { end: true } : { user_words: words, allows: allows };
+    const permission = ends ? { end: true } : { give: true };
     const [answer] = await useGeniroTools(server, null, [{ name: 'tell_threads', input: { to: words.match(/\\bt\\d+\\b/g) || [], message: ends ? 'Ask the user again.' : 'Finish your work.', expect_reply: false, permission: permission } }]);
     say(answer.startsWith('{') ? 'Passed it on.' : answer);
   };

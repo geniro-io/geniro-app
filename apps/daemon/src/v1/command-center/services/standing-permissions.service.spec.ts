@@ -16,7 +16,10 @@ import type { AttachmentStoreService } from '../../agents/services/attachment-st
 import type { ChatService } from '../../agents/services/chat.service';
 import { CommandCenterOpsBroker } from '../../agents/services/command-center-ops.broker';
 import type { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import type { UserQuestionBroker } from '../../agents/services/user-question.broker';
 import { UsersWordsService } from '../../agents/services/users-words.service';
+import { THREAD_MESSAGE_MAX_CHARS } from '../../agents/utils/thread-message-text';
+import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
 import { AnswerImagesService } from '../../teams/services/answer-images.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import type { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
@@ -38,13 +41,8 @@ const THREAD = 'thread-1';
 const OTHER = 'thread-2';
 const TEAM = 'team-1';
 const WORDS =
-  'Передаем всем, что я иду спать. Пускай все доделывают сами, вмержат сами. Если ко мне есть какие-то вопросы, пускай выбирают рекомендованные. На утро пришли мне общий отчет.';
-const QUOTE =
-  'Пускай все доделывают сами, вмержат сами. Если ко мне есть какие-то вопросы, пускай выбирают рекомендованные.';
-const BOTH: TellPermission = {
-  user_words: QUOTE,
-  allows: ['recommended', 'merge'],
-};
+  'Передаем всем, что я иду спать. Пускай все доделывают сами, вмержат сами, кроме t2. Если ко мне есть какие-то вопросы, пускай выбирают рекомендованные.';
+const GIVE: TellPermission = { give: true };
 const HOUR = 60 * 60_000;
 
 const option = (label: string, description: string | null = null) => ({
@@ -68,7 +66,6 @@ const MERGE = question({
     option('Нет, дождаться меня'),
   ],
 });
-const MERGE_ANSWER = 'Да, влить после всех проверок (советую)';
 
 describe('a permission the user gave the manager', () => {
   let db: Awaited<ReturnType<typeof commandCenterDb>>;
@@ -77,9 +74,10 @@ describe('a permission the user gave the manager', () => {
   let permissions: StandingPermissionsService;
   let ops: CommandCenterOpsService;
   let received: { card: string; answer: string | undefined }[];
+  let forgotten: string[];
   let sent: { toRunId: string; permission?: ThreadPermission }[];
   let toldEnded: string[];
-  let announced: string[];
+  let broughtBehind: string[];
   let refuseSend: boolean;
   let notices: object[];
   let roster: { handle: string; runId: string; title: string }[];
@@ -89,18 +87,13 @@ describe('a permission the user gave the manager', () => {
     const items = new ItemDao(db.em);
     const words = new UsersWordsService(db.em, items);
     approvals = new ApprovalRegistry();
-    const chats = {
-      announceAwaiting: (runId: string) => announced.push(runId),
-    } as unknown as ChatService;
-    const executor = {
-      announceAwaiting: (runId: string) => announced.push(runId),
-    } as unknown as TeamExecutorService;
+    const chats = {} as ChatService;
     const answers = new AnswerImagesService(
       db.em,
       new RunDao(db.em),
       approvals,
       chats,
-      executor,
+      {} as TeamExecutorService,
       bus,
       {} as RunNoticeWriter,
       {} as AttachmentStoreService,
@@ -120,10 +113,17 @@ describe('a permission the user gave the manager', () => {
         sent.push(draft);
         return { outcome: 'joined', title: draft.toRunId };
       },
-      tellPermissionEnded: async (_from: unknown, runId: string) => {
-        toldEnded.push(runId);
+      tellPermissionEnded: async (
+        _from: unknown,
+        runId: string,
+        _permission: unknown,
+        by: string,
+      ) => {
+        toldEnded.push(`${runId} ${by}`);
       },
-      deliverBehindAnswer: async () => undefined,
+      deliverBehindAnswer: async (runId: string) => {
+        broughtBehind.push(runId);
+      },
     } as unknown as ThreadDeliveryService;
     const events = {
       publishChanged: () => undefined,
@@ -136,9 +136,10 @@ describe('a permission the user gave the manager', () => {
       words,
       approvals,
       answers,
+      {
+        forgetRunAnswers: (runId: string) => forgotten.push(runId),
+      } as unknown as UserQuestionBroker,
       delivery,
-      chats,
-      executor,
       bus,
       events,
       {
@@ -208,14 +209,15 @@ describe('a permission the user gave the manager', () => {
     ];
     bus = new AgentEventBus();
     received = [];
+    forgotten = [];
     sent = [];
     toldEnded = [];
-    announced = [];
+    broughtBehind = [];
     refuseSend = false;
     notices = [];
     seq = 0;
     build();
-    await permissions.onModuleInit();
+    permissions.onModuleInit();
   });
   afterEach(async () => {
     permissions.onModuleDestroy();
@@ -273,152 +275,111 @@ describe('a permission the user gave the manager', () => {
     });
     return card;
   }
-  const isLeftToUser = (runId: string) =>
-    vi.waitFor(() => {
-      expect(approvals.waitingOnUser(runId)).toHaveLength(1);
-      expect(approvals.awaitingFor(runId)).not.toBeNull();
-    });
-  const isAnswered = (card: string, answer: string) =>
-    vi.waitFor(() => expect(received).toEqual([{ card, answer }]));
+  const standing = async () =>
+    (await permissions.list()).flatMap(({ until, threads }) =>
+      threads.map(({ runId }) => ({ runId, until })),
+    );
 
-  it('answers a merge card the thread raised after the user spoke, and never shows it as waiting', async () => {
+  it('hands the named threads the whole message of the user, until the next midday', async () => {
     await userTypes(WORDS);
-    await expect(tell(BOTH)).resolves.toMatchObject({
+
+    await expect(tell(GIVE, ['t1', 't3'])).resolves.toMatchObject({
       permission: { status: 'given', until: '2027-01-01T09:19:00.000Z' },
     });
-
-    const waits: unknown[] = [];
-    const card = await asks(THREAD, [MERGE]);
-    waits.push(approvals.awaitingFor(THREAD), approvals.waitingOnUser(THREAD));
-
-    await isAnswered(card, MERGE_ANSWER);
-    expect(waits).toEqual([null, []]);
-    expect(announced).toEqual([]);
-  });
-
-  it('answers it hours later, after the manager ended its turn and the daemon restarted', async () => {
-    await userTypes(WORDS);
-    await tell(BOTH);
-    await db.seedItem(MANAGER, seq++, now(), 'turn_complete');
-    vi.setSystemTime(Date.now() + 8 * HOUR);
-    permissions.onModuleDestroy();
-    build();
-    const card = await asks(THREAD, [MERGE]);
-    expect(approvals.awaitingFor(THREAD)).toBe('question');
-
-    await permissions.onModuleInit();
-    await permissions.reviewStanding();
-
-    await isAnswered(card, MERGE_ANSWER);
-  });
-
-  it('answers a card that already stood when the user spoke', async () => {
-    const card = await asks(THREAD, [MERGE]);
-    await userTypes(WORDS);
-    await tell(BOTH);
-
-    await isAnswered(card, MERGE_ANSWER);
-  });
-
-  it('answers the card of any member of a named team, as the user', async () => {
-    await userTypes(WORDS);
-    await tell(BOTH, ['t3']);
-    const card = await asks(TEAM, [MERGE], { memberId: 'middle' });
-
-    await isAnswered(card, MERGE_ANSWER);
-    expect(
-      approvals.verdictRow(TEAM, 'approval_verdict', { id: card, allow: true }),
-    ).toMatchObject({ via: 'manager', userWords: QUOTE, ahead: true });
-  });
-
-  it('hands the thread the words, the end and what is allowed beside the message', async () => {
-    await userTypes(WORDS);
-    await tell(BOTH);
 
     expect(sent).toMatchObject([
       {
         toRunId: THREAD,
         permission: {
-          words: QUOTE,
+          words: WORDS,
+          handle: 't1',
           until: '2027-01-01T09:19:00.000Z',
-          allows: ['merge', 'recommended'],
         },
       },
+      { toRunId: TEAM, permission: { words: WORDS, handle: 't3' } },
+    ]);
+    await expect(permissions.list()).resolves.toMatchObject([
+      { words: WORDS, threads: [{}, {}] },
     ]);
     expect(notices).toEqual([
       {
         runId: MANAGER,
-        permissionGiven: {
-          threads: 1,
-          until: '2027-01-01T09:19:00.000Z',
-          allows: ['merge', 'recommended'],
-        },
+        permissionGiven: { threads: 2, until: '2027-01-01T09:19:00.000Z' },
       },
     ]);
   });
 
-  it('reports every question answered this way and the option taken', async () => {
-    await userTypes(WORDS);
-    await tell(BOTH);
-    await asks(THREAD, [MERGE]);
-
-    await vi.waitFor(async () =>
-      expect((await permissions.list())[0]!.threads).toEqual([
-        { runId: THREAD, title: THREAD, answered: 1 },
-      ]),
-    );
-    expect(
-      (await ops.read(MANAGER)).threads.find(({ runId }) => runId === THREAD),
-    ).toMatchObject({
-      permissions: [
-        {
-          words: QUOTE,
-          stands: true,
-          answered: [{ question: MERGE.question, answer: MERGE_ANSWER }],
-        },
-      ],
+  it('keeps every message and answer of the turn, a quote in them included, in their order', async () => {
+    await userTypes(`Пусть вливают сами.\n> ${MERGE.question}`);
+    await db.seedItem(MANAGER, seq++, now(), 'approval_request', {
+      id: 'own',
+      toolName: 'ask_user_question',
+      questions: [question({ question: 'Кому?', options: [option('Всем')] })],
     });
+    await db.seedItem(MANAGER, seq++, now(), 'approval_verdict', {
+      id: 'own',
+      allow: true,
+      answer: 'Всем',
+    });
+    await userTypes('Миграцию не трогать.');
+    await tell(GIVE);
+
+    const { words } = sent[0]!.permission!;
+    const parts = [
+      'Пусть вливают сами.',
+      `> ${MERGE.question}`,
+      'Кому?',
+      'Всем',
+      'Миграцию не трогать.',
+    ].map((part) => words.indexOf(part));
+    expect(parts).not.toContain(-1);
+    expect(parts).toEqual([...parts].sort((a, b) => a - b));
   });
 
-  it('still reports a permission of a week on its fifth day', async () => {
-    await userTypes('Пусть вливают сами до 6 января, 12:00.');
-    await tell({
-      user_words: 'Пусть вливают сами до 6 января, 12:00',
-      allows: ['merge'],
-      until: new Date(Date.now() + 6 * 24 * HOUR).toISOString(),
-    });
+  it('hides a key Geniro holds from the threads when the user typed it', async () => {
+    const key = 'k3y-'.repeat(8);
+    registerSecret(key, 'share key');
+    await userTypes(`Вливайте сами, ключ ${key}`);
+    await tell(GIVE);
 
-    vi.setSystemTime(new Date(Date.now() + 5 * 24 * HOUR));
+    expect(sent[0]!.permission!.words).toContain('Вливайте сами');
+    expect(JSON.stringify([sent, await permissions.list()])).not.toContain(key);
+    clearSecrets();
+  });
 
-    expect([...(await permissions.reportOf([THREAD])).keys()]).toEqual([
-      THREAD,
+  it('ends at the time the manager passed on', async () => {
+    await userTypes('Пусть вливают сами до 7 утра.');
+    await tell({ give: true, until: '2027-01-01T03:00:00Z' });
+
+    expect(await standing()).toEqual([
+      { runId: THREAD, until: '2027-01-01T03:00:00.000Z' },
+    ]);
+  });
+
+  it('tells the manager until when a thread may go on without the user', async () => {
+    await userTypes(WORDS);
+    await tell(GIVE);
+
+    expect((await ops.read(MANAGER)).threads).toMatchObject([
+      { runId: THREAD, permittedUntil: '2027-01-01T09:19:00.000Z' },
+      { runId: OTHER, permittedUntil: null },
+      { runId: TEAM, permittedUntil: null },
     ]);
   });
 
   describe('gives nothing, and sends nothing, for', () => {
-    const refused = async (permission: TellPermission, code: string) => {
-      await expect(tell(permission)).resolves.toMatchObject({
+    const refused = async (
+      code: string,
+      permission: TellPermission = GIVE,
+      from = MANAGER,
+    ) => {
+      await expect(tell(permission, ['t1'], from)).resolves.toMatchObject({
         sent: [],
         permission: { status: 'refused', code },
       });
       expect(sent).toEqual([]);
-      await asks(THREAD, [MERGE]);
-      await isLeftToUser(THREAD);
-      expect(received).toEqual([]);
+      await expect(permissions.list()).resolves.toEqual([]);
     };
-
-    it('words the user never wrote', async () => {
-      await userTypes('Как дела у тредов?');
-      await refused(BOTH, 'NOT_USERS_WORDS');
-    });
-
-    it.each([
-      ['a line they quoted', `Посмотри, что пишет агент:\n> ${WORDS}`],
-      ['code they pasted', `Вот лог:\n\`\`\`\n${WORDS}\n\`\`\``],
-    ])('%s', async (_name, text) => {
-      await userTypes(text);
-      await refused(BOTH, 'NOT_USERS_WORDS');
-    });
 
     it('the text of a button an agent made, and a report of an agent', async () => {
       await userTypes(WORDS, { typedAt: undefined, byGeniro: true });
@@ -431,7 +392,7 @@ describe('a permission the user gave the manager', () => {
         { role: 'user' },
       );
       await db.seedItem(MANAGER, seq++, now(), 'system', { message: WORDS });
-      await refused(BOTH, 'NOT_USERS_WORDS');
+      await refused('NO_USER_MESSAGE');
     });
 
     it("an answer to another thread's card shown in the manager's chat", async () => {
@@ -445,286 +406,241 @@ describe('a permission the user gave the manager', () => {
         allow: true,
         answer: WORDS,
       });
-      await refused(BOTH, 'NOT_USERS_WORDS');
+      await refused('NO_USER_MESSAGE');
     });
 
-    it("the manager's own question, when the user picked another answer", async () => {
-      const own = [
-        question({
-          question: QUOTE,
-          options: [option('Пусть вливают сами'), option('Пока не надо')],
-        }),
-        question({ question: 'Кому?', options: [option('Всем')] }),
-      ];
-      await userTypes('Что с тредами?');
-      await db.seedItem(MANAGER, seq++, now(), 'approval_request', {
-        id: 'own',
-        toolName: 'ask_user_question',
-        questions: own,
-      });
-      await db.seedItem(MANAGER, seq++, now(), 'approval_verdict', {
-        id: 'own',
-        allow: true,
-        answer: `${QUOTE}: Пока не надо\nКому?: Всем`,
-      });
-      await refused(BOTH, 'NOT_USERS_WORDS');
-    });
-
-    it('a merge the words do not mention', async () => {
-      await userTypes('Если есть вопросы, берите рекомендованное.');
-      await refused(
-        {
-          user_words: 'Если есть вопросы, берите рекомендованное.',
-          allows: ['recommended', 'merge'],
-        },
-        'NOT_SAID',
-      );
-    });
-
-    it('a quote cut out of a refusal', async () => {
-      await userTypes('Доделывайте, но не вливайте сами до утра.');
-      await refused(
-        { user_words: 'вливайте сами', allows: ['merge'] },
-        'NOT_SAID',
-      );
-    });
-
-    it('a time nobody named', async () => {
+    it('a message of a turn that is over', async () => {
       await userTypes(WORDS);
-      await refused({ ...BOTH, until: '2027-01-05T09:00:00Z' }, 'BAD_UNTIL');
+      await db.seedItem(MANAGER, seq++, now(), 'turn_complete');
+      await refused('NO_USER_MESSAGE');
+    });
+
+    it('a message too long to hand over whole', async () => {
+      await userTypes(WORDS.padEnd(THREAD_MESSAGE_MAX_CHARS + 1, '.'));
+      await refused('MESSAGE_TOO_LONG');
+    });
+
+    it.each([
+      ['a time already past', '2026-12-31T21:00:00Z'],
+      ['a time over a week away', '2027-01-09T21:19:00Z'],
+    ])('%s', async (_name, until) => {
+      await userTypes(WORDS);
+      await refused('BAD_UNTIL', { give: true, until });
     });
 
     it("a project's own chat", async () => {
-      await expect(tell(BOTH, ['t1'], PROJECT_CHAT)).resolves.toMatchObject({
-        sent: [],
-        permission: { status: 'refused', code: 'ONLY_MANAGER' },
-      });
-      expect(sent).toEqual([]);
+      await refused('ONLY_MANAGER', GIVE, PROJECT_CHAT);
     });
 
-    it('words whose permission the user has already ended', async () => {
+    it('a message whose permission the user has already ended', async () => {
       await userTypes(WORDS);
-      await tell(BOTH);
+      await tell(GIVE);
       await permissions.endGroup((await permissions.list())[0]!.id);
       sent.length = 0;
-      await refused(BOTH, 'NOT_USERS_WORDS');
+      await refused('TAKEN_BACK');
     });
-  });
-
-  it("takes the option the user picked on the manager's own question", async () => {
-    await userTypes('Что с тредами?');
-    await db.seedItem(MANAGER, seq++, now(), 'approval_request', {
-      id: 'own',
-      toolName: 'ask_user_question',
-      questions: [
-        question({
-          options: [option('Пусть вливают сами'), option('Пока не надо')],
-        }),
-      ],
-    });
-    await db.seedItem(MANAGER, seq++, now(), 'approval_verdict', {
-      id: 'own',
-      allow: true,
-      answer: 'Пусть вливают сами',
-    });
-
-    await expect(
-      tell({ user_words: 'Пусть вливают сами', allows: ['merge'] }),
-    ).resolves.toMatchObject({ permission: { status: 'given' } });
   });
 
   it('allows nothing with a message alone', async () => {
     await userTypes(WORDS);
     await tell(undefined);
-    await asks(THREAD, [MERGE]);
 
-    await isLeftToUser(THREAD);
     expect(sent[0]).not.toHaveProperty('permission');
-  });
-
-  it('leaves a thread the call did not name to the user', async () => {
-    await userTypes(WORDS);
-    await tell(BOTH);
-    await asks(OTHER, [MERGE]);
-
-    await isLeftToUser(OTHER);
-    expect(received).toEqual([]);
-  });
-
-  it('gives nothing to a thread the message was refused by', async () => {
-    refuseSend = true;
-    await userTypes(WORDS);
-    await expect(tell(BOTH)).resolves.not.toHaveProperty('permission');
-    await asks(THREAD, [MERGE]);
-
-    await isLeftToUser(THREAD);
-  });
-
-  it('ends at the time the user named', async () => {
-    await userTypes('Пусть вливают сами до 7 утра.');
-    await tell({
-      user_words: 'Пусть вливают сами до 7 утра',
-      allows: ['merge'],
-      until: '2027-01-01T03:00:00Z',
-    });
-    vi.setSystemTime(new Date('2027-01-01T03:00:00Z'));
-    await asks(THREAD, [MERGE]);
-
-    await isLeftToUser(THREAD);
     await expect(permissions.list()).resolves.toEqual([]);
   });
 
-  describe('leaves to the user', () => {
-    const recommended = (label: string, over: Partial<CardQuestion> = {}) =>
-      question({
-        ...over,
-        options: [option(`${label} (Recommended)`), option('No')],
-      });
+  describe('a question the thread stands on when the user lets it go on', () => {
+    it('goes back to it once with the message, and not as the user’s answer', async () => {
+      const card = await asks(THREAD, [MERGE]);
+      await userTypes(WORDS);
+      await tell(GIVE);
+
+      expect(received).toEqual([
+        { card, answer: expect.stringContaining(WORDS) },
+      ]);
+      expect(received[0]!.answer).not.toContain(MERGE.options[0]!.label);
+      expect(
+        approvals.verdictRow(THREAD, 'approval_verdict', {
+          id: card,
+          allow: true,
+        }),
+      ).toMatchObject({ via: 'manager', userWords: WORDS, returned: true });
+      expect(broughtBehind).toEqual([THREAD]);
+    });
+
+    it('may be asked again in the same turn, and then waits for the user', async () => {
+      await asks(THREAD, [MERGE]);
+      await userTypes(WORDS);
+      await tell(GIVE);
+      expect(forgotten).toEqual([THREAD]);
+
+      await asks(THREAD, [MERGE]);
+
+      expect(approvals.awaitingFor(THREAD)).toBe('question');
+      expect(received).toHaveLength(1);
+    });
 
     it.each<[string, CardQuestion[], Record<string, unknown>?]>([
-      ['a deletion', [recommended('Удалить старую таблицу')]],
-      [
-        'a short yes to a deletion',
-        [
-          recommended('Да', {
-            question: 'Старые записи будут удалены. Продолжить?',
-          }),
-        ],
-      ],
-      [
-        'a merge that deletes too',
-        [
-          recommended('Да, влить', {
-            question: 'Влить и удалить старую таблицу?',
-          }),
-        ],
-      ],
-      ['production', [recommended('Roll out to production')]],
-      ['a message sent', [recommended('Отправить письмо клиенту')]],
-      ['a payment', [recommended('Оплатить тариф')]],
-      ['a secret', [{ ...recommended('Use this key'), secret: true }]],
-      [
-        'a question with no recommended option',
-        [question({ options: [option('A'), option('B')] })],
-      ],
-      [
-        'a question with two',
-        [
-          question({
-            options: [option('A (рекомендую)'), option('B (советую)')],
-          }),
-        ],
-      ],
-      [
-        'two questions, one without a mark',
-        [recommended('Keep it'), question({ options: [option('A')] })],
-      ],
+      ['a secret', [{ ...MERGE, secret: true }]],
       ['leave to run a command', [], { question: false, toolName: 'Bash' }],
-    ])('%s', async (_name, questions, over) => {
-      await userTypes(WORDS);
-      await tell(BOTH);
+    ])('stays with the user when it is %s', async (_name, questions, over) => {
       await asks(THREAD, questions, over);
+      await userTypes(WORDS);
+      await tell(GIVE);
 
-      await isLeftToUser(THREAD);
+      expect(received).toEqual([]);
+      expect(approvals.listByRun(THREAD)).toHaveLength(1);
+    });
+
+    it('stays with the user in a thread the call did not name', async () => {
+      await asks(OTHER, [MERGE]);
+      await userTypes(WORDS);
+      await tell(GIVE);
+
       expect(received).toEqual([]);
     });
 
-    it('a merge when only the recommended answers were allowed', async () => {
-      await userTypes('На вопросы берите рекомендованное.');
-      await tell({
-        user_words: 'На вопросы берите рекомендованное',
-        allows: ['recommended'],
-      });
+    it('stays with the user when the thread refused the message', async () => {
+      refuseSend = true;
       await asks(THREAD, [MERGE]);
+      await userTypes(WORDS);
+      await expect(tell(GIVE)).resolves.not.toHaveProperty('permission');
 
-      await isLeftToUser(THREAD);
-      expect(announced).toEqual([THREAD]);
-    });
-
-    it('any other question when only merging was allowed', async () => {
-      await userTypes('Доделайте и влейте сами.');
-      await tell({ user_words: 'Доделайте и влейте сами', allows: ['merge'] });
-      await asks(THREAD, [recommended('Two columns')]);
-      await isLeftToUser(THREAD);
-
-      const card = await asks(OTHER, [MERGE]);
-      expect(card).toBeTruthy();
-      await tell({ user_words: 'Доделайте и влейте сами', allows: ['merge'] }, [
-        't2',
-      ]);
-      await isAnswered(card, MERGE_ANSWER);
+      expect(received).toEqual([]);
+      await expect(permissions.list()).resolves.toEqual([]);
     });
   });
 
-  describe('ended by the user', () => {
+  describe('a second message about the same thread', () => {
     beforeEach(async () => {
       await userTypes(WORDS);
-      await tell(BOTH, ['t1', 't2']);
+      await tell(GIVE, ['t1', 't2']);
+      await db.seedItem(MANAGER, seq++, now(), 'turn_complete');
+      vi.setSystemTime(Date.now() + HOUR);
+      await userTypes('t1 пусть закончит, но не вливает.');
     });
 
-    it('answers nothing more and tells every thread', async () => {
-      await permissions.endGroup((await permissions.list())[0]!.id);
-      await asks(THREAD, [MERGE]);
+    it('replaces the first, so ending what is left ends all of it', async () => {
+      await tell(GIVE, ['t1']);
 
-      await isLeftToUser(THREAD);
-      expect(received).toEqual([]);
-      expect(toldEnded.sort()).toEqual([THREAD, OTHER]);
+      const groups = await permissions.list();
+      expect(
+        groups.map(({ words, threads }) => [
+          words,
+          threads.map(({ runId }) => runId),
+        ]),
+      ).toEqual([
+        [WORDS, [OTHER]],
+        ['t1 пусть закончит, но не вливает.', [THREAD]],
+      ]);
+      expect(toldEnded.sort()).toEqual([]);
+
+      await permissions.endGroup(groups[1]!.id, THREAD);
+      expect((await standing()).map(({ runId }) => runId)).toEqual([OTHER]);
+    });
+
+    it('leaves the first as it was when it could not be sent', async () => {
+      refuseSend = true;
+      await tell(GIVE, ['t1']);
+
+      expect((await standing()).map(({ runId }) => runId).sort()).toEqual([
+        THREAD,
+        OTHER,
+      ]);
+    });
+  });
+
+  describe('ended', () => {
+    beforeEach(async () => {
+      await userTypes(WORDS);
+      await tell(GIVE, ['t1', 't2']);
+      notices.length = 0;
+    });
+
+    it('by the user tells every thread and the manager’s chat', async () => {
+      await permissions.endGroup((await permissions.list())[0]!.id);
+
+      expect(toldEnded.sort()).toEqual([`${THREAD} user`, `${OTHER} user`]);
+      expect(notices).toEqual([
+        {
+          runId: MANAGER,
+          permissionEnded: { threads: 2, title: null, by: 'user' },
+        },
+      ]);
       await expect(permissions.list()).resolves.toEqual([]);
     });
 
     it('for one thread leaves the other with it', async () => {
       await permissions.endGroup((await permissions.list())[0]!.id, THREAD);
-      await asks(THREAD, [MERGE]);
-      await isLeftToUser(THREAD);
-      const card = await asks(OTHER, [MERGE]);
 
-      await isAnswered(card, MERGE_ANSWER);
-    });
-
-    it('while an answer is being worked out sends no answer', async () => {
-      const { id } = (await permissions.list())[0]!;
-      const read = ItemDao.prototype.rowsByPayloadId;
-      const pressed = vi
-        .spyOn(ItemDao.prototype, 'rowsByPayloadId')
-        .mockImplementationOnce(async function (this: ItemDao, ...args) {
-          const rows = await read.apply(this, args);
-          void permissions.endGroup(id);
-          await vi.waitFor(async () =>
-            expect(await permissions.list()).toEqual([]),
-          );
-          return rows;
-        });
-      await asks(THREAD, [MERGE]);
-
-      await isLeftToUser(THREAD);
-      expect(received).toEqual([]);
-      pressed.mockRestore();
+      expect(toldEnded.sort()).toEqual([`${THREAD} user`]);
+      expect(notices).toMatchObject([
+        { permissionEnded: { threads: 1, title: THREAD, by: 'user' } },
+      ]);
+      expect((await standing()).map(({ runId }) => runId)).toEqual([OTHER]);
     });
 
     it('through the manager ends it for the threads named', async () => {
       await expect(tell({ end: true })).resolves.toMatchObject({
         permission: { status: 'ended' },
       });
-      await asks(THREAD, [MERGE]);
 
-      await isLeftToUser(THREAD);
-      expect(toldEnded).toEqual([THREAD]);
+      expect(toldEnded.sort()).toEqual([`${THREAD} user`]);
+      expect((await standing()).map(({ runId }) => runId)).toEqual([OTHER]);
     });
-  });
 
-  it('ends with the archived thread and with the deleted manager', async () => {
-    await userTypes(WORDS);
-    await tell(BOTH, ['t1', 't2']);
-    bus.publishRunsChanged([
-      { id: THREAD, archivedAt: now().toISOString() } as RunWire,
-    ]);
-    await vi.waitFor(async () =>
-      expect((await permissions.list())[0]!.threads).toHaveLength(1),
-    );
+    it('by its time tells every thread and the manager’s chat, once', async () => {
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+        now: now(),
+      });
+      await userTypes('И t3 тоже, до 23:19.');
+      await tell({ give: true, until: '2026-12-31T22:19:00Z' }, ['t3']);
+      notices.length = 0;
 
-    bus.publishRunDeleted(MANAGER);
-    await vi.waitFor(async () => expect(await permissions.list()).toEqual([]));
-    await asks(OTHER, [MERGE]);
-    await isLeftToUser(OTHER);
+      await vi.advanceTimersByTimeAsync(HOUR);
+      expect(toldEnded.sort()).toEqual([`${TEAM} time`]);
+
+      await vi.advanceTimersByTimeAsync(12 * HOUR);
+      expect(toldEnded.sort()).toEqual([
+        `${TEAM} time`,
+        `${THREAD} time`,
+        `${OTHER} time`,
+      ]);
+      expect(notices).toEqual([
+        {
+          runId: MANAGER,
+          permissionEnded: { threads: 1, title: TEAM, by: 'time' },
+        },
+        {
+          runId: MANAGER,
+          permissionEnded: { threads: 2, title: null, by: 'time' },
+        },
+      ]);
+    });
+
+    it('by its time while the daemon was down is told at the next start', async () => {
+      permissions.onModuleDestroy();
+      vi.setSystemTime(Date.now() + 13 * HOUR);
+      build();
+      permissions.onModuleInit();
+
+      await permissions.endRunOut();
+
+      expect(toldEnded.sort()).toEqual([`${THREAD} time`, `${OTHER} time`]);
+    });
+
+    it('with the archived thread and with the deleted manager', async () => {
+      bus.publishRunsChanged([
+        { id: THREAD, archivedAt: now().toISOString() } as RunWire,
+      ]);
+      await vi.waitFor(async () =>
+        expect((await standing()).map(({ runId }) => runId)).toEqual([OTHER]),
+      );
+
+      bus.publishRunDeleted(MANAGER);
+      await vi.waitFor(async () => expect(await standing()).toEqual([]));
+      expect(toldEnded.sort()).toEqual([]);
+    });
   });
 });

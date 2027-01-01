@@ -44,11 +44,11 @@ function nextStepOf(answer: TellThreadsAnswer): string {
     .join(', ');
   if (answer.permission?.status === 'given') {
     lines.push(
-      `The user's permission stands for ${delivered} until ${answer.permission.until}: Geniro answers their questions under it with no turn of yours and tells the threads themselves. The user sees and ends it above the message box. For a report, \`read_command_center\` lists every question answered this way.`,
+      `${delivered} may go on without the user until ${answer.permission.until}: each got the user's whole message and decides what it covers; what it does not cover still comes to the user as a question. The user sees and ends it above the message box.`,
     );
   } else if (answer.permission?.status === 'ended') {
     lines.push(
-      'What the user had allowed these threads is over: their questions wait for the user again.',
+      'What the user had allowed these threads is over, and they are told so.',
     );
   }
   if (answer.watch === true) {

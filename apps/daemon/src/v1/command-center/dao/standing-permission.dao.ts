@@ -1,3 +1,4 @@
+import type { FindOptions } from '@mikro-orm/core';
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
@@ -6,8 +7,12 @@ import type { PermissionEnd } from '../command-center.types';
 import { StandingPermission } from '../entity/standing-permission.entity';
 
 const STANDS = { endedAt: null } as const;
+const OLDEST_FIRST: FindOptions<StandingPermission> = {
+  orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  disableIdentityMap: true,
+};
 
-/** `standing_permissions` — what the user allowed each thread ahead of time. */
+/** `standing_permissions` — the threads the user let go on without them. */
 @Injectable()
 export class StandingPermissionDao extends BaseDao<StandingPermission> {
   constructor(em: EntityManager) {
@@ -20,17 +25,14 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
       | 'groupId'
       | 'managerRunId'
       | 'threadRunId'
+      | 'handle'
       | 'words'
       | 'wordsRowId'
-      | 'allows'
       | 'expiresAt'
     >,
   ): Promise<StandingPermission> {
     const em = this.em.fork();
-    const row = this.getRepo(em).create(
-      { ...fields, answers: '[]' },
-      { partial: true },
-    );
+    const row = this.getRepo(em).create(fields, { partial: true });
     await em.flush();
     return row;
   }
@@ -51,24 +53,26 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
           ? {}
           : { managerRunId: of.managerRunId }),
       },
-      {
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        disableIdentityMap: true,
-      },
+      OLDEST_FIRST,
     );
   }
 
-  /** What these threads were allowed until `since` or later, ended ones included. */
-  listAllowedSince(
-    threadRunIds: readonly string[],
-    since: Date,
-  ): Promise<StandingPermission[]> {
+  /** What ran out by `now` and was told to nobody yet. */
+  listRunOut(now: Date): Promise<StandingPermission[]> {
     return this.getRepo(this.em.fork()).find(
-      { threadRunId: { $in: [...threadRunIds] }, expiresAt: { $gte: since } },
-      {
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        disableIdentityMap: true,
-      },
+      { ...STANDS, expiresAt: { $lte: now } },
+      OLDEST_FIRST,
+    );
+  }
+
+  async nextExpiry(): Promise<Date | null> {
+    return (
+      (
+        await this.getRepo(this.em.fork()).findOne(
+          { ...STANDS },
+          { orderBy: { expiresAt: 'asc' }, disableIdentityMap: true },
+        )
+      )?.expiresAt ?? null
     );
   }
 
@@ -79,29 +83,17 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
     );
   }
 
+  /** False when it was over already. */
   async end(
-    ids: readonly string[],
+    id: string,
     endedBy: PermissionEnd,
     endedAt: Date,
-  ): Promise<void> {
-    await this.getRepo(this.em.fork()).nativeUpdate(
-      { id: { $in: [...ids] }, ...STANDS },
-      { endedBy, endedAt },
-    );
-  }
-
-  async writeAnswers(id: string, answers: string): Promise<void> {
-    await this.getRepo(this.em.fork()).nativeUpdate({ id }, { answers });
-  }
-
-  async answersOf(id: string): Promise<string | null> {
+  ): Promise<boolean> {
     return (
-      (
-        await this.getRepo(this.em.fork()).findOne(
-          { id },
-          { disableIdentityMap: true },
-        )
-      )?.answers ?? null
+      (await this.getRepo(this.em.fork()).nativeUpdate(
+        { id, ...STANDS },
+        { endedBy, endedAt },
+      )) > 0
     );
   }
 

@@ -481,9 +481,9 @@ describe('ThreadInboxService.markDelivered and returnDropped', () => {
 describe('ThreadInboxService — a permission of the user', () => {
   const permission = (until: string): ThreadPermission => ({
     words: 'вливайте сами',
+    handle: 't1',
     givenAt: '2026-12-31T21:19:00.000Z',
     until,
-    allows: ['merge'],
   });
   const STANDS = permission('2999-01-01T00:00:00.000Z');
   let db: Awaited<ReturnType<typeof threadInboxDb>>;
@@ -512,28 +512,65 @@ describe('ThreadInboxService — a permission of the user', () => {
     });
 
   it('goes to the thread with its message, unless it ran out while it waited', async () => {
-    await give(STANDS);
+    await give(permission(new Date(T0.getTime() + 2).toISOString()));
+    at(1);
+    await expect(db.service.takeForTurn('target')).resolves.toMatchObject([
+      { text: 'go on', permission: { words: 'вливайте сами' } },
+    ]);
+    at(2);
+
+    const [ranOut] = await db.service.takeForTurn('target');
+    expect(ranOut).toMatchObject({ text: 'go on' });
+    expect(ranOut).not.toHaveProperty('permission');
+  });
+
+  it('replaced before the thread read it reaches it once, as the newest says', async () => {
+    await give({ ...STANDS, words: 'вливайте всё' });
     at(1);
     await db.service.accept({
       from,
       fromMember: null,
       toRunId: 'target',
       text: 'later',
-      permission: permission(new Date(T0.getTime() + 2).toISOString()),
+      permission: { ...STANDS, words: 'всё, кроме миграции' },
     });
-    at(2);
 
-    const [standing, ranOut] = await db.service.takeForTurn('target');
-    expect(standing).toMatchObject({ text: 'go on', permission: STANDS });
-    expect(ranOut).toMatchObject({ text: 'later' });
-    expect(ranOut).not.toHaveProperty('permission');
+    const taken = await db.service.takeForTurn('target');
+    expect(taken.map(({ permission: given }) => given?.words)).toEqual([
+      undefined,
+      'всё, кроме миграции',
+    ]);
+  });
+
+  describe('once read', () => {
+    const reminded = async () =>
+      db.service.permissionReminder(
+        'target',
+        await db.service.takeForTurn('target'),
+      );
+
+    beforeEach(async () => {
+      const message = await give(STANDS);
+      await expect(reminded()).resolves.toBeNull();
+      await db.service.markDelivered('target', [message.id]);
+    });
+
+    it('is said again with every later turn, which a compaction may have cost the thread', async () => {
+      await expect(reminded()).resolves.toContain('вливайте сами');
+    });
+
+    it('is not said again once it was ended', async () => {
+      await db.service.permissionEnded(from, 'target', STANDS, 'user');
+
+      await expect(reminded()).resolves.toBeNull();
+    });
   });
 
   it('ended before the thread read it is gone from the message, and no more is said', async () => {
     await give(STANDS);
 
     await expect(
-      db.service.permissionEnded(from, 'target', STANDS),
+      db.service.permissionEnded(from, 'target', STANDS, 'user'),
     ).resolves.toBeNull();
     const [message, ...rest] = await db.service.takeForTurn('target');
     expect(message).not.toHaveProperty('permission');
@@ -544,12 +581,17 @@ describe('ThreadInboxService — a permission of the user', () => {
     const message = await give(STANDS);
     await db.service.markDelivered('target', [message.id]);
 
-    const note = (await db.service.permissionEnded(from, 'target', STANDS))!;
+    const note = (await db.service.permissionEnded(
+      from,
+      'target',
+      STANDS,
+      'time',
+    ))!;
 
     expect(await db.service.listOwed('target')).toEqual([]);
     expect(await db.service.listWaiting('target')).toEqual([]);
     expect(await db.service.takeForTurn('target')).toMatchObject([
-      { id: note.id, permission: { ended: true } },
+      { id: note.id, permission: { ended: 'time' } },
     ]);
 
     await db.service.markDelivered('target', [note.id], 'delivery');

@@ -3,7 +3,7 @@ import { KeyRound } from 'lucide-react';
 import { ClampedText } from '../components/clamped-text';
 import { EventRow } from '../components/transcript-card';
 import {
-  allowsPhrase,
+  type PermissionEnded,
   type PermissionGiven,
   type ThreadPermission,
   untilWords,
@@ -14,9 +14,12 @@ function timeOf(at: string | null): React.ReactNode {
   return at === null ? null : <time>{formatClockTime(at)}</time>;
 }
 
-/** The manager's chat: what the user's words just allowed, and until when. */
+const chatsWord = (count: number): string =>
+  count === 1 ? '1 chat' : `${count} chats`;
+
+/** The manager's chat: how many chats the user just let go on without them, and until when. */
 export function PermissionGivenRow({
-  given,
+  given: { threads, until },
   at,
 }: {
   given: PermissionGiven;
@@ -29,18 +32,40 @@ export function PermissionGivenRow({
       wraps
       time={timeOf(at)}>
       <b>
-        {given.threads === 1 ? '1 chat has' : `${given.threads} chats have`}{' '}
-        your permission{' '}
+        You let {chatsWord(threads)} go on without you{' '}
         <span className="whitespace-nowrap">
-          until {untilWords(given.until, Date.parse(at))}
+          until {untilWords(until, Date.parse(at))}
         </span>
       </b>
-      <span className="block">{allowsPhrase(given.allows)}</span>
     </EventRow>
   );
 }
 
-/** A thread's own chat: what the user allowed it through the manager, or took back. */
+/** The manager's chat: what the user allowed chats is over. */
+export function PermissionEndedRow({
+  ended: { threads, title, by },
+  at,
+}: {
+  ended: PermissionEnded;
+  at: string;
+}): React.JSX.Element {
+  const whose = title === null ? chatsWord(threads) : `“${title}”`;
+  return (
+    <EventRow
+      data-slot="permission-ended"
+      icon={<KeyRound aria-hidden="true" />}
+      wraps
+      time={timeOf(at)}>
+      <b>
+        {by === 'user'
+          ? `You ended your permission for ${whose}`
+          : `Your permission for ${whose} ran out`}
+      </b>
+    </EventRow>
+  );
+}
+
+/** A thread's own chat: what the user allowed it through the manager, or that it is over. */
 export function ThreadPermissionRow({
   permission: { words, until, ended },
   at,
@@ -53,18 +78,25 @@ export function ThreadPermissionRow({
       data-slot="thread-permission"
       icon={<KeyRound aria-hidden="true" />}
       wraps
-      className={ended ? undefined : 'mb-[6px]'}
+      className={ended === null ? 'mb-[6px]' : undefined}
       time={timeOf(at)}>
-      <b>
-        {ended ? 'You ended your permission' : 'Your permission, via Manager, '}
-        {ended ? null : (
-          <span className="whitespace-nowrap">
-            until {untilWords(until, at === null ? Date.now() : Date.parse(at))}
-          </span>
-        )}
-      </b>
-      {ended ? null : (
-        <ClampedText text={`“${words}”`} lines={2} slot="permission-words" />
+      {ended === null ? (
+        <>
+          <b>
+            Your permission, via Manager,{' '}
+            <span className="whitespace-nowrap">
+              until{' '}
+              {untilWords(until, at === null ? Date.now() : Date.parse(at))}
+            </span>
+          </b>
+          <ClampedText text={`“${words}”`} lines={2} slot="permission-words" />
+        </>
+      ) : (
+        <b>
+          {ended === 'user'
+            ? 'You ended your permission'
+            : 'Your permission ran out'}
+        </b>
       )}
     </EventRow>
   );

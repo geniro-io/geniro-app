@@ -12,8 +12,8 @@ import { TimestampsEntity } from '@packages/mikroorm';
 import type { PermissionEnd } from '../command-center.types';
 
 /**
- * What the user allowed one thread ahead of time, in words they typed to the
- * manager; threads allowed by one call share a `groupId`.
+ * The user let one thread go on without them, in a message they typed to the
+ * manager; threads that one message let go on share a `groupId`.
  */
 @Entity({ tableName: 'standing_permissions' })
 @Index({ properties: ['threadRunId', 'endedAt'] })
@@ -30,17 +30,17 @@ export class StandingPermission extends TimestampsEntity {
   @Property({ type: 'string' })
   threadRunId!: string;
 
-  /** The sentences the user typed, whole. */
+  /** The thread's handle when it was given, by which the words may name it. */
+  @Property({ type: 'string' })
+  handle!: string;
+
+  /** The user's whole message. */
   @Property({ type: 'text' })
   words!: string;
 
-  /** The row of the manager's chat they stand in. */
+  /** The newest row of the manager's chat they stand in. */
   @Property({ type: 'string' })
   wordsRowId!: string;
-
-  /** `Permit[]` as JSON. */
-  @Property({ type: 'text' })
-  allows!: string;
 
   @Property({ type: DateTimeType })
   expiresAt!: Date;
@@ -50,8 +50,4 @@ export class StandingPermission extends TimestampsEntity {
 
   @Property({ type: 'string', nullable: true })
   endedBy: PermissionEnd | null = null;
-
-  /** `PermissionAnswer[]` as JSON: every question answered under it, oldest first. */
-  @Property({ type: 'text' })
-  answers!: string;
 }

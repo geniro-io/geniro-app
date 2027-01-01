@@ -57,7 +57,7 @@ import { readMilestonePayload } from './milestone-payload';
 import { MilestoneRow } from './milestone-row';
 import { callFollowUpId, NotSentMessagesContext } from './not-sent-messages';
 import { NotSentNotice } from './not-sent-notice';
-import { PermissionGivenRow } from './permission-rows';
+import { PermissionEndedRow, PermissionGivenRow } from './permission-rows';
 import { PluginMessageCard } from './plugin-message-card';
 import {
   PullRequestMergedRow,
@@ -661,6 +661,9 @@ export const TranscriptItem = memo(function TranscriptItem({
       if (view.kind === 'permission-given') {
         return <PermissionGivenRow given={view.given} at={item.createdAt} />;
       }
+      if (view.kind === 'permission-ended') {
+        return <PermissionEndedRow ended={view.ended} at={item.createdAt} />;
+      }
       if (view.kind === 'mcp-notes') {
         return <McpNotesRow message={view.message} notes={view.notes} />;
       }
@@ -1249,6 +1252,8 @@ export interface RecordedVerdict {
   optionLabel: string | null;
   /** What the user said to the manager that passed this answer on, or null for a press. */
   userWords: string | null;
+  /** No answer: the question went back to its agent, which the user let go on without them. */
+  returned: boolean;
   /** When the verdict row was written. */
   at: string;
 }
@@ -1274,16 +1279,19 @@ export function collectVerdicts(
     if (item.kind === 'approval_verdict') {
       const id = payloadString(item.payload, 'id');
       if (id) {
-        const { allow, outcome } = item.payload as {
+        const { allow, outcome, returned } = item.payload as {
           allow?: unknown;
           outcome?: unknown;
+          returned?: unknown;
         };
         verdicts.set(id, {
           allow: allow === true,
-          answer: payloadString(item.payload, 'answer'),
+          answer:
+            returned === true ? null : payloadString(item.payload, 'answer'),
           outcome: outcome ?? null,
           optionLabel: verdictOptionLabel(item.payload),
           userWords: payloadString(item.payload, 'userWords'),
+          returned: returned === true,
           at: item.createdAt,
         });
       }

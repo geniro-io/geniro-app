@@ -10,7 +10,8 @@ import {
 import { TimestampsEntity } from '@packages/mikroorm';
 
 import type {
-  StoredMessageReason,
+  PermissionOver,
+  ThreadMessageReason,
   ThreadMessageStatus,
 } from '../../agents/chat.types';
 
@@ -59,11 +60,15 @@ export class ThreadMessage extends TimestampsEntity {
 
   /** Why it still waits; null while a wake carrying it is under way. */
   @Property({ type: 'string', nullable: true })
-  reason: StoredMessageReason | null = null;
+  reason: ThreadMessageReason | null = null;
 
-  /** `ThreadPermission` as JSON: what the user allowed the receiver, or took back. */
+  /** `ThreadPermission` as JSON: what the user allowed the receiver. */
   @Property({ type: 'text', nullable: true })
   permission: string | null = null;
+
+  /** Set on the word that {@link permission} is over; it waits for the next turn and opens none. */
+  @Property({ type: 'string', nullable: true })
+  permissionEnded: PermissionOver | null = null;
 
   /** Names the message to the running turn it was joined into. */
   @Property({ type: 'string', nullable: true })

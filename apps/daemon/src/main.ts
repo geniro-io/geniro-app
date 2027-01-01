@@ -277,7 +277,7 @@ bootstrapper.addExtension(
         if (!environment.standMode) {
           void shares?.republishOwedWakes();
           void threadDelivery?.republishOwed();
-          void standingPermissions?.reviewStanding();
+          void standingPermissions?.endRunOut();
         }
         // Off the boot path: pull requests a stop or an older build left without a record.
         void pullRequestFollows?.fillMissing().catch((err: unknown) => {

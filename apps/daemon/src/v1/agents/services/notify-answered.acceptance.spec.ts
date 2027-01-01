@@ -95,10 +95,10 @@ describe('a flag answered through the command center’s manager', () => {
       ...rowEntryOf(message),
       permission: {
         words: 'вливайте сами',
+        handle: 't1',
         givenAt: BEFORE.toISOString(),
         until: AFTER.toISOString(),
-        allows: ['merge'],
-        ended: true,
+        ended: 'user',
       },
     });
 

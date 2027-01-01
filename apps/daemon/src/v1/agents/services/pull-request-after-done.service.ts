@@ -134,7 +134,7 @@ export class PullRequestAfterDoneService {
     return {
       key,
       ...ref,
-      marks: doneMarksOf(undefined),
+      marks: [],
       read: reads.get(key) ?? { unavailable: 'read-budget-spent' },
     };
   }

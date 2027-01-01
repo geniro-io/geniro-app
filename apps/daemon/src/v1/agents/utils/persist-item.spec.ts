@@ -513,8 +513,8 @@ describe('persistItemAndEmit', () => {
     const payload = {
       callId: 'call-1',
       calleeNodeId: 'reviewer',
-      title: 'Language: Russian',
-      message: 'Language: Russian\n\nПроверь PR #3005 на телефоне.',
+      title: '',
+      message: 'Проверь PR #3005 на телефоне.',
     };
 
     await persistItemAndEmit(deps, em, {
@@ -539,9 +539,7 @@ describe('persistItemAndEmit', () => {
     });
     expect(JSON.parse(created[0]!.payload as string)).toEqual(payload);
     expect(wires[0]!.payload).toEqual(stored.payload);
-    expect(wires[0]!.payload).toMatchObject({
-      title: 'Проверь PR #3005 на телефоне',
-    });
+    expect(wires[0]!.payload).toMatchObject({ title: null });
   });
 
   it("flattens a tool call's name and command into searchText", async () => {

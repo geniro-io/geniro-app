@@ -19,7 +19,7 @@ import { AgentIdentityContext } from '../agent-identity';
 import { useSavedAgents } from '../agents/use-saved-agents';
 import {
   InstructionKind,
-  type IssueTrackerKind,
+  IssueTrackerKind,
   type LabelInstructionDto,
   type McpRegistryServer,
   type ProjectDto,
@@ -267,6 +267,7 @@ export function Tasks({
   mcpServers = NO_SERVERS,
   mcpProjects = NO_MCP_PROJECTS,
   onOpenConnections,
+  onOpenIntegrations,
   onConnectTracker,
   remote = isRemoteRuntime(),
 }: {
@@ -298,7 +299,9 @@ export function Tasks({
   mcpServers?: readonly McpRegistryServer[];
   mcpProjects?: readonly McpOverviewProject[];
   onOpenConnections?: () => void;
-  /** Opens Connections and starts connecting this tracker there. */
+  /** Opens Settings → Integrations at a tracker's section. */
+  onOpenIntegrations?: (kind: IssueTrackerKind) => void;
+  /** Opens that section and starts connecting the tracker there. */
   onConnectTracker?: (kind: IssueTrackerKind) => void;
   remote?: boolean;
 }): React.JSX.Element {
@@ -909,6 +912,7 @@ export function Tasks({
     remote,
     projectNameOf: (projectId) => projectById.get(projectId)?.name ?? null,
     onOpenConnections,
+    onOpenIntegrations,
     onChanged: board.refreshTasks,
   });
   const projectGone = useProjectGoneUnderDialog(
@@ -1282,8 +1286,10 @@ export function Tasks({
               <Download aria-hidden />
               Take tasks
             </Button>
-          ) : onOpenConnections === undefined ? null : (
-            <Button variant="secondary" onClick={onOpenConnections}>
+          ) : onOpenIntegrations === undefined ? null : (
+            <Button
+              variant="secondary"
+              onClick={() => onOpenIntegrations(IssueTrackerKind.Linear)}>
               <Download aria-hidden />
               Take tasks from Linear or Jira
             </Button>
@@ -1476,6 +1482,9 @@ export function Tasks({
                   ...(onOpenConnections === undefined
                     ? {}
                     : { onOpenConnections }),
+                  ...(onOpenIntegrations === undefined
+                    ? {}
+                    : { onOpenIntegrations }),
                 }
           }
           {...(activeByTask.has(openTaskRow.id) ||
@@ -1783,6 +1792,7 @@ export function Tasks({
         }}
         onOpenTask={openTask}
         onOpenConnections={() => onOpenConnections?.()}
+        onOpenIntegrations={(kind) => onOpenIntegrations?.(kind)}
         {...(remote || onConnectTracker === undefined
           ? {}
           : { onConnect: onConnectTracker })}

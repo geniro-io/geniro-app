@@ -22,6 +22,7 @@ import {
   type McpServerFile,
   type McpServerStatus,
 } from '../mcp-registry.types';
+import { isAccessRefused } from '../utils/connection-problem';
 import { fillEnvReferences } from '../utils/env-references';
 import { gatewayDropsOf } from '../utils/gateway-drops';
 import { secretNamesOf } from '../utils/mcp-server-file';
@@ -71,6 +72,7 @@ export interface McpServerState {
   /** A server set to keys or none answered 401 and publishes an OAuth sign-in: it signs in instead. */
   signInOffered: boolean;
   signInProblem: McpRegistryServer['signInProblem'];
+  signInRefused: McpRegistryServer['signInRefused'];
   /** It worked before and is being tried again by itself: the user is not told yet. */
   retrying: boolean;
 }
@@ -319,14 +321,17 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         this.oauth.markRejected(id, token);
       }
       if (signIn === null) {
-        return this.state(
-          'failed',
-          'The server refused the sign-in',
-          [],
-          current,
-          inventory,
-          remembered,
-        );
+        return {
+          ...this.state(
+            'failed',
+            'The server refused the sign-in',
+            [],
+            current,
+            inventory,
+            remembered,
+          ),
+          signInRefused: 'refused',
+        };
       }
     }
     if (signIn !== null) {
@@ -356,6 +361,14 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         remembered,
       ),
       retrying: status === 'failed' && this.silentRetries.quiet(id),
+      signInRefused:
+        server.auth !== 'oauth'
+          ? null
+          : status !== 'failed'
+            ? this.oauth.signInRefusal(id)
+            : isAccessRefused(current?.error ?? null)
+              ? 'refused'
+              : null,
     };
   }
 
@@ -783,6 +796,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     | 'gatewayDrops'
     | 'lastCheckedAt'
     | 'signInProblem'
+    | 'signInRefused'
     | 'retrying'
   > {
     return {
@@ -799,6 +813,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       gatewayDrops: gatewayDropsOf(state.inventory?.extensions ?? []),
       lastCheckedAt: state.outcome?.at ?? null,
       signInProblem: state.signInProblem,
+      signInRefused: state.signInRefused,
       retrying: state.retrying,
     };
   }
@@ -909,6 +924,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       remembered,
       signInOffered: false,
       signInProblem: null,
+      signInRefused: null,
       retrying: false,
     };
   }

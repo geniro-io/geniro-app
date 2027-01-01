@@ -66,6 +66,7 @@ export function useShellActions({
     managerOpen,
     setBoardProjectRequest,
     setThreadDraft,
+    settingsSection,
     setSettingsSection,
     setKnowledgeRequest,
     setScheduleRequest,
@@ -158,7 +159,9 @@ export function useShellActions({
   const mcpOverview = useMcpOverview(
     apis?.mcpRegistry ?? null,
     client,
-    view === 'mcp',
+    // Both pages draw it, so a change is on them at once.
+    view === 'mcp' ||
+      (view === 'settings' && settingsSection === 'integrations'),
   );
   const mcpWaiting = (mcpOverview.servers ?? []).filter(serverNeedsYou).length;
   const schedules = useSchedules(apis, client);

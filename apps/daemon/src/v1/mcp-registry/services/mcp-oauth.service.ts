@@ -30,6 +30,7 @@ import {
   type McpOAuthTokens,
   type McpSecretBundle,
   type McpServerFile,
+  type McpSignInRefusal,
   type McpSignInStart,
   type McpSignInState,
 } from '../mcp-registry.types';
@@ -147,6 +148,8 @@ export class McpOAuthService {
   private readonly rejected = new Map<string, string>();
   /** Why a server's last sign-in failed, until one succeeds or its client changes. */
   private readonly failedSignIns = new Map<string, FailedSignIn>();
+  /** What the last press that read through a server was refused for, until a read works or its sign-in changes. */
+  private readonly signInRefusals = new Map<string, McpSignInRefusal>();
   /** The renewals under way, each with whoever waits on it: a press by its signal, anyone else as null. */
   private readonly refreshing = new Map<
     string,
@@ -428,6 +431,7 @@ export class McpOAuthService {
     this.refreshFailures.delete(pending.id);
     this.rejected.delete(pending.id);
     this.failedSignIns.delete(pending.id);
+    this.signInRefusals.delete(pending.id);
     try {
       await this.settleAuth(pending.projectId, pending.name, 'oauth', [
         'unknown',
@@ -475,6 +479,7 @@ export class McpOAuthService {
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
     this.failedSignIns.delete(id);
+    this.signInRefusals.delete(id);
     this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
   }
 
@@ -517,7 +522,24 @@ export class McpOAuthService {
       });
     });
     this.failedSignIns.delete(id);
+    this.signInRefusals.delete(id);
     this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
+  }
+
+  signInRefusal(id: string): McpSignInRefusal | null {
+    return this.signInRefusals.get(id) ?? null;
+  }
+
+  noteSignInRefusal(id: string, refusal: McpSignInRefusal | null): void {
+    if (this.signInRefusal(id) === refusal) {
+      return;
+    }
+    if (refusal === null) {
+      this.signInRefusals.delete(id);
+    } else {
+      this.signInRefusals.set(id, refusal);
+    }
+    this.events.publish({ scope: mcpServerScopeOf(id), reason: 'checked' });
   }
 
   /**
@@ -684,6 +706,7 @@ export class McpOAuthService {
     this.rejected.delete(id);
     this.offers.delete(id);
     this.failedSignIns.delete(id);
+    this.signInRefusals.delete(id);
   }
 
   /**
@@ -922,6 +945,7 @@ export class McpOAuthService {
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
     this.failedSignIns.delete(id);
+    this.signInRefusals.delete(id);
     return rest;
   }
 

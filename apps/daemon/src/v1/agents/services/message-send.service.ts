@@ -6,6 +6,17 @@ import { ItemDao } from '../dao/item.dao';
 import { assertNothingWithheld } from '../utils/failed-turn';
 import { itemToWire } from '../utils/item-wire';
 import { literalAnswer, type SentWords } from '../utils/literal-answer';
+import { arriving, handOver, waitingItsTurn } from '../utils/run-arrivals';
+
+/** What the thread says of a message about to go out. */
+export interface ThreadRead {
+  /** The words it goes out with: a card's answer sent again is still no command. */
+  said: SentWords;
+  /** The "not sent" messages it sends again. */
+  resent: Awaited<ReturnType<ItemDao['userMessagesDelivered']>>;
+  /** Whether the event loop turned meanwhile: what the sender read of the run before is then old. */
+  paused: boolean;
+}
 
 /** The shared replay boundary for chat, team and call-message sends. */
 @Injectable()
@@ -17,66 +28,37 @@ export class MessageSendService {
 
   async send(
     runId: string,
-    text: string,
+    words: SentWords,
     clientMessageId: string | undefined,
-    deliver: () => Promise<ItemWire>,
+    deliver: (read: ThreadRead) => Promise<ItemWire>,
     pressTrace?: PressTrace,
     /** {@link SendExtras.resends}: a message already sent again is answered with that row. */
     resends: readonly string[] = [],
   ): Promise<ItemWire> {
     if (clientMessageId === undefined && resends.length === 0) {
-      return deliver();
+      return deliver({ said: words, resent: [], paused: false });
     }
-    await this.assertResendable(runId, text, resends);
     // Reserve synchronously: concurrent retries must not both see no row and
     // deliver before either one's message has been committed.
-    const previous = this.pending.get(runId) ?? Promise.resolve();
+    const previous = this.pending.get(runId);
     let release!: () => void;
     const current = new Promise<void>((resolve) => {
       release = resolve;
     });
     this.pending.set(runId, current);
-    await previous;
     try {
-      const resent =
-        resends.length === 0
-          ? null
-          : await this.items.userMessageResending(runId, resends);
-      if (resent !== null) {
-        const wire = itemToWire(resent);
-        if (textOf(wire) !== text) {
-          throw new ConflictException(
-            'ALREADY_RESENT',
-            'this message was already sent again, so it is not sent a second time',
-          );
-        }
-        return wire;
+      if (previous !== undefined) {
+        waitingItsTurn(runId);
+        await previous;
       }
-      if (clientMessageId === undefined) {
-        return await deliver();
-      }
-      const item = await this.items.userMessageByClientId(
-        runId,
-        clientMessageId,
-      );
-      if (item !== null) {
-        const wire = itemToWire(item);
-        if (textOf(wire) !== text) {
-          throw new ConflictException(
-            'CLIENT_MESSAGE_ID_CONFLICT',
-            'this message id was already used for different text',
-          );
-        }
-        return wire;
-      }
-      const delivered = await deliver();
-      // A row can precede a rejected startup; only successful sends are replayable.
-      return itemToWire(
-        await this.items.acknowledgeUserMessage(
+      return await arriving(runId, () =>
+        this.sendOnce(
           runId,
-          delivered.id,
+          words,
           clientMessageId,
+          deliver,
           pressTrace,
+          resends,
         ),
       );
     } finally {
@@ -87,28 +69,85 @@ export class MessageSendService {
     }
   }
 
+  private async sendOnce(
+    runId: string,
+    words: SentWords,
+    clientMessageId: string | undefined,
+    deliver: (read: ThreadRead) => Promise<ItemWire>,
+    pressTrace: PressTrace | undefined,
+    resends: readonly string[],
+  ): Promise<ItemWire> {
+    const text = words.storedText ?? words.text;
+    const resent = await this.assertResendable(runId, text, resends);
+    const again =
+      resends.length === 0
+        ? null
+        : await this.items.userMessageResending(runId, resends);
+    if (again !== null) {
+      const wire = itemToWire(again);
+      if (textOf(wire) !== text) {
+        throw new ConflictException(
+          'ALREADY_RESENT',
+          'this message was already sent again, so it is not sent a second time',
+        );
+      }
+      return wire;
+    }
+    const item =
+      clientMessageId === undefined
+        ? null
+        : await this.items.userMessageByClientId(runId, clientMessageId);
+    if (item !== null) {
+      const wire = itemToWire(item);
+      if (textOf(wire) !== text) {
+        throw new ConflictException(
+          'CLIENT_MESSAGE_ID_CONFLICT',
+          'this message id was already used for different text',
+        );
+      }
+      return wire;
+    }
+    const said = await this.wordsOf(runId, words, resends);
+    const delivered = await handOver(runId, () =>
+      deliver({ said, resent, paused: true }),
+    );
+    if (clientMessageId === undefined) {
+      return delivered;
+    }
+    // A row can precede a rejected startup; only successful sends are replayable.
+    return itemToWire(
+      await this.items.acknowledgeUserMessage(
+        runId,
+        delivered.id,
+        clientMessageId,
+        pressTrace,
+      ),
+    );
+  }
+
   private async assertResendable(
     runId: string,
     text: string,
     resends: readonly string[],
-  ): Promise<void> {
+  ): Promise<ThreadRead['resent']> {
     if (resends.length === 0) {
-      return;
+      return [];
     }
     const asked = await this.items.userMessagesDelivered(runId, resends);
     assertNothingWithheld(
       asked.length > 0 ? asked : [{ payload: JSON.stringify({ text }) }],
     );
+    return asked;
   }
 
-  /** The words a message goes out with: a card's answer sent again is still no command. */
-  async wordsOf(
+  private async wordsOf(
     runId: string,
     words: SentWords,
     resends: readonly string[],
   ): Promise<SentWords> {
     const literal = literalAnswer(words.text);
-    return words.storedText === undefined &&
+    return resends.length > 0 &&
+      words.storedText === undefined &&
       literal.storedText !== undefined &&
       (await this.items.isLiteralAnswer(runId, resends, words.text))
       ? literal

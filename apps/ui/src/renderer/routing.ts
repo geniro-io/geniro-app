@@ -29,11 +29,21 @@ export type Route =
       view: 'settings';
       section: SettingsSection | null;
       /** The setting its section opens at. */
-      setting?: 'github';
+      setting?: IntegrationsSetting;
     };
 
 /** The teams view's hash before the rename, still found in saved links. */
 const LEGACY_TEAMS_VIEW = 'workflows';
+
+/** The services of Settings → Integrations an address can open it at. */
+const INTEGRATIONS_LINKS = ['github', 'linear', 'jira'] as const;
+type IntegrationsSetting = (typeof INTEGRATIONS_LINKS)[number];
+
+function isIntegrationsSetting(
+  name: string | undefined,
+): name is IntegrationsSetting {
+  return INTEGRATIONS_LINKS.some((known) => known === name);
+}
 
 /** The settings section the Connections page was, still named by links in old messages. */
 const LEGACY_MCP_SECTION = 'mcp';
@@ -113,7 +123,7 @@ export function parseRoute(hash: string): Route | null {
         const section = sectionNamed(id);
         return section === null
           ? null
-          : section === 'integrations' && rawSection === 'github'
+          : section === 'integrations' && isIntegrationsSetting(rawSection)
             ? { view: 'settings', section, setting: rawSection }
             : { view: 'settings', section };
       }

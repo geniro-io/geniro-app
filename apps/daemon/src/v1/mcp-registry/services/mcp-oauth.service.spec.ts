@@ -1664,6 +1664,54 @@ describe('McpOAuthService sign-in', () => {
     });
   });
 
+  it('forgets what a press was refused for at a new sign-in, a sign-out, a removal, a changed address and a client set by hand', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    const id = 'global/remote-tools';
+    const clears = async (work: () => unknown): Promise<void> => {
+      h.oauth.noteSignInRefusal(id, 'refused');
+      expect(h.oauth.signInRefusal(id)).toBe('refused');
+      await work();
+      expect(h.oauth.signInRefusal(id)).toBeNull();
+    };
+
+    await clears(() => signIn(h, 'remote-tools'));
+    await clears(() => h.oauth.signOut(null, 'remote-tools'));
+    await clears(() => h.oauth.forget(id));
+    await signIn(h, 'remote-tools');
+    await rewriteServer(
+      h.store,
+      null,
+      'remote-tools',
+      {
+        kind: 'remote',
+        url: `${fake.url}/moved/mcp`,
+        transport: 'auto',
+        auth: 'oauth',
+        enabled: true,
+      },
+      true,
+    );
+    await clears(() => h.oauth.dropStaleTokens(null, 'remote-tools'));
+    await clears(() =>
+      h.oauth.setManualClient(null, 'remote-tools', 'client-by-hand', null),
+    );
+  });
+
+  it('tells the open pages when a refusal is marked or cleared, and only then', () => {
+    const told: string[] = [];
+    const heard = h.events
+      .allChanges()
+      .subscribe(({ reason }) => told.push(reason));
+
+    h.oauth.noteSignInRefusal('global/remote-tools', 'refused');
+    h.oauth.noteSignInRefusal('global/remote-tools', 'refused');
+    h.oauth.noteSignInRefusal('global/remote-tools', null);
+    h.oauth.noteSignInRefusal('global/remote-tools', null);
+
+    expect(told).toEqual(['checked', 'checked']);
+    heard.unsubscribe();
+  });
+
   it('a changed server address needs a new sign-in, and no request carries the old token to it', async () => {
     await putRemote(h, fake, 'remote-tools');
     await signIn(h, 'remote-tools');

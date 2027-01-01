@@ -14,8 +14,8 @@ export function trackerName(kind: IssueTrackerKind): string {
   return TRACKER_NAMES[kind] ?? kind;
 }
 
-/** What the user can do about a tracker that could not be read. */
-export type TrackerRemedy = 'connections' | 'retry';
+/** What the user can do about a tracker that could not be read: connect or sign in on Integrations, switch it on among the MCP servers, or ask again. */
+export type TrackerRemedy = 'integrations' | 'connections' | 'retry';
 
 export interface TrackerProblem {
   sentence: string;
@@ -29,14 +29,14 @@ export function trackerProblem(
   tracker: string,
   { remote, project }: { remote: boolean; project: string | null },
 ): TrackerProblem {
-  const connections = remote ? null : 'connections';
+  const integrations = remote ? null : 'integrations';
   switch (code) {
     case 'TRACKER_NOT_READY':
     case 'TRACKER_CONNECTION_UNKNOWN':
       return {
         sentence: `${tracker} isn’t connected`,
         detail: remote ? `Sign in to ${tracker} on your Mac` : null,
-        remedy: connections,
+        remedy: integrations,
       };
     case 'TRACKER_OFF':
       return {
@@ -63,9 +63,9 @@ export function trackerProblem(
       return {
         sentence: `${tracker} refused this.`,
         detail: remote
-          ? 'Sign in again in MCP servers on your Mac.'
-          : 'Sign in again in MCP servers.',
-        remedy: connections,
+          ? 'Sign in again in Integrations on your Mac.'
+          : 'Sign in again in Integrations.',
+        remedy: integrations,
       };
     case 'TRACKER_BUSY':
       return {
@@ -77,7 +77,7 @@ export function trackerProblem(
       return {
         sentence: 'This sign-in sees no Jira site.',
         detail: 'Sign in again and allow Jira.',
-        remedy: connections,
+        remedy: integrations,
       };
     case 'TRACKER_ISSUE_MISSING':
       return {

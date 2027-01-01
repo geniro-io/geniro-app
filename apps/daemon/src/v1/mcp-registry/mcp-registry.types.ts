@@ -203,6 +203,10 @@ export type McpServerStatus = (typeof MCP_SERVER_STATUSES)[number];
 
 export const MCP_SIGN_IN_PROBLEMS = ['client', 'keychain'] as const;
 
+/** Why a server that holds a sign-in wants a new one. */
+export const MCP_SIGN_IN_REFUSALS = ['refused', 'no_site'] as const;
+export type McpSignInRefusal = (typeof MCP_SIGN_IN_REFUSALS)[number];
+
 /** What a server can offer that the gateway does not pass on to a CLI. */
 export const MCP_GATEWAY_DROPS = ['skills', 'tasks'] as const;
 export type McpGatewayDrop = (typeof MCP_GATEWAY_DROPS)[number];
@@ -271,6 +275,12 @@ export const McpRegistryServerSchema = z
     tracker: IssueTrackerKindSchema.nullable().describe(
       'The issue tracker it leads to, whose issues the board can take; null for any other server',
     ),
+    signInRefused: z
+      .enum(MCP_SIGN_IN_REFUSALS)
+      .nullable()
+      .describe(
+        'A browser sign-in that works no more for what it was asked: `refused` — the server answered 401 or 403, or the last press that read a tracker through it was refused; `no_site` — that press found no Jira site. Null otherwise. It changes neither `status` nor `offered`',
+      ),
   })
   .meta({ id: 'McpRegistryServer' });
 export type McpRegistryServer = z.infer<typeof McpRegistryServerSchema>;

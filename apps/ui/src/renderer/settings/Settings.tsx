@@ -44,6 +44,7 @@ import { agentDisplayName } from '../agent-identity';
 import type {
   AgentKind,
   BackgroundJobListDto,
+  IssueTrackerKind,
   KeptSessionConfigStateDto,
   McpDiscoveredServer,
   RunDto,
@@ -98,6 +99,7 @@ import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { formatBytes } from '../format-bytes';
+import type { McpOverviewStore } from '../mcp/use-mcp-overview';
 import { pageChunk, preloadPages } from '../page-chunk';
 import type { PracticeController } from '../practice/use-practice';
 import { useProjects } from '../projects/use-projects';
@@ -462,6 +464,9 @@ export function Settings({
   memoryWaiting = null,
   suggestedReplies = null,
   backgroundJobs = null,
+  mcpOverview,
+  trackerConnectRequest,
+  onTrackerConnectRequestDone,
   onOpenThread,
   onOpenKnowledge,
   onRunOnboarding,
@@ -521,6 +526,11 @@ export function Settings({
   onSectionOpenChange?: (open: boolean) => void;
   /** Open a chat on the Chats screen — a system analysis's report. */
   onOpenThread?: (runId: string) => void;
+  /** The MCP servers of every place, as the shell read them: Integrations shows its trackers from it. */
+  mcpOverview?: McpOverviewStore;
+  /** A tracker to connect, asked for on another page that opened Integrations. */
+  trackerConnectRequest?: IssueTrackerKind | null;
+  onTrackerConnectRequestDone?: () => void;
 }): React.JSX.Element {
   const remote = isRemoteRuntime();
   const guest = isGuestDevice();
@@ -2487,6 +2497,9 @@ export function Settings({
                       apis={apis}
                       client={client}
                       active={active}
+                      mcp={mcpOverview}
+                      connectRequest={trackerConnectRequest}
+                      onConnectRequestDone={onTrackerConnectRequestDone}
                     />
                   ) : section === 'storage' ? (
                     <Storage

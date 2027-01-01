@@ -29,6 +29,7 @@ import type * as settingsPanelModule from '../components/settings-panel';
 import { ReconnectContext } from '../components/use-retried-read';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import type { McpOverviewStore } from '../mcp/use-mcp-overview';
 import type { PracticeController } from '../practice/use-practice';
 import { parseRoute } from '../routing';
 import { setThemePreference } from '../theme/apply-theme';
@@ -330,6 +331,17 @@ let container: HTMLDivElement;
 let root: Root | null;
 const runOnboarding = vi.fn<() => void>();
 
+/** The shell's MCP servers before its first answer, as the shell hands them over. */
+const UNREAD_MCP: McpOverviewStore = {
+  servers: null,
+  projects: null,
+  redirectUri: null,
+  error: null,
+  read: () => undefined,
+  refresh: () => Promise.resolve(false),
+  replace: () => undefined,
+};
+
 async function mount(
   section?: SettingsSection,
   memoryWaiting: number | null = null,
@@ -344,6 +356,7 @@ async function mount(
         handle={handle}
         section={section}
         memoryWaiting={memoryWaiting}
+        mcpOverview={UNREAD_MCP}
         onOpenThread={onOpenThread}
         onOpenKnowledge={vi.fn()}
         onRunOnboarding={runOnboarding}

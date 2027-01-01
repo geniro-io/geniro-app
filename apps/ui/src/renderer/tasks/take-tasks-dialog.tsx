@@ -118,7 +118,7 @@ function ConnectRows({
         <p className="text-[17px] font-semibold">Bring your tasks here</p>
         <p className="max-w-[380px] text-[13px] text-muted-foreground max-sm:text-[15px]">
           {onConnect === undefined
-            ? 'Connect Linear or Jira on your Mac, then take tasks from here.'
+            ? 'Connect Linear or Jira on your Mac, in Settings → Integrations, then take tasks from here.'
             : 'Connect the tracker your team uses. Geniro reads it only when you press.'}
         </p>
       </div>
@@ -164,6 +164,7 @@ export function TakeTasksDialog({
   onAdded,
   onOpenTask,
   onOpenConnections,
+  onOpenIntegrations,
   onConnect,
 }: {
   take: TakeTasksApi;
@@ -177,6 +178,8 @@ export function TakeTasksDialog({
   onAdded: (count: number) => void;
   onOpenTask: (taskId: string) => void;
   onOpenConnections: () => void;
+  /** Opens Settings → Integrations at a tracker's section. */
+  onOpenIntegrations: (kind: IssueTrackerKind) => void;
   /** Starts connecting a tracker; absent on a paired device, where only the Mac can. */
   onConnect?: (kind: IssueTrackerKind) => void;
 }): React.JSX.Element {
@@ -325,6 +328,12 @@ export function TakeTasksDialog({
     take.close();
     onOpenConnections();
   };
+  const openIntegrations = (): void => {
+    if (source !== null) {
+      take.close();
+      onOpenIntegrations(source.kind);
+    }
+  };
   const toggle = (row: TrackerIssueRow): void => {
     if (!adding && placesOf(row, projectId).here.length === 0) {
       take.toggle(row.id);
@@ -419,6 +428,7 @@ export function TakeTasksDialog({
           problem={problem}
           onRetry={take.retry}
           onOpenConnections={openConnections}
+          onOpenIntegrations={openIntegrations}
         />
       );
     }
@@ -735,22 +745,32 @@ function ProblemMessage({
   problem: { sentence, detail, remedy },
   onRetry,
   onOpenConnections,
+  onOpenIntegrations,
 }: {
   problem: TrackerProblem;
   onRetry: () => void;
   onOpenConnections: () => void;
+  onOpenIntegrations: () => void;
 }): React.JSX.Element {
   return (
     <div role="alert" className="h-full">
       <Whole
-        icon={remedy === 'connections' ? <PlugZap /> : <WifiOff />}
+        icon={
+          remedy === 'connections' || remedy === 'integrations' ? (
+            <PlugZap />
+          ) : (
+            <WifiOff />
+          )
+        }
         heading={sentence}
         action={
           remedy === 'connections'
             ? { words: 'Open MCP servers', onPress: onOpenConnections }
-            : remedy === 'retry'
-              ? { words: 'Try again', onPress: onRetry }
-              : undefined
+            : remedy === 'integrations'
+              ? { words: 'Open Integrations', onPress: onOpenIntegrations }
+              : remedy === 'retry'
+                ? { words: 'Try again', onPress: onRetry }
+                : undefined
         }>
         {detail ?? undefined}
       </Whole>

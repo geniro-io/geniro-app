@@ -19479,6 +19479,12 @@ export interface McpRegistryServer {
      * @memberof McpRegistryServer
      */
     tracker: IssueTrackerKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    signInRefused: McpRegistryServerSignInRefusedEnum | null;
 }
 
 
@@ -19555,6 +19561,15 @@ export const McpRegistryServerSignInProblemEnum = {
     Keychain: 'keychain'
 } as const;
 export type McpRegistryServerSignInProblemEnum = typeof McpRegistryServerSignInProblemEnum[keyof typeof McpRegistryServerSignInProblemEnum];
+
+/**
+ * @export
+ */
+export const McpRegistryServerSignInRefusedEnum = {
+    Refused: 'refused',
+    NoSite: 'no_site'
+} as const;
+export type McpRegistryServerSignInRefusedEnum = typeof McpRegistryServerSignInRefusedEnum[keyof typeof McpRegistryServerSignInRefusedEnum];
 
 /**
  * 

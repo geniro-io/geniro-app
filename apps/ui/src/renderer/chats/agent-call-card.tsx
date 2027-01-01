@@ -4,13 +4,13 @@ import { useContext, useEffect, useState } from 'react';
 import { ClampedText } from '../components/clamped-text';
 import { MemberAvatar } from '../components/member-avatar';
 import {
-  DOCKED_HEAD_CLASS,
   GALLERY_ACTION_CLASS,
   TITLE_BESIDE_CONTROLS_CLASS,
   TranscriptCard,
   TranscriptCardBody,
   useCardCaption,
   useCardLayout,
+  useDockedHeadClass,
   WRAPPED_HEAD_CLASS,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
@@ -235,13 +235,14 @@ function CallHeading({
   facts: string;
 }): React.JSX.Element {
   const caption = useCardCaption();
+  const dockedHead = useDockedHeadClass();
   return (
     <>
       <div
         data-slot="agent-call-heading"
         className={cn(
           'flex min-w-0 items-center gap-[10px] px-[12px] pt-[12px] pb-[8px]',
-          DOCKED_HEAD_CLASS,
+          dockedHead,
           WRAPPED_HEAD_CLASS,
         )}>
         <Face view={view} size={28} />

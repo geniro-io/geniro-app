@@ -17,6 +17,7 @@ export function GroupBar({
   attention = false,
   folded,
   onFold,
+  wrap = false,
   children,
 }: {
   label: string;
@@ -30,27 +31,51 @@ export function GroupBar({
   attention?: boolean;
   folded: boolean;
   onFold: (folded: boolean) => void;
+  /** On a phone a long name takes a second line instead of being cut, and the rest stands on the first. */
+  wrap?: boolean;
   /** The group's own controls. */
   children?: React.ReactNode;
 }): React.JSX.Element {
+  // Beside a name of two lines, each of the others is centred on the first.
+  const onFirstLine = wrap && 'max-sm:flex max-sm:h-[28px] max-sm:items-center';
   return (
     <header
       data-slot="group-bar"
-      className="sticky top-0 z-[2] flex h-[36px] shrink-0 items-center gap-[8px] rounded-control bg-muted pr-[10px] pl-[12px] max-sm:h-[44px] max-sm:rounded-none max-sm:px-[16px]">
+      className={cn(
+        'sticky top-0 z-[2] flex h-[36px] shrink-0 items-center gap-[8px] rounded-control bg-muted pr-[10px] pl-[12px] max-sm:rounded-none max-sm:px-[16px]',
+        wrap
+          ? 'max-sm:h-auto max-sm:min-h-[44px] max-sm:items-start max-sm:py-[8px]'
+          : 'max-sm:h-[44px]',
+      )}>
       <button
         type="button"
         aria-expanded={!folded}
         onClick={() => onFold(!folded)}
-        className="flex h-[28px] min-w-0 cursor-pointer items-center gap-[8px] rounded-md pr-[4px] text-[13px] font-medium focus-outline after:absolute after:inset-0 max-sm:text-[15px]">
-        <FoldChevron open={!folded} className="size-[14px] text-hint" />
+        className={cn(
+          'flex h-[28px] min-w-0 cursor-pointer items-center gap-[8px] rounded-md pr-[4px] text-[13px] font-medium focus-outline after:absolute after:inset-0 max-sm:text-[15px]',
+          wrap && 'max-sm:h-auto max-sm:min-h-[28px] max-sm:items-start',
+        )}>
+        <span className={cn('flex shrink-0', onFirstLine)}>
+          <FoldChevron open={!folded} className="size-[14px] text-hint" />
+        </span>
         {icon === undefined ? null : (
-          <span className="flex min-w-[15px] shrink-0 justify-center">
+          <span
+            className={cn(
+              'flex min-w-[15px] shrink-0 justify-center',
+              onFirstLine,
+            )}>
             {icon}
           </span>
         )}
         <span
           title={label}
-          className={cn('min-w-0 truncate', attention && 'text-attention')}>
+          className={cn(
+            'min-w-0',
+            wrap
+              ? 'sm:truncate max-sm:py-[4px] max-sm:text-left max-sm:leading-[20px] max-sm:[overflow-wrap:anywhere]'
+              : 'truncate',
+            attention && 'text-attention',
+          )}>
           {shortLabel === undefined ? (
             label
           ) : (
@@ -61,18 +86,28 @@ export function GroupBar({
           )}
         </span>
         {count === null ? null : (
-          <span className="shrink-0 font-normal text-hint tabular-nums">
+          <span
+            className={cn(
+              'shrink-0 font-normal text-hint tabular-nums',
+              onFirstLine,
+            )}>
             {count}
           </span>
         )}
       </button>
       {help === undefined ? null : (
-        <HelpHint subject={label} reach="past">
-          {help}
-        </HelpHint>
+        <span className={cn('flex shrink-0', onFirstLine)}>
+          <HelpHint subject={label} reach="past">
+            {help}
+          </HelpHint>
+        </span>
       )}
       {children === undefined || children === null ? null : (
-        <span className="ml-auto flex shrink-0 items-center gap-[8px] [&>button]:relative">
+        <span
+          className={cn(
+            'ml-auto flex shrink-0 items-center gap-[8px] [&>button]:relative',
+            wrap && 'max-sm:h-[28px]',
+          )}>
           {children}
         </span>
       )}

@@ -271,6 +271,8 @@ export function ThreadTranscript({
               'max-sm:has-[~[data-slot=composer-lines]_[data-slot=queue-pause]]:[--queue-chips:44px] max-sm:[[data-searching]>&]:min-h-[max(40px,calc(var(--visible-viewport-height,0px)-106px-var(--queue-chips,0px)))]',
               TRANSCRIPT_NO_ROOM_CLASS,
               'has-[~[data-slot=pinned-request]>[data-answering]]:min-h-0 has-[~[data-slot=pinned-request]>[data-answering]]:py-0',
+              // iOS stops a fling on the docked card when a row here is skipped or drawn again, unless this box is a layer of its own.
+              'pointer-coarse:has-[~[data-slot=pinned-request]]:will-change-transform',
             )}>
             {/* A chat opens on its newest 1,000 items, so a long one
                     begins part-way through itself. SAID, rather than left as a

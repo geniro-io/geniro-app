@@ -1206,6 +1206,10 @@ function QuestionCard({
     }
     // Even with nothing to send, Enter must not add a line.
     event.preventDefault();
+    // A key still held from the card before answers nothing here.
+    if (event.repeat) {
+      return;
+    }
     if (nextTab !== null) {
       focusTab(nextTab);
       return;

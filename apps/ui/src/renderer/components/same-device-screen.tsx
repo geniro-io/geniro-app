@@ -60,7 +60,10 @@ export function SameDeviceScreen({
   );
 }
 
-/** The question as drawn, so each of its states can be shown without a gateway to answer. */
+/**
+ * The question as drawn, so each of its states can be shown without a gateway
+ * to answer. It asks about the device used last; the others wait behind a press.
+ */
 export function SameDeviceView({
   devices,
   timeZone,
@@ -77,14 +80,16 @@ export function SameDeviceView({
   onPick: (deviceId: string) => void;
   onNew: () => void;
 }): React.JSX.Element {
+  const [all, setAll] = React.useState(false);
   const kind = deviceName(devices[0]?.label ?? '');
   const closed = failure?.final === true;
+  const shown = all ? devices : devices.slice(0, 1);
   return (
     <PairingPage
       title={`Is this your ${kind}?`}
       lead="Tap it below, and your Mac keeps one entry for it. Not sure? Say it is a new device.">
       <ul className="m-0 mt-[22px] flex list-none flex-col gap-[8px] p-0">
-        {devices.map((device) => {
+        {shown.map((device) => {
           const { used, paired } = deviceLines(device, timeZone);
           return (
             <li key={device.id}>
@@ -110,15 +115,26 @@ export function SameDeviceView({
       <FieldError className="mt-[8px] min-h-[20px] text-[13px] leading-[20px]">
         {failure?.message}
       </FieldError>
-      <Button
-        type="button"
-        variant={closed ? 'default' : 'ghost'}
-        size="touch"
-        className="mt-[10px]"
-        disabled={picked !== null}
-        onClick={onNew}>
-        {closed ? 'Continue' : 'No, it is a new device'}
-      </Button>
+      <div className="mt-[10px] flex flex-col gap-[8px]">
+        {shown.length === devices.length ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="touch"
+            disabled={closed || picked !== null}
+            onClick={() => setAll(true)}>
+            {`Another ${kind}`}
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant={closed ? 'default' : 'ghost'}
+          size="touch"
+          disabled={picked !== null}
+          onClick={onNew}>
+          {closed ? 'Continue' : 'No, it is a new device'}
+        </Button>
+      </div>
     </PairingPage>
   );
 }

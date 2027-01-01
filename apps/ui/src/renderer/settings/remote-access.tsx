@@ -24,6 +24,7 @@ import {
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { Row, RowText } from '../components/ui/row';
+import { SegmentedControl } from '../components/ui/segmented-control';
 import { Spinner } from '../components/ui/spinner';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -132,32 +133,61 @@ function PairQr({
   );
 }
 
-/** The Mac's card for pairing one more device: the code to scan, or the address to open and the number to type. */
+/**
+ * The Mac's card for pairing one more device: the code to scan, or the address
+ * to open and the number to type, and under them the link outside the Wi-Fi.
+ * One code at a time: a camera pointed at two could read the other one.
+ */
 function PairCard({
   state,
   regenerating,
   onRegenerate,
+  children,
 }: {
   state: RemoteAccessState;
   regenerating: boolean;
   onRegenerate: () => void;
+  /** The rows of the link outside the Wi-Fi. */
+  children: React.ReactNode;
 }): React.JSX.Element {
-  const url = state.hostUrl ?? state.addressUrl;
-  const other =
-    state.hostUrl !== null && state.addressUrl !== null
+  const link = state.tunnel.status === 'open' ? state.tunnel.url : null;
+  const [wifiInsteadOf, setWifiInsteadOf] = useState<string | null>(null);
+  const viaLink = link !== null && link !== wifiInsteadOf;
+  const home = state.hostUrl ?? state.addressUrl;
+  const url = viaLink ? link : home;
+  const other = viaLink
+    ? home
+    : state.hostUrl !== null
       ? state.addressUrl
       : null;
   return (
     <SettingsGroup
       title={REMOTE_ACCESS_SETTINGS.pairingCode.label}
-      settingId={REMOTE_ACCESS_SETTINGS.pairingCode.id}>
+      settingId={REMOTE_ACCESS_SETTINGS.pairingCode.id}
+      actions={
+        link === null ? null : (
+          <SegmentedControl
+            ariaLabel="Where the phone is"
+            options={[
+              { id: 'link', label: 'Anywhere' },
+              { id: 'wifi', label: 'This Wi-Fi' },
+            ]}
+            value={viaLink ? 'link' : 'wifi'}
+            onSelect={(by) => setWifiInsteadOf(by === 'wifi' ? link : null)}
+          />
+        )
+      }>
       <SettingsPanel>
-        <div className="flex items-center gap-[20px] px-[16px] py-[16px] @max-[480px]:flex-col @max-[480px]:items-stretch">
+        <div className="flex items-center gap-[20px] px-[14px] py-[16px] @max-[480px]:flex-col @max-[480px]:items-stretch">
           {url === null ? null : (
             <PairQr
               url={url}
               pairingKey={state.pairingKey}
-              label="Scan to open Geniro on your phone"
+              label={
+                viaLink
+                  ? 'Scan to open the link on your phone'
+                  : 'Scan to open Geniro on your phone'
+              }
             />
           )}
           <ul className="m-0 flex min-w-0 flex-1 list-none flex-col gap-[14px] p-0">
@@ -183,6 +213,22 @@ function PairCard({
                     </span>
                     <CopyButton text={url} label="Copy the address" />
                   </Row>
+                  {other === null ? null : (
+                    <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-[4px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
+                      {viaLink
+                        ? 'On the same Wi-Fi? Open'
+                        : 'The address does not open? Try'}
+                      <span className="flex min-w-0 items-center gap-[4px]">
+                        <span className="type-mono break-all max-sm:text-[13px]">
+                          {bareAddress(other)}
+                        </span>
+                        <CopyButton
+                          text={other}
+                          label="Copy the other address"
+                        />
+                      </span>
+                    </p>
+                  )}
                 </>
               )}
             </li>
@@ -217,18 +263,8 @@ function PairCard({
             </li>
           </ul>
         </div>
+        {children}
       </SettingsPanel>
-      {other === null ? null : (
-        <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-[4px] px-[14px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
-          The address does not open? Try
-          <span className="flex min-w-0 items-center gap-[4px]">
-            <span className="type-mono break-all max-sm:text-[13px]">
-              {bareAddress(other)}
-            </span>
-            <CopyButton text={other} label="Copy the other address" />
-          </span>
-        </p>
-      )}
     </SettingsGroup>
   );
 }
@@ -239,11 +275,14 @@ function PairElsewhere({
   regenerating,
   regenerated,
   onRegenerate,
+  children,
 }: {
   state: RemoteAccessState;
   regenerating: boolean;
   regenerated: boolean;
   onRegenerate: () => void;
+  /** The rows of the link outside the Wi-Fi. */
+  children: React.ReactNode;
 }): React.JSX.Element {
   const server = serverName();
   const url = state.hostUrl ?? state.addressUrl;
@@ -288,6 +327,7 @@ function PairElsewhere({
       state.addressUrl !== null ? (
         <RemoteLinkRow label="If that does not open" url={state.addressUrl} />
       ) : null}
+      {children}
     </SettingsPanel>
   );
 }
@@ -341,24 +381,18 @@ function TunnelWarning({
 }
 
 /**
- * The public address, and the one press that opens or closes it.
- *
- * Its own group rather than a third row beside the LAN links, because it is a
- * different promise: those two describe a listener anyone on the Wi-Fi can
- * already reach, while this one describes a tunnel client geniro starts on
- * demand and stops again. It is a PRESS and never a switch geniro flips for
- * itself — see `main/remote/tunnel.ts`.
+ * The public address, and the one press that opens or closes it: a PRESS and
+ * never a switch geniro flips for itself — see `main/remote/tunnel.ts`. The
+ * Mac draws the open link's code and address in the card above this row.
  */
-function TunnelPanel({
+function TunnelRows({
   tunnel,
-  pairingKey,
   remote,
   onOpen,
   onClose,
   pending,
 }: {
   tunnel: RemoteAccessState['tunnel'];
-  pairingKey: string | null;
   /** A paired device: the Mac refuses it both presses, so it gets neither. */
   remote: boolean;
   onOpen: () => void;
@@ -396,79 +430,79 @@ function TunnelPanel({
     </Button>
   );
   return (
-    <SettingsGroup title="From anywhere">
-      <SettingsPanel>
-        <SettingsPanelRow
-          {...settingRow(REMOTE_ACCESS_SETTINGS.internetAddress)}
-          description={
-            connecting ? (
-              <span
-                data-slot="tunnel-detail"
-                className="block max-sm:min-h-[2lh]">
-                {tunnel.detail ?? 'Getting a link…'}
-              </span>
-            ) : open ? (
-              `Open through ${tunnel.provider ?? 'a tunnel'}${remote ? '. Close it in Geniro on your Mac.' : ', until you close it.'}`
-            ) : remote ? (
-              LINK_ON_MAC
-            ) : (
-              'Anyone with the link still needs the number.'
-            )
-          }>
-          {remote ? (
-            connecting ? (
-              <Spinner className="size-3.5 text-muted-foreground" />
-            ) : null
+    <>
+      <SettingsPanelRow
+        {...settingRow(REMOTE_ACCESS_SETTINGS.internetAddress)}
+        description={
+          connecting ? (
+            <span
+              data-slot="tunnel-detail"
+              className="block max-sm:min-h-[2lh]">
+              {tunnel.detail ?? 'Getting a link…'}
+            </span>
+          ) : open ? (
+            `Open through ${tunnel.provider ?? 'a tunnel'}${remote ? '. Close it in Geniro on your Mac.' : ', until you close it.'}`
+          ) : remote ? (
+            LINK_ON_MAC
           ) : (
-            pressButton
-          )}
-        </SettingsPanelRow>
-        {failure === null ? null : (
-          <SettingsPanelRow layout="block">
-            <ErrorText className="m-0 text-[12.5px] leading-[1.45] wrap-anywhere whitespace-pre-line max-sm:text-[13px]">
-              {failure}
-            </ErrorText>
-          </SettingsPanelRow>
+            'Anyone with the link still needs the number.'
+          )
+        }>
+        {remote ? (
+          connecting ? (
+            <Spinner className="size-3.5 text-muted-foreground" />
+          ) : null
+        ) : (
+          pressButton
         )}
-        {tunnel.status === 'starting' && tunnel.error !== null ? (
-          <SettingsPanelRow layout="block">
-            <TunnelWarning slot="tunnel-backup-failed">
-              {tunnel.error}
+      </SettingsPanelRow>
+      {failure === null ? null : (
+        <SettingsPanelRow layout="block">
+          <ErrorText className="m-0 text-[12.5px] leading-[1.45] wrap-anywhere whitespace-pre-line max-sm:text-[13px]">
+            {failure}
+          </ErrorText>
+        </SettingsPanelRow>
+      )}
+      {tunnel.status === 'starting' && tunnel.error !== null ? (
+        <SettingsPanelRow layout="block">
+          <TunnelWarning slot="tunnel-backup-failed">
+            {tunnel.error}
+          </TunnelWarning>
+        </SettingsPanelRow>
+      ) : null}
+      {open && (tunnel.detail !== null || tunnel.unchecked) ? (
+        <SettingsPanelRow layout="block">
+          {tunnel.detail === null ? null : (
+            <p
+              data-slot="tunnel-note"
+              className="m-0 text-[12.5px] leading-[1.45] text-muted-foreground max-sm:text-[13px]">
+              {tunnel.detail}
+            </p>
+          )}
+          {tunnel.unchecked ? (
+            <TunnelWarning slot="tunnel-unchecked">
+              This Mac could not check the link. If it does not open on your
+              phone, close it and get a new one.
             </TunnelWarning>
-          </SettingsPanelRow>
-        ) : null}
-        {open && tunnel.url ? (
-          <div className="flex items-center gap-[20px] px-[16px] py-[14px] @max-[480px]:flex-col @max-[480px]:items-stretch">
-            <PairQr
-              url={tunnel.url}
-              pairingKey={pairingKey}
-              label="Scan to open the link on your phone"
-            />
-            <div className="flex min-w-0 flex-1 flex-col gap-[8px]">
-              <div className="flex min-w-0 items-center gap-[8px]">
-                <span className="type-mono min-w-0 flex-1 font-medium break-all">
-                  {bareAddress(tunnel.url)}
-                </span>
-                <CopyButton text={tunnel.url} label="Copy the link" />
-              </div>
-              {tunnel.detail === null ? null : (
-                <p
-                  data-slot="tunnel-note"
-                  className="m-0 text-[12.5px] leading-[1.45] text-muted-foreground max-sm:text-[13px]">
-                  {tunnel.detail}
-                </p>
-              )}
-              {tunnel.unchecked ? (
-                <TunnelWarning slot="tunnel-unchecked">
-                  This Mac could not check the link. If it does not open on your
-                  phone, close it and get a new one.
-                </TunnelWarning>
-              ) : null}
-            </div>
+          ) : null}
+        </SettingsPanelRow>
+      ) : null}
+      {remote && open && tunnel.url ? (
+        <div className="flex items-center gap-[20px] px-[14px] py-[14px] @max-[480px]:flex-col @max-[480px]:items-stretch">
+          <PairQr
+            url={tunnel.url}
+            pairingKey={null}
+            label="Scan to open the link on your phone"
+          />
+          <div className="flex min-w-0 flex-1 items-center gap-[8px]">
+            <span className="type-mono min-w-0 flex-1 font-medium break-all">
+              {bareAddress(tunnel.url)}
+            </span>
+            <CopyButton text={tunnel.url} label="Copy the link" />
           </div>
-        ) : null}
-      </SettingsPanel>
-    </SettingsGroup>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -956,6 +990,16 @@ export function RemoteAccess({
     };
   }, [remote]);
 
+  const tunnelRows = ({ tunnel }: RemoteAccessState): React.JSX.Element => (
+    <TunnelRows
+      remote={remote}
+      tunnel={tunnel}
+      pending={tunnelPending}
+      onOpen={() => runTunnel('open', () => window.geniro.startRemoteTunnel())}
+      onClose={() => runTunnel('close', () => window.geniro.stopRemoteTunnel())}
+    />
+  );
+
   const devices =
     state === null ? null : (
       <SettingsGroup
@@ -1088,37 +1132,23 @@ export function RemoteAccess({
 
           {state?.enabled && state.listening ? (
             <>
-              {remote ? null : (
-                <PairCard
-                  state={state}
-                  regenerating={regenerating}
-                  onRegenerate={onRegenerate}
-                />
-              )}
-              {devices}
               {remote ? (
                 <PairElsewhere
                   state={state}
                   regenerating={regenerating}
                   regenerated={regeneratedHere}
-                  onRegenerate={onRegenerate}
-                />
-              ) : null}
-              {/* Last: it grows and shrinks by itself, so nothing may stand under it. */}
-              {server === null ? (
-                <TunnelPanel
-                  remote={remote}
-                  tunnel={state.tunnel}
-                  pairingKey={state.pairingKey}
-                  pending={tunnelPending}
-                  onOpen={() =>
-                    runTunnel('open', () => window.geniro.startRemoteTunnel())
-                  }
-                  onClose={() =>
-                    runTunnel('close', () => window.geniro.stopRemoteTunnel())
-                  }
-                />
-              ) : null}
+                  onRegenerate={onRegenerate}>
+                  {server === null ? tunnelRows(state) : null}
+                </PairElsewhere>
+              ) : (
+                <PairCard
+                  state={state}
+                  regenerating={regenerating}
+                  onRegenerate={onRegenerate}>
+                  {tunnelRows(state)}
+                </PairCard>
+              )}
+              {devices}
             </>
           ) : null}
         </>

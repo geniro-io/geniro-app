@@ -267,6 +267,20 @@ export function gotNoAnswer(reason: string | null): boolean {
   );
 }
 
+/**
+ * Whether a failure may pass by itself: the connection got nowhere, so nobody
+ * refused it. A command that starts and ends is broken; only its silence counts.
+ */
+export function mayPass(reason: string | null, remote: boolean): boolean {
+  return (
+    (mayBeNetwork(reason) && (remote || gotNoAnswer(reason))) ||
+    (remote &&
+      /^Connection (refused|reset|closed|failed \(UND_ERR_(SOCKET|HEADERS_TIMEOUT|BODY_TIMEOUT)\))( — |$)/.test(
+        reason ?? '',
+      ))
+  );
+}
+
 /** Whether a worded reason is one a Mac with no working network gives for every server. */
 export function mayBeNetwork(reason: string | null): boolean {
   return (

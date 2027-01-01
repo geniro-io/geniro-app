@@ -71,6 +71,8 @@ export interface McpServerState {
   /** A server set to keys or none answered 401 and publishes an OAuth sign-in: it signs in instead. */
   signInOffered: boolean;
   signInProblem: McpRegistryServer['signInProblem'];
+  /** It worked before and is being tried again by itself: the user is not told yet. */
+  retrying: boolean;
 }
 
 /** States in which the gateway still offers a server: it may be reached. */
@@ -155,7 +157,15 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   /** Each server's revision when this launch first read it: a kept outcome holds only while it stays. */
   private readonly launchRevisions = new Map<string, string>();
   private readonly folderLists = new McpFolderLists();
-  readonly silentRetries = new SilentServerRetries((id) => this.tryAgain(id));
+  readonly silentRetries = new SilentServerRetries(
+    (id) => this.tryAgain(id),
+    (id) => {
+      this.keepOutcome(id);
+      this.events.publish({ scope: mcpServerScopeOf(id), reason: 'checked' });
+    },
+  );
+  /** Ends with the last try of a command server: one starts at a time, so a busy Mac is not given them all at once. */
+  private commandTries: Promise<void> = Promise.resolve();
   private changes: Subscription | null = null;
   private stopOutcomes: (() => void) | null = null;
 
@@ -174,12 +184,17 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       .allChanges()
       .subscribe(() => this.bundles.clear());
     this.stopOutcomes = this.pool.onOutcome((id) => {
-      this.keepOutcome(id);
-      if (this.pool.remoteGaveNoAnswer(id)) {
-        this.silentRetries.start(id);
+      const outcome = this.pool.lastOutcome(id);
+      if (outcome !== undefined && this.pool.failureMayPass(id)) {
+        this.silentRetries.start(
+          id,
+          this.lists.answered(id, outcome.definition) &&
+            this.lists.knownOutcome(id, outcome.definition)?.ok !== false,
+        );
       } else {
         this.silentRetries.stop(id);
       }
+      this.keepOutcome(id);
       this.events.publish({ scope: mcpServerScopeOf(id), reason: 'checked' });
       void this.settleIfRefused(id).catch(() => undefined);
       void this.askSignInOfferIfRefused(id)
@@ -315,25 +330,33 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       }
     }
     if (signIn !== null) {
-      return this.state(
-        'failed',
-        signIn.detail,
+      return {
+        ...this.state(
+          'failed',
+          signIn.detail,
+          [],
+          current,
+          inventory,
+          remembered,
+        ),
+        retrying: this.silentRetries.quiet(id),
+      };
+    }
+    const status =
+      current === null ? 'not_checked' : current.ok ? 'ready' : 'failed';
+    return {
+      ...this.state(
+        status,
+        current?.error && !remembered && this.pool.networkLooksDown(id)
+          ? withNetworkHint(current.error)
+          : (current?.error ?? null),
         [],
         current,
         inventory,
         remembered,
-      );
-    }
-    return this.state(
-      current === null ? 'not_checked' : current.ok ? 'ready' : 'failed',
-      current?.error && !remembered && this.pool.networkLooksDown(id)
-        ? withNetworkHint(current.error)
-        : (current?.error ?? null),
-      [],
-      current,
-      inventory,
-      remembered,
-    );
+      ),
+      retrying: status === 'failed' && this.silentRetries.quiet(id),
+    };
   }
 
   /** Whether Geniro holds a sign-in for the server's current URL, as far as it can tell. */
@@ -427,9 +450,18 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       );
       let key = revision;
       if (server.auth === 'oauth') {
-        const token = await this.oauth.accessToken(id, server, bundle, {
-          signal: reading?.signal,
-        });
+        const token = await this.oauth
+          .accessToken(id, server, bundle, { signal: reading?.signal })
+          .catch((error: unknown) => {
+            if (this.oauth.renewalMayPass(id)) {
+              this.silentRetries.start(
+                id,
+                this.lists.answered(id, stored.hash) &&
+                  state.status !== 'failed',
+              );
+            }
+            throw error;
+          });
         headers.Authorization = `Bearer ${token}`;
         secrets.push(token);
         key = signedKey(revision, token);
@@ -561,6 +593,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
             }
           }, own);
     const check: Promise<void> = next.finally(() => {
+      if (press) {
+        this.silentRetries.tell(id);
+      }
       if (this.checks.get(id) === check) {
         this.checks.delete(id);
         this.checkStarts.delete(id);
@@ -606,7 +641,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       (projectId === null
         ? homedir()
         : ((await this.projects.get(projectId)).folder ?? homedir()));
-    const pressed = turnFolder === undefined;
+    const pressed = turnFolder === undefined && !whileSilent;
     let launch = await this.launch(projectId, name, folder, pressed);
     if (whileSilent && !this.silentRetries.running(launch.id)) {
       return;
@@ -635,20 +670,28 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     await this.askSignInOfferIfRefused(launch.id);
   }
 
-  /** One try of {@link SilentServerRetries}; true only while the last outcome is still no answer. */
+  /** One try of {@link SilentServerRetries}; true only while the last failure may still pass by itself. */
   private async tryAgain(id: string): Promise<boolean> {
     const { projectId, name } = mcpServerPlaceOf(id);
     const stored = await this.store.files(projectId).get(name);
     if (
-      stored?.value?.kind !== 'remote' ||
+      stored === null ||
+      stored.value === null ||
       (await this.stateOf(projectId, stored, true)).status !== 'failed'
     ) {
       return false;
     }
-    await this.check(projectId, name, homedir(), { whileSilent: true }).catch(
-      () => undefined,
-    );
-    return this.pool.remoteGaveNoAnswer(id);
+    const attempt = (): Promise<void> =>
+      this.check(projectId, name, undefined, { whileSilent: true }).catch(
+        () => undefined,
+      );
+    if (stored.value.kind === 'command') {
+      this.commandTries = this.commandTries.then(attempt);
+      await this.commandTries;
+    } else {
+      await attempt();
+    }
+    return this.pool.failureMayPass(id) || this.oauth.renewalMayPass(id);
   }
 
   private async stillUnreached(
@@ -740,6 +783,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     | 'gatewayDrops'
     | 'lastCheckedAt'
     | 'signInProblem'
+    | 'retrying'
   > {
     return {
       status: state.status,
@@ -755,6 +799,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       gatewayDrops: gatewayDropsOf(state.inventory?.extensions ?? []),
       lastCheckedAt: state.outcome?.at ?? null,
       signInProblem: state.signInProblem,
+      retrying: state.retrying,
     };
   }
 
@@ -810,6 +855,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
 
   /** Forget a removed server's clients and outcome. */
   forget(id: string): void {
+    this.silentRetries.stop(id);
     this.pool.forget(id);
     this.oauth.forget(id);
     this.inventories.delete(id);
@@ -863,13 +909,14 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       remembered,
       signInOffered: false,
       signInProblem: null,
+      retrying: false,
     };
   }
 
-  /** The outcome of the pool's last connection, kept for the next launch. */
+  /** The outcome of the pool's last connection, kept for the next launch; a failure the user was not told of is not. */
   private keepOutcome(id: string): void {
     const outcome = this.pool.lastOutcome(id);
-    if (outcome !== undefined) {
+    if (outcome !== undefined && !this.silentRetries.quiet(id)) {
       this.lists.rememberOutcome(id, outcome.definition, {
         ok: outcome.ok,
         unauthorized: outcome.unauthorized,

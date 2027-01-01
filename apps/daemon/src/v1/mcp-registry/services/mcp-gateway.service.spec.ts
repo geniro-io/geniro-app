@@ -1093,6 +1093,46 @@ describe('McpGatewayService.forTurn — a server whose last connection failed', 
     },
   );
 
+  it('gives a chat started while a server is silent its last tools, says nothing, and reaches it once it answers', async () => {
+    const offers: LoopbackMcpOffers = { tools: ['echo'] };
+    const live = await serve(offers);
+    const h = harness();
+    await putServer(h.store, null, 'linear', { ...LINEAR, url: live.url });
+    h.runtime.onModuleInit();
+    try {
+      await h.runtime.check(null, 'linear');
+      h.pool.close(mcpServerId(null, 'linear'));
+      h.pool.connectTimeoutMs = 100;
+      offers.delayMs = 400;
+      await h.runtime.check(null, 'linear');
+
+      expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+        servers: ['linear'],
+        notes: [],
+      });
+      const listed = await h.gateway.tools(
+        'run-1',
+        'member-1',
+        'linear',
+        async (client) => (await client.listTools()).tools,
+      );
+      expect(listed?.value.map((tool) => tool.name)).toEqual(['echo']);
+
+      await h.runtime.checkEnded(mcpServerId(null, 'linear'));
+      h.pool.connectTimeoutMs = 5_000;
+      offers.delayMs = 0;
+      const called = await h.gateway.use(
+        'run-1',
+        'member-1',
+        'linear',
+        (client) => client.callTool({ name: 'echo' }),
+      );
+      expect(called?.value.content).toEqual([{ type: 'text', text: 'echo' }]);
+    } finally {
+      h.runtime.onModuleDestroy();
+    }
+  });
+
   it('tries a silent server again behind every turn, a warned run included, and warns once', async () => {
     const silent = await startSilentServer();
     try {

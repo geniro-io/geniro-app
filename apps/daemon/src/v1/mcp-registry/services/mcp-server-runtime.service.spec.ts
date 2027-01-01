@@ -1574,7 +1574,7 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
     expect(tries).toHaveBeenCalledTimes(2);
   });
 
-  it('ends once a try finds the address gone, a network failure that is not silence', async () => {
+  it('goes on while the address cannot be found, as a Mac with no network answers', async () => {
     const h = harness();
     const { tries } = await silentAt(h, [PAUSE_MS, 20, 20]);
     const current = (await h.store.files(null).getOrThrow('wispr')).value!;
@@ -1603,38 +1603,309 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
           'Address not found — localhost',
         ),
       );
-      await later(PAUSE_MS * 3);
-
-      expect(tries).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => expect(tries).toHaveBeenCalledTimes(4));
     } finally {
       lookup.mockRestore();
     }
   });
 
-  it('never tries again a server that refused, or a silent command', async () => {
+  it('never tries again a server that refused access, or a command that ends by itself', async () => {
     const h = harness();
     h.runtime.silentRetries.delaysMs = [20];
+    const live = await serve({
+      tools: ['echo'],
+      refusesCalls: { status: 403, method: 'tools/list' },
+    });
     await putServer(h.store, null, 'refused', {
       kind: 'remote',
-      url: `http://127.0.0.1:${await freePort()}/mcp`,
+      url: live.url,
       transport: 'streamable-http',
     });
-    await putServer(h.store, null, 'mute-command', {
+    await putServer(h.store, null, 'broken-command', {
       kind: 'command',
-      command: '/bin/sleep',
-      args: ['600'],
+      command: '/usr/bin/false',
     });
     const tries = vi.spyOn(h.runtime, 'check');
 
     await h.runtime.check(null, 'refused');
-    pools.at(-1)!.connectTimeoutMs = 200;
-    await h.runtime.check(null, 'mute-command');
+    await h.runtime.check(null, 'broken-command');
     await later(PAUSE_MS * 2);
 
-    expect((await stateOf(h, null, 'mute-command')).detail).toContain(
-      'No answer in 0.2 s',
-    );
+    expect(await stateOf(h, null, 'broken-command')).toMatchObject({
+      status: 'failed',
+      retrying: false,
+    });
     expect(tries).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('McpServerRuntime — when the user is told a server stopped answering', () => {
+  const WISPR = mcpServerId(null, 'wispr');
+  /** A pause no test outlasts. */
+  const NEVER_MS = 600_000;
+
+  /** A server that answered once, and then takes connections without answering while `delayMs` stands. */
+  async function wentSilent(h: Harness, delaysMs: number[]) {
+    const pool = pools.at(-1)!;
+    h.runtime.silentRetries.delaysMs = delaysMs;
+    const offers: LoopbackMcpOffers = { tools: ['echo'] };
+    const live = await serve(offers);
+    await putServer(h.store, null, 'wispr', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.runtime.check(null, 'wispr');
+    expect((await stateOf(h, null, 'wispr')).status).toBe('ready');
+    pool.close(WISPR);
+    pool.connectTimeoutMs = 100;
+    offers.delayMs = 400;
+    const tries = vi.spyOn(h.runtime, 'check');
+    return { offers, live, pool, tries };
+  }
+
+  async function keptOutcome(h: Harness) {
+    const { hash } = await h.store.files(null).getOrThrow('wispr');
+    return h.lists.knownOutcome(WISPR, hash);
+  }
+
+  it('says nothing while the first tries fail, tells after the third, and goes on trying', async () => {
+    const h = harness();
+    const { tries } = await wentSilent(h, [20, 20, 150, NEVER_MS]);
+    const told: McpRegistryChangedEvent[] = [];
+
+    await h.runtime.check(null, 'wispr');
+    expect(await stateOf(h, null, 'wispr')).toMatchObject({
+      status: 'failed',
+      retrying: true,
+    });
+    await vi.waitFor(() => expect(tries).toHaveBeenCalledTimes(3));
+    await h.runtime.checkEnded(WISPR);
+    expect((await stateOf(h, null, 'wispr')).retrying).toBe(true);
+    expect((await keptOutcome(h))?.ok).toBe(true);
+    h.events.allChanges().subscribe((event) => told.push(event));
+
+    await vi.waitFor(async () =>
+      expect(await stateOf(h, null, 'wispr')).toMatchObject({
+        status: 'failed',
+        retrying: false,
+      }),
+    );
+    expect(tries).toHaveBeenCalledTimes(4);
+    expect((await keptOutcome(h))?.ok).toBe(false);
+    expect(told).toContainEqual({ scope: 'global', reason: 'checked' });
+    expect(h.runtime.silentRetries.running(WISPR)).toBe(true);
+  });
+
+  it('is ready again with no press and nobody told, once it answers in time', async () => {
+    const h = harness();
+    const { offers, pool } = await wentSilent(h, [150, NEVER_MS]);
+    await h.runtime.check(null, 'wispr');
+
+    offers.delayMs = 0;
+    pool.connectTimeoutMs = 5_000;
+    await vi.waitFor(async () =>
+      expect((await stateOf(h, null, 'wispr')).status).toBe('ready'),
+    );
+
+    expect((await keptOutcome(h))?.ok).toBe(true);
+    await vi.waitFor(() =>
+      expect(h.runtime.silentRetries.running(WISPR)).toBe(false),
+    );
+  });
+
+  it('tells at once of a server that never answered: its settings may be wrong', async () => {
+    const h = harness();
+    h.runtime.silentRetries.delaysMs = [NEVER_MS];
+    await putServer(h.store, null, 'wispr', {
+      kind: 'remote',
+      url: `http://127.0.0.1:${await freePort()}/mcp`,
+      transport: 'streamable-http',
+    });
+
+    await h.runtime.check(null, 'wispr');
+
+    expect(await stateOf(h, null, 'wispr')).toMatchObject({
+      status: 'failed',
+      retrying: false,
+    });
+  });
+
+  it('tells at once when a server that worked refuses', async () => {
+    const h = harness();
+    const { offers, pool } = await wentSilent(h, [NEVER_MS]);
+    offers.delayMs = 0;
+    offers.refusesCalls = { status: 403, method: 'tools/list' };
+    pool.connectTimeoutMs = 5_000;
+
+    await h.runtime.check(null, 'wispr');
+
+    expect(await stateOf(h, null, 'wispr')).toMatchObject({
+      status: 'failed',
+      detail: 'Access refused (HTTP 403)',
+      retrying: false,
+    });
+  });
+
+  it('keeps a stopped server quiet too: its connections are refused while it restarts', async () => {
+    const h = harness();
+    const { live } = await wentSilent(h, [NEVER_MS]);
+    await live.close();
+
+    await h.runtime.check(null, 'wispr');
+
+    expect(await stateOf(h, null, 'wispr')).toMatchObject({
+      detail: expect.stringContaining('Connection refused'),
+      retrying: true,
+    });
+  });
+
+  it('answers the user’s own check at once, and goes on trying', async () => {
+    const h = harness();
+    await wentSilent(h, [NEVER_MS]);
+    await h.runtime.check(null, 'wispr');
+
+    await h.runtime.check(null, 'wispr', undefined, { press: true });
+
+    expect((await stateOf(h, null, 'wispr')).retrying).toBe(false);
+    expect(h.runtime.silentRetries.running(WISPR)).toBe(true);
+  });
+
+  it('does not take back what the user was told when the app opens again', async () => {
+    const h = harness();
+    await wentSilent(h, [20]);
+    await h.runtime.check(null, 'wispr');
+    await vi.waitFor(async () =>
+      expect((await keptOutcome(h))?.ok).toBe(false),
+    );
+
+    const again = await relaunch(h);
+    again.runtime.silentRetries.delaysMs = [NEVER_MS];
+    pools.at(-1)!.connectTimeoutMs = 100;
+    await again.runtime.check(null, 'wispr');
+
+    expect((await stateOf(again, null, 'wispr')).retrying).toBe(false);
+  });
+
+  it('tries silent commands again one at a time, and leaves none of their processes', async () => {
+    const h = harness();
+    const pool = pools.at(-1)!;
+    const dir = tempDir('mute-commands-');
+    const mute = join(dir, 'mute');
+    const script = writeStdioServerScript(dir);
+    const wrapper = join(dir, 'server.sh');
+    put(
+      wrapper,
+      `#!/bin/sh\nif [ -e '${mute}' ]; then exec /bin/sleep 600; fi\nexec '${process.execPath}' '${script}'\n`,
+      0o755,
+    );
+    const names = ['first', 'second', 'third'];
+    for (const name of names) {
+      await putServer(h.store, null, name, {
+        kind: 'command',
+        command: wrapper,
+        env: STDIO_SERVER_ENV,
+      });
+      await h.runtime.check(null, name);
+      expect((await stateOf(h, null, name)).status).toBe('ready');
+      pool.close(mcpServerId(null, name));
+    }
+    writeFileSync(mute, '');
+    pool.connectTimeoutMs = 300;
+    h.runtime.silentRetries.delaysMs = [50];
+    await Promise.all(names.map((name) => h.runtime.check(null, name)));
+    const started = vi.spyOn(McpServerProcesses.prototype, 'start');
+    const alive = (): number =>
+      started.mock.results.filter(
+        ({ value }) => value.exitCode === null && value.signalCode === null,
+      ).length;
+    let most = 0;
+    const watch = setInterval(() => {
+      most = Math.max(most, alive());
+    }, 10);
+    try {
+      await vi.waitFor(async () => {
+        for (const name of names) {
+          expect(await stateOf(h, null, name)).toMatchObject({
+            status: 'failed',
+            retrying: false,
+          });
+        }
+      });
+      expect(started).toHaveBeenCalledTimes(names.length);
+      await vi.waitFor(() => expect(alive()).toBe(0));
+      // The one that was given up may still be ending as the next starts.
+      expect(most).toBeLessThan(names.length);
+    } finally {
+      clearInterval(watch);
+    }
+  });
+
+  it('keeps quiet a sign-in that could not be renewed for want of a network, and renews it by itself', async () => {
+    const h = harness();
+    h.runtime.silentRetries.delaysMs = [150, 150, 150, 150, NEVER_MS];
+    const live = await serve({ tools: ['echo'] });
+    await putServer(h.store, null, 'wispr', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+      auth: 'oauth',
+    });
+    const { hash } = await h.store.files(null).getOrThrow('wispr');
+    h.lists.remember(WISPR, hash, 'tools', [{ name: 'echo' }]);
+    const port = await freePort();
+    const issuer = `http://127.0.0.1:${port}`;
+    await h.secrets.write(WISPR, {
+      tokens: {
+        accessToken: 'old-access-token',
+        refreshToken: 'old-refresh-token',
+        resource: live.url,
+        expiresAt: Date.now() - 1_000,
+      },
+      client: {
+        via: 'dcr',
+        clientId: 'client-1',
+        redirectUri: 'http://127.0.0.1:47615/v1/mcp/oauth/callback',
+        issuer,
+      },
+    });
+
+    await h.runtime.check(null, 'wispr').catch(() => undefined);
+    expect(await stateOf(h, null, 'wispr')).toMatchObject({
+      status: 'failed',
+      retrying: true,
+    });
+
+    const provider = createServer((request, response) => {
+      response.setHeader('content-type', 'application/json');
+      response.end(
+        JSON.stringify(
+          request.url === '/token'
+            ? {
+                access_token: 'new-access-token',
+                token_type: 'Bearer',
+                expires_in: 3600,
+              }
+            : {
+                issuer,
+                authorization_endpoint: `${issuer}/authorize`,
+                token_endpoint: `${issuer}/token`,
+                response_types_supported: ['code'],
+              },
+        ),
+      );
+    });
+    await new Promise<void>((resolve) => {
+      provider.listen(port, '127.0.0.1', resolve);
+    });
+    try {
+      await vi.waitFor(async () =>
+        expect((await stateOf(h, null, 'wispr')).status).toBe('ready'),
+      );
+    } finally {
+      provider.closeAllConnections();
+      provider.close();
+    }
   });
 });
 

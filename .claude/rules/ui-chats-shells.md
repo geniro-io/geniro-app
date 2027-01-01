@@ -13,5 +13,4 @@ paths:
 ---
 # Chats — shells
 
-- Detached state comes from the daemon's `shell_open` / `shell_info` rows, never from a text match; `readLaunchHandle` stays strict and anchored at the start of the reply. A failed kill is not a kill.
-- Foreground commands are gated on `isSettledRunStatus`; detached ones are not. The whole gate is `shellsByAgent` in `chats/screen/use-thread-work.tsx`, and every count flattens that map.
+- Every count of running commands flattens `shellsByAgent` (`chats/screen/use-thread-work.tsx`), which holds the whole gate.

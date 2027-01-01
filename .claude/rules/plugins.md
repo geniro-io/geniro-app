@@ -13,73 +13,45 @@ paths:
 
 # Plugins
 
-A Geniro plugin is a folder with one shell command and a view or a page of its JSON result. It may also run a button of its own on a schedule, read MCP servers through an agent step, keep values between runs and write to the manager's chat (user decision). What runs by itself and what a plugin keeps: `plugins-checks.md`. The renderer: `ui-plugins.md`. A plugin's page runs only in a closed frame, never in the app window (user decision). Limits of the command call: `network-constraints.md` item 9; of an agent step: item 10; of the page's network: item 11.
+A Geniro plugin is a folder with one shell command and a view or a page of its JSON result. It may also run a button of its own on a schedule, read MCP servers through an agent step, keep values between runs and write to the manager's chat (user decision). What runs by itself and what a plugin keeps: `plugins-checks.md`. The renderer: `ui-plugins.md`. A plugin's page runs only in a closed frame, never in the app window (user decision). Limits: `network-constraints.md` items 9 (the command), 10 (an agent step) and 11 (the page's network).
 
 ## The folder
 
-- `<userData>/plugins/<slug>/` (slug `^[a-z0-9][a-z0-9-_]*$`): `plugin.yaml`, the page and its files, backups in `.backups/`. The folder is never kept in SQLite or settings.json; what a plugin keeps, writes and last ran is (`plugins-checks.md`). Fields and bounds: the schema in `v1/plugins`; a `format` this build does not know is `invalid`, never read as an older one.
-- Regular files only, bounded in number and size (`plugin-folder.ts`); a symbolic link makes the plugin `invalid`. `.DS_Store` is no part of it.
-- Exactly one of `view` and `page`. `sites` needs a `page`, `places` needs a `summary`.
-- In the app only `plugin.yaml` is edited (user decision); the other files are changed by an agent or by hand.
+- The plugin's folder is never kept in SQLite or settings.json.
+- In the app only `plugin.yaml` is edited (user decision).
 - `command` is one line with no control, invisible or bidi character.
-- The view is validated as an A2UI surface plus plugin rules: a Button names a declared button, its functionCall is only `openUrl`, input components and Modal are refused. Every refusal names a pointer and a reason.
-- A write keeps the user's comments.
-- A folder that does not read is moved whole into `.backups/`, never copied from its reading or written through a link: the reading lacks what made it no plugin. One plugin that cannot be read never fails the list of the others.
 
 ## Approval
 
-- A plugin is `approved` only when its folder equals the copy `.approved/<slug>/<hash>/` that `.approved/<slug>/current` names; otherwise `unapproved` or `changed`, and nothing of it runs. A changed mode alone is no change. The command, the buttons and the page all come from that read-only copy, never from the live folder, which the command could have rewritten.
-- `hash` names the folder's version. `contentHash` leaves out `places` and the schedule's switch, days and times: an approval that changes only those keeps the results, the page's address and an open page. Both are the user's to change by a press, which approves the file it writes; which button the schedule presses is not.
-- An approval of a plugin with agent steps also takes a snapshot of what their servers said of the tools (`.tools.json`, `utils/plugin-agent.ts`), with the unmarked tools the user ticked as only reading. It holds for the exact steps it was taken for; without it no step runs.
+- Nothing of a plugin runs unless its folder equals the copy the user approved, and what runs comes from that copy, never from the live folder.
+- The snapshot an approval takes of the servers' tool marks holds for the exact steps it was taken for; without it no step runs.
 - A write the user makes by a press goes folder first, approved copy next, `current` last, each atomically: a crash leaves the old version or the new one, never a mix.
-- Exactly what the card held is saved: its files are copied to `.proposals/<id>/` when it is raised, and go with the card, whatever ends it. Files that no longer match the card's hash are neither shown nor saved (`PLUGIN_PROPOSAL_CHANGED`).
-- The user's own edit (`PUT …/file`) writes `plugin.yaml` only, never the approved copy (user decision), never creates one, and refuses a moved hash (`PLUGIN_CHANGED`). Approve refuses one too.
+- The user's own edit writes `plugin.yaml` only, never the approved copy (user decision).
 - No file watcher: hand edits are found by comparing on every read.
-- Reads and writes of one slug go through one queue (`PluginStoreService.serialized`): a read in the middle of Geniro's own write would call the plugin `changed`, shut its page and reload it. The queue only orders them; every read still compares the folder with the approved copy.
-
-## Folders
-
-- A run matches when its folder or its root (a worktree's main repository, a card's folder) lies inside one of the plugin's folders, compared by real path, case-insensitively. Empty `folders` = everywhere; a run with no folder gets no blocks. Otherwise `PLUGIN_FOLDER_MISMATCH`.
+- Reads and writes of one slug go through one queue (`PluginStoreService.serialized`): a read in the middle of Geniro's own write would call the plugin `changed`, shut its page and reload it.
 
 ## The page
 
-- The daemon builds one HTML document from the approved copy, its styles, scripts and pictures written in, and serves it at `/v1/plugin-pages/:id` by a 256-bit key; it holds no data. `renderer/chats/plugin-page-frame.tsx` and `utils/plugin-page-script.ts` are twin parsers of its messages, over the frame code published pages use.
-- Scripts run by the hash of their text (`script-src`), so what runs is what was approved. A handler written in the HTML, a remote script or stylesheet, or a script that imports what it names (user decision: refused, neighbouring files are not bundled in) makes the plugin `invalid`: it would otherwise fail in silence. A dynamic import with a computed address, or of a bare name, is let through: one-file bundles such as pdf.js hold one they never reach, and one that does run fails in the page.
-- The page is read in the daemon's own process, so its cost is bounded by its size: elements nest at most 512 deep, and the scan of its CSS is linear.
-- One id per plugin, built page and network state for the daemon's life, *open* with its sites only while approved and on, *shut* otherwise. An id made on each read would reload the page in the middle of a press. The frame is keyed by it: a reused window leaves every button dead.
-- A page is framed at the block's own width with nothing round it, the width its author is told; so its focus ring is drawn inside each control.
-- A preview (a waiting card, Review) has an id of its own, is always shut, gets only the agent's `sample` and never presses or opens a link. Real data never enters an unapproved page, and a paired device gets a picture of it (`renderPluginPicture`), never its key.
-- A press leaves the page only by the private port Geniro's script took before the page ran, on a click the browser marks as the user's, with the `at` of the data it was drawn from; the host refuses one drawn from older data.
+- `renderer/chats/plugin-page-frame.tsx` and `utils/plugin-page-script.ts` are twin parsers of the page's messages: change them together.
+- A page's script that imports a neighbouring file is refused, not bundled in (user decision).
+- The page's frame is keyed by the page's id: a reused window leaves every button dead.
+- A page is framed at the block's own width with nothing round it, the width its author is told. So the page's focus ring is drawn inside each control.
 
 ## Running
 
-- `["/bin/sh", "-c", command]` through `runManagedCommand` with `endGroupOnExit` (buttons too: nothing a command started outlives it), label `plugin:<slug>`, no run-tag env: a plugin's command is not the run's work.
-- Single flight per (slug, folder, project), whichever place asked; a check one per project, in whatever folder of it; the last result is in memory only. A folder is always named by its real path, or a run that nobody pressed misses the block that shows it. The command and the buttons get `GENIRO_PLUGIN_DIR`, the approved copy.
-- `force` (↻, Try again) always runs. Otherwise the cached result answers while younger than `refresh_minutes`, counted from when its run STARTED.
-- A button's end outdates the run in flight and the cached result: whatever is asked afterwards starts its command after the press, or the block shows what the button just changed as unchanged. Such a request waits out one outdated run at most, whatever is pressed meanwhile, so two longest commands bound its answer; the gateway's and the renderer's deadlines (`pluginRunMs`, `PLUGIN_RUN_TIMEOUT_MS`) stand above that.
-- A block carries its file's hash. A client that sees an approved block on a new hash drops the old command's data and runs again, unless only `places` changed; an unapproved one keeps its last data on show.
-- stdout must be JSON; a failed run is a result with its `error`, never a thrown error. stderr and errors pass `redactSecrets` and are cut.
-- A failed result carries the data of the last run of the same file text that worked. The block draws it dimmed and inert, and a press over it is refused `PLUGIN_DATA_CHANGED`: no command runs on data that may be old.
-- Checks at run and press, in order: folder (for a project also the folder the client showed, a named folder and the `project` place), `PLUGIN_NOT_APPROVED`, `PLUGIN_DISABLED`.
+- A plugin's command and its buttons run with `endGroupOnExit`, so nothing they start outlives them, and without the run-tag env: they are not the run's work.
+- A plugin's stderr and errors pass `redactSecrets`.
 
 ## Buttons
 
-- Commands and buttons come only from the approved file, never from command output; the data reaches a button only as env values, read by the daemon from its own cached result, never from the client, except the text typed on a plugin's page, taken only for a button with `confirm: true` and shown in its confirmation. Env names match `^PLUGIN_[A-Z0-9_]{1,57}$` only: `buildChildEnv` merges extra keys last, so any other name would let the data pick what runs.
-- `dataAt` is when the user read the data; a cache that moved on, or that an earlier text of the file produced, refuses `PLUGIN_DATA_CHANGED`. A value the data lacks refuses the press (`PLUGIN_NO_DATA`), never runs it with an empty variable; so does one over 1024 characters or with a NUL. One press at a time per (slug, button, folder).
-- The daemon keeps each button's latest press per (slug, button, folder), running or ended, in memory only; the blocks carry it and `plugins_changed` announces both moments. A client shows the outcome from there, so a lost answer, a closed panel or a thread switch never loses it, and a press whose answer was lost is never called failed.
-- A Button inside a list template cannot say which row was pressed, so `save_plugin` refuses it and a press of one in a file written before that is refused `PLUGIN_ROW_BUTTON`; the block still draws. A link in a row is fine. On a page the row is the press's own `item`: an `env` pointer with a `*` needs one (`PLUGIN_ROW_REQUIRED`), and the confirmation and the outcome name it.
-- `plugin-button:` counts as work; data runs do not. Confirmation is the renderer's: it shows the command and the values it takes, and presses with the `dataAt` it was asked over; the daemon runs a press it is sent.
-- Routes carry no `DesktopOnlyGuard` (user decisions); only Show file in Finder is desktop only. A plugin runs in two places (user decision): in the chats of its folders, in the thread's folder; and for a project, once, in the project's own folder and never in a thread's worktree, when its approved `places` names `project` and the project's folder, or the repository it is a worktree of, lies in one it names. One for every folder does not run there. The plugins of all projects stand in the manager's chat, in its line above the composer and its Details, grouped by project (user decision), and run only while that chat is on show: it stays mounted when hidden, so never key a run to its mount.
+- Commands and buttons come only from the approved file, never from command output; the data reaches a button only as env values the daemon reads from its own cached result, never from the client, except the text typed on a plugin's page. Env names match `PLUGIN_ENV_NAME_RE` only: `buildChildEnv` merges extra keys last, so any other name would let the data pick what runs.
+- Asking before a button runs is the renderer's alone: the daemon runs a press it is sent.
+- The plugin routes carry no `DesktopOnlyGuard` (user decisions), but for the saved values (`/v1/plugin-data`). A plugin runs in two places (user decision): in the chats of its folders, in the thread's folder; and for a project, once, in the project's own folder and never in a thread's worktree. The plugins of all projects stand in the manager's chat, in its line above the composer and its Details, grouped by project (user decision), and run only while that chat is on show.
 
 ## `save_plugin` and `read_plugin`
 
-- Offered to a chat and to a team's lead in its own conversation. Every valid call parks a card in every approval mode; only Approve writes. A refusal answers `INVALID_ARGS` and parks nothing. Cards, updates and deferral follow the project-instructions card.
-- A new plugin named like one that already shows in its folders is refused with that one's slug, and a view with `Image`, `Video` or `AudioPlayer` is refused.
-- A new plugin with no `folders` gets the chat's own folder, or the repository when that folder is a worktree (a card's worktree goes with the card), never everywhere; a chat with no folder must name them. An update keeps what the call leaves out, quotes the hash it was read at (`base`), and never brings back a place the user switched off. The preview comes from `sample`; the daemon never runs an unapproved command to make one.
-- A plugin with a page, a schedule, a message or an agent step is passed as `dir`, a folder read once at the call. The card shows when it runs by itself, what it writes and every tool of its steps; a tool the server does not mark waits for the user's tick, and Approve with it. An agent changes an existing plugin on the copy `read_plugin` gives it in a temporary folder; the live folder is never handed out.
+- Offered to a chat and to a team's lead in its own conversation.
+- The preview of a proposal comes from its `sample`; the daemon never runs an unapproved command to make one.
 - `v1/plugins` imports `v1/agents`, never the reverse: the store writer reaches the agent side through a seam.
-- An agent step that names an account, a project, a server or a tool that is not there is refused, with the name it may have meant (`geniro:<name>` for a server of the registry): its card would approve a plugin that cannot work. A server that needs a sign-in or does not answer is no such name, nor are steps the user approved before.
-- `sample` is the value the command prints; one that is a script reader's whole answer (`sh.run`, `fs.read`) or JSON text is refused, since the card would preview an empty page. A claude chat also has a skill for claude's own mods: the preamble says the two never overlap, measured on Haiku.
-- What an author copies is one whole plugin (`SELF_RUNNING_PLUGIN`): one agent step and no script on its button. A spec runs it end to end, so the text never shows one that does not work.
+- A claude chat also has a skill for claude's own mods: the preamble must say the two never overlap, measured on Haiku.
 - The tool's text says to change plugins only through it and to set `confirm: true` on every button that deploys, deletes or writes. An agent deletes one only through `delete_plugin`'s card.
-

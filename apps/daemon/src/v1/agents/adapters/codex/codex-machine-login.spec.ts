@@ -38,6 +38,8 @@ describe('CodexMachineLogin', () => {
       await openAi.browser(url);
     },
     waits: () => undefined,
+    hosts: [],
+    code: () => undefined,
   });
   const machine = (id: string) => ({ id, geniroId: `geniro-${id}` });
 

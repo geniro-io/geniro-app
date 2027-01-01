@@ -130,7 +130,10 @@ export class AnswerImagesService
       const spoken =
         userWords === undefined
           ? undefined
-          : { userWords, ...(given.returned ? { returned: true as const } : {}) };
+          : {
+              userWords,
+              ...(given.returned ? { returned: true as const } : {}),
+            };
       if (
         answer !== undefined &&
         (images.length > 0 || userWords !== undefined)

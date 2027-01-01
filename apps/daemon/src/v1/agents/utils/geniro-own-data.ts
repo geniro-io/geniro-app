@@ -84,14 +84,15 @@ export function isGeniroCredentialFile(
 }
 
 /**
- * What `geniro login` keeps an access key in on Linux, and `gh` its sign-ins,
- * under the user's own `XDG_CONFIG_HOME` when their shell sets one, which this
+ * What `geniro login` keeps an access key in on Linux, and `gh` and `glab`
+ * their sign-ins, under the user's own `XDG_CONFIG_HOME` when their shell sets one, which this
  * process may not see.
  * TWIN: `loginFile` in `packages/client/src/cli/login-store.ts` writes the first.
  */
 const KEPT_IN_CONFIG = [
   join('geniro', 'credentials.json'),
   join('gh', 'hosts.yml'),
+  join('glab-cli', 'config.yml'),
 ];
 
 function isKeptInConfig(path: string): boolean {
@@ -99,12 +100,13 @@ function isKeptInConfig(path: string): boolean {
 }
 
 function keptInConfig(): string[] {
-  const { XDG_CONFIG_HOME, GH_CONFIG_DIR } = process.env;
+  const { XDG_CONFIG_HOME, GH_CONFIG_DIR, GLAB_CONFIG_DIR } = process.env;
   return [
     ...[XDG_CONFIG_HOME, join(homedir(), '.config')].flatMap((folder) =>
       folder ? KEPT_IN_CONFIG.map((name) => join(folder, name)) : [],
     ),
     ...(GH_CONFIG_DIR ? [join(GH_CONFIG_DIR, 'hosts.yml')] : []),
+    ...(GLAB_CONFIG_DIR ? [join(GLAB_CONFIG_DIR, 'config.yml')] : []),
   ];
 }
 

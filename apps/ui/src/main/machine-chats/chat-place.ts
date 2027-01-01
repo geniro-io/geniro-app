@@ -32,13 +32,14 @@ import {
 } from '../worktree-service';
 import { askDaemon } from './daemon-json';
 import { finishedChats } from './finished-chats';
+import { gitlabWebAddressOf } from './gitlab-web-address';
 
 /** A large repository over a slow line. */
 const CLONE_TIMEOUT_MS = 14 * 60_000;
 const FETCH_TIMEOUT_MS = 60_000;
 /** Names tried for a project whose own is taken. */
 const NAMES = 50;
-/** In the config of a project made from what a Mac sent: which folder of which Mac it is. */
+/** In the config of a project whose `origin` does not say whose copy it is: the address on the Mac, or which folder of which Mac. */
 const MADE_FROM = 'geniro.madeFrom';
 
 /** Asks for no password, and reaches a repository by nothing but the ways git itself has. */
@@ -267,12 +268,18 @@ async function putAt(made: string, folder: string): Promise<boolean> {
 
 /** Cloned with whatever access this machine has; without any, an empty one for what the Mac sends. In a folder of its own beside the others. */
 async function makeProject(
-  { url, id }: CodeProject,
+  project: CodeProject,
   projects: string,
 ): Promise<string> {
+  const { url, id } = project;
   await mkdir(projects, { recursive: true });
   const folder = join(await mkdtemp(join(projects, '.making-')), 'project');
-  for (const address of url === null ? [] : addressesOf(url)) {
+  const key = keyOf(project);
+  const known = url === null ? [] : addressesOf(url);
+  const web = url === null ? null : await gitlabWebAddressOf(url);
+  // First: the other may be an SSH this machine waits minutes for in vain.
+  const addresses = new Set([...(web === null ? [] : [web]), ...known]);
+  for (const address of addresses) {
     const cloned = await runGit(['clone', '-q', '--', address, folder], {
       cwd: dirname(folder),
       env: AT_ORIGIN,
@@ -282,6 +289,9 @@ async function makeProject(
       () => false,
     );
     if (cloned) {
+      if (repositoryKeyOf(address) !== key) {
+        await runGit(['config', MADE_FROM, key], { cwd: folder });
+      }
       return folder;
     }
     await rm(folder, { recursive: true, force: true });

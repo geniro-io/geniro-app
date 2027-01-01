@@ -1,5 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
+import { environment } from '../../../environments';
 import type { ManagedCommandResult } from '../../agents/utils/managed-command';
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
 import {
@@ -234,6 +243,23 @@ describe('CodeSignInService: a one-time code', () => {
     logins[0]?.end(result);
     expect(await settled(service, id)).toMatchObject({ status });
     expect(switches()).toEqual([]);
+  });
+
+  it.each([
+    ['on a server', true],
+    ['on a Mac, which asks its owner first,', false],
+  ])('has git go by the GitLab sign-in too %s', async (_, windowless) => {
+    const was = environment.windowless;
+    onTestFinished(() => void Object.assign(environment, { windowless: was }));
+    Object.assign(environment, { windowless });
+    const { tools, calls } = fakeTools(() => ({ code: 1 }));
+    await fakeAccounts(tools).signIns.start({
+      host: 'gitlab',
+      server: 'gitlab.com',
+    });
+    const line = calls.find(({ line }) => line.startsWith('auth login'))!.line;
+    expect(line.includes('--setup-git-credential-helper')).toBe(windowless);
+    expect(line.includes('--git-protocol https')).toBe(windowless);
   });
 
   it('says that an older GitLab server signs in with a token instead', async () => {

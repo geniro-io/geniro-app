@@ -47,11 +47,14 @@ function startedServer(): MachineLogins {
         signedInThere = told;
       },
     } as unknown as CliAuthService,
-    new GithubMachineLogin(
-      { place: { secretsFile }, windowless: true },
-      new FakeGh().run,
-      async () => null,
-    ),
+    [
+      new GithubMachineLogin(
+        { place: { secretsFile }, windowless: true },
+        new FakeGh().run,
+        async () => null,
+        '/nowhere',
+      ),
+    ],
     new UnendedSignIns(),
     { known: () => [], isLeft: () => false } as unknown as HomeStores,
   );

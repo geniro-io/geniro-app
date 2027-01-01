@@ -50,15 +50,10 @@ describe('CopiedCards', () => {
   it('sends the answer with its pictures and the user’s words, and shows the card no second time before its row comes', async () => {
     const images = [{ mediaType: 'image/png' as const, data: 'cGlj' }];
     outbox.holdPictures(RUN, 'card-1', images, 'Go on, as pictured');
-    approvals.resolve(
-      RUN,
-      'card-1',
-      true,
-      'Go on',
-      undefined,
-      'manager',
-      { userWords: 'yes, go on', returned: true },
-    );
+    approvals.resolve(RUN, 'card-1', true, 'Go on', undefined, 'manager', {
+      userWords: 'yes, go on',
+      returned: true,
+    });
 
     await cards.refresh(RUN, true);
 

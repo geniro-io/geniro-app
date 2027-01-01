@@ -67,11 +67,14 @@ beforeEach(() => {
     { signedIn: vi.fn(), lapsedOn: vi.fn() } as unknown as AccountSignIns,
     { changed: vi.fn() } as unknown as AccountChanges,
     {} as CliAuthService,
-    new GithubMachineLogin(
-      { place: { secretsFile: secrets() }, windowless: true },
-      gh.run,
-      async () => null,
-    ),
+    [
+      new GithubMachineLogin(
+        { place: { secretsFile: secrets() }, windowless: true },
+        gh.run,
+        async () => null,
+        '/nowhere',
+      ),
+    ],
     {
       add: vi.fn(),
       remove: vi.fn(),

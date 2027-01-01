@@ -109,6 +109,8 @@ describe('LocalFileService.read — a server’s own credentials', () => {
     'geniro/credentials.json',
     'gh/hosts.yml',
     'gh-elsewhere/hosts.yml',
+    'glab-cli/config.yml',
+    'glab-elsewhere/config.yml',
     'data/secrets.json',
   ])('%s', (name) => {
     it.each([
@@ -132,6 +134,7 @@ describe('LocalFileService.read — a server’s own credentials', () => {
       (_how, asPath) => {
         vi.stubEnv('XDG_CONFIG_HOME', join(home, 'config'));
         vi.stubEnv('GH_CONFIG_DIR', join(home, 'config', 'gh-elsewhere'));
+        vi.stubEnv('GLAB_CONFIG_DIR', join(home, 'config', 'glab-elsewhere'));
         const file = join(home, 'config', name);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, `key=${TOKEN}\n`);

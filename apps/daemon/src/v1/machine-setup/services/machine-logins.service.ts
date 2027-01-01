@@ -28,7 +28,8 @@ import type {
 } from '../machine-setup.types';
 import { UnendedSignIns } from './unended-sign-ins.service';
 
-export const GITHUB_LOGIN = Symbol('GITHUB_LOGIN');
+/** The sign-ins to the hosts of the code, in the order they are shown. */
+export const CODE_HOST_LOGINS = Symbol('CODE_HOST_LOGINS');
 /** Refused: the machine is signed in by itself. */
 export const OWN_SIGN_IN_CODE = 'LOGIN_OWN';
 
@@ -52,13 +53,17 @@ export class MachineLogins implements OnApplicationBootstrap {
     private readonly signIns: AccountSignIns,
     private readonly changes: AccountChanges,
     private readonly auth: CliAuthService,
-    @Inject(GITHUB_LOGIN) private readonly github: MachineLogin<unknown>,
+    @Inject(CODE_HOST_LOGINS)
+    private readonly codeHosts: readonly MachineLogin<unknown>[],
     private readonly unended: UnendedSignIns,
     private readonly homes: HomeStores,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     if (!environment.windowless) {
+      for (const { login } of this.shared()) {
+        await login.dropLeftovers();
+      }
       return;
     }
     for (const { login } of this.shared()) {
@@ -87,7 +92,7 @@ export class MachineLogins implements OnApplicationBootstrap {
 
   all(): KnownLogin[] {
     return [
-      { agent: null, login: this.github },
+      ...this.codeHosts.map((login) => ({ agent: null, login })),
       ...[...this.adapters.all()].map(([agent, adapter]): KnownLogin => {
         const login = adapter.machineLogin();
         return login instanceof MachineLogin
@@ -161,6 +166,11 @@ export class MachineLogins implements OnApplicationBootstrap {
       this.signIns.signedIn(agent, null);
     }
     await this.unended.remove(id);
+  }
+
+  async equip(id: string): Promise<void> {
+    this.requireMachine();
+    await this.find(id).login.equip();
   }
 
   /** Has a session that ends by the hour last on. */

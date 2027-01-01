@@ -44,6 +44,10 @@ export interface MachineSetupApiDismissUnendedSignInRequest {
     id: string;
 }
 
+export interface MachineSetupApiEquipMachineLoginRequest {
+    id: string;
+}
+
 export interface MachineSetupApiEraseSharedPartsRequest {
     access?: string;
 }
@@ -243,6 +247,50 @@ export class MachineSetupApi extends runtime.BaseAPI {
      */
     async dismissUnendedSignIn(requestParameters: MachineSetupApiDismissUnendedSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.dismissUnendedSignInRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * 
+     */
+    async equipMachineLoginRaw(requestParameters: MachineSetupApiEquipMachineLoginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling equipMachineLogin().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machine-intake/logins/{id}/equip`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async equipMachineLogin(requestParameters: MachineSetupApiEquipMachineLoginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.equipMachineLoginRaw(requestParameters, initOverrides);
     }
 
     /**

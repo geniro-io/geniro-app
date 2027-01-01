@@ -369,7 +369,7 @@ const pullRequestsApi = vi.hoisted(() => ({
 }));
 const machineSetupApi = vi.hoisted(() => ({
   readMachineSetups: vi.fn((): Promise<MachineSetupsDto> =>
-    Promise.resolve({ machines: [], vendors: [] }),
+    Promise.resolve({ machines: [], vendors: [], unrevoked: [] }),
   ),
   pressMachineSetup: vi.fn(() => Promise.resolve()),
   beginChatSignIn: vi.fn(() => Promise.resolve()),
@@ -41403,11 +41403,12 @@ describe('Chats — a chat on a server of the user’s own', () => {
             },
           ],
           vendors: [],
+          unrevoked: [],
         }) as never,
     );
     onTestFinished(() => {
       machineSetupApi.readMachineSetups.mockImplementation(() =>
-        Promise.resolve({ machines: [], vendors: [] }),
+        Promise.resolve({ machines: [], vendors: [], unrevoked: [] }),
       );
     });
     const { client } = makeClient();
@@ -41461,11 +41462,12 @@ describe('Chats — a chat on a server of the user’s own', () => {
         Promise.resolve({
           machines: [{ machineId: 'dev', rows: [row] }],
           vendors: [],
+          unrevoked: [],
         }) as never,
     );
     onTestFinished(() => {
       machineSetupApi.readMachineSetups.mockImplementation(() =>
-        Promise.resolve({ machines: [], vendors: [] }),
+        Promise.resolve({ machines: [], vendors: [], unrevoked: [] }),
       );
     });
     const { client } = makeClient();
@@ -41601,11 +41603,12 @@ describe('Chats — a chat on a server of the user’s own', () => {
             },
           ],
           vendors: [],
+          unrevoked: [],
         }) as never,
     );
     onTestFinished(() => {
       machineSetupApi.readMachineSetups.mockImplementation(() =>
-        Promise.resolve({ machines: [], vendors: [] }),
+        Promise.resolve({ machines: [], vendors: [], unrevoked: [] }),
       );
     });
     const { client } = makeClient();
@@ -41638,11 +41641,12 @@ describe('Chats — a chat on a server of the user’s own', () => {
         Promise.resolve({
           machines: [{ machineId: 'dev', rows: [row] }],
           vendors: [],
+          unrevoked: [],
         }) as never,
     );
     onTestFinished(() => {
       machineSetupApi.readMachineSetups.mockImplementation(() =>
-        Promise.resolve({ machines: [], vendors: [] }),
+        Promise.resolve({ machines: [], vendors: [], unrevoked: [] }),
       );
     });
     const { client } = makeClient();

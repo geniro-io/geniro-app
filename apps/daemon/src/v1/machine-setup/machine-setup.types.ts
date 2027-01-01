@@ -16,6 +16,10 @@ export const SetupActionSchema = z
         '`grant`: sign in on this Mac, for every machine. `sign-in`: on this machine alone, through the browser of this Mac. `retry`: the step again. `cancel`: stop waiting for the browser',
       ),
     label: z.string(),
+    host: z
+      .string()
+      .optional()
+      .describe('The one host of the code it signs in to, of several'),
   })
   .meta({ id: 'SetupAction' });
 export type SetupAction = z.infer<typeof SetupActionSchema>;
@@ -26,6 +30,7 @@ export const SignInStandingSchema = z
     'absent',
     'off',
     'opening',
+    'code',
     'browser',
     'unopened',
     'giving',
@@ -34,7 +39,7 @@ export const SignInStandingSchema = z
     'ended',
   ])
   .describe(
-    '`waits`: not looked at yet. `absent`: its CLI is not on the machine. `off`: nobody signed in, which asks nothing of the user. `opening`, `browser`, `unopened`: a press opens the page, waits for it, or found no browser to open. `giving`: this Mac hands over what it has. `ending`, `ended`: it was signed in, and the user is asked to go on or leave it',
+    '`waits`: not looked at yet. `absent`: its CLI is not on the machine. `off`: nobody signed in, which asks nothing of the user. `opening`, `browser`, `unopened`: a press opens the page, waits for it, or found no browser to open. `code`: a one-time code waits to be typed on the page of its host. `giving`: this Mac hands over what it has. `ending`, `ended`: it was signed in, and the user is asked to go on or leave it',
   )
   .meta({ id: 'SignInStanding' });
 export type SignInStanding = z.infer<typeof SignInStandingSchema>;
@@ -48,6 +53,31 @@ export const SignInPageSchema = z
   })
   .meta({ id: 'SignInPage' });
 export type SignInPage = z.infer<typeof SignInPageSchema>;
+
+/** A one-time code the user types on the page of a host of the code. */
+export const SetupOneTimeCodeSchema = z
+  .object({
+    host: z.string(),
+    code: z.string(),
+    url: z.string(),
+    minutes: z.number().int().describe('How long the host takes it'),
+  })
+  .meta({ id: 'SetupOneTimeCode' });
+export type SetupOneTimeCode = z.infer<typeof SetupOneTimeCodeSchema>;
+
+/** How one of several hosts a sign-in stands for is signed in to. */
+export const SignInHostSchema = z
+  .object({
+    host: z.string(),
+    state: z
+      .enum(['in', 'code', 'ended', 'failed'])
+      .describe(
+        '`code`: it needs a one-time code typed for this machine. `ended`: it was signed in to',
+      ),
+    why: z.string().nullable(),
+  })
+  .meta({ id: 'SignInHost' });
+export type SignInHost = z.infer<typeof SignInHostSchema>;
 
 export const ChatSignInSchema = z
   .object({
@@ -81,6 +111,10 @@ export const SetupSignInSchema = z
       'The one under way, when it was begun in a chat',
     ),
     page: SignInPageSchema.nullable(),
+    code: SetupOneTimeCodeSchema.nullable(),
+    hosts: z
+      .array(SignInHostSchema)
+      .describe('Empty for a sign-in to one place, which its title names'),
     brings: z
       .string()
       .nullable()
@@ -138,9 +172,23 @@ export const SignInVendorSchema = z
   })
   .meta({ id: 'SignInVendor' });
 
+export const UnrevokedTokenSchema = z
+  .object({
+    id: z.string(),
+    host: z.string(),
+    name: z.string().describe('As the host lists it'),
+    url: z.string(),
+  })
+  .meta({ id: 'UnrevokedToken' });
+
 export const MachineSetupsSchema = z.object({
   machines: z.array(MachineSetupStateSchema),
   vendors: z.array(SignInVendorSchema).describe('Of every shared sign-in'),
+  unrevoked: z
+    .array(UnrevokedTokenSchema)
+    .describe(
+      'Made for a machine that no longer works by it, and its host did not confirm the end: tried again by itself',
+    ),
 });
 export type MachineSetups = z.infer<typeof MachineSetupsSchema>;
 
@@ -149,6 +197,11 @@ export const SetupPressSchema = z.object({
   kind: z
     .enum([...SetupActionSchema.shape.kind.options, 'leave'])
     .describe('`leave`: stop asking the user for this sign-in'),
+  host: z
+    .string()
+    .max(300)
+    .optional()
+    .describe('Of `sign-in`: the host its action named'),
 });
 /** The code the sign-in page showed. */
 export const SetupCodeSchema = z.object({
@@ -189,6 +242,19 @@ export const LoginsThereSchema = z.object({
       blocked: z
         .object({ reason: z.string(), fix: z.string().nullable() })
         .nullable(),
+      hosts: z
+        .array(
+          z.object({
+            host: z.string(),
+            standing: z.enum(['missing', 'held', 'refused', 'own', 'ended']),
+            mark: z.string().nullable(),
+            answers: z
+              .boolean()
+              .describe('False while the host gives this machine no answer'),
+          }),
+        )
+        .optional()
+        .describe('For a sign-in that stands for several hosts'),
     }),
   ),
 });

@@ -7,10 +7,11 @@ import { AGENT_DESCRIPTORS } from './agents/agent-descriptors';
 /** Names a server's file of tokens to the daemon, and to the git readers here. */
 export const SERVER_ENV_FILE_ENV = 'GENIRO_SERVER_ENV_FILE';
 
-/** What `geniro login` keeps an access key in on Linux, and `gh` its sign-ins. */
+/** What `geniro login` keeps an access key in on Linux, and `gh` and `glab` their sign-ins. */
 const KEPT_IN_CONFIG = [
   join('geniro', 'credentials.json'),
   join('gh', 'hosts.yml'),
+  join('glab-cli', 'config.yml'),
 ];
 /** In Geniro's data folder: the sign-ins a server was given, and the rights over the daemon. */
 const KEPT_IN_DATA = ['secrets.json', 'daemon.json'];
@@ -31,8 +32,8 @@ export function guardProfileFolders(folders: () => readonly string[]): void {
 /**
  * Tells the files of a repository whose text no answer of ours may carry, now
  * or as they once stood: a home folder can be a repository too. They are the
- * file a server keeps its agents' tokens in, the logins of the `geniro` and
- * `gh` commands wherever the user's shell keeps such files, all of Geniro's data
+ * file a server keeps its agents' tokens in, the logins of the `geniro`, `gh`
+ * and `glab` commands wherever the user's shell keeps such files, all of Geniro's data
  * folder but a repository that lies inside it, and whatever opens one of them
  * under another name.
  * TWIN: `isGeniroCredentialFile` in `apps/daemon/src/v1/agents/utils/geniro-own-data.ts`.
@@ -59,6 +60,8 @@ function knownKeyFiles(): string[] {
       (folder) => KEPT_IN_CONFIG.map((name) => folder && join(folder, name)),
     ),
     process.env.GH_CONFIG_DIR && join(process.env.GH_CONFIG_DIR, 'hosts.yml'),
+    process.env.GLAB_CONFIG_DIR &&
+      join(process.env.GLAB_CONFIG_DIR, 'config.yml'),
     ...KEPT_IN_DATA.map((name) => dataFolder && join(dataFolder, name)),
   ].filter((file): file is string => Boolean(file));
 }

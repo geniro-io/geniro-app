@@ -15,7 +15,17 @@ export function signInsOf(rows: readonly SetupRow[]): SignInRow[] {
 export type Tone = 'plain' | 'ok' | 'warn' | 'bad';
 
 /** Under way: the page opens, is waited for, or its answer is handed over. */
-const BUSY: readonly SignInStanding[] = ['opening', 'browser', 'giving'];
+const BUSY: readonly SignInStanding[] = [
+  'opening',
+  'browser',
+  'code',
+  'giving',
+];
+
+/** What GitLab calls by another name than GitHub. */
+export function requestsOf({ id }: SetupRow): string {
+  return id === 'gitlab' ? 'merge requests' : 'pull requests';
+}
 
 export function isBusy({ signIn }: SignInRow): boolean {
   return BUSY.includes(signIn.standing);
@@ -51,9 +61,10 @@ export interface Caption {
 }
 
 /** What a signed-in row says past its first words: how far the sign-in reaches. */
-function reachOf({ agent, everyServer, from, until }: SetupSignIn): string {
-  if (agent === null) {
-    return ', for private code and pull requests';
+function reachOf(row: SignInRow): string {
+  const { agent, everyServer, from, until } = row.signIn;
+  if (agent === null && from === 'this-mac') {
+    return `, for private code and ${requestsOf(row)}`;
   }
   if (!everyServer) {
     return ' for this server only';
@@ -64,7 +75,7 @@ function reachOf({ agent, everyServer, from, until }: SetupSignIn): string {
 }
 
 export function captionOf(row: SignInRow): Caption {
-  const { agent, standing, everyServer, from, until, page } = row.signIn;
+  const { agent, standing, everyServer, from, until, page, hosts } = row.signIn;
   if (hasFailed(row)) {
     return { words: 'Not finished', tone: 'bad' };
   }
@@ -76,13 +87,15 @@ export function captionOf(row: SignInRow): Caption {
       };
     case 'absent':
       return agent === null
-        ? { words: 'Needs a command', tone: 'plain' }
+        ? row.fix === null
+          ? { words: 'CLI not installed', tone: 'bad' }
+          : { words: 'Needs a command', tone: 'plain' }
         : { words: 'CLI not installed', tone: 'bad' };
     case 'off':
       return {
         words:
           agent === null
-            ? 'For private code and pull requests'
+            ? `For private code and ${requestsOf(row)}`
             : row.state === 'optional'
               ? 'Not used on this Mac'
               : everyServer
@@ -91,7 +104,12 @@ export function captionOf(row: SignInRow): Caption {
         tone: 'plain',
       };
     case 'opening':
-      return { words: 'Opening browser', tone: 'plain' };
+      return {
+        words: agent === null ? 'Waiting for the code' : 'Opening browser',
+        tone: 'plain',
+      };
+    case 'code':
+      return { words: 'Waiting for the code', tone: 'plain' };
     case 'browser':
       return {
         words:
@@ -101,8 +119,18 @@ export function captionOf(row: SignInRow): Caption {
     case 'unopened':
       return { words: 'Browser did not open', tone: 'warn' };
     case 'giving':
-      return { words: 'Signing in', tone: 'plain' };
+      return {
+        words: (agent === null ? row.note : null) ?? 'Signing in',
+        tone: 'plain',
+      };
     case 'in':
+      if (hosts.some(({ state }) => state !== 'in')) {
+        const signedIn = hosts.filter(({ state }) => state === 'in');
+        return {
+          words: `${signedIn.length} of ${hosts.length} signed in`,
+          tone: 'warn',
+        };
+      }
       return from === 'other-mac'
         ? { words: 'From another Mac', tone: 'ok' }
         : {
@@ -110,7 +138,7 @@ export function captionOf(row: SignInRow): Caption {
               agent === null && from === 'this-mac'
                 ? 'Taken from this Mac'
                 : 'Signed in',
-            rest: reachOf(row.signIn),
+            rest: reachOf(row),
             tone: 'ok',
           };
     case 'ending':
@@ -124,14 +152,12 @@ export function captionOf(row: SignInRow): Caption {
 }
 
 /** What the main button of a sign-in nobody made yet does, and says. */
-export function mainPressOf(
-  row: SignInRow,
-): { kind: SetupAction['kind']; label: string } | null {
+export function mainPressOf(row: SignInRow): SetupAction | null {
   const [first] = row.actions;
   if (first === undefined || first.kind === 'cancel') {
     return null;
   }
-  if (first.kind !== 'sign-in') {
+  if (first.kind !== 'sign-in' || row.signIn.agent === null) {
     return first;
   }
   return {
@@ -149,7 +175,8 @@ function aloneLabel({ title, signIn }: SignInRow): string {
 
 /** The name of the sign-in made on the server itself, where a row offers one beside or instead of the other. */
 export function ownWayOf(row: SignInRow): string | null {
-  return row.signIn.brings !== null &&
+  return row.signIn.agent !== null &&
+    row.signIn.brings !== null &&
     row.actions.some(({ kind }) => kind === 'sign-in')
     ? aloneLabel(row)
     : null;
@@ -162,13 +189,27 @@ export function onlyOwnWayOf(row: SignInRow): string | null {
     : ownWayOf(row);
 }
 
-/** The other way in, made on the server itself, for what the first one lacks. */
-export function otherWayOf(row: SignInRow): string | null {
-  const own = row.actions.findIndex(({ kind }) => kind === 'sign-in');
-  return row.signIn.brings === null ||
-    hasFailed(row) ||
-    own === -1 ||
-    (own === 0 && row.signIn.standing !== 'in')
-    ? null
-    : aloneLabel(row);
+/** The other ways in, made on the server itself, for what the first one lacks: one for each host of the code. */
+export function otherWaysOf(
+  row: SignInRow,
+): { label: string; host: string | undefined }[] {
+  const { agent, brings, standing, hosts } = row.signIn;
+  const own = row.actions.filter(({ kind }) => kind === 'sign-in');
+  if (brings === null || hasFailed(row) || own.length === 0) {
+    return [];
+  }
+  if (agent === null) {
+    return hosts.every(({ state }) => state === 'in')
+      ? own.map(({ host }) => ({
+          label:
+            own.length === 1
+              ? 'Sign in on this server only'
+              : `Sign in to ${host} on this server only`,
+          host,
+        }))
+      : [];
+  }
+  return own[0] === row.actions[0] && standing !== 'in'
+    ? []
+    : [{ label: aloneLabel(row), host: undefined }];
 }

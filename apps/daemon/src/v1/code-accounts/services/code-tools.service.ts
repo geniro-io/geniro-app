@@ -1,8 +1,10 @@
-import { delimiter } from 'node:path';
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
+import { environment } from '../../../environments';
 import { executableOnPath } from '../../agents/utils/executable-on-path';
 import type { ManagedCommandResult } from '../../agents/utils/managed-command';
 import {
@@ -27,7 +29,7 @@ const ANSWER_TIMEOUT_MS = 90_000;
 const INSTALL_TIMEOUT_MS = 15 * 60_000;
 
 /** An empty value reads as unset to both CLIs: their own stored logins are what is asked about, and neither prints its requests. */
-const STORED_LOGINS_ONLY = {
+export const STORED_LOGINS_ONLY = {
   DEBUG: '',
   GH_DEBUG: '',
   GLAB_DEBUG_HTTP: '',
@@ -208,7 +210,12 @@ export class CodeToolsService {
   find(program: CodeToolName | 'brew'): string | null {
     return executableOnPath(
       program,
-      [process.env.PATH ?? '', ...HOMEBREW_DIRS].join(delimiter),
+      [
+        // Before the older one a server's distribution may have.
+        ...(environment.windowless ? [join(homedir(), '.local', 'bin')] : []),
+        process.env.PATH ?? '',
+        ...HOMEBREW_DIRS,
+      ].join(delimiter),
     );
   }
 }

@@ -40,6 +40,8 @@ describe('ClaudeMachineLogin', () => {
     renew,
     open: async () => undefined,
     waits: () => undefined,
+    hosts: [],
+    code: () => undefined,
   });
 
   it('reads the token off a screen the CLI repaints only where it changed', async () => {

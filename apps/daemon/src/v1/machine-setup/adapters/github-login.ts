@@ -1,29 +1,45 @@
+import { mkdir, rm } from 'node:fs/promises';
+
 import { z } from 'zod';
 
-import type { ProcessRegistry } from '../../agents/services/process-registry';
 import {
-  type ManagedCommandResult,
-  runManagedCommand,
-} from '../../agents/utils/managed-command';
-import { registerSecret } from '../../diagnostics/utils/redact';
+  firstUrlIn,
+  lastProgressLine,
+  plainTerminalText,
+} from '../../auth/utils/login-output';
 import {
+  ONE_TIME_CODE,
+  SIGNED_IN_AS,
+} from '../../code-accounts/services/code-sign-in.service';
+import { redactSecrets, registerSecret } from '../../diagnostics/utils/redact';
+import {
+  decoded,
+  encoded,
   type LoginBlock,
   type LoginOffer,
   type LoginReading,
   MachineLogin,
   type MachineLoginTools,
+  type MachineRef,
   markOfSecret,
+  type SignInAsk,
 } from '../../machines/adapters/machine-login';
+import type {
+  HostCliAnswer,
+  HostCliOptions,
+  HostCliRunner,
+} from '../utils/host-cli';
 
-const HOST = ['--hostname', 'github.com'];
-/**
- * `gh` renews a login while it answers, and one killed in the middle loses it.
- * Longer than it takes by its own limits: a minute for its lock, two for GitHub,
- * one for each of its three turns at the Keychain.
- */
-const TIMEOUT_MS = 10 * 60_000;
-/** What a `gh` before 2.106 says of `--no-revoke`; that one never revokes. */
+const GITHUB = 'github.com';
+const HOST = ['--hostname', GITHUB];
+/** What a `gh` says of a flag newer than it. */
 const UNKNOWN_FLAG = /unknown flag/iu;
+/** GitHub itself refused the token, which no silence says. */
+const TOKEN_REFUSED = /HTTP 401/u;
+/** `gh` was given a token for eight hours, though it asked for a lasting one. */
+const SHORT_LIVED = /expiring refreshable token/iu;
+/** How long GitHub takes a one-time code. */
+const CODE_MINUTES = 15;
 /** `gh auth status` asks GitHub itself. */
 const ASK_AGAIN_MS = 10 * 60_000;
 
@@ -40,13 +56,32 @@ const grantSchema = z.object({
 });
 export type GithubGrant = z.infer<typeof grantSchema>;
 
-type GhAnswer = Pick<
-  ManagedCommandResult,
-  'code' | 'stdout' | 'stderr' | 'spawnError'
->;
-export type GhRunner = (args: string[], stdin?: string) => Promise<GhAnswer>;
+/** What this Mac signed in to for the machines alone, newest last. */
+const madeSchema = z.array(
+  z.object({ user: grantSchema.shape.user, token: z.string().min(10) }),
+);
+type MadeAccount = z.infer<typeof madeSchema>[number];
 
-/** The account chosen in Settings, else whatever `gh` of this Mac is signed in with, handed to `gh` on a machine: one token, so ending it at GitHub ends both. */
+const statusSchema = z.object({
+  hosts: z.record(
+    z.string(),
+    z.array(
+      z.object({
+        login: z.string().optional(),
+        active: z.boolean().optional(),
+        refreshable: z.boolean().optional(),
+      }),
+    ),
+  ),
+});
+
+/**
+ * One token for every machine, of the account chosen in Settings, else of any.
+ * A lasting one of this Mac's own `gh` is handed on as it is. Since 2.108 `gh`
+ * holds one for eight hours and renews it by spending the one before, so no
+ * copy of that can live elsewhere: then the user signs in once more, for the
+ * machines alone, and that token is kept apart from `gh` and never renewed.
+ */
 export class GithubMachineLogin extends MachineLogin<GithubGrant> {
   readonly id = 'github';
   readonly title = 'GitHub';
@@ -63,8 +98,10 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
   constructor(
     tools: MachineLoginTools,
     /** Null where no `gh` may be run: on a stand without a fake one. */
-    private readonly gh: GhRunner | null,
+    private readonly gh: HostCliRunner | null,
     private readonly chosen: () => Promise<string | null>,
+    /** Where `gh` keeps its settings for as long as a sign-in for the machines takes. */
+    private readonly signInFolder: string,
     now: () => number = Date.now,
   ) {
     let asked: { at: number; works: boolean | null } | null = null;
@@ -89,34 +126,247 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
   private readonly askAgain: () => void;
 
   async offer(): Promise<LoginOffer> {
-    const token = await this.token(await this.chosen());
-    return typeof token === 'string'
-      ? { kind: 'ready', mark: markOfSecret(token), until: null }
-      : { kind: 'unavailable', ...token };
+    const chosen = await this.chosen();
+    const made = await this.madeFor(chosen);
+    if (made !== null) {
+      return ready(made.token);
+    }
+    const mac = await this.token(chosen);
+    if (typeof mac === 'string') {
+      return (await this.lasts(mac, chosen)) ? ready(mac) : SIGN_IN_ONCE;
+    }
+    return mac.noCli ? { kind: 'unavailable', ...mac.block } : SIGN_IN_ONCE;
   }
 
-  async grant(): Promise<GithubGrant> {
+  async grant(_machine: MachineRef, ask: SignInAsk): Promise<GithubGrant> {
     const chosen = await this.chosen();
+    const { user, token } =
+      (await this.madeFor(chosen)) ??
+      (await this.lastingOfMac(chosen)) ??
+      (await this.signIn(chosen, ask));
+    return {
+      token,
+      mark: markOfSecret(token),
+      user,
+      half: false,
+      before: null,
+    };
+  }
+
+  /** A machine may say so while GitHub was out of its reach, so GitHub is asked from here. */
+  override async refused(mark: string | null): Promise<void> {
+    const refused = (await this.made()).find(
+      ({ token }) => markOfSecret(token) === mark,
+    );
+    if (refused === undefined) {
+      return;
+    }
+    const answer = await this.gh?.(
+      ['api', ...HOST, 'user', '--silent'],
+      undefined,
+      { env: { GH_TOKEN: refused.token } },
+    );
+    if (answer !== undefined && TOKEN_REFUSED.test(answer.stderr)) {
+      await this.keepMade((known) =>
+        known.filter(({ token }) => token !== refused.token),
+      );
+    }
+  }
+
+  override async dropLeftovers(): Promise<void> {
+    await rm(this.signInFolder, { recursive: true, force: true });
+  }
+
+  private async made(): Promise<MadeAccount[]> {
+    const stored = madeSchema.safeParse(
+      decoded(await this.given.read(this.id)),
+    );
+    for (const { token } of stored.data ?? []) {
+      registerSecret(token, 'GitHub token');
+    }
+    return stored.data ?? [];
+  }
+
+  private async madeFor(chosen: string | null): Promise<MadeAccount | null> {
+    return (
+      (await this.made()).findLast(
+        ({ user }) => chosen === null || isSameUser(user, chosen),
+      ) ?? null
+    );
+  }
+
+  private async keepMade(
+    next: (known: MadeAccount[]) => MadeAccount[],
+  ): Promise<void> {
+    await this.inOrder(async () =>
+      this.given.write(this.id, encoded(next(await this.made()))),
+    );
+  }
+
+  private async lastingOfMac(
+    chosen: string | null,
+  ): Promise<MadeAccount | null> {
     const token = await this.token(chosen);
     if (typeof token !== 'string') {
-      throw new Error(token.reason);
+      if (token.noCli) {
+        throw new Error(token.block.reason);
+      }
+      return null;
     }
-    const answer =
-      chosen === null
-        ? await this.gh?.(['api', ...HOST, 'user', '--jq', '.login'])
-        : { code: 0, stdout: chosen, stderr: '' };
+    if (!(await this.lasts(token, chosen))) {
+      return null;
+    }
+    if (chosen !== null) {
+      return { user: chosen, token };
+    }
+    const answer = await this.gh?.(['api', ...HOST, 'user', '--jq', '.login']);
     if (answer?.code !== 0) {
       throw new Error(
         'GitHub did not say whose sign-in this Mac has. Try again, or run gh auth status.',
       );
     }
-    return {
-      token,
-      mark: markOfSecret(token),
-      user: answer.stdout.trim(),
-      half: false,
-      before: null,
+    return { user: answer.stdout.trim(), token };
+  }
+
+  /** Whether a token of this Mac's `gh` goes on by itself; asked once for each. */
+  private async lasts(token: string, chosen: string | null): Promise<boolean> {
+    const mark = markOfSecret(token);
+    if (this.known?.mark !== mark) {
+      const { code, stdout } = await this.askLocal([
+        'auth',
+        'status',
+        ...HOST,
+        '--json',
+        'hosts',
+      ]);
+      // A `gh` without `--json` knows no token that ends.
+      const entry =
+        code === 0
+          ? statusSchema
+              .parse(JSON.parse(stdout))
+              .hosts[GITHUB]?.find(({ login, active }) =>
+                chosen === null
+                  ? active === true
+                  : isSameUser(login ?? '', chosen),
+              )
+          : undefined;
+      this.known = { mark, lasts: entry?.refreshable !== true };
+    }
+    return this.known.lasts;
+  }
+
+  private known: { mark: string; lasts: boolean } | null = null;
+
+  /**
+   * By `gh` itself, in a folder of its own and out of reach of the Keychain:
+   * there `gh` would put this login in the place of the Mac's. So the token
+   * stands in a file of that folder from the moment `gh` has it until it is
+   * read, and the folder goes whatever came of it.
+   */
+  private async signIn(
+    chosen: string | null,
+    ask: SignInAsk,
+  ): Promise<MadeAccount> {
+    await this.dropLeftovers();
+    await mkdir(this.signInFolder, { recursive: true, mode: 0o700 });
+    const apart: HostCliOptions = {
+      withoutKeychain: true,
+      env: { GH_CONFIG_DIR: this.signInFolder },
     };
+    try {
+      const said = await this.askForCode(apart, ask);
+      const user = SIGNED_IN_AS.exec(said)?.groups?.login;
+      const token = (
+        await this.ask(['auth', 'token', ...HOST], undefined, apart)
+      ).stdout.trim();
+      registerSecret(token, 'GitHub token');
+      if (user === undefined || token === '') {
+        throw new Error('gh did not say who signed in to GitHub. Try again.');
+      }
+      const unfit = SHORT_LIVED.test(said)
+        ? 'GitHub gave a sign-in for eight hours only, and a server needs one that lasts.'
+        : chosen !== null && !isSameUser(user, chosen)
+          ? `You signed in to GitHub as ${user}, and Settings → Integrations uses ${chosen}. Sign in as ${chosen}, or choose ${user} there.`
+          : null;
+      if (unfit !== null) {
+        // Nobody will use it, so it is ended at GitHub too.
+        await this.ask(['auth', 'logout', ...HOST], undefined, apart);
+        throw new Error(unfit);
+      }
+      const account = { user, token };
+      await this.keepMade((known) => [
+        ...known.filter((other) => !isSameUser(other.user, user)),
+        account,
+      ]);
+      return account;
+    } finally {
+      await this.dropLeftovers();
+    }
+  }
+
+  /** Answers everything `gh` said, once the user typed the code. */
+  private async askForCode(
+    apart: HostCliOptions,
+    ask: SignInAsk,
+  ): Promise<string> {
+    const args = [
+      'auth',
+      'login',
+      ...HOST,
+      '--web',
+      '--skip-ssh-key',
+      '--insecure-storage',
+      '--scopes',
+      'workflow',
+    ];
+    let said = '';
+    let code: string | null = null;
+    let page: string | null = null;
+    let shown = false;
+    const options: HostCliOptions = {
+      ...apart,
+      signal: ask.signal,
+      onOutput: (raw) => {
+        const line = plainTerminalText(raw);
+        said += `${line}\n`;
+        code ??= ONE_TIME_CODE.exec(line)?.groups?.code ?? null;
+        const url = firstUrlIn(line);
+        page ??= url?.startsWith(`https://${GITHUB}/`) === true ? url : null;
+        if (!shown && code !== null && page !== null) {
+          shown = true;
+          ask.code({
+            host: GITHUB,
+            code,
+            url: page,
+            minutes: CODE_MINUTES,
+          });
+        }
+      },
+    };
+    let answer = await this.ask([...args, '--no-expiring'], undefined, options);
+    if (answer.code !== 0 && UNKNOWN_FLAG.test(answer.stderr)) {
+      said = '';
+      answer = await this.ask(args, undefined, options);
+    }
+    if (answer.code !== 0) {
+      const why = lastProgressLine(said, (line) => ONE_TIME_CODE.test(line));
+      throw new Error(
+        why === null
+          ? 'gh did not finish the sign-in to GitHub.'
+          : `gh did not finish the sign-in to GitHub: ${redactSecrets(why).slice(0, 240)}`,
+      );
+    }
+    return said;
+  }
+
+  /** Reads what `gh` of this Mac holds without having it renewed. */
+  private async askLocal(args: string[]): Promise<HostCliAnswer> {
+    const answer = await this.gh?.([...args, '--no-refresh']);
+    return (
+      (answer !== undefined && !UNKNOWN_FLAG.test(answer.stderr)
+        ? answer
+        : await this.gh?.(args)) ?? NO_ANSWER
+    );
   }
 
   /** The account `gh` works by there is one Geniro did not sign in to. */
@@ -225,10 +475,15 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
   }
 
   /** An answer of `gh`, a refusal too. Its silence says nothing of what it holds, so it is a failure. */
-  private async ask(args: string[], stdin?: string): Promise<GhAnswer> {
-    const answer = await this.gh?.(args, stdin);
+  private async ask(
+    args: string[],
+    stdin?: string,
+    options?: HostCliOptions,
+  ): Promise<HostCliAnswer> {
+    const answer = await this.gh?.(args, stdin, options);
+    options?.signal?.throwIfAborted();
     if (answer === undefined || answer.code === null) {
-      throw new Error('GitHub CLI did not answer there');
+      throw new Error('GitHub CLI did not answer');
     }
     return answer;
   }
@@ -239,51 +494,43 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
     }
   }
 
-  private async token(login: string | null): Promise<string | LoginBlock> {
-    const answer = await this.gh?.([
+  private async token(
+    login: string | null,
+  ): Promise<string | { noCli: boolean; block: LoginBlock }> {
+    const answer = await this.askLocal([
       'auth',
       'token',
       ...HOST,
       ...(login === null ? [] : ['--user', login]),
     ]);
-    const token = answer?.stdout.trim() ?? '';
-    if (answer?.code === 0 && token !== '') {
+    const token = answer.stdout.trim();
+    if (answer.code === 0 && token !== '') {
       registerSecret(token, 'GitHub token');
       return token;
     }
-    return answer === undefined || answer.spawnError !== undefined
-      ? {
-          reason:
-            'GitHub CLI is not on this Mac, so there is no sign-in to give.',
-          fix: 'brew install gh && gh auth login',
-        }
-      : {
-          reason:
-            login === null
-              ? 'GitHub CLI is not signed in on this Mac.'
-              : `GitHub CLI is not signed in as ${login} on this Mac.`,
-          fix: 'gh auth login',
-        };
+    return {
+      noCli: answer === NO_ANSWER || answer.spawnError !== undefined,
+      block: {
+        reason:
+          'GitHub CLI is not on this Mac, and the sign-in for your servers is made with it.',
+        fix: 'brew install gh',
+      },
+    };
   }
+}
+
+const NO_ANSWER: HostCliAnswer = { code: null, stdout: '', stderr: '' };
+
+const SIGN_IN_ONCE: LoginOffer = { kind: 'ask', button: 'Sign in', why: null };
+
+function ready(token: string): LoginOffer {
+  return { kind: 'ready', mark: markOfSecret(token), until: null };
+}
+
+function isSameUser(one: string, other: string): boolean {
+  return one.toLowerCase() === other.toLowerCase();
 }
 
 function isGiven(mark: string | null, grant: GithubGrant | null): boolean {
   return mark !== null && (mark === grant?.mark || mark === grant?.before);
-}
-
-export function ghRunner(
-  program: string,
-  processes: ProcessRegistry,
-): GhRunner {
-  return (args, stdin) =>
-    runManagedCommand({
-      label: 'machine-login:gh',
-      command: program,
-      args,
-      ...(stdin === undefined ? {} : { stdin }),
-      env: { GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' },
-      timeoutMs: TIMEOUT_MS,
-      endGroupOnExit: true,
-      processes,
-    });
 }

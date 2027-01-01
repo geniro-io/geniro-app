@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { Module } from '@nestjs/common';
 
 import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
@@ -9,17 +11,25 @@ import { runManagedCommand } from '../agents/utils/managed-command';
 import { secretsPlaceOf } from '../agents/utils/secrets-place';
 import { AuthModule } from '../auth/auth.module';
 import { CodeAccountsModule } from '../code-accounts/code-accounts.module';
+import type { CodeToolName } from '../code-accounts/code-accounts.types';
+import { CodeToolsService } from '../code-accounts/services/code-tools.service';
 import { GithubAccountService } from '../code-accounts/services/github-account.service';
+import { ServerGlab } from '../code-accounts/services/server-glab.service';
 import { MachineSyncModule } from '../machine-sync/machine-sync.module';
+import type { MachineLogin } from '../machines/adapters/machine-login';
 import { MachinesModule } from '../machines/machines.module';
 import { vendorProgram } from '../machines/utils/stand-vendors';
-import { ghRunner, GithubMachineLogin } from './adapters/github-login';
+import { GithubMachineLogin } from './adapters/github-login';
+import { GitlabMachineLogin } from './adapters/gitlab-login';
 import { ChatSignInsController } from './controllers/chat-sign-ins.controller';
 import { MachineIntakeController } from './controllers/machine-intake.controller';
 import { MachineSetupController } from './controllers/machine-setup.controller';
 import { ChatSignIns } from './services/chat-sign-ins.service';
 import { MachineClock } from './services/machine-clock.service';
-import { GITHUB_LOGIN, MachineLogins } from './services/machine-logins.service';
+import {
+  CODE_HOST_LOGINS,
+  MachineLogins,
+} from './services/machine-logins.service';
 import {
   MachineSetup,
   PAGE_OPENER,
@@ -27,6 +37,7 @@ import {
 } from './services/machine-setup.service';
 import { SeenSignIns } from './services/seen-sign-ins.service';
 import { UnendedSignIns } from './services/unended-sign-ins.service';
+import { hostCliRunner, type HostCliRunner } from './utils/host-cli';
 
 const OPEN_TIMEOUT_MS = 15_000;
 /** Sends the browser on to the sign-in page, whose address belongs on no command line (`browser-return.ts`). */
@@ -56,21 +67,40 @@ const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
     MachineSetup,
     ChatSignIns,
     {
-      provide: GITHUB_LOGIN,
-      inject: [ProcessRegistry, GithubAccountService],
+      provide: CODE_HOST_LOGINS,
+      inject: [
+        ProcessRegistry,
+        GithubAccountService,
+        CodeToolsService,
+        ServerGlab,
+      ],
       useFactory: (
         processes: ProcessRegistry,
         accounts: GithubAccountService,
-      ) => {
-        const gh = vendorProgram('gh', 'gh');
-        return new GithubMachineLogin(
-          {
-            place: secretsPlaceOf(processes),
-            windowless: environment.windowless,
-          },
-          gh === null ? null : ghRunner(gh, processes),
-          () => accounts.defaultLogin(),
-        );
+        tools: CodeToolsService,
+        serverGlab: ServerGlab,
+      ): MachineLogin<unknown>[] => {
+        const place = {
+          place: secretsPlaceOf(processes),
+          windowless: environment.windowless,
+        };
+        const runner = (name: CodeToolName): HostCliRunner | null =>
+          vendorProgram(name, name) === null
+            ? null
+            : hostCliRunner(
+                name,
+                () => vendorProgram(name, tools.find(name) ?? name) ?? name,
+                processes,
+              );
+        return [
+          new GithubMachineLogin(
+            place,
+            runner('gh'),
+            () => accounts.defaultLogin(),
+            join(environment.userDataDir, 'sign-in-for-servers'),
+          ),
+          new GitlabMachineLogin(place, runner('glab'), serverGlab),
+        ];
       },
     },
     {

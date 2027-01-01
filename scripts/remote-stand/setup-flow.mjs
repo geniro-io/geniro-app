@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * A server that sets itself up, with the real app on both ends. Two servers are
- * added to one Mac: the first asks for two sign-ins in the browser, the second
- * for none, and the real Claude Code and Codex answer on both by what the Mac
+ * added to one Mac: the first asks for two sign-ins in the browser and a code for
+ * GitHub, the second for none, and the real Claude Code and Codex answer on both by what the Mac
  * gave. Every vendor is played (`fake-vendors.mjs`, `fake-openai.mjs`): no
  * account, Keychain or `gh` of the user is read.
  *
@@ -162,11 +162,11 @@ function macApp(mac, profile) {
     page,
     ask,
     rows,
-    press: async (machine, row, kind) => {
+    press: async (machine, row, kind, host) => {
       const { status, body } = await ask(
         'POST',
         `/v1/machine-setup/${machine}/press`,
-        { row, kind },
+        { row, kind, ...(host === undefined ? {} : { host }) },
       );
       assert.equal(status, 204, JSON.stringify(body));
     },
@@ -275,7 +275,8 @@ async function scenario(servers) {
   const one = await app.add(first);
   const asked = await app.stands(one, {
     agents: 'done',
-    github: 'done',
+    github: 'optional',
+    gitlab: 'needs-you',
     claude: 'needs-you',
     codex: 'needs-you',
   });
@@ -293,6 +294,55 @@ async function scenario(servers) {
   console.log(`    Cursor: ${asked['cursor-agent'].note}`);
   assert.equal(asked.grok.state, 'optional', JSON.stringify(asked.grok));
   assert.equal(mac.askedClaude(), 0);
+
+  step(
+    'GitHub asks for one code for every server, and the Mac keeps its login',
+  );
+  assert.equal(mac.askedGithub(), 0);
+  await app.press(one, 'github', 'grant');
+  const typing = await until('the code of GitHub', async () => {
+    const { signIn } = (await app.rows(one)).github;
+    return signIn.standing === 'code' && signIn.code;
+  });
+  assert.deepEqual(typing, {
+    host: 'github.com',
+    code: 'STAN-DHUB',
+    url: 'https://github.com/login/device',
+    minutes: 15,
+  });
+  mac.typeGithubCode();
+  await app.stands(one, { github: 'done' });
+
+  step(
+    'GitLab: a token of the server’s own with no press, and a code where none is made',
+  );
+  const glabBefore = mac.glabConfig();
+  const hostsOf = ({ gitlab }) =>
+    Object.fromEntries(
+      gitlab.signIn.hosts.map(({ host, state }) => [host, state]),
+    );
+  assert.deepEqual(hostsOf(asked), {
+    'git.stand.test': 'code',
+    'gitlab.com': 'in',
+  });
+  assert.equal(mac.gitlabTokens().length, 1);
+  await app.press(one, 'gitlab', 'sign-in', 'git.stand.test');
+  const onServer = await until('the code of GitLab', async () => {
+    const { signIn } = (await app.rows(one)).gitlab;
+    return signIn.standing === 'code' && signIn.code;
+  });
+  assert.equal(onServer.url, 'https://git.stand.test/oauth/device');
+  await first.there('touch ~/gitlab-typed');
+  assert.deepEqual(hostsOf(await app.stands(one, { gitlab: 'done' })), {
+    'git.stand.test': 'in',
+    'gitlab.com': 'in',
+  });
+  assert.equal(
+    await first.there(
+      'git config --global --get credential.https://gitlab.com.helper',
+    ),
+    '!glab auth git-credential',
+  );
 
   step(
     'no git name on the Mac either: it says so, and takes it once it is there',
@@ -407,6 +457,9 @@ async function scenario(servers) {
     codex: 'done',
   });
   assert.equal(mac.askedClaude(), spoken.claude);
+  assert.equal(mac.askedGithub(), 1, 'GitHub asked for a second code');
+  assert.equal(mac.gitlabTokens().length, 2);
+  assert.equal(mac.glabConfig(), glabBefore);
   const both = await vendor.played();
   assert.equal(both.registered, 1, 'Geniro was registered a second time');
   assert.equal(both.sessions, 2, 'the servers share one ChatGPT session');
@@ -415,8 +468,17 @@ async function scenario(servers) {
   assert.match(await turn(two, 'codex', '@@ say And Codex.'), /And Codex/);
 
   step('no token stands where it should not');
+  for (const { there } of servers) {
+    const taken = await there(
+      'sudo bash -s',
+      `grep -rlE '${mac.tokens.ofMac.join('|')}' /home/geniro /tmp /var/log 2>/dev/null\ntrue`,
+    );
+    assert.equal(taken, '', `a login of the Mac stands on a server: ${taken}`);
+  }
   const secrets = [
     mac.tokens.github,
+    'stand-gitlab-made-',
+    'stand-gitlab-session-',
     mac.tokens.claude(),
     'stand-openai-access-',
     'stand-openai-refresh-',
@@ -435,11 +497,14 @@ true`,
       where.split('\n').slice(0, -2),
       where.split('\n').slice(-2),
     ];
-    assert.deepEqual(files, ['/home/geniro/.config/gh/hosts.yml']);
+    assert.deepEqual(files, [
+      '/home/geniro/.config/gh/hosts.yml',
+      '/home/geniro/.config/glab-cli/config.yml',
+    ]);
     assert.deepEqual(counts, ['0', '0']);
     assert.equal(
       await there(
-        'stat -c %a ~/.local/share/geniro/secrets.json ~/.config/gh/hosts.yml | sort -u',
+        'stat -c %a ~/.local/share/geniro/secrets.json ~/.config/gh/hosts.yml ~/.config/glab-cli/config.yml | sort -u',
       ),
       '600',
     );
@@ -529,6 +594,8 @@ true`,
     codex: 'done',
   });
   assert.equal(mac.askedClaude(), spoken.claude);
+  assert.equal(mac.askedGithub(), 1);
+  assert.equal(mac.gitlabTokens().length, 2);
   assert.equal((await vendor.played()).sessions, 2);
 
   if (values.keep) {
@@ -547,7 +614,29 @@ true`,
     {},
   );
   assert.equal((await vendor.played()).revoked, 1);
+  assert.equal(await first.there('cat ~/.config/glab-cli/config.yml'), '{}');
+  assert.deepEqual(
+    JSON.parse(await first.there('cat ~/.config/glab-cli/gitlab.json')).ended,
+    ['git.stand.test'],
+  );
+  await until(
+    'its GitLab token to be revoked',
+    () => mac.gitlabTokens().length === 1,
+  );
   await app.stands(two, { claude: 'done', codex: 'done' });
+
+  step('the token of a server that answers nobody is revoked all the same');
+  await second.there('sudo systemctl stop geniro');
+  console.log(`    ${JSON.stringify(app.remove(two))}`);
+  await until(
+    'its GitLab token to be revoked',
+    () => mac.gitlabTokens().length === 0,
+  );
+  assert.deepEqual(
+    (await app.ask('GET', '/v1/machine-setup')).body.unrevoked,
+    [],
+  );
+  assert.equal(mac.glabConfig(), glabBefore);
 }
 
 try {

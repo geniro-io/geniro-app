@@ -120,6 +120,7 @@ describe('readChangesSince — a server’s token file', () => {
     'lists the logins and the data of Geniro without a word of their text, beside the user’s own files (%s)',
     async (kind) => {
       vi.stubEnv('GH_CONFIG_DIR', join(dir, 'gh-elsewhere'));
+      vi.stubEnv('GLAB_CONFIG_DIR', join(dir, 'glab-elsewhere'));
       hideDataFolder(join(dir, '.local/share/geniro'));
       onTestFinished(() => {
         vi.unstubAllEnvs();
@@ -128,10 +129,12 @@ describe('readChangesSince — a server’s token file', () => {
       const hidden = [
         '.config/geniro/credentials.json',
         '.config/gh/hosts.yml',
+        '.config/glab-cli/config.yml',
         '.local/share/geniro/daemon.json',
         '.local/share/geniro/secrets.json',
         '.local/share/geniro/secrets.json.3f0f6c1e.tmp',
         'gh-elsewhere/hosts.yml',
+        'glab-elsewhere/config.yml',
       ];
       const all = [...hidden, 'inventory/hosts.yml'];
       const put = (): void => {

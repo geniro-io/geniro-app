@@ -97,6 +97,8 @@ export function agentRow(
         from: standing === 'in' ? 'this-mac' : null,
         until: null,
         inChat: null,
+        code: null,
+        hosts: [],
         page: PAGE[agent]!,
         brings,
         ...signIn,
@@ -120,12 +122,42 @@ export function githubRow(
       from: 'this-mac',
       until: null,
       inChat: null,
+      code: null,
+      hosts: [],
       page: null,
       brings: null,
       ...signIn,
     },
     ...rest,
   });
+}
+
+/** The sign-in to the user's GitLab servers, given by this Mac unless told otherwise. */
+export function gitlabRow(
+  signIn: Partial<SetupSignIn> = {},
+  rest: Partial<SetupRow> = {},
+): SetupRow {
+  const hosts = signIn.hosts ?? [
+    { host: 'gitlab.com', state: 'in', why: null },
+  ];
+  return githubRow(
+    {
+      everyServer: false,
+      brings: 'full GitLab access',
+      hosts,
+      ...signIn,
+    },
+    {
+      id: 'gitlab',
+      title: 'GitLab',
+      actions: hosts.map(({ host }) => ({
+        kind: 'sign-in',
+        label: 'This server only',
+        host,
+      })),
+      ...rest,
+    },
+  );
 }
 
 const STEPS = [

@@ -20,13 +20,18 @@ import { progressOf, type SetupProgress } from '../use-machine-setups';
 import { OwnSteps } from './machine-setup/own-steps';
 import { type RowSetting, SignInItem } from './machine-setup/sign-in-row';
 import { type SignInRow, signInsOf } from './machine-setup/sign-in-words';
-import { useHostCode } from './machine-setup/use-host-code';
+import { useHostTool } from './machine-setup/use-host-tool';
 
 /** A field of the code narrower than its own words. */
 const TIGHT_MAX_WIDTH_PX = 360;
 
 export interface SetupControls {
-  press: (row: string, kind: SetupPressDtoKindEnum) => Promise<void>;
+  press: (
+    row: string,
+    kind: SetupPressDtoKindEnum,
+    /** Of the code, for a sign-in to several. */
+    host?: string,
+  ) => Promise<void>;
   /** The code the sign-in page of a row showed. */
   giveCode: (row: string, code: string) => Promise<void>;
 }
@@ -117,17 +122,22 @@ export function SetupWindow({
       setRefused({ row, why: describeDaemonError(failure) }),
     );
   };
-  const press = (row: string, kind: SetupPressDtoKindEnum): void =>
-    told(row, controls.press(row, kind));
-  const host = hosts[0];
-  const hostCode = useHostCode(
+  const press = (
+    row: string,
+    kind: SetupPressDtoKindEnum,
+    host?: string,
+  ): void =>
+    told(
+      row,
+      host === undefined
+        ? controls.press(row, kind)
+        : controls.press(row, kind, host),
+    );
+  const hostTool = useHostTool(
     remote ? null : codeAccounts,
-    host !== undefined && host.signIn.standing === 'off',
-    async () => {
-      if (host !== undefined) {
-        await controls.press(host.id, 'retry');
-      }
-    },
+    hosts.some(
+      ({ id, signIn }) => id === 'github' && signIn.standing === 'off',
+    ),
   );
   const setting: RowSetting = {
     machine: machine.name,
@@ -137,7 +147,7 @@ export function SetupWindow({
     tight,
     press,
     giveCode: (row, code) => told(row, controls.giveCode(row, code)),
-    hostCode,
+    hostTool,
   };
 
   const rowOf = (row: SignInRow): React.JSX.Element => (

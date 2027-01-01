@@ -60,6 +60,16 @@ export function addressesOf(remote: string): string[] {
   ];
 }
 
+/** Where a repository named by SSH is, or null for any other address. */
+export function sshPlaceOf(
+  remote: string,
+): { host: string; path: string } | null {
+  const address = addressOf(remote);
+  return address?.scheme === 'ssh'
+    ? { host: address.host, path: address.path.replace(/\.git$/u, '') }
+    : null;
+}
+
 interface Address {
   scheme: string;
   /** With its `@`; SSH alone tells one user's folders from another's by it. */

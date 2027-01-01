@@ -14,15 +14,28 @@ export interface MachineRef {
   readonly geniroId: string;
 }
 
+/** A one-time code the user types on the page of a host of the code. */
+export interface SignInCode {
+  host: string;
+  code: string;
+  url: string;
+  /** How long the host takes it. */
+  minutes: number;
+}
+
 /** How a sign-in that needs the user's browser asks for it. */
 export interface SignInAsk {
   readonly signal: AbortSignal;
+  /** The hosts the machine lacks a sign-in to, for one that is made host by host. */
+  readonly hosts: readonly string[];
   /** Ask the user even while the sign-in of this Mac still works. */
   readonly renew: boolean;
   /** Opens a page in the browser of this Mac. */
   open(url: string): Promise<void>;
   /** A program opens the page by itself: the user is told to look there, and can give it up. */
   waits(): void;
+  /** Shows the code, for as long as it works. */
+  code(code: SignInCode): void;
 }
 
 export type LoginOffer =
@@ -57,6 +70,40 @@ export interface LoginReading {
   /** The Geniro whose sign-in this machine holds. */
   from: string | null;
   blocked: LoginBlock | null;
+  /** Each host by itself, for a sign-in made host by host. */
+  hosts?: HostReading[];
+}
+
+export interface HostReading {
+  host: string;
+  standing: LoginStanding;
+  mark: string | null;
+  /** False while the host gives the machine no answer. */
+  answers: boolean;
+}
+
+/**
+ * What is to be done about one host for a machine.
+ * - `in`: signed in, by what a Mac gave or on the machine itself.
+ * - `give`: this Mac signs it in now, with no press.
+ * - `code`: only by a code typed for that machine.
+ * - `ended`: it was signed in; `byCode` where only a code brings it back.
+ * - `failed`: it did not come about, and is tried again on a press.
+ */
+export type HostStand =
+  | { host: string; state: 'in'; by: 'this-mac' | 'other-mac' | 'server' }
+  | { host: string; state: 'give' }
+  | { host: string; state: 'code'; why: string }
+  | { host: string; state: 'ended'; why: string; byCode: boolean }
+  | { host: string; state: 'failed'; why: string };
+
+/** What a Mac made for a machine and its host did not confirm as ended. */
+export interface UnrevokedToken {
+  id: string;
+  host: string;
+  /** As the host lists it. */
+  name: string;
+  url: string;
 }
 
 export interface LaunchExtras {
@@ -152,6 +199,29 @@ export abstract class MachineLogin<Grant> {
 
   /** What this Mac could give now, without asking anybody anything. */
   abstract offer(): Promise<LoginOffer>;
+
+  /** How each host stands with a machine, or null for a sign-in that is one whole. `mine`: it holds what this Mac gave, or nobody's. */
+  async hostsOf(
+    _machine: MachineRef,
+    _reading: LoginReading,
+    _mine: boolean,
+  ): Promise<HostStand[] | null> {
+    return null;
+  }
+
+  /** The user pressed Try again: what was given up on is tried once more. */
+  tryAgain(_machine: MachineRef): void {}
+
+  /** Ends what was made for machines that are not in the list any more, and what could not be ended before. */
+  async tidy(_isGone: (machineId: string) => boolean): Promise<void> {}
+
+  /** What is still to be ended, and was tried. */
+  unrevoked(): readonly UnrevokedToken[] {
+    return [];
+  }
+
+  /** Clears what a sign-in cut off by a crash left on this Mac. */
+  async dropLeftovers(): Promise<void> {}
 
   /** What one machine is given. Asks the user through `ask` when it must. */
   abstract grant(machine: MachineRef, ask: SignInAsk): Promise<Grant>;
@@ -314,6 +384,16 @@ export abstract class MachineLogin<Grant> {
       ? this.launchWith(this.grantHeld())
       : NO_EXTRAS;
   }
+
+  /** The Geniro that gave what is held. */
+  protected giver(): string | null {
+    return this.kept === null || this.kept.by === 'owner'
+      ? null
+      : this.kept.from;
+  }
+
+  /** Puts the CLI it goes by on this machine, where Geniro has one to put there. */
+  async equip(): Promise<void> {}
 
   /** What the Mac gave and this machine works by, else null. */
   grantHeld(): Grant | null {

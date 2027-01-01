@@ -1,4 +1,10 @@
-import { chmodSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -12,6 +18,8 @@ import {
   type MachineLoginTools,
   markOfSecret,
   OwnSignInError,
+  type SignInAsk,
+  type SignInCode,
 } from '../../machines/adapters/machine-login';
 import { FakeGh } from '../__tests__/fake-gh';
 import { fakeOpenAi } from '../__tests__/fake-openai';
@@ -21,6 +29,9 @@ const works = { now: null as boolean | null };
 const chosen = { login: null as string | null };
 let gh: FakeGh;
 let openAi: ReturnType<typeof fakeOpenAi>;
+
+const signInFolder = (): string =>
+  mkdtempSync(join(tmpdir(), 'sign-in-for-servers-'));
 
 const GITHUB_TOKEN = 'gho_ann_token_of_the_mac';
 
@@ -77,8 +88,9 @@ const LOGINS: {
     make: (tools) =>
       new GithubMachineLogin(
         tools,
-        (args, stdin) => gh.run(args, stdin),
+        (...call) => gh.run(...call),
         async () => chosen.login,
+        join(signInFolder(), 'sign-in'),
       ),
     grant: {
       token: GITHUB_TOKEN,
@@ -254,9 +266,132 @@ describe('the GitHub sign-in', () => {
       mark: markOfSecret(GITHUB_TOKEN),
     });
     chosen.login = 'cid';
-    expect(await mac.offer()).toMatchObject({
-      kind: 'unavailable',
-      reason: expect.stringContaining('as cid'),
+    expect(await mac.offer()).toMatchObject({ kind: 'ask' });
+  });
+
+  describe('made once for the servers alone', () => {
+    const MINE = 'gho_ann_for_the_servers';
+    const shown: SignInCode[] = [];
+    const asked = (signal = new AbortController().signal): SignInAsk => ({
+      signal,
+      hosts: [],
+      renew: false,
+      open: async () => undefined,
+      waits: () => undefined,
+      code: (code) => shown.push(code),
+    });
+    const grantFor = async (id: string, ask = asked()): Promise<unknown> =>
+      (await machine()).grant({ id, geniroId: id }, ask);
+
+    beforeEach(() => {
+      shown.length = 0;
+      gh.signIn('ann', GITHUB_TOKEN, true);
+    });
+
+    it('asks for one code where the login of the Mac renews itself, then serves every server without it', async () => {
+      gh.typed = { user: 'ann', token: MINE };
+      expect(await (await machine()).offer()).toEqual({
+        kind: 'ask',
+        button: 'Sign in',
+        why: null,
+      });
+
+      expect(await grantFor('one')).toMatchObject({ token: MINE, user: 'ann' });
+      expect(shown).toEqual([
+        {
+          host: 'github.com',
+          code: 'ABCD-1234',
+          url: 'https://github.com/login/device',
+          minutes: 15,
+        },
+      ]);
+
+      expect(await (await machine()).offer()).toMatchObject({
+        kind: 'ready',
+        mark: markOfSecret(MINE),
+      });
+      expect(await grantFor('two')).toMatchObject({ token: MINE });
+      expect(gh.apart).toHaveLength(1);
+    });
+
+    it('leaves the login of the Mac as it was: apart from its folder, its Keychain and its token', async () => {
+      gh.typed = { user: 'ann', token: MINE };
+      await grantFor('one');
+
+      expect(gh.accounts).toEqual([
+        { user: 'ann', token: GITHUB_TOKEN, renews: true },
+      ]);
+      expect([...gh.revoked]).toEqual([]);
+      expect(gh.apart).toEqual([
+        { folder: expect.stringContaining('sign-in'), keychain: false },
+      ]);
+      expect(existsSync(gh.apart[0]!.folder!)).toBe(false);
+      expect(gh.calls.flat().join(' ')).not.toContain(MINE);
+    });
+
+    it.each([
+      [
+        'of another account than the one in Settings',
+        { user: 'bob', token: 'gho_bob_for_the_servers' },
+        'You signed in to GitHub as bob',
+      ],
+      [
+        'for hours only',
+        { user: 'ann', token: MINE, renews: true },
+        'eight hours',
+      ],
+    ])('is kept by nobody and ended when it is %s', async (_, typed, why) => {
+      onTestFinished(() => void (chosen.login = null));
+      chosen.login = 'ann';
+      gh.typed = typed;
+
+      await expect(grantFor('one')).rejects.toThrow(why);
+
+      expect([...gh.revoked]).toEqual([typed.token]);
+      expect(await (await machine()).offer()).toMatchObject({ kind: 'ask' });
+      expect(existsSync(gh.apart[0]!.folder!)).toBe(false);
+    });
+
+    it('leaves nothing behind when the user gives up', async () => {
+      const ended = new AbortController();
+      const granting = grantFor('one', {
+        ...asked(ended.signal),
+        code: () => ended.abort(new Error('given up')),
+      });
+      await expect(granting).rejects.toThrow('given up');
+      expect(existsSync(gh.apart[0]!.folder!)).toBe(false);
+      expect(await (await machine()).offer()).toMatchObject({ kind: 'ask' });
+    });
+
+    it('is asked for anew once GitHub itself refuses it, and not because a server said so', async () => {
+      gh.typed = { user: 'ann', token: MINE };
+      await grantFor('one');
+      const mac = await machine();
+
+      await mac.refused(markOfSecret(MINE));
+      expect(await mac.offer()).toMatchObject({ kind: 'ready' });
+
+      gh.revoked.add(MINE);
+      await mac.refused(markOfSecret(MINE));
+      expect(await mac.offer()).toMatchObject({ kind: 'ask' });
+    });
+
+    it('is given by a gh that is not signed in, and not without gh', async () => {
+      gh.accounts.length = 0;
+      expect(await (await machine()).offer()).toMatchObject({ kind: 'ask' });
+      gh.missing = true;
+      expect(await (await machine()).offer()).toMatchObject({
+        kind: 'unavailable',
+        fix: 'brew install gh',
+      });
+    });
+
+    it('is the login of the Mac itself where that one lasts, by a gh that cannot say so too', async () => {
+      gh.signIn('ann', GITHUB_TOKEN);
+      expect(await grantFor('one')).toMatchObject({ token: GITHUB_TOKEN });
+      gh.old = true;
+      expect(await grantFor('two')).toMatchObject({ token: GITHUB_TOKEN });
+      expect(gh.apart).toEqual([]);
     });
   });
 

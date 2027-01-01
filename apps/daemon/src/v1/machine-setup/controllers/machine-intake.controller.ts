@@ -61,6 +61,14 @@ export class MachineIntakeController {
     return this.logins.accept(id, body);
   }
 
+  /** Answers once the CLI this sign-in goes by is there, or with why it is not. */
+  @Post('logins/:id/equip')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'equipMachineLogin' })
+  equip(@Param('id') id: string): Promise<void> {
+    return this.logins.equip(id);
+  }
+
   @Post('logins/:id/renew')
   @HttpCode(204)
   @ApiOperation({ operationId: 'renewMachineLogin' })

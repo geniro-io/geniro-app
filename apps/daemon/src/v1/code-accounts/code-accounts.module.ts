@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
+import { environment } from '../../environments';
 import { AgentsModule } from '../agents/agents.module';
 import { ProcessRegistry } from '../agents/services/process-registry';
 import { runManagedCommand } from '../agents/utils/managed-command';
@@ -14,6 +15,8 @@ import { CodeAccountsService } from './services/code-accounts.service';
 import { CodeSignInService } from './services/code-sign-in.service';
 import { CodeToolsService } from './services/code-tools.service';
 import { GithubAccountService } from './services/github-account.service';
+import { GLAB_RELEASE, ServerGlab } from './services/server-glab.service';
+import { glabRelease } from './utils/glab-release';
 
 /** The user's GitHub and GitLab logins (`v1/code-accounts`), held by `gh` and `glab` and never by geniro. */
 @Module({
@@ -30,10 +33,18 @@ import { GithubAccountService } from './services/github-account.service';
       inject: [ProcessRegistry],
     },
     CodeToolsService,
+    {
+      provide: GLAB_RELEASE,
+      useFactory: () =>
+        environment.standMode
+          ? null
+          : glabRelease(process.platform, process.arch),
+    },
+    ServerGlab,
     CodeAccountsService,
     CodeSignInService,
     GithubAccountService,
   ],
-  exports: [GithubAccountService],
+  exports: [GithubAccountService, CodeToolsService, ServerGlab],
 })
 export class CodeAccountsModule {}

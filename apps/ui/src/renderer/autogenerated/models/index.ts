@@ -3454,7 +3454,7 @@ export interface AskedOfChatDto {
  * 
  * @export
  */
-export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf10 | AskedOfChatDtoAskOneOf11 | AskedOfChatDtoAskOneOf12 | AskedOfChatDtoAskOneOf13 | AskedOfChatDtoAskOneOf14 | AskedOfChatDtoAskOneOf15 | AskedOfChatDtoAskOneOf16 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4 | AskedOfChatDtoAskOneOf5 | AskedOfChatDtoAskOneOf6 | AskedOfChatDtoAskOneOf7 | AskedOfChatDtoAskOneOf8 | AskedOfChatDtoAskOneOf9;
+export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf10 | AskedOfChatDtoAskOneOf11 | AskedOfChatDtoAskOneOf12 | AskedOfChatDtoAskOneOf13 | AskedOfChatDtoAskOneOf14 | AskedOfChatDtoAskOneOf15 | AskedOfChatDtoAskOneOf16 | AskedOfChatDtoAskOneOf17 | AskedOfChatDtoAskOneOf18 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4 | AskedOfChatDtoAskOneOf5 | AskedOfChatDtoAskOneOf6 | AskedOfChatDtoAskOneOf7 | AskedOfChatDtoAskOneOf8 | AskedOfChatDtoAskOneOf9;
 /**
  * 
  * @export
@@ -3545,10 +3545,16 @@ export interface AskedOfChatDtoAskOneOf10 {
     kind: AskedOfChatDtoAskOneOf10KindEnum;
     /**
      * 
-     * @type {AskedOfChatDtoAskOneOf10Row}
+     * @type {string}
      * @memberof AskedOfChatDtoAskOneOf10
      */
-    row: AskedOfChatDtoAskOneOf10Row;
+    message: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf10
+     */
+    action: AskedOfChatDtoAskOneOf10ActionEnum;
 }
 
 
@@ -3556,39 +3562,18 @@ export interface AskedOfChatDtoAskOneOf10 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf10KindEnum = {
-    LessonRow: 'lessonRow'
+    RaiseFlag: 'raiseFlag'
 } as const;
 export type AskedOfChatDtoAskOneOf10KindEnum = typeof AskedOfChatDtoAskOneOf10KindEnum[keyof typeof AskedOfChatDtoAskOneOf10KindEnum];
 
 /**
- * What reflecting on the chat came to, as its row holds it
- * @export
- * @interface AskedOfChatDtoAskOneOf10Row
- */
-export interface AskedOfChatDtoAskOneOf10Row {
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf10Row
-     */
-    kind: AskedOfChatDtoAskOneOf10RowKindEnum;
-    /**
-     * 
-     * @type {{ [key: string]: any; }}
-     * @memberof AskedOfChatDtoAskOneOf10Row
-     */
-    payload: { [key: string]: any; };
-}
-
-
-/**
  * @export
  */
-export const AskedOfChatDtoAskOneOf10RowKindEnum = {
-    Lessons: 'lessons',
-    LessonOutcome: 'lesson_outcome'
+export const AskedOfChatDtoAskOneOf10ActionEnum = {
+    Approve: 'approve',
+    Check: 'check'
 } as const;
-export type AskedOfChatDtoAskOneOf10RowKindEnum = typeof AskedOfChatDtoAskOneOf10RowKindEnum[keyof typeof AskedOfChatDtoAskOneOf10RowKindEnum];
+export type AskedOfChatDtoAskOneOf10ActionEnum = typeof AskedOfChatDtoAskOneOf10ActionEnum[keyof typeof AskedOfChatDtoAskOneOf10ActionEnum];
 
 /**
  * 
@@ -3604,10 +3589,10 @@ export interface AskedOfChatDtoAskOneOf11 {
     kind: AskedOfChatDtoAskOneOf11KindEnum;
     /**
      * 
-     * @type {boolean}
+     * @type {AskedOfChatDtoAskOneOf11Wake}
      * @memberof AskedOfChatDtoAskOneOf11
      */
-    proceed: boolean;
+    wake: AskedOfChatDtoAskOneOf11Wake;
 }
 
 
@@ -3615,10 +3600,47 @@ export interface AskedOfChatDtoAskOneOf11 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf11KindEnum = {
-    Held: 'held'
+    Wake: 'wake'
 } as const;
 export type AskedOfChatDtoAskOneOf11KindEnum = typeof AskedOfChatDtoAskOneOf11KindEnum[keyof typeof AskedOfChatDtoAskOneOf11KindEnum];
 
+/**
+ * A `HostWake`: what Geniro did for its agent there
+ * @export
+ * @interface AskedOfChatDtoAskOneOf11Wake
+ */
+export interface AskedOfChatDtoAskOneOf11Wake {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11Wake
+     */
+    key: string;
+    /**
+     * 
+     * @type {{ [key: string]: any; }}
+     * @memberof AskedOfChatDtoAskOneOf11Wake
+     */
+    owner: { [key: string]: any; };
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11Wake
+     */
+    prompt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11Wake
+     */
+    note: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: any; }}
+     * @memberof AskedOfChatDtoAskOneOf11Wake
+     */
+    row: { [key: string]: any; };
+}
 /**
  * 
  * @export
@@ -3631,6 +3653,12 @@ export interface AskedOfChatDtoAskOneOf12 {
      * @memberof AskedOfChatDtoAskOneOf12
      */
     kind: AskedOfChatDtoAskOneOf12KindEnum;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf12Row}
+     * @memberof AskedOfChatDtoAskOneOf12
+     */
+    row: AskedOfChatDtoAskOneOf12Row;
 }
 
 
@@ -3638,9 +3666,39 @@ export interface AskedOfChatDtoAskOneOf12 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf12KindEnum = {
-    FinishWork: 'finishWork'
+    LessonRow: 'lessonRow'
 } as const;
 export type AskedOfChatDtoAskOneOf12KindEnum = typeof AskedOfChatDtoAskOneOf12KindEnum[keyof typeof AskedOfChatDtoAskOneOf12KindEnum];
+
+/**
+ * What reflecting on the chat came to, as its row holds it
+ * @export
+ * @interface AskedOfChatDtoAskOneOf12Row
+ */
+export interface AskedOfChatDtoAskOneOf12Row {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf12Row
+     */
+    kind: AskedOfChatDtoAskOneOf12RowKindEnum;
+    /**
+     * 
+     * @type {{ [key: string]: any; }}
+     * @memberof AskedOfChatDtoAskOneOf12Row
+     */
+    payload: { [key: string]: any; };
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf12RowKindEnum = {
+    Lessons: 'lessons',
+    LessonOutcome: 'lesson_outcome'
+} as const;
+export type AskedOfChatDtoAskOneOf12RowKindEnum = typeof AskedOfChatDtoAskOneOf12RowKindEnum[keyof typeof AskedOfChatDtoAskOneOf12RowKindEnum];
 
 /**
  * 
@@ -3656,46 +3714,10 @@ export interface AskedOfChatDtoAskOneOf13 {
     kind: AskedOfChatDtoAskOneOf13KindEnum;
     /**
      * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf13
-     */
-    request: string;
-    /**
-     * 
      * @type {boolean}
      * @memberof AskedOfChatDtoAskOneOf13
      */
-    allow: boolean;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf13
-     */
-    answer?: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf13
-     */
-    optionId?: string;
-    /**
-     * 
-     * @type {Array<AskedOfChatDtoAskOneOf13ImagesInner>}
-     * @memberof AskedOfChatDtoAskOneOf13
-     */
-    images?: Array<AskedOfChatDtoAskOneOf13ImagesInner>;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf13
-     */
-    unsentAnswer?: string;
-    /**
-     * What the user said to the manager that passes this on
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf13
-     */
-    userWords?: string;
+    proceed: boolean;
 }
 
 
@@ -3703,29 +3725,10 @@ export interface AskedOfChatDtoAskOneOf13 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf13KindEnum = {
-    AnswerCard: 'answerCard'
+    Held: 'held'
 } as const;
 export type AskedOfChatDtoAskOneOf13KindEnum = typeof AskedOfChatDtoAskOneOf13KindEnum[keyof typeof AskedOfChatDtoAskOneOf13KindEnum];
 
-/**
- * 
- * @export
- * @interface AskedOfChatDtoAskOneOf13ImagesInner
- */
-export interface AskedOfChatDtoAskOneOf13ImagesInner {
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf13ImagesInner
-     */
-    mediaType: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf13ImagesInner
-     */
-    data: string;
-}
 /**
  * 
  * @export
@@ -3738,12 +3741,6 @@ export interface AskedOfChatDtoAskOneOf14 {
      * @memberof AskedOfChatDtoAskOneOf14
      */
     kind: AskedOfChatDtoAskOneOf14KindEnum;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf14
-     */
-    text: string | null;
 }
 
 
@@ -3751,7 +3748,7 @@ export interface AskedOfChatDtoAskOneOf14 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf14KindEnum = {
-    TaskInstructions: 'taskInstructions'
+    FinishWork: 'finishWork'
 } as const;
 export type AskedOfChatDtoAskOneOf14KindEnum = typeof AskedOfChatDtoAskOneOf14KindEnum[keyof typeof AskedOfChatDtoAskOneOf14KindEnum];
 
@@ -3769,16 +3766,52 @@ export interface AskedOfChatDtoAskOneOf15 {
     kind: AskedOfChatDtoAskOneOf15KindEnum;
     /**
      * 
-     * @type {AskedOfChatDtoAskOneOf15Settings}
+     * @type {string}
      * @memberof AskedOfChatDtoAskOneOf15
      */
-    settings: AskedOfChatDtoAskOneOf15Settings;
+    request: string;
     /**
-     * Whether every member of a team chat works without asking
+     * 
      * @type {boolean}
      * @memberof AskedOfChatDtoAskOneOf15
      */
-    membersInAuto: boolean;
+    allow: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf15
+     */
+    answer?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf15
+     */
+    optionId?: string;
+    /**
+     * 
+     * @type {Array<AskedOfChatDtoAskOneOf15ImagesInner>}
+     * @memberof AskedOfChatDtoAskOneOf15
+     */
+    images?: Array<AskedOfChatDtoAskOneOf15ImagesInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf15
+     */
+    unsentAnswer?: string;
+    /**
+     * What the user said to the manager that passes this on
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf15
+     */
+    userWords?: string;
+    /**
+     * No answer: the user let the agent go on without them
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf15
+     */
+    returned?: AskedOfChatDtoAskOneOf15ReturnedEnum;
 }
 
 
@@ -3786,46 +3819,36 @@ export interface AskedOfChatDtoAskOneOf15 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf15KindEnum = {
-    CardSettings: 'cardSettings'
+    AnswerCard: 'answerCard'
 } as const;
 export type AskedOfChatDtoAskOneOf15KindEnum = typeof AskedOfChatDtoAskOneOf15KindEnum[keyof typeof AskedOfChatDtoAskOneOf15KindEnum];
 
 /**
- * What the card says its bare CLI runs with
  * @export
- * @interface AskedOfChatDtoAskOneOf15Settings
  */
-export interface AskedOfChatDtoAskOneOf15Settings {
+export const AskedOfChatDtoAskOneOf15ReturnedEnum = {
+    True: true
+} as const;
+export type AskedOfChatDtoAskOneOf15ReturnedEnum = typeof AskedOfChatDtoAskOneOf15ReturnedEnum[keyof typeof AskedOfChatDtoAskOneOf15ReturnedEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf15ImagesInner
+ */
+export interface AskedOfChatDtoAskOneOf15ImagesInner {
     /**
      * 
      * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf15Settings
+     * @memberof AskedOfChatDtoAskOneOf15ImagesInner
      */
-    approval?: string;
+    mediaType: string;
     /**
      * 
      * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf15Settings
+     * @memberof AskedOfChatDtoAskOneOf15ImagesInner
      */
-    model?: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf15Settings
-     */
-    effort?: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf15Settings
-     */
-    contextWindow?: string;
-    /**
-     * 
-     * @type {{ [key: string]: string; }}
-     * @memberof AskedOfChatDtoAskOneOf15Settings
-     */
-    modelParameters?: { [key: string]: string; };
+    data: string;
 }
 /**
  * 
@@ -3844,11 +3867,112 @@ export interface AskedOfChatDtoAskOneOf16 {
      * @type {string}
      * @memberof AskedOfChatDtoAskOneOf16
      */
+    text: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf16KindEnum = {
+    TaskInstructions: 'taskInstructions'
+} as const;
+export type AskedOfChatDtoAskOneOf16KindEnum = typeof AskedOfChatDtoAskOneOf16KindEnum[keyof typeof AskedOfChatDtoAskOneOf16KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf17
+ */
+export interface AskedOfChatDtoAskOneOf17 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf17
+     */
+    kind: AskedOfChatDtoAskOneOf17KindEnum;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf17Settings}
+     * @memberof AskedOfChatDtoAskOneOf17
+     */
+    settings: AskedOfChatDtoAskOneOf17Settings;
+    /**
+     * Whether every member of a team chat works without asking
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf17
+     */
+    membersInAuto: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf17KindEnum = {
+    CardSettings: 'cardSettings'
+} as const;
+export type AskedOfChatDtoAskOneOf17KindEnum = typeof AskedOfChatDtoAskOneOf17KindEnum[keyof typeof AskedOfChatDtoAskOneOf17KindEnum];
+
+/**
+ * What the card says its bare CLI runs with
+ * @export
+ * @interface AskedOfChatDtoAskOneOf17Settings
+ */
+export interface AskedOfChatDtoAskOneOf17Settings {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf17Settings
+     */
+    approval?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf17Settings
+     */
+    model?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf17Settings
+     */
+    effort?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf17Settings
+     */
+    contextWindow?: string;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof AskedOfChatDtoAskOneOf17Settings
+     */
+    modelParameters?: { [key: string]: string; };
+}
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf18
+ */
+export interface AskedOfChatDtoAskOneOf18 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf18
+     */
+    kind: AskedOfChatDtoAskOneOf18KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf18
+     */
     label: string;
     /**
      * The brief of the card, joined into a running turn
      * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf16
+     * @memberof AskedOfChatDtoAskOneOf18
      */
     text: string;
 }
@@ -3857,10 +3981,10 @@ export interface AskedOfChatDtoAskOneOf16 {
 /**
  * @export
  */
-export const AskedOfChatDtoAskOneOf16KindEnum = {
+export const AskedOfChatDtoAskOneOf18KindEnum = {
     TaskBrief: 'taskBrief'
 } as const;
-export type AskedOfChatDtoAskOneOf16KindEnum = typeof AskedOfChatDtoAskOneOf16KindEnum[keyof typeof AskedOfChatDtoAskOneOf16KindEnum];
+export type AskedOfChatDtoAskOneOf18KindEnum = typeof AskedOfChatDtoAskOneOf18KindEnum[keyof typeof AskedOfChatDtoAskOneOf18KindEnum];
 
 /**
  * 
@@ -3956,6 +4080,12 @@ export interface AskedOfChatDtoAskOneOf4 {
      * @memberof AskedOfChatDtoAskOneOf4
      */
     replyCreditUntil: string | null;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf4Permission}
+     * @memberof AskedOfChatDtoAskOneOf4
+     */
+    permission?: AskedOfChatDtoAskOneOf4Permission;
 }
 
 
@@ -3967,6 +4097,37 @@ export const AskedOfChatDtoAskOneOf4KindEnum = {
 } as const;
 export type AskedOfChatDtoAskOneOf4KindEnum = typeof AskedOfChatDtoAskOneOf4KindEnum[keyof typeof AskedOfChatDtoAskOneOf4KindEnum];
 
+/**
+ * What the user let the thread do without them
+ * @export
+ * @interface AskedOfChatDtoAskOneOf4Permission
+ */
+export interface AskedOfChatDtoAskOneOf4Permission {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Permission
+     */
+    words: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Permission
+     */
+    handle: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Permission
+     */
+    givenAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Permission
+     */
+    until: string;
+}
 /**
  * 
  * @export
@@ -4046,11 +4207,23 @@ export interface AskedOfChatDtoAskOneOf5 {
      */
     kind: AskedOfChatDtoAskOneOf5KindEnum;
     /**
-     * A `SavedAgentWire`, as it stands where the user picked it
-     * @type {{ [key: string]: any; }}
+     * 
+     * @type {string}
      * @memberof AskedOfChatDtoAskOneOf5
      */
-    agent: { [key: string]: any; };
+    managerRunId: string;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf5Permission}
+     * @memberof AskedOfChatDtoAskOneOf5
+     */
+    permission: AskedOfChatDtoAskOneOf5Permission;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5
+     */
+    ended: AskedOfChatDtoAskOneOf5EndedEnum;
 }
 
 
@@ -4058,10 +4231,50 @@ export interface AskedOfChatDtoAskOneOf5 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf5KindEnum = {
-    AddAgent: 'addAgent'
+    PermissionEnded: 'permissionEnded'
 } as const;
 export type AskedOfChatDtoAskOneOf5KindEnum = typeof AskedOfChatDtoAskOneOf5KindEnum[keyof typeof AskedOfChatDtoAskOneOf5KindEnum];
 
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf5EndedEnum = {
+    User: 'user',
+    Time: 'time'
+} as const;
+export type AskedOfChatDtoAskOneOf5EndedEnum = typeof AskedOfChatDtoAskOneOf5EndedEnum[keyof typeof AskedOfChatDtoAskOneOf5EndedEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf5Permission
+ */
+export interface AskedOfChatDtoAskOneOf5Permission {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5Permission
+     */
+    words: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5Permission
+     */
+    handle: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5Permission
+     */
+    givenAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5Permission
+     */
+    until: string;
+}
 /**
  * 
  * @export
@@ -4081,7 +4294,7 @@ export interface AskedOfChatDtoAskOneOf6 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf6KindEnum = {
-    ArchiveIdle: 'archiveIdle'
+    QuestionReturns: 'questionReturns'
 } as const;
 export type AskedOfChatDtoAskOneOf6KindEnum = typeof AskedOfChatDtoAskOneOf6KindEnum[keyof typeof AskedOfChatDtoAskOneOf6KindEnum];
 
@@ -4098,11 +4311,11 @@ export interface AskedOfChatDtoAskOneOf7 {
      */
     kind: AskedOfChatDtoAskOneOf7KindEnum;
     /**
-     * 
-     * @type {number}
+     * A `SavedAgentWire`, as it stands where the user picked it
+     * @type {{ [key: string]: any; }}
      * @memberof AskedOfChatDtoAskOneOf7
      */
-    seq: number;
+    agent: { [key: string]: any; };
 }
 
 
@@ -4110,7 +4323,7 @@ export interface AskedOfChatDtoAskOneOf7 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf7KindEnum = {
-    LowerFlag: 'lowerFlag'
+    AddAgent: 'addAgent'
 } as const;
 export type AskedOfChatDtoAskOneOf7KindEnum = typeof AskedOfChatDtoAskOneOf7KindEnum[keyof typeof AskedOfChatDtoAskOneOf7KindEnum];
 
@@ -4126,18 +4339,6 @@ export interface AskedOfChatDtoAskOneOf8 {
      * @memberof AskedOfChatDtoAskOneOf8
      */
     kind: AskedOfChatDtoAskOneOf8KindEnum;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf8
-     */
-    message: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf8
-     */
-    action: AskedOfChatDtoAskOneOf8ActionEnum;
 }
 
 
@@ -4145,18 +4346,9 @@ export interface AskedOfChatDtoAskOneOf8 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf8KindEnum = {
-    RaiseFlag: 'raiseFlag'
+    ArchiveIdle: 'archiveIdle'
 } as const;
 export type AskedOfChatDtoAskOneOf8KindEnum = typeof AskedOfChatDtoAskOneOf8KindEnum[keyof typeof AskedOfChatDtoAskOneOf8KindEnum];
-
-/**
- * @export
- */
-export const AskedOfChatDtoAskOneOf8ActionEnum = {
-    Approve: 'approve',
-    Check: 'check'
-} as const;
-export type AskedOfChatDtoAskOneOf8ActionEnum = typeof AskedOfChatDtoAskOneOf8ActionEnum[keyof typeof AskedOfChatDtoAskOneOf8ActionEnum];
 
 /**
  * 
@@ -4172,10 +4364,10 @@ export interface AskedOfChatDtoAskOneOf9 {
     kind: AskedOfChatDtoAskOneOf9KindEnum;
     /**
      * 
-     * @type {AskedOfChatDtoAskOneOf9Wake}
+     * @type {number}
      * @memberof AskedOfChatDtoAskOneOf9
      */
-    wake: AskedOfChatDtoAskOneOf9Wake;
+    seq: number;
 }
 
 
@@ -4183,47 +4375,10 @@ export interface AskedOfChatDtoAskOneOf9 {
  * @export
  */
 export const AskedOfChatDtoAskOneOf9KindEnum = {
-    Wake: 'wake'
+    LowerFlag: 'lowerFlag'
 } as const;
 export type AskedOfChatDtoAskOneOf9KindEnum = typeof AskedOfChatDtoAskOneOf9KindEnum[keyof typeof AskedOfChatDtoAskOneOf9KindEnum];
 
-/**
- * A `HostWake`: what Geniro did for its agent there
- * @export
- * @interface AskedOfChatDtoAskOneOf9Wake
- */
-export interface AskedOfChatDtoAskOneOf9Wake {
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf9Wake
-     */
-    key: string;
-    /**
-     * 
-     * @type {{ [key: string]: any; }}
-     * @memberof AskedOfChatDtoAskOneOf9Wake
-     */
-    owner: { [key: string]: any; };
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf9Wake
-     */
-    prompt: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof AskedOfChatDtoAskOneOf9Wake
-     */
-    note: string | null;
-    /**
-     * 
-     * @type {{ [key: string]: any; }}
-     * @memberof AskedOfChatDtoAskOneOf9Wake
-     */
-    row: { [key: string]: any; };
-}
 /**
  * 
  * @export
@@ -17463,6 +17618,12 @@ export interface LoginsThereDtoLoginsInner {
      * @memberof LoginsThereDtoLoginsInner
      */
     blocked: LoginsThereDtoLoginsInnerBlocked | null;
+    /**
+     * For a sign-in that stands for several hosts
+     * @type {Array<LoginsThereDtoLoginsInnerHostsInner>}
+     * @memberof LoginsThereDtoLoginsInner
+     */
+    hosts?: Array<LoginsThereDtoLoginsInnerHostsInner>;
 }
 
 
@@ -17497,6 +17658,51 @@ export interface LoginsThereDtoLoginsInnerBlocked {
      */
     fix: string | null;
 }
+/**
+ * 
+ * @export
+ * @interface LoginsThereDtoLoginsInnerHostsInner
+ */
+export interface LoginsThereDtoLoginsInnerHostsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInnerHostsInner
+     */
+    host: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInnerHostsInner
+     */
+    standing: LoginsThereDtoLoginsInnerHostsInnerStandingEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInnerHostsInner
+     */
+    mark: string | null;
+    /**
+     * False while the host gives this machine no answer
+     * @type {boolean}
+     * @memberof LoginsThereDtoLoginsInnerHostsInner
+     */
+    answers: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const LoginsThereDtoLoginsInnerHostsInnerStandingEnum = {
+    Missing: 'missing',
+    Held: 'held',
+    Refused: 'refused',
+    Own: 'own',
+    Ended: 'ended'
+} as const;
+export type LoginsThereDtoLoginsInnerHostsInnerStandingEnum = typeof LoginsThereDtoLoginsInnerHostsInnerStandingEnum[keyof typeof LoginsThereDtoLoginsInnerHostsInnerStandingEnum];
+
 /**
  * 
  * @export
@@ -17842,6 +18048,12 @@ export interface MachineSetupsDto {
      * @memberof MachineSetupsDto
      */
     vendors: Array<SignInVendor>;
+    /**
+     * Made for a machine that no longer works by it, and its host did not confirm the end: tried again by itself
+     * @type {Array<UnrevokedToken>}
+     * @memberof MachineSetupsDto
+     */
+    unrevoked: Array<UnrevokedToken>;
 }
 /**
  * 
@@ -32952,6 +33164,12 @@ export interface SetupAction {
      * @memberof SetupAction
      */
     label: string;
+    /**
+     * The one host of the code it signs in to, of several
+     * @type {string}
+     * @memberof SetupAction
+     */
+    host?: string;
 }
 
 
@@ -32988,6 +33206,37 @@ export interface SetupCodeDto {
 /**
  * 
  * @export
+ * @interface SetupOneTimeCode
+ */
+export interface SetupOneTimeCode {
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupOneTimeCode
+     */
+    host: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupOneTimeCode
+     */
+    code: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupOneTimeCode
+     */
+    url: string;
+    /**
+     * How long the host takes it
+     * @type {number}
+     * @memberof SetupOneTimeCode
+     */
+    minutes: number;
+}
+/**
+ * 
+ * @export
  * @interface SetupPressDto
  */
 export interface SetupPressDto {
@@ -33003,6 +33252,12 @@ export interface SetupPressDto {
      * @memberof SetupPressDto
      */
     kind: SetupPressDtoKindEnum;
+    /**
+     * Of `sign-in`: the host its action named
+     * @type {string}
+     * @memberof SetupPressDto
+     */
+    host?: string;
 }
 
 
@@ -33156,6 +33411,18 @@ export interface SetupSignIn {
      * @memberof SetupSignIn
      */
     page: SignInPage | null;
+    /**
+     * 
+     * @type {SetupOneTimeCode}
+     * @memberof SetupSignIn
+     */
+    code: SetupOneTimeCode | null;
+    /**
+     * Empty for a sign-in to one place, which its title names
+     * @type {Array<SignInHost>}
+     * @memberof SetupSignIn
+     */
+    hosts: Array<SignInHost>;
     /**
      * 
      * @type {string}
@@ -33773,6 +34040,44 @@ export interface ShellOutputDto {
 /**
  * 
  * @export
+ * @interface SignInHost
+ */
+export interface SignInHost {
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInHost
+     */
+    host: string;
+    /**
+     * `code`: it needs a one-time code typed for this machine. `ended`: it was signed in to
+     * @type {string}
+     * @memberof SignInHost
+     */
+    state: SignInHostStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInHost
+     */
+    why: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const SignInHostStateEnum = {
+    In: 'in',
+    Code: 'code',
+    Ended: 'ended',
+    Failed: 'failed'
+} as const;
+export type SignInHostStateEnum = typeof SignInHostStateEnum[keyof typeof SignInHostStateEnum];
+
+/**
+ * 
+ * @export
  * @interface SignInPage
  */
 export interface SignInPage {
@@ -33797,7 +34102,7 @@ export interface SignInPage {
 }
 
 /**
- * `waits`: not looked at yet. `absent`: its CLI is not on the machine. `off`: nobody signed in, which asks nothing of the user. `opening`, `browser`, `unopened`: a press opens the page, waits for it, or found no browser to open. `giving`: this Mac hands over what it has. `ending`, `ended`: it was signed in, and the user is asked to go on or leave it
+ * `waits`: not looked at yet. `absent`: its CLI is not on the machine. `off`: nobody signed in, which asks nothing of the user. `opening`, `browser`, `unopened`: a press opens the page, waits for it, or found no browser to open. `code`: a one-time code waits to be typed on the page of its host. `giving`: this Mac hands over what it has. `ending`, `ended`: it was signed in, and the user is asked to go on or leave it
  * @export
  */
 export const SignInStanding = {
@@ -33805,6 +34110,7 @@ export const SignInStanding = {
     Absent: 'absent',
     Off: 'off',
     Opening: 'opening',
+    Code: 'code',
     Browser: 'browser',
     Unopened: 'unopened',
     Giving: 'giving',
@@ -43427,6 +43733,37 @@ export interface UnreadableTeamDto {
      * @memberof UnreadableTeamDto
      */
     basedOn: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface UnrevokedToken
+ */
+export interface UnrevokedToken {
+    /**
+     * 
+     * @type {string}
+     * @memberof UnrevokedToken
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnrevokedToken
+     */
+    host: string;
+    /**
+     * As the host lists it
+     * @type {string}
+     * @memberof UnrevokedToken
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnrevokedToken
+     */
+    url: string;
 }
 /**
  * 

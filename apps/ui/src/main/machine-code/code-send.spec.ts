@@ -337,6 +337,61 @@ describe(
       expect(git(two.projects[0]!.folder, 'status', '--porcelain')).toBe('');
     });
 
+    describe('at a GitLab of the user’s own that the Mac reaches by SSH', () => {
+      const WEB = 'https://git.acme.test:8443/team/shelf.git';
+      const answers = (ssh: string) => {
+        git(
+          two.home,
+          'config',
+          '--global',
+          `url.${two.shelfUrl}.insteadOf`,
+          WEB,
+        );
+        git(
+          two.home,
+          'config',
+          '--global',
+          'credential.https://git.acme.test:8443.helper',
+          '!glab auth git-credential',
+        );
+        two.clone();
+        git(two.mac, 'remote', 'set-url', 'origin', ssh);
+      };
+      const originThere = () =>
+        git(
+          two.projects[0]!.folder,
+          'config',
+          '--local',
+          '--get',
+          'remote.origin.url',
+        );
+
+      it('is cloned over HTTPS where the server is signed in, and the next chat finds the same project', async () => {
+        answers('git@git.acme.test:team/shelf.git');
+        await two.send();
+        expect(originThere()).toBe(WEB);
+
+        // Another Geniro window of the server knows nothing of the first start.
+        two.projects = [];
+        await two.send({ runId: OTHER_RUN });
+        expect(two.projects).toMatchObject([
+          { folder: join(two.home, 'Geniro', 'shelf') },
+        ]);
+      });
+
+      it('is found by the name its SSH answers under', async () => {
+        answers('ssh://git@ssh.acme.test:2222/team/shelf.git');
+        two.write(
+          '.local/bin/glab',
+          '#!/bin/sh\n[ "$*" = "config get ssh_host --host git.acme.test:8443" ] && echo ssh.acme.test\n',
+          two.home,
+        );
+        chmodSync(join(two.home, '.local/bin/glab'), 0o755);
+        await two.send();
+        expect(originThere()).toBe(WEB);
+      });
+    });
+
     it('takes a change made in the same second as the last commit, of the same length', async () => {
       two.clone();
       const at = Math.floor(Date.now() / 1000) - 60;

@@ -27,7 +27,7 @@ node scripts/stand/stop.mjs <worktree> [--launch <id>] [--dry-run]
 
 ## Dictation
 
-- `GENIRO_STAND_VENDORS=<folder>` before `boot.mjs` gives the setup of a server its fakes: programs `gh` and `open`, and a file `openai` with the origin that plays OpenAI. Without it a stand installs no agent on a server and reaches no `gh`, browser or OpenAI. `scripts/remote-stand/fake-vendors.mjs` writes such a folder.
+- `GENIRO_STAND_VENDORS=<folder>` before `boot.mjs` gives the setup of a server its fakes: programs `gh`, `glab` and `open`, and a file `openai` with the origin that plays OpenAI. Without it a stand installs no agent on a server and reaches no `gh`, `glab`, browser or OpenAI. `scripts/remote-stand/fake-vendors.mjs` writes such a folder.
 - `GENIRO_FAKE_MICROPHONE=<file.wav>%noloop` before `boot.mjs` plays a 16-bit PCM WAV as the microphone each time a recording starts; `denied` is macOS refusing it. Without it a stand is refused too: it never asks macOS for the user's own microphone.
 - `node scripts/fetch-search-model.mjs --model speech --serve` serves the speech model from this Mac; boot with the `GENIRO_SPEECH_MODEL_URL` it prints and press Download in the app.
 

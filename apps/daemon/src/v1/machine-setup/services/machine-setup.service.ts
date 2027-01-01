@@ -19,8 +19,15 @@ import {
   type SyncLine,
 } from '../../machine-sync/services/machine-sync.service';
 import {
+  type CodeSignInSession,
+  CodeSignInSessionSchema,
+} from '../../code-accounts/code-accounts.types';
+import {
+  type HostStand,
+  type LoginBlock,
   type LoginOffer,
   type MachineLogin,
+  type MachineRef,
   type SignInAsk,
 } from '../../machines/adapters/machine-login';
 import {
@@ -52,6 +59,7 @@ import {
   type SetupPress,
   type SetupRow,
   type SetupSignIn,
+  type SignInHost,
   type SignInStanding,
 } from '../machine-setup.types';
 import {
@@ -74,9 +82,14 @@ const GIT_CHANNEL = 'geniro:adoptGitIdentity';
 const LOOK_AGAIN_MS = 60_000;
 const INSTALL_TIMEOUT_MS = 11 * 60_000;
 const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
+/** Longer than GitLab takes its own code, which ends the wait by itself. */
+const HOST_CODE_MINUTES = 5;
+const EQUIP_TIMEOUT_MS = 8 * 60_000;
 const SIGN_IN_POLL_MS = 1_000;
 /** A CLI that keeps no usable word of its page is given up on. */
 const START_TIMEOUT_MS = 25_000;
+/** What the CLI of a host is put there under. */
+const INSTALLING = 'Installing glab';
 /** A year's token is offered anew this long before its end. */
 const RENEW_BEFORE_MS = 30 * 24 * 60 * 60_000;
 
@@ -102,6 +115,8 @@ type SignInLook = Partial<SetupSignIn> & Pick<SetupSignIn, 'standing'>;
 
 /** The user pressed Cancel. */
 class GivenUpError extends Error {}
+
+type SharedLogin = KnownLogin & { login: MachineLogin<unknown> };
 
 interface Setup {
   rows: Map<string, SetupRow>;
@@ -181,6 +196,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       vendors: known.flatMap(({ login }) =>
         login === null ? [] : [{ id: login.id, ...login.vendor }],
       ),
+      unrevoked: known.flatMap(({ login }) => login?.unrevoked() ?? []),
       machines: this.links.all().map(({ id }) => {
         const setup = this.setups.get(id);
         const lines = this.sync.linesOf(id);
@@ -201,7 +217,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     };
   }
 
-  press(machineId: string, { row, kind }: SetupPress): void {
+  press(machineId: string, { row, kind, host }: SetupPress): void {
     const link = this.links.open(machineId);
     if (link === null && kind !== 'cancel' && kind !== 'leave') {
       throw machineSilent();
@@ -225,6 +241,12 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
     setup.stuck.delete(row);
     if (kind === 'retry') {
+      if (link !== null) {
+        this.logins
+          .all()
+          .find((login) => idOf(login) === row)
+          ?.login?.tryAgain(refOf(link));
+      }
       setup.problems.delete(row);
       this.show(setup, {
         ...shown,
@@ -247,7 +269,9 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
     void (kind === 'grant'
       ? this.signInHere(link, setup, known)
-      : this.signInThere(link, setup, known));
+      : host === undefined
+        ? this.signInThere(link, setup, known)
+        : this.signInByCode(link, setup, known, host));
   }
 
   /**
@@ -360,6 +384,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         this.seen.forget(id);
       }
     }
+    this.tidyLogins();
     for (const id of known) {
       const link = this.links.open(id);
       const setup = this.setups.get(id);
@@ -372,7 +397,22 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
+  /** What was made for a machine ends with it, whether or not that machine answers. */
+  private tidyLogins(): void {
+    for (const { login } of this.logins.all()) {
+      login
+        ?.tidy((machineId) => this.links.isRemoved(machineId))
+        .then(() => this.announce())
+        .catch((error: unknown) =>
+          this.logger.warn(
+            `what was made for ${login.id} was not gone through: ${wordsOf(error)}`,
+          ),
+        );
+    }
+  }
+
   private lookAgain(): void {
+    this.tidyLogins();
     for (const { id } of this.links.all()) {
       if (this.links.open(id) !== null) {
         this.start(id, 'logins');
@@ -645,8 +685,21 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
     const { standing, mark, from, blocked } = reading;
     const seen = this.seen.of(link.id, id);
+    const hosts =
+      (await known.login?.hostsOf(
+        refOf(link),
+        reading,
+        from === null || from === (await this.profile.ownId()),
+      )) ?? null;
+    if (hosts !== null) {
+      await this.signInHosts(link, setup, known as SharedLogin, {
+        term,
+        hosts,
+        blocked,
+      });
+      return;
+    }
     const lapsed =
-      known.agent !== null &&
       seen !== 'left' &&
       (seen === 'in' || standing === 'ended' || standing === 'refused');
     const out: SignInStanding = lapsed ? 'ended' : 'off';
@@ -762,11 +815,14 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       return false;
     }
     if (agent === null) {
-      if (login === null || offer?.kind !== 'unavailable') {
+      if (login === null || offer === null) {
         return false;
       }
       show(
-        { ...waitsFor(login, offer, []), state: 'optional' },
+        {
+          ...waitsFor(login, offer, []),
+          ...(out === 'ended' ? {} : { state: 'optional' }),
+        },
         { standing: out },
       );
       return true;
@@ -839,27 +895,9 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       const done = await this.waiting(setup, begun, async (ask) => {
         const said = await term();
         const grant = await this.inTurn(id, ask.signal, () =>
-          login.grant(
-            { id: link.id, geniroId: link.geniroId },
-            { ...ask, renew },
-          ),
+          login.grant(refOf(link), { ...ask, renew }),
         );
-        try {
-          ask.signal.throwIfAborted();
-          await this.client.json(this.sameMachine(link), {
-            method: 'PUT',
-            path: `/v1/machine-intake/logins/${id}`,
-            body: { term: said, from: await this.profile.ownId(), grant },
-            guest: false,
-          });
-        } catch (error) {
-          const mayHoldIt =
-            error instanceof MachineAnswerLost && !ask.signal.aborted;
-          if (!mayHoldIt) {
-            await login.discard(grant).catch(() => undefined);
-          }
-          throw error;
-        }
+        await this.handOver(link, login, said, grant, ask.signal);
       });
       if (!done) {
         return;
@@ -899,6 +937,300 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         ),
       );
       this.requireOpen(link, error);
+    }
+  }
+
+  private async handOver(
+    link: OpenLink,
+    login: MachineLogin<unknown>,
+    term: string,
+    grant: unknown,
+    signal: AbortSignal,
+  ): Promise<void> {
+    try {
+      signal.throwIfAborted();
+      await this.client.json(this.sameMachine(link), {
+        method: 'PUT',
+        path: `/v1/machine-intake/logins/${login.id}`,
+        body: { term, from: await this.profile.ownId(), grant },
+        guest: false,
+      });
+    } catch (error) {
+      const mayHoldIt = error instanceof MachineAnswerLost && !signal.aborted;
+      if (!mayHoldIt) {
+        await login.discard(grant).catch(() => undefined);
+      }
+      throw error;
+    }
+  }
+
+  /** One line for a sign-in to several hosts: what this Mac can give goes, and the line says how each stands. */
+  private async signInHosts(
+    link: OpenLink,
+    setup: Setup,
+    known: SharedLogin,
+    {
+      term,
+      hosts,
+      blocked,
+    }: { term: string; hosts: HostStand[]; blocked: LoginBlock | null },
+  ): Promise<void> {
+    const { login } = known;
+    const { id } = login;
+    if (hosts.length === 0) {
+      if (setup.rows.delete(id)) {
+        this.announce();
+      }
+      return;
+    }
+    const begin = (note: string): void => {
+      if (setup.rows.get(id)?.state !== 'done') {
+        this.show(
+          setup,
+          this.rowOf(known, { state: 'working', note }, { standing: 'giving' }),
+        );
+      }
+    };
+    const isStuck = setup.stuck.has(id);
+    if (blocked !== null && !isStuck) {
+      begin(INSTALLING);
+      try {
+        await this.client.json(link, {
+          method: 'POST',
+          path: `/v1/machine-intake/logins/${id}/equip`,
+          guest: false,
+          timeoutMs: EQUIP_TIMEOUT_MS,
+        });
+      } catch (error) {
+        this.requireOpen(link, error);
+        setup.stuck.add(id);
+        setup.problems.set(id, wordsOf(error));
+      }
+    }
+    if (blocked !== null && setup.stuck.has(id)) {
+      const problem = setup.problems.get(id) ?? blocked.reason;
+      this.show(
+        setup,
+        this.rowOf(
+          known,
+          { state: 'needs-you', note: problem, actions: [RETRY] },
+          { standing: 'absent', problem },
+        ),
+      );
+      return;
+    }
+    const missing = hosts.flatMap(({ host, state }) =>
+      state === 'give' ? [host] : [],
+    );
+    let stands = hosts;
+    if (missing.length > 0 && !isStuck) {
+      begin('Signing in');
+      const wait = new AbortController();
+      setup.waits.set(id, wait);
+      try {
+        const grant = await this.inTurn(id, wait.signal, () =>
+          login.grant(refOf(link), {
+            signal: wait.signal,
+            renew: false,
+            hosts: missing,
+            open: NEVER_ASKED,
+            waits: NEVER_ASKED,
+            code: NEVER_ASKED,
+          }),
+        );
+        await this.handOver(link, login, term, grant, wait.signal);
+        setup.problems.delete(id);
+      } catch (error) {
+        setup.stuck.add(id);
+        setup.problems.set(id, wordsOf(error));
+        this.requireOpen(link, error);
+      } finally {
+        setup.waits.delete(id);
+      }
+      stands = (await this.standsNow(link, login)) ?? stands;
+    }
+    this.showHosts(link.id, setup, known, stands);
+  }
+
+  /** How the hosts stand once something was done about them. */
+  private async standsNow(
+    link: OpenLink,
+    login: MachineLogin<unknown>,
+  ): Promise<HostStand[] | null> {
+    const { logins } = await this.ask(link);
+    const reading = logins.find(({ id }) => id === login.id);
+    return reading === undefined
+      ? null
+      : login.hostsOf(
+          refOf(link),
+          reading,
+          reading.from === null ||
+            reading.from === (await this.profile.ownId()),
+        );
+  }
+
+  private showHosts(
+    machineId: string,
+    setup: Setup,
+    known: SharedLogin,
+    stands: readonly HostStand[],
+  ): void {
+    const { id } = known.login;
+    const why = setup.problems.get(id) ?? null;
+    const hosts = stands.map((stand): SignInHost => {
+      switch (stand.state) {
+        case 'in':
+          return { host: stand.host, state: 'in', why: null };
+        case 'give':
+          return { host: stand.host, state: 'failed', why };
+        default:
+          return { host: stand.host, state: stand.state, why: stand.why };
+      }
+    });
+    const signedIn = stands.filter(({ state }) => state === 'in');
+    const out = hosts.filter(({ state }) => state !== 'in');
+    const isLeft = this.seen.of(machineId, id) === 'left';
+    const standing: SignInStanding =
+      signedIn.length > 0
+        ? 'in'
+        : !isLeft && out.some(({ state }) => state === 'ended')
+          ? 'ended'
+          : 'off';
+    if (standing === 'in') {
+      this.seen.note(machineId, id, 'in');
+    }
+    const byCode = stands.flatMap((stand) =>
+      stand.state === 'code' || (stand.state === 'ended' && stand.byCode)
+        ? [stand.host]
+        : [],
+    );
+    const actions: SetupAction[] = [
+      ...(out.length > byCode.length ? [RETRY] : []),
+      ...byCode.map((host) => ({ ...SIGN_IN, host })),
+      ...(out.length === 0
+        ? stands.flatMap((stand) =>
+            stand.state === 'in' && stand.by === 'this-mac'
+              ? [{ ...SIGN_IN_THERE, host: stand.host }]
+              : [],
+          )
+        : []),
+    ];
+    const problem =
+      standing === 'off' && !isLeft
+        ? (out.find(({ state }) => state === 'failed')?.why ?? why)
+        : null;
+    this.show(
+      setup,
+      this.rowOf(
+        known,
+        {
+          state:
+            out.length === 0
+              ? 'done'
+              : standing === 'off' && (isLeft || out.length === byCode.length)
+                ? 'optional'
+                : 'needs-you',
+          note: problem ?? out[0]?.why ?? null,
+          actions,
+        },
+        {
+          standing,
+          problem,
+          hosts,
+          from: whoSignedIn(signedIn),
+        },
+      ),
+    );
+  }
+
+  /** A sign-in the CLI over there makes to one host, by a code the user types on that host's page. */
+  private async signInByCode(
+    link: OpenLink,
+    setup: Setup,
+    known: KnownLogin,
+    host: string,
+  ): Promise<void> {
+    const id = idOf(known);
+    const { login } = known;
+    const isOffered = setup.rows
+      .get(id)
+      ?.actions.some((action) => action.host === host);
+    if (login === null || setup.waits.has(id) || isOffered !== true) {
+      return;
+    }
+    const begun = this.rowOf(
+      known,
+      { state: 'working', note: 'Asking for a code', actions: [CANCEL] },
+      { standing: 'opening' },
+    );
+    try {
+      await this.waiting(setup, begun, async (ask) => {
+        await this.throughHostCode(link, host, ask);
+        const { term } = await this.ask(link);
+        const grant = {
+          hosts: [{ host, user: null, kind: 'code', token: null, mark: null }],
+        };
+        await this.handOver(link, login, term, grant, ask.signal);
+      });
+    } catch (error) {
+      setup.problems.set(id, wordsOf(error));
+    }
+    const stands = await this.standsNow(link, login).catch(() => null);
+    if (stands !== null) {
+      this.showHosts(link.id, setup, known as SharedLogin, stands);
+    }
+    this.start(link.id, 'logins');
+  }
+
+  private async throughHostCode(
+    link: OpenLink,
+    host: string,
+    ask: SignInAsk,
+  ): Promise<void> {
+    const speak = async (
+      method: string,
+      path: string,
+      body?: unknown,
+    ): Promise<CodeSignInSession> =>
+      CodeSignInSessionSchema.parse(
+        await this.client.json(link, {
+          method,
+          path: `/v1/code-accounts/sign-ins${path}`,
+          ...(body === undefined ? {} : { body }),
+          guest: false,
+          timeoutMs: START_TIMEOUT_MS,
+        }),
+      );
+    let session = await speak('POST', '', {
+      target: { host: 'gitlab', server: host },
+    });
+    const { id } = session;
+    try {
+      let isShown = false;
+      while (session.status === 'waiting') {
+        const { code, url } = session;
+        if (!isShown && code !== null && url !== null) {
+          isShown = true;
+          ask.code({
+            host,
+            code,
+            url: pageOfHost(url, host),
+            minutes: HOST_CODE_MINUTES,
+          });
+        }
+        await pause(SIGN_IN_POLL_MS, ask.signal);
+        session = await speak('GET', `/${id}`);
+      }
+      if (session.status !== 'done') {
+        throw new Error(
+          session.needsToken
+            ? `${host} gives no code. Sign in there on the server itself with glab auth login.`
+            : (session.message ?? `Nobody finished the sign-in to ${host}.`),
+        );
+      }
+    } catch (error) {
+      await speak('DELETE', `/${id}`).catch(() => undefined);
+      throw error;
     }
   }
 
@@ -1153,12 +1485,12 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     const wait = new AbortController();
     const late = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const giveItTime = (): void => {
+    const giveItTime = (
+      ms = SIGN_IN_TIMEOUT_MS,
+      words = 'Nobody finished the sign-in in the browser within 5 minutes.',
+    ): void => {
       clearTimeout(timer);
-      timer = setTimeout(
-        () => late.abort(new DOMException('', 'TimeoutError')),
-        SIGN_IN_TIMEOUT_MS,
-      );
+      timer = setTimeout(() => late.abort(new Error(words)), ms);
     };
     const show = (
       page: string | null,
@@ -1189,6 +1521,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     try {
       await step({
         renew: false,
+        hosts: [],
         signal: AbortSignal.any([wait.signal, late.signal]),
         open: async (url) => {
           giveItTime();
@@ -1198,6 +1531,27 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         waits: () => {
           giveItTime();
           show(null, 'browser');
+        },
+        code: (code) => {
+          const ms = code.minutes * 60_000;
+          giveItTime(
+            ms,
+            `Nobody typed the code on ${code.host} within ${code.minutes} minutes.`,
+          );
+          const shown = setup.rows.get(row);
+          if (shown?.signIn) {
+            this.show(setup, {
+              ...shown,
+              note: `Type the code on the ${code.host} page`,
+              actions: [CANCEL],
+              signIn: {
+                ...shown.signIn,
+                standing: 'code',
+                code,
+                until: new Date(Date.now() + ms).toISOString(),
+              },
+            });
+          }
         },
       });
       return true;
@@ -1274,8 +1628,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       return now;
     }
     const lapsed =
-      known.agent !== null &&
-      (now?.standing === 'ended' || this.seen.of(machineId, id) === 'in');
+      now?.standing === 'ended' || this.seen.of(machineId, id) === 'in';
     return { standing: lapsed ? 'ended' : 'off' };
   }
 
@@ -1296,6 +1649,8 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         from: null,
         until: null,
         inChat: null,
+        code: null,
+        hosts: [],
         page:
           agent === null
             ? null
@@ -1382,6 +1737,38 @@ function giveUp({ waits }: Setup, row: string): void {
   waits.get(row)?.abort(new GivenUpError('You stopped the sign-in.'));
 }
 
+function refOf({ id, geniroId }: OpenLink): MachineRef {
+  return { id, geniroId };
+}
+
+/** What is given host by host asks the user nothing. */
+const NEVER_ASKED = (): never => {
+  throw new Error('This sign-in is given without a question.');
+};
+
+function whoSignedIn(stands: readonly HostStand[]): SetupSignIn['from'] {
+  const by = stands.flatMap((stand) =>
+    stand.state === 'in' ? [stand.by] : [],
+  );
+  return by.find((who) => who === 'this-mac') ?? by[0] ?? null;
+}
+
+/** The page a machine says its host takes the code on, once it is that host's own. */
+function pageOfHost(page: string, host: string): string {
+  const url = URL.canParse(page) ? new URL(page) : null;
+  if (
+    url?.protocol !== 'https:' ||
+    url.host !== host ||
+    url.username !== '' ||
+    url.password !== ''
+  ) {
+    throw new Error(
+      'The server named a page that is not of this sign-in, so nothing was opened.',
+    );
+  }
+  return url.href;
+}
+
 function idOf(known: KnownLogin): string {
   return known.login?.id ?? known.agent!;
 }
@@ -1438,9 +1825,6 @@ function endWaits({ waits }: Setup): void {
 }
 
 function wordsOf(error: unknown): string {
-  if (error instanceof DOMException && error.name === 'TimeoutError') {
-    return 'Nobody finished the sign-in in the browser within 5 minutes.';
-  }
   return error instanceof Error ? error.message : String(error);
 }
 

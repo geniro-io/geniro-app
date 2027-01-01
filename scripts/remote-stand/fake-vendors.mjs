@@ -14,6 +14,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
+const FAKE_GLAB = join(import.meta.dirname, 'fake-glab.mjs');
+
 export const markOf = (secret) =>
   createHash('sha256').update(secret).digest('hex');
 
@@ -46,6 +48,11 @@ export function playMac(folder, openAi) {
   const at = (name) => join(folder, name);
   const tokens = {
     github: `stand-github-${randomBytes(20).toString('hex')}`,
+    /** What `gh` and `glab` of the Mac work by; neither may ever leave it. */
+    ofMac: [
+      `stand-own-github-${randomBytes(20).toString('hex')}`,
+      `stand-own-gitlab-${randomBytes(20).toString('hex')}`,
+    ],
     claude: () => readFileSync(at('claude-token'), 'utf8'),
   };
   const newClaudeToken = () =>
@@ -55,19 +62,46 @@ export function playMac(folder, openAi) {
     );
   newClaudeToken();
   writeFileSync(at('openai'), openAi);
-  writeFileSync(at('github-token'), tokens.github);
+  const [ownGithub, ownGitlab] = tokens.ofMac;
+  mkdirSync(at('glab-home'));
+  const glabConfig = join(at('glab-home'), 'config.yml');
+  writeFileSync(
+    glabConfig,
+    JSON.stringify({
+      'gitlab.com': { token: ownGitlab, is_oauth2: 'true' },
+      'git.stand.test': { token: ownGitlab, is_oauth2: 'true' },
+    }),
+  );
   writeFileSync(at('open.mjs'), OPEN(at('pages')));
   program(
     at('open'),
     `#!/bin/sh\nexec '${process.execPath}' '${at('open.mjs')}' "$1"\n`,
   );
   program(
+    at('glab'),
+    `#!/bin/sh\nFAKE_GLAB_HOME='${at('glab-home')}' exec '${process.execPath}' '${FAKE_GLAB}' "$@"\n`,
+  );
+  // As `gh` is since 2.108: its login lasts for hours, so a server needs one of its own.
+  program(
     at('gh'),
     `#!/bin/sh
-[ "$1 $4" != "api user" ] || { echo stand; exit 0; }
-[ "$1 $2" = "auth token" ] || { echo "the stand's gh knows no $1 $2" >&2; exit 1; }
-[ ! -e '${at('gh-signed-out')}' ] || { echo "no oauth token found" >&2; exit 1; }
-cat '${at('github-token')}'
+apart=$GH_CONFIG_DIR
+case "$1 $2" in
+  "--version "*) echo "gh version 2.108.0 (stand)" ;;
+  "auth status") echo '{"hosts":{"github.com":[{"login":"stand","active":true,"refreshable":true}]}}' ;;
+  "auth token") if [ -n "$apart" ]; then cat "$apart/hosts.yml"; else echo '${ownGithub}'; fi ;;
+  "auth login")
+    [ -n "$apart" ] || { echo "it would take the place of the login of the Mac" >&2; exit 1; }
+    ! /usr/bin/security help >/dev/null 2>&1 || { echo "it can reach the Keychain of the Mac" >&2; exit 1; }
+    echo asked >> '${at('github-asked')}'
+    echo "! One-time code (STAN-DHUB) copied to clipboard" >&2
+    echo "Open this URL to continue in your web browser: https://github.com/login/device" >&2
+    while [ ! -e '${at('github-typed')}' ]; do sleep 0.3; done
+    rm '${at('github-typed')}'
+    printf %s '${tokens.github}' > "$apart/hosts.yml"
+    echo "✓ Logged in as stand" >&2 ;;
+  *) echo "the stand's gh knows no $1 $2" >&2; exit 1 ;;
+esac
 `,
   );
   const off =
@@ -125,7 +159,14 @@ esac
     cliPaths,
     tokens,
     newClaudeToken,
-    signOutOfGh: () => writeFileSync(at('gh-signed-out'), ''),
+    typeGithubCode: () => writeFileSync(at('github-typed'), ''),
+    askedGithub: () => lines('github-asked').length,
+    glabConfig: () => readFileSync(glabConfig, 'utf8'),
+    /** The tokens of servers GitLab still takes, by name. */
+    gitlabTokens: () =>
+      JSON.parse(
+        readFileSync(join(at('glab-home'), 'gitlab.json'), 'utf8'),
+      ).tokens.map(({ name }) => name),
     pages: () => lines('pages'),
     askedClaude: () => lines('claude-asked').length,
   };
@@ -175,6 +216,7 @@ export async function playServer(there, modelOrigin) {
       `sudo tee '${path}' > /dev/null && sudo chmod ${mode} '${path}'`,
       text,
     );
+  await put('/usr/local/bin/glab', readFileSync(FAKE_GLAB, 'utf8'));
   await put('/opt/stand/claude-login.mjs', CLAUDE_LOGIN, '644');
   await there('sudo mv /usr/local/bin/claude /usr/local/bin/claude-real');
   await put(

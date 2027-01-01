@@ -14,6 +14,7 @@ import {
 } from '../components/thread-head';
 import {
   DOCKED_HEAD_CLASS,
+  DockedHeadAboveProvider,
   TITLE_BESIDE_CONTROLS_CLASS,
   TranscriptCard,
   useCardLayout,
@@ -470,17 +471,19 @@ export function ThreadQuestionCard({
           actions={fold.actions}
         />
         {context}
-        <div className="min-w-0 [--dock-controls:12px]">
-          {state === 'closed' ? (
-            // The docked footer brings its own padding, as wide as the card.
-            <div className="flex min-w-0 flex-col gap-[10px] px-[12px] pb-[12px] [&_[data-slot=transcript-card-footer]]:-mx-[12px] [&_[data-slot=transcript-card-footer]]:-mb-[12px]">
-              {asked.whole}
-              {closed(CLOSED_NOTE)}
-            </div>
-          ) : (
-            children
-          )}
-        </div>
+        <DockedHeadAboveProvider value={true}>
+          <div className="min-w-0 [--dock-controls:12px]">
+            {state === 'closed' ? (
+              // The docked footer brings its own padding, as wide as the card.
+              <div className="flex min-w-0 flex-col gap-[10px] px-[12px] pb-[12px] [&_[data-slot=transcript-card-footer]]:-mx-[12px] [&_[data-slot=transcript-card-footer]]:-mb-[12px]">
+                {asked.whole}
+                {closed(CLOSED_NOTE)}
+              </div>
+            ) : (
+              children
+            )}
+          </div>
+        </DockedHeadAboveProvider>
         {fold.note === null ? null : (
           <div className="px-[12px] pb-[12px]">{fold.note}</div>
         )}

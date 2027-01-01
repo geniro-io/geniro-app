@@ -102,6 +102,18 @@ export const DOCKED_HEAD_CLASS =
   'in-data-[slot=pinned-request-cards]:sticky in-data-[slot=pinned-request-cards]:top-0 in-data-[slot=pinned-request-cards]:z-[2] in-data-[slot=pinned-request-cards]:bg-card in-data-answering:static ' +
   DOCK_CONTROLS_ROOM_CLASS;
 
+const DockedHeadAboveContext = createContext(false);
+
+/** Says that the cards below stand under a docked head of their own card: one head holds the top, and theirs scroll away under it. */
+export const DockedHeadAboveProvider = DockedHeadAboveContext.Provider;
+
+/** `DOCKED_HEAD_CLASS` for a head another docked head may stand over. */
+export function useDockedHeadClass(): string {
+  return useContext(DockedHeadAboveContext)
+    ? DOCK_CONTROLS_ROOM_CLASS
+    : DOCKED_HEAD_CLASS;
+}
+
 /** On a phone a docked head with a wrapping title runs to the card's edge; `TITLE_BESIDE_CONTROLS_CLASS` keeps its first line off the dock's controls. */
 export const WRAPPED_HEAD_CLASS =
   'max-sm:in-data-[slot=pinned-request-cards]:pr-[12px]';
@@ -138,6 +150,7 @@ export function TranscriptCardHeader({
   className?: string;
 }): React.JSX.Element {
   const layout = useCardLayout();
+  const dockedHead = useDockedHeadClass();
   const gallery = layout === 'gallery';
   const caption = useContext(HeaderCaptionContext);
   const titleAlone = [chips, meta, aside].every(
@@ -182,7 +195,7 @@ export function TranscriptCardHeader({
         gallery && !wraps && 'max-sm:flex-wrap max-sm:gap-y-1',
         wraps && 'items-start py-[7px] pr-[12px]',
         'group-data-[needs-you]/card:[&>[data-slot=card-kind-icon]]:text-attention',
-        DOCKED_HEAD_CLASS,
+        dockedHead,
         wrapsUnderControls && WRAPPED_HEAD_CLASS,
         className,
       )}>

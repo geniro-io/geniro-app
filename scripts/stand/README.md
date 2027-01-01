@@ -25,6 +25,17 @@ node scripts/stand/stop.mjs <worktree> [--launch <id>] [--dry-run]
 - The daemon runs with `GENIRO_STAND=1`: it continues or wakes no run after a stop, the autopilot starts no card, no schedule fires by itself, no monitor is restored, and every run of a database it did not create is read-only. `--no-stand-mode` drops that, to check what a real profile does; the agent CLIs stay stubbed there too, or continued runs, the autopilot and schedules would start real agents by themselves.
 - Headless by default: no window, no Dock icon, no focus taken, yet the page paints and answers every `cdp.mjs` command. A packaged app (`--app`) ignores headless and never passes `GENIRO_STAND` to its daemon.
 
+## Driving it without false results
+
+- Take screenshots only with `cdp.mjs shot`, never `screencapture` by coordinates, which can take another app's window. The in-app browser's page is a native view and comes out blank in a renderer shot: shoot its own target (`tab <n> shot`).
+- Press and type with `click`, `text-click` and `type`, never with `element.click()` or a value set in `eval`: a screen you left stays mounted under a hidden wrapper, and a scripted press reaches its controls. Limit every `eval` query to what is visible (`checkVisibility()`).
+- `width`, `phone` and `cpu` last one call. Open a phone sheet and drive it in one `then` chain, or the next call goes back to the desktop size under it; `wait` for its slide before a shot or a measurement.
+- A transcript follows its last message, so a `scrollTop` you set is rolled back. Scroll it with a wheel event over it (`raw Input.dispatchMouseEvent '{"type":"mouseWheel","x":…,"y":…,"deltaX":0,"deltaY":-900}'`), or seed a chat whose last message shows what you need.
+- A dev stand's Vite serves the working tree, uncommitted edits included. The daemon and the main process run what the boot built: after `pnpm --filter @geniro/daemon build` call `window.geniro.restartDaemon()`, after a main-process change boot again.
+- The folder picker is a native dialog, so start runs over REST with the address and token of `daemonJson`. `POST /v1/chats` only creates a chat, `firstMessage` included; `POST /v1/chats/<id>/messages` starts the turn. `POST /v1/teams/<slug>/runs` starts a team's run, `POST /v1/teams/runs/<id>/messages` writes to it.
+- An agent that must stay busy waits for a file (`until [ -f <file> ]; do sleep 2; done`), as the seeds do, so you end it with `touch`.
+- On a `--headed` stand a covered window delivers no `scroll` events and throttles `ResizeObserver`: check that `document.visibilityState` is `visible` before you measure.
+
 ## Dictation
 
 - `GENIRO_STAND_VENDORS=<folder>` before `boot.mjs` gives the setup of a server its fakes: programs `gh`, `glab` and `open`, and a file `openai` with the origin that plays OpenAI. Without it a stand installs no agent on a server and reaches no `gh`, `glab`, browser or OpenAI. `scripts/remote-stand/fake-vendors.mjs` writes such a folder.
@@ -54,7 +65,7 @@ GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" GENIRO_SEED_SCEN
   pnpm --filter @geniro/daemon seed
 ```
 
-No list writes the default fixtures; `all` is every scenario but `readme`, `team-analysis-runs`, `many-changes`, `team-results`, `plugins` and the `manager-*` ones. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
+No list writes the default fixtures; `all` is every scenario but `readme`, `team-analysis-runs`, `many-changes`, `team-results`, `plugins` and the `manager-*` ones. An unknown name prints the known ones. The rules a seeder follows are in `.claude/rules/daemon-seeding.md`.
 
 | Scenario                                                                         | For                                                                                                                              |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -83,7 +94,7 @@ No list writes the default fixtures; `all` is every scenario but `readme`, `team
 
 - `plugins` seeds two projects with a plugin in each state: its page, its summary line, a failing command, one waiting for a review, one that writes to the manager (open the Manager, then Check now), and a card that waits with the tools of its agent step. Their commands really run; no schedule fires on a stand.
 - `node scripts/stand/plugin-probe.mjs <stand launch id> [--phone <phone launch id>]` lists what a plugin's page reaches, open and shut, on the desktop and the phone, beside a control browser that must reach every target. Run it after an Electron upgrade.
-- Live states need a running daemon. `command-center` writes a stub claude into the profile that plays one behaviour per prompt (`STAND_STUB_PROMPTS` in `apps/daemon/src/db/seeders/stand-scenarios.seeder.ts`: sub-agents, team calls in each state, monitors, outcomes, a usage limit, a streaming thread): start one with `POST /v1/chats` or `POST /v1/teams/:slug/runs` and that message, or with `--seed command-center,working-subagents`, `working-team` or `working-terminals`.
+- Live states need a running daemon. `command-center` writes a stub claude into the profile that plays one behaviour per prompt (`STAND_STUB_PROMPTS` in `apps/daemon/src/db/seeders/stand-scenarios.seeder.ts`: sub-agents, team calls in each state, monitors, outcomes, a usage limit, a streaming thread): start one with `POST /v1/chats` and then that message, or with `POST /v1/teams/:slug/runs`, or with `--seed command-center,working-subagents`, `working-team` or `working-terminals`.
 - The stub claude also plays a manager chat: a message with `start one chat`, `start two chats` or `start three chats` (lower case) makes it call `start_thread` that many times in the `Shop website` project, so it needs a `manager-*` scenario. `merge it yourselves` with handles in the same paragraph ("t5 and t22: merge it yourselves. Take the recommended answers.") passes the user's message on to those chats as their permission with `tell_threads`, and `take my permission back` ends it. `stand:ask-to-merge` sent to one of them (with `--delete` for another wording) raises a merge card, which that permission gives back to its chat.
 - `manager-starts` and `manager-starts-asking` cannot seed a command that still runs or a permission still asked, so once the stand is up the boot sends a stub turn to three of their chats (`MANAGER_STARTS_TURNS` in `lib.mjs`) and names them in `managerTurns`; `touch` its `stopFile` to end the commands.
 - `working-threads` starts real turns, so it needs `--real-agents` unless a seed stubs that agent.

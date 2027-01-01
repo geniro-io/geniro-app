@@ -26364,9 +26364,12 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     await act(async () => {
       box(container).dispatchEvent(event);
     });
-    await vi.waitFor(() =>
-      expect(button(container, 'Remove shot.png')).not.toBeNull(),
-    );
+    await vi.waitFor(() => {
+      expect(button(container, 'Remove shot.png')).not.toBeNull();
+      expect(
+        container.querySelector('button[title*="Reading the pasted image"]'),
+      ).toBeNull();
+    });
   };
 
   it.each([

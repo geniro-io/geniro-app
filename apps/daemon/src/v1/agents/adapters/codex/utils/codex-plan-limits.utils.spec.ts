@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { NO_PLAN_LIMITS } from '../../adapter.types';
 import {
   codexPlanLimitsRequestLine,
   readCodexPlanLimits,
@@ -45,9 +46,22 @@ describe('readCodexPlanLimits', () => {
     });
   });
 
-  it('answers null when the account reports no window at all', () => {
+  it('tells an account with no windows from one that did not answer', () => {
     expect(
       readCodexPlanLimits({ rateLimits: { primary: null, secondary: null } }),
+    ).toBe(NO_PLAN_LIMITS);
+    expect(readCodexPlanLimits({})).toBeNull();
+    // The refusal of an account signed in with an API key, measured on 0.177.4.
+    const refused = (message: string) =>
+      readCodexPlanLimitsReply(
+        { id: 'q', error: { code: -32600, message } },
+        'q',
+      );
+    expect(refused('chatgpt authentication required to read rate limits')).toBe(
+      NO_PLAN_LIMITS,
+    );
+    expect(
+      refused('codex account authentication required to read rate limits'),
     ).toBeNull();
   });
 });
@@ -76,7 +90,7 @@ describe('the live-process ask', () => {
       readCodexPlanLimitsReply(
         { id: 'geniro-limits-1', result: RESULT },
         'geniro-limits-1',
-      )?.plan,
-    ).toBe('plus');
+      ),
+    ).toMatchObject({ plan: 'plus' });
   });
 });

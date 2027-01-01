@@ -597,6 +597,7 @@ export function Chats({
     chatSections,
     commands,
     threadComposer,
+    processes,
   });
   useWrittenRef(later, {
     setError: openRun.setError,

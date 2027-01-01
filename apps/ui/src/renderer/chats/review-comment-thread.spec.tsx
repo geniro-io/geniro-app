@@ -40,6 +40,7 @@ const DRAFT: ReviewComment = {
   side: 'new',
   startLine: 4,
   endLine: 4,
+  context: null,
   quote: 'const a = 1;',
   body: 'Extract this.',
   status: 'draft',

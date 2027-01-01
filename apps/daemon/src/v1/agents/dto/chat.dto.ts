@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AgentKindSchema } from '../../runs/runs.types';
 import { RunLocationSchema } from '../chat.types';
 import {
+  AccountPlanReadWireSchema,
   ActionPressWireSchema,
   ActivityWindowFields,
   AgentOptionsSchema,
@@ -20,6 +21,7 @@ import {
   ChatHistoryWireSchema,
   ChatListScopeSchema,
   ChatMetricsWireSchema,
+  ChatPlanLimitsWireSchema,
   ChatSearchResultSchema,
   ChatTimelineWireSchema,
   ChatTotalsResponseSchema,
@@ -43,6 +45,7 @@ import {
   RecommendationApplySchema,
   RecommendationsTextChangeSchema,
   ReplyLanguageSchema,
+  ReviewCommentContextsSchema,
   ReviewCommentCreateSchema,
   ReviewCommentEditSchema,
   ReviewCommentsWireSchema,
@@ -978,6 +981,12 @@ export class ChatMetricsQueryDto extends createZodDto(
       .describe(
         'true asks the live agent again even when a stored reading would be served — the readout’s own refresh',
       ),
+    plan: z
+      .stringbool()
+      .optional()
+      .describe(
+        "false leaves the account's plan limits out, unasked — for a readout that lists every account of the run",
+      ),
   }),
 ) {}
 
@@ -1138,6 +1147,29 @@ export class ChatDeletedDto extends createZodDto(
  */
 export class ChatMetricsDto extends createZodDto(ChatMetricsWireSchema) {}
 
+/** The accounts a team run's agents have worked on, each with its plan. */
+export class ChatPlanLimitsDto extends createZodDto(ChatPlanLimitsWireSchema) {}
+
+export class AccountPlanReadDto extends createZodDto(
+  AccountPlanReadWireSchema,
+) {}
+
+/** Which account of the run to ask for its plan limits. */
+export class ReadAccountPlanDto extends createZodDto(
+  z.object({
+    agent: AgentKindSchema,
+    configDir: z
+      .string()
+      .nullable()
+      .describe("as the run's list of accounts names it"),
+    mayStart: z
+      .boolean()
+      .describe(
+        'whether the CLI may be started to ask, where no process of it runs on that account',
+      ),
+  }),
+) {}
+
 /** The thread's spend alone — see `ChatTotalsResponseSchema` for why wrapped. */
 export class ChatTotalsDto extends createZodDto(ChatTotalsResponseSchema) {}
 
@@ -1258,6 +1290,10 @@ export class ReviewCommentsDto extends createZodDto(ReviewCommentsWireSchema) {}
 
 export class CreateReviewCommentDto extends createZodDto(
   ReviewCommentCreateSchema,
+) {}
+
+export class ReviewCommentContextsDto extends createZodDto(
+  ReviewCommentContextsSchema,
 ) {}
 
 export class EditReviewCommentDto extends createZodDto(

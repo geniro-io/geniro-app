@@ -21,9 +21,15 @@ export interface ReviewSendState {
   error: string | null;
 }
 
-export interface ReviewToSend {
-  note: string | null;
+/** What the review screen found of the drafts' lines. */
+export interface ReviewLines {
   outdated: readonly string[];
+  /** The drafts whose lines have another number now. */
+  moved: readonly { id: string; startLine: number }[];
+}
+
+export interface ReviewToSend extends ReviewLines {
+  note: string | null;
   isTeam: boolean;
   /** Whether the agent is in a turn; false when unknown, and the daemon then decides. */
   working: boolean;
@@ -144,6 +150,7 @@ async function deliver(runId: string, send: ReviewSend): Promise<void> {
     clientMessageId: pending.clientMessageId,
     note: pending.note,
     ...(pending.outdated.length > 0 ? { outdated: [...pending.outdated] } : {}),
+    ...(pending.moved.length > 0 ? { moved: [...pending.moved] } : {}),
   };
   try {
     await sendReviewToRun(

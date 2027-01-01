@@ -6026,6 +6026,7 @@ describe('App — the menu bar’s Claude Code commands', () => {
       sending: 'idle',
       note: createLiveValue(''),
       cancelWaiting: () => undefined,
+      keepContexts: async () => undefined,
     };
     const plan = changesPlanOf({
       folders: [

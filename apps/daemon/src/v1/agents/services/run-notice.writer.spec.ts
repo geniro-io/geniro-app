@@ -167,6 +167,7 @@ describe('RunNoticeWriter', () => {
       );
       const adapter = {
         getConfig: () => ({ kind: 'claude' }),
+        readConfigDirPin: () => null,
         startSession: () => ({
           alive: true,
           closed: new Promise<never>(() => {}),
@@ -314,6 +315,7 @@ describe('RunNoticeWriter', () => {
       );
       const adapter = {
         getConfig: () => ({ kind: 'claude' }),
+        readConfigDirPin: () => null,
         startSession: () => ({
           alive: true,
           closed: new Promise<never>(() => {}),

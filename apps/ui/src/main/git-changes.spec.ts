@@ -612,6 +612,19 @@ describe('readChangesSince', () => {
     ]);
   });
 
+  it('tells when a file was last written, and nothing of one that is gone', async () => {
+    const sha = initRepo();
+    rmSync(join(dir, 'README.md'));
+    writeFileSync(join(dir, 'new.md'), 'new\n');
+
+    const { changes } = await readChangesSince(dir, sha);
+
+    expect(changes.map(({ path, touchedAt }) => [path, touchedAt])).toEqual([
+      ['new.md', lstatSync(join(dir, 'new.md')).ctimeMs],
+      ['README.md', undefined],
+    ]);
+  });
+
   it('names a COPY, which only a repository that asked for it produces', async () => {
     // `C` is unreachable under git's defaults — copy detection is off — so the
     // branch would be dead code but for a repository setting `diff.renames` to

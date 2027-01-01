@@ -27,7 +27,7 @@ const MARKS: Marks = {
     ],
     [
       'act',
-      'readNamedPaths readProcesses readLocalImage readLocalImageSizes readLocalFile readShellOutput rename updateSettings killShell stopDetachedProcesses tellStoppedMonitor saveSurfaceDrafts pressSurface saveArtifactAnswers pressAction dismissAction sendMessage cancel retry trustFolder',
+      'listPlanLimits readPlanLimits readNamedPaths readProcesses readLocalImage readLocalImageSizes readLocalFile readShellOutput rename updateSettings killShell stopDetachedProcesses tellStoppedMonitor saveSurfaceDrafts pressSurface saveArtifactAnswers pressAction dismissAction sendMessage cancel retry trustFolder',
     ],
     ['both', 'archive unarchive delete'],
     [
@@ -41,7 +41,7 @@ const MARKS: Marks = {
   ],
   ReviewCommentsController: [
     ['read', 'list'],
-    ['act', 'add edit remove send'],
+    ['act', 'add keepContexts edit remove send'],
   ],
   ThreadMessagesController: [
     ['read', 'list'],

@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
-  anchorComment,
   type DiffHunk,
   pairedWordSpans,
   parseFileDiff,
@@ -112,6 +111,7 @@ describe('parseFileDiff', () => {
       notes: [],
       binary: true,
       truncatedLines: null,
+      base: '1111111',
     });
   });
 
@@ -179,6 +179,7 @@ describe('parseFileDiff', () => {
       notes: ['Mode changed 100644 → 100755'],
       binary: false,
       truncatedLines: null,
+      base: null,
     });
   });
 
@@ -188,6 +189,7 @@ describe('parseFileDiff', () => {
       notes: [],
       binary: false,
       truncatedLines: null,
+      base: null,
     });
   });
 });
@@ -211,129 +213,6 @@ describe('pairedWordSpans', () => {
     const [added] = spans.get(2)!;
     expect(removedText.slice(removed!.start, removed!.end)).toBe('first');
     expect(addedText.slice(added!.start, added!.end)).toBe('second');
-  });
-});
-
-describe('anchorComment', () => {
-  const NEW_SIDE = [
-    '@@ -1,3 +1,5 @@',
-    ' function run() {',
-    '-  return first();',
-    '+  const pad = 1;',
-    '+  const more = 2;',
-    '+  return second();   ',
-    ' }',
-  ].join('\n');
-  const hunks = hunksOf(NEW_SIDE);
-
-  it('anchors a quote that still sits at its stored line', () => {
-    expect(
-      anchorComment(
-        { side: 'new', startLine: 3, endLine: 3, quote: '  const more = 2;' },
-        hunks,
-      ),
-    ).toEqual({ kind: 'line', side: 'new', startLine: 3, endLine: 3 });
-  });
-
-  it('follows a quote whose lines moved, to where they are now', () => {
-    expect(
-      anchorComment(
-        { side: 'new', startLine: 2, endLine: 2, quote: '  const more = 2;' },
-        hunks,
-      ),
-    ).toEqual({ kind: 'line', side: 'new', startLine: 3, endLine: 3 });
-  });
-
-  it('is outdated when the quoted lines no longer appear on its side', () => {
-    expect(
-      anchorComment(
-        { side: 'new', startLine: 4, endLine: 4, quote: '  return third();' },
-        hunks,
-      ),
-    ).toEqual({ kind: 'outdated' });
-  });
-
-  it('anchors an old-side comment on the old line numbers', () => {
-    expect(
-      anchorComment(
-        { side: 'old', startLine: 2, endLine: 2, quote: '  return first();' },
-        hunks,
-      ),
-    ).toEqual({ kind: 'line', side: 'old', startLine: 2, endLine: 2 });
-  });
-
-  it('anchors a repeated quote at the match nearest the line it was written on', () => {
-    const repeated = hunksOf(
-      [
-        '@@ -0,0 +1,5 @@',
-        '+x',
-        '+  return value;',
-        '+y',
-        '+z',
-        '+  return value;',
-      ].join('\n'),
-    );
-    expect(
-      anchorComment(
-        { side: 'new', startLine: 4, endLine: 4, quote: '  return value;' },
-        repeated,
-      ),
-    ).toEqual({ kind: 'line', side: 'new', startLine: 5, endLine: 5 });
-    expect(
-      anchorComment(
-        { side: 'new', startLine: 1, endLine: 1, quote: '  return value;' },
-        repeated,
-      ),
-    ).toEqual({ kind: 'line', side: 'new', startLine: 2, endLine: 2 });
-  });
-
-  it('anchors a quote whose line holds hidden characters, which the stored quote lost', () => {
-    const hidden = hunksOf(
-      [
-        '@@ -9,1 +9,2 @@',
-        ' keep();',
-        '+export const c10 = "a\u200Bb\u202Ec";',
-      ].join('\n'),
-    );
-    expect(
-      anchorComment(
-        {
-          side: 'new',
-          startLine: 10,
-          endLine: 10,
-          quote: 'export const c10 = "abc";',
-        },
-        hidden,
-      ),
-    ).toEqual({ kind: 'line', side: 'new', startLine: 10, endLine: 10 });
-  });
-
-  it('anchors a range that starts in lines read around a hunk and ends inside it', () => {
-    const hunk = hunksOf(
-      ['@@ -3,2 +3,2 @@', ' three', '-four', '+FOUR'].join('\n'),
-    )[0]!;
-    const revealed: DiffHunk = {
-      oldStart: 0,
-      oldLines: 0,
-      newStart: 0,
-      newLines: 0,
-      context: '',
-      rows: [
-        { kind: 'context', oldLine: 1, newLine: 1, text: 'one' },
-        { kind: 'context', oldLine: 2, newLine: 2, text: 'two' },
-      ],
-    };
-    expect(
-      anchorComment(
-        {
-          side: 'new',
-          startLine: 1,
-          endLine: 4,
-          quote: 'one\ntwo\nthree\nFOUR',
-        },
-        [hunk, revealed],
-      ),
-    ).toEqual({ kind: 'line', side: 'new', startLine: 1, endLine: 4 });
   });
 });
 

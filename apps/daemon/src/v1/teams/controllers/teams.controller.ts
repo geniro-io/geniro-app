@@ -415,6 +415,7 @@ export class TeamsController {
       clientMessageId: dto.clientMessageId,
       note: dto.note ?? null,
       outdated: dto.outdated,
+      moved: dto.moved,
     });
   }
 

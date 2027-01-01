@@ -2072,6 +2072,8 @@ export interface GitChange {
   hash?: string;
   /** How many lines the diff has, for the room it takes before it is read. */
   lines?: number;
+  /** When the file on this Mac was last written or replaced, in ms; absent where it is gone or not here. */
+  touchedAt?: number;
 }
 
 /**

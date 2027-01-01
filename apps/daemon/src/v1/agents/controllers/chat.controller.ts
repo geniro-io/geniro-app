@@ -29,6 +29,7 @@ import { ZodResponse } from 'nestjs-zod';
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { cameViaRemote } from '../../../auth/remote-marker';
 import type {
+  AccountPlanReadWire,
   ActionPressWire,
   AppProcessesWire,
   ArtifactAnswersWire,
@@ -36,6 +37,7 @@ import type {
   CallMessagesWire,
   ChatHistoryWire,
   ChatMetricsWire,
+  ChatPlanLimitsWire,
   ChatSearchResult,
   ChatTimelineWire,
   ChatTotalsResponse,
@@ -65,6 +67,7 @@ import type {
 } from '../chat.types';
 import { ARCHIVED_CARD_NOT_CLOSED } from '../chat.types';
 import {
+  AccountPlanReadDto,
   ActionPressDto,
   AnalyzeThreadDto,
   ApplyRecommendationsDto,
@@ -80,6 +83,7 @@ import {
   ChatHistoryDto,
   ChatMetricsDto,
   ChatMetricsQueryDto,
+  ChatPlanLimitsDto,
   ChatSearchResultDto,
   ChatTimelineDto,
   ChatTotalsDto,
@@ -102,6 +106,7 @@ import {
   NamedPathsResultDto,
   PressActionDto,
   PressSurfaceDto,
+  ReadAccountPlanDto,
   ReadLocalImageSizesDto,
   ReadRunProcessesQueryDto,
   RenameRunDto,
@@ -944,7 +949,30 @@ export class ChatController {
       query.memberId ?? null,
       query.callId ?? null,
       query.refresh ?? false,
+      query.plan ?? true,
     );
+  }
+
+  /**
+   * The accounts this team run's agents have worked on, each with its plan as
+   * last read. Asks no CLI: `plan-limits/read` does, one account at a time, so
+   * an account that does not answer keeps none of the others waiting.
+   */
+  @Get(':runId/plan-limits')
+  @ApiOperation({ operationId: 'listChatPlanLimits' })
+  @ZodResponse({ status: 200, type: ChatPlanLimitsDto })
+  listPlanLimits(@Param('runId') runId: string): Promise<ChatPlanLimitsWire> {
+    return this.metrics.listAccountPlans(runId);
+  }
+
+  @Post(':runId/plan-limits/read')
+  @ApiOperation({ operationId: 'readChatPlanLimits' })
+  @ZodResponse({ status: 200, type: AccountPlanReadDto })
+  readPlanLimits(
+    @Param('runId') runId: string,
+    @Body() dto: ReadAccountPlanDto,
+  ): Promise<AccountPlanReadWire> {
+    return this.metrics.readAccountPlan(runId, dto);
   }
 
   /**

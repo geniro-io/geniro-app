@@ -336,7 +336,7 @@ export class GrokAdapter extends AgentAdapter {
         unavailableReason: null,
         listPrice: { kind: 'unavailable', reason: GROK_LIST_PRICE_REASON },
         breakdown: { kind: 'unavailable', reason: GROK_BREAKDOWN_REASON },
-        planLimits: { kind: 'reads', channel: 'account' },
+        planLimits: { kind: 'reads', channel: 'account', startsCli: true },
         polledSpend: true,
       },
       handoff: { kind: 'unavailable', reason: GROK_HANDOFF_REASON },

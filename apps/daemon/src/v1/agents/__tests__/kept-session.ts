@@ -81,6 +81,7 @@ export function keptSessionAdapter(): {
       return session;
     },
     getConfig: () => ({ kind: 'claude' }),
+    readConfigDirPin: () => null,
   } as unknown as AgentAdapter;
   return { adapter, kept };
 }

@@ -30,6 +30,7 @@ const INPUT: ReviewCommentInput = {
   startLine: 3,
   endLine: 3,
   quote: 'const a = 1;',
+  context: null,
   body: 'x'.repeat(4001),
 };
 
@@ -46,6 +47,7 @@ function chatApi(overrides: Partial<NonNullable<Props['api']>> = {}) {
     editReviewComment: vi.fn(async () => ({ comments: [] })),
     deleteReviewComment: vi.fn(async () => ({ comments: [] })),
     sendChatReview: vi.fn(async () => ({ seq: 9, sent: 1 })),
+    keepReviewCommentContexts: vi.fn(async () => ({ comments: [] })),
     ...overrides,
   };
 }
@@ -115,6 +117,7 @@ function comment(id: string, status: ReviewComment['status']): ReviewComment {
     startLine: 1,
     endLine: 1,
     quote: 'const a = 1;',
+    context: null,
     body: 'Extract this.',
     status,
     sentSeq: status === 'sent' ? 7 : null,
@@ -358,7 +361,7 @@ describe('useReviewComments', () => {
 });
 
 describe('useReviewComments — sending the outdated drafts', () => {
-  it('names the outdated drafts in the send, and leaves the field out when there are none', async () => {
+  it('names the outdated and the moved drafts in the send, and leaves a field out when there are none', async () => {
     const api = chatApi();
     await render({
       api,
@@ -370,7 +373,10 @@ describe('useReviewComments — sending the outdated drafts', () => {
     });
 
     await act(async () => {
-      await seen!.send(null, ['c2']);
+      await seen!.send(null, {
+        outdated: ['c2'],
+        moved: [{ id: 'c3', startLine: 35 }],
+      });
     });
     await act(async () => {
       await seen!.send('note');
@@ -380,8 +386,57 @@ describe('useReviewComments — sending the outdated drafts', () => {
       { sendReviewDto: Record<string, unknown> },
     ][];
     const dtos = calls.map(([request]) => request.sendReviewDto);
-    expect(dtos[0]).toMatchObject({ note: null, outdated: ['c2'] });
+    expect(dtos[0]).toMatchObject({
+      note: null,
+      outdated: ['c2'],
+      moved: [{ id: 'c3', startLine: 35 }],
+    });
     expect(dtos[1]).not.toHaveProperty('outdated');
+    expect(dtos[1]).not.toHaveProperty('moved');
+  });
+});
+
+describe('useReviewComments — comments made by an older version', () => {
+  it('fills them in quietly: a refusal shows the person no error', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const api = chatApi({
+      keepReviewCommentContexts: vi.fn(async () => {
+        throw refusal(409, { code: 'RUN_ARCHIVED', message: 'archived' });
+      }),
+    });
+    await render({
+      api,
+      teamApi: TEAMS,
+      client: EVENTS,
+      runId: 'run-1',
+      isTeam: false,
+      agentWorking: false,
+    });
+    const contexts = [
+      {
+        id: 'c1',
+        context: {
+          diff: 1,
+          blob: null,
+          above: [],
+          below: [],
+          base: { from: 1, to: 1 },
+          removed: 0,
+          copies: 0,
+        },
+      },
+    ];
+
+    await act(async () => {
+      await seen!.keepContexts(contexts);
+    });
+
+    expect(api.keepReviewCommentContexts).toHaveBeenCalledWith({
+      runId: 'run-1',
+      reviewCommentContextsDto: { contexts },
+    });
+    expect(seen!.error).toBeNull();
+    warn.mockRestore();
   });
 });
 

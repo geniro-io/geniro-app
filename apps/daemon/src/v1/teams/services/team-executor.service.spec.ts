@@ -2571,6 +2571,28 @@ describe('TeamExecutorService', () => {
       expect(runDao.runs.has(run.id)).toBe(false);
     });
 
+    it('a pass stopped while it is still being prepared starts no agent', async () => {
+      const { claude, registry, nodeDao, runDao, run, sending, release } =
+        await heldSend();
+      const prepared = Promise.withResolvers<void>();
+      const rows = await nodeDao.listByRun(run.id);
+      vi.spyOn(nodeDao, 'listByRun').mockImplementationOnce(async () => {
+        await prepared.promise;
+        return rows;
+      });
+      release();
+      await drain();
+      expect(runDao.runs.get(run.id)?.status).toBe('completed');
+
+      expect(registry.cancel(run.id)).toBe(true);
+      prepared.resolve();
+      await sending;
+      await drain();
+
+      expect(claude.starts.slice(1).every((turn) => turn.cancelled)).toBe(true);
+      expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+    });
+
     it('the pass runs the team as it is once the thread is read', async () => {
       const { claude, runDao, run, sending, release } = await heldSend();
 

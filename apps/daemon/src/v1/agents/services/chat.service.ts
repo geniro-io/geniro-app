@@ -5143,18 +5143,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * turn's own finalizer, and doing it after the mark would settle a run the
    * user had already shelved.
    *
-   * The cancel is gated on `running` and NOT on `!isTerminalRunStatus`, which
-   * looks like the more general test and is wrong: `pending` covers both a
-   * chat whose turn is mid-claim AND one that never sent a message at all, and
-   * `cancel()` would write the second a `cancelled` status and a
-   * `turn_cancelled` row it never earned. The mid-claim case is answered by
-   * {@link archiving} instead, which is the only mechanism that can see it —
-   * and it is read by the CHAT turn path alone, so a team walk crossing its
-   * own claim→register window can still register behind an archive. That window
-   * is milliseconds at a run's very start, and the cost is a shelved run that
-   * goes on working until it is cancelled by hand; closing it would mean this
-   * service reaching into the executor's claim, which the module direction
-   * forbids.
+   * The cancel is gated on `running` or a claimed turn and NOT on
+   * `!isTerminalRunStatus`, which looks like the more general test and is
+   * wrong: `pending` covers a chat that never sent a message at all, and
+   * `cancel()` would write it a `cancelled` status and a `turn_cancelled` row
+   * it never earned. A turn is claimed before its status is written, and both
+   * engines claim on the one registry, so a turn still being prepared is
+   * stopped too.
    *
    * The session is closed on EVERY archive, not only the running one. A kept
    * process is ~1GB of the machine's memory held so the next turn opens fast,
@@ -5182,7 +5177,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         card === null
           ? run
           : ((await this.runDao.getById(runId, this.em.fork())) ?? run);
-      if (current.status === 'running') {
+      if (current.status === 'running' || this.registry.has(runId)) {
         await this.stopForArchive(current);
       }
       // EVERY process of the run — its CLIs and what their agents left running

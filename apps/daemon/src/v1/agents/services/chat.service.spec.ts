@@ -12536,7 +12536,7 @@ describe('ChatService', () => {
       expect(itemDao.items).toEqual([]);
     });
 
-    it('an archive of a team waits for the message and stops the pass it starts', async () => {
+    it('an archive of a team stops the pass its message is still preparing', async () => {
       const { service, registry, runDao } = setup();
       const team = await runDao.create({ teamId: 'wf-1', status: 'completed' });
       let release!: () => void;
@@ -12546,16 +12546,23 @@ describe('ChatService', () => {
       const sending = arriving(team.id, async () => {
         await reading;
         registry.tryClaim(team.id);
-        team.status = 'running';
       });
-      const stop = vi.spyOn(registry, 'cancel');
 
       const archiving = service.archive(team.id);
       await drain();
       release();
       await Promise.all([archiving, sending]);
 
-      expect(stop).toHaveReturnedWith(true);
+      const cancel = vi.fn();
+      registry.register(team.id, {
+        done: Promise.resolve(),
+        cancel,
+        respondApproval: () => false,
+        sendUserMessage: () => false,
+        attributableDelegate: (): string | null => null,
+        setApprovalMode: () => false,
+      });
+      expect(cancel).toHaveBeenCalledOnce();
       expect(runDao.runs.get(team.id)?.archivedAt).toBeInstanceOf(Date);
     });
   });

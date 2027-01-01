@@ -86,7 +86,7 @@ export interface ThreadEventCardProps {
   handle?: string | null;
   /** Its pull request: a bare number, or the pull request itself when known, whose URL tells a merge request (`!N`) apart. */
   pullRequest?: number | ThreadPullRequest | null;
-  /** When the row was written, which a Done card's foot dates it by. */
+  /** When the row was written, which the foot of a Done card or an answer dates it by. */
   at?: string | null;
   /** The row's seq, by which a Done card is dismissed. */
   seq?: number | null;
@@ -183,6 +183,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   const reopened = kind === 'done' ? reopenedKindOf(known) : null;
   const resumed = reopened !== null;
   const finished = kind === 'done' && !resumed;
+  const answerable = kind === 'done' || kind === 'replied';
   const identity = finished ? { ...heading, status: null } : heading;
   const reply = inReplyTo === null ? '' : plainPreview(inReplyTo);
   if (archived) {
@@ -221,7 +222,11 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   }
   const secondary: ThreadCardSecondaryAction[] = [];
   if (!resumed) {
-    if (dismissals !== null && (seq !== null || finishKey !== null)) {
+    if (
+      kind === 'done' &&
+      dismissals !== null &&
+      (seq !== null || finishKey !== null)
+    ) {
       secondary.push(
         dismissCardAction(identity.title, () => dismissals.dismiss(runId, seq)),
       );
@@ -231,10 +236,10 @@ export const ThreadEventCard = memo(function ThreadEventCard({
     }
   }
   const archiveIcon =
-    archive === null || kind === 'done' ? null : (
+    archive === null || answerable ? null : (
       <ArchiveThreadIcon title={identity.title} onArchive={archive} />
     );
-  const doneActions = (
+  const footActions = (
     <ThreadCardActions
       slot="thread-event"
       title={identity.title}
@@ -252,7 +257,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       handle={handle}
       member={member}
       onOpen={open === null ? undefined : () => open(runId)}
-      fullHead={kind === 'done'}
+      fullHead={answerable}
       linkPullRequest={linkPullRequest}
       headAside={archiveIcon ?? undefined}
       lead={
@@ -270,7 +275,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       text={shownText}
       memoryKey={memoryKey}
       body={
-        kind === 'done' ? (
+        answerable ? (
           <>
             {finished ? (
               <ThreadDonePages runId={runId} finishedAt={at} />
@@ -280,9 +285,9 @@ export const ThreadEventCard = memo(function ThreadEventCard({
         ) : undefined
       }
       foot={
-        kind !== 'done' ? undefined : (
+        !answerable ? undefined : (
           <ThreadFoot slot="thread-event" at={at}>
-            {doneActions}
+            {footActions}
           </ThreadFoot>
         )
       }
@@ -660,6 +665,23 @@ export function ThreadEventRow({
         </ThreadEventStack>
       );
     }
+    case 'replied':
+      return (
+        <ThreadEventCard
+          kind="replied"
+          runId={row.replied.runId}
+          title={row.replied.title}
+          handle={row.replied.handle}
+          text={row.replied.text}
+          inReplyTo={row.replied.inReplyTo?.text ?? null}
+          at={at}
+          memoryKey={
+            seq === undefined
+              ? undefined
+              : `thread-replied:${row.replied.runId}:${seq}`
+          }
+        />
+      );
     case 'waiting':
       return null;
   }

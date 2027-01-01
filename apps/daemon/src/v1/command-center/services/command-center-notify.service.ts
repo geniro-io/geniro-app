@@ -34,7 +34,11 @@ import {
   storedCardQuestions,
 } from '../../agents/utils/card-questions';
 import { itemToWire } from '../../agents/utils/item-wire';
-import { asRecord } from '../../agents/utils/json-util';
+import {
+  asRecord,
+  asString,
+  parseJsonColumn,
+} from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import {
   pullRequestLabel,
@@ -230,7 +234,8 @@ function doneRowOf(
  * one Done row per finish when a thread reaches done — a wake instead for a
  * thread it watches, which ends that watch — and each open question or
  * approval of a thread relayed into its chat as a card whose answer goes to
- * that thread, with no wake, since the user answers it. A status change alone
+ * that thread, with no wake, since the user answers it; and what a thread not
+ * done yet answers to a message the user sent it from there. A status change alone
  * is never told. Driven by the board's own change stream, so it reads a thread
  * only when its card moved.
  *
@@ -501,7 +506,11 @@ export class CommandCenterNotifyService
       );
       return;
     }
-    if (column !== 'done' || previous === 'done') {
+    if (column !== 'done') {
+      await this.announceReply(managerRunId, entry.handle, run, em);
+      return;
+    }
+    if (previous === 'done') {
       return;
     }
     let told = false;
@@ -594,6 +603,7 @@ export class CommandCenterNotifyService
         this.columns.delete(runId);
         return;
       }
+      announced.saidAt.set(runId, new Date().toISOString());
       onTold();
     }
     // The last thread of a request the manager reports on whole: that one turn
@@ -615,6 +625,76 @@ export class CommandCenterNotifyService
       finish,
       wake,
       em,
+    );
+  }
+
+  /**
+   * What a thread said to the user's message sent from the manager's chat, told
+   * once. The thread is not done, so no finish tells it: it may wait for hours
+   * on the agents it started.
+   */
+  private async announceReply(
+    managerRunId: string,
+    handle: string,
+    run: RunWire,
+    em: EntityManager,
+  ): Promise<void> {
+    if (!this.agentRests(run)) {
+      return;
+    }
+    const asked = await this.itemDao.latestUserMessage(run.id, em);
+    const message = asRecord(parseJsonColumn(asked?.payload));
+    if (asked === null || message?.fromManager !== true) {
+      return;
+    }
+    const announced = await this.announcements.of(managerRunId);
+    const saidAt = announced.saidAt.get(run.id);
+    if (
+      saidAt !== undefined &&
+      Date.parse(saidAt) >= asked.createdAt.getTime()
+    ) {
+      return;
+    }
+    const answer = (await this.answers.answersOf([run.id], em)).get(run.id);
+    const text =
+      answer === undefined || answer.seq < asked.seq
+        ? null
+        : cardText(answer.text);
+    if (text === null) {
+      return;
+    }
+    const written = await this.notices.info(
+      managerRunId,
+      `${handle} answered your message`,
+      {
+        threadReplied: {
+          runId: run.id,
+          title: clean(run.title ?? UNTITLED_THREAD),
+          handle,
+          text,
+          inReplyTo: {
+            text: capped(clean(asString(message.text) ?? ''), ANSWER_MAX_CHARS),
+            at: asked.createdAt.toISOString(),
+          },
+        },
+      },
+    );
+    if (written) {
+      announced.saidAt.set(run.id, new Date().toISOString());
+    }
+  }
+
+  /** Whether the agent the user writes to has said what it had to say: its turn is over, or stands still on what it started. */
+  private agentRests(run: RunWire): boolean {
+    if (run.status !== 'running') {
+      return run.status === 'completed';
+    }
+    return (
+      run.holdingFor > 0 ||
+      run.awaitingCalls > 0 ||
+      (run.leadMemberId !== null &&
+        run.rootsWorking === 0 &&
+        this.executor.leadWaitsOnWork(run.id, run.leadMemberId))
     );
   }
 
@@ -867,6 +947,9 @@ export class CommandCenterNotifyService
         ...(payload.attachments === undefined
           ? {}
           : { attachments: payload.attachments }),
+        ...(payload.askedBack === undefined
+          ? {}
+          : { askedBack: payload.askedBack }),
       };
       this.relays.set(relayKey(run.id, entry.requestId), relay);
       try {

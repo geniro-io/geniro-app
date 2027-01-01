@@ -578,6 +578,37 @@ describe('ItemDao (in-memory sqlite)', () => {
     });
   });
 
+  it('marks a message sent from the manager’s chat, and no other', async () => {
+    const payloadOf = async (
+      clientMessageId: string,
+      fromManager?: boolean,
+    ): Promise<unknown> => {
+      const row = await dao.create({
+        runId: 'run-a',
+        seq: 0,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: 'hello' }),
+      });
+      const accepted = await dao.acknowledgeUserMessage(
+        'run-a',
+        row.id,
+        clientMessageId,
+        undefined,
+        fromManager,
+      );
+      return JSON.parse(accepted.payload);
+    };
+    await expect(payloadOf('reply-1', true)).resolves.toEqual({
+      text: 'hello',
+      clientMessageId: 'reply-1',
+      fromManager: true,
+    });
+    await expect(payloadOf('typed-1')).resolves.not.toHaveProperty(
+      'fromManager',
+    );
+  });
+
   describe('getByRun', () => {
     it('selects a root hand-off history before limiting, excluding its callees and incoming calls', async () => {
       const add = (

@@ -23,6 +23,7 @@ export class MessageSendService {
     pressTrace?: PressTrace,
     /** {@link SendExtras.resends}: a message already sent again is answered with that row. */
     resends: readonly string[] = [],
+    fromManager = false,
   ): Promise<ItemWire> {
     if (clientMessageId === undefined && resends.length === 0) {
       return deliver();
@@ -77,6 +78,7 @@ export class MessageSendService {
           delivered.id,
           clientMessageId,
           pressTrace,
+          fromManager,
         ),
       );
     } finally {

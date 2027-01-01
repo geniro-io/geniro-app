@@ -7,6 +7,8 @@ export interface ManagerAnnounced {
   finishKeys: Map<string, string>;
   /** When the newest row of each thread was written. */
   rowAt: Map<string, string>;
+  /** When each thread's words last reached this chat: its newest finish or answer. */
+  saidAt: Map<string, string>;
 }
 
 /** One of a manager's host rows: what it carries, and when it was written. */
@@ -21,6 +23,7 @@ export function announcedIn(rows: readonly AnnouncingRow[]): ManagerAnnounced {
   const itemIds = new Set<string>();
   const finishKeys = new Map<string, string>();
   const rowAt = new Map<string, string>();
+  const saidAt = new Map<string, string>();
   for (const { payload, at } of rows) {
     const record = asRecord(payload);
     const done = record?.threadDone;
@@ -31,6 +34,9 @@ export function announcedIn(rows: readonly AnnouncingRow[]): ManagerAnnounced {
         if (typeof runId === 'string') {
           runIds.add(runId);
           rowAt.set(runId, at);
+          if (asRecord(entry)?.failed !== true) {
+            saidAt.set(runId, at);
+          }
           if (typeof finishKey === 'string') {
             finishKeys.set(runId, finishKey);
           } else {
@@ -38,6 +44,10 @@ export function announcedIn(rows: readonly AnnouncingRow[]): ManagerAnnounced {
           }
         }
       }
+    }
+    const answeredBy = asRecord(record?.threadReplied)?.runId;
+    if (typeof answeredBy === 'string') {
+      saidAt.set(answeredBy, at);
     }
     const items = asRecord(record?.waitingItems)?.items;
     if (Array.isArray(items)) {
@@ -49,5 +59,5 @@ export function announcedIn(rows: readonly AnnouncingRow[]): ManagerAnnounced {
       }
     }
   }
-  return { runIds, itemIds, finishKeys, rowAt };
+  return { runIds, itemIds, finishKeys, rowAt, saidAt };
 }

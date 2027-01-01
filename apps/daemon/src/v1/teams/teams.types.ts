@@ -2587,6 +2587,8 @@ export interface MemberQuestionCards {
     origin?: RowOrigin,
     /** Whether Stop reached the turn asking: read again after every wait. */
     stopped?: () => boolean,
+    /** What the agent says to a question the user answered this one with. */
+    reply?: string | null,
   ): Promise<HostQuestionOutcome>;
   /**
    * What asking `asked` again gets when a card of an earlier turn already puts

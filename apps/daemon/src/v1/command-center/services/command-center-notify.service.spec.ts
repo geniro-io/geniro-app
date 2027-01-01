@@ -92,6 +92,10 @@ interface RunFields {
   goals?: { id: string; status: string }[];
   lastActivityAt?: string | null;
   attentionAt?: string | null;
+  teamId?: string;
+  leadMemberId?: string;
+  rootsWorking?: number;
+  awaitingCalls?: number;
 }
 
 function runOf(fields: RunFields): RunWire {
@@ -102,6 +106,10 @@ function runOf(fields: RunFields): RunWire {
     teamId: null,
     outcome: null,
     pullRequests: [],
+    holdingFor: 0,
+    awaitingCalls: 0,
+    rootsWorking: 0,
+    leadMemberId: null,
     ...fields,
   } as unknown as RunWire;
 }
@@ -133,12 +141,15 @@ describe('CommandCenterNotifyService', () => {
   let ownedManager: string | null;
   /** Threads whose end one turn for the whole request tells. */
   let toldWhole: Set<string>;
+  /** Team runs whose lead waits on agents it started. */
+  let leadsWaiting: Set<string>;
   let outbox: AnswerOutbox;
   let service: CommandCenterNotifyService;
 
   beforeEach(async () => {
     ownedManager = MANAGER;
     toldWhole = new Set();
+    leadsWaiting = new Set();
     changes = new Subject<CommandCenterChangedEvent>();
     boardThreads = new Set();
     db = await commandCenterDb();
@@ -204,6 +215,7 @@ describe('CommandCenterNotifyService', () => {
       } as unknown as ChatService,
       {
         listRuns: vi.fn(() => Promise.resolve([])),
+        leadWaitsOnWork: (runId: string) => leadsWaiting.has(runId),
       } as unknown as TeamExecutorService,
       approvals,
       itemDao,
@@ -1674,6 +1686,147 @@ describe('CommandCenterNotifyService', () => {
     const input = raiseOwnedCard.mock.calls[0]?.[2].input;
     expect(input).toMatchObject({ threadRequestId: REQUEST, attachments });
     expect(input).not.toHaveProperty('moreAttachments');
+  });
+
+  it('brings a question back to the manager with what the user asked and the answer to it', async () => {
+    boardThreads.add(THREAD);
+    setThread({ id: THREAD, title: 'Billing cache', status: 'running' });
+    const askedBack = {
+      reply: 'Redis is the shared one.',
+      words: 'What is the difference?',
+      requestId: 'req-0',
+    };
+    await openQuestion(
+      THREAD,
+      vi.fn<Responder>(() => true),
+      { askedBack },
+    );
+
+    await service.review(THREAD);
+
+    expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
+    expect(raiseOwnedCard.mock.calls[0]?.[2].input).toMatchObject({
+      threadRequestId: REQUEST,
+      questions: QUESTIONS,
+      askedBack,
+    });
+  });
+
+  describe('an answer to a message the user sent from the manager’s chat', () => {
+    const LEADING = {
+      id: THREAD,
+      status: 'running',
+      teamId: 'crew',
+      leadMemberId: 'lead',
+    };
+    let seq: number;
+
+    beforeEach(async () => {
+      seq = 0;
+      await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    });
+
+    async function said(
+      role: 'user' | 'assistant',
+      text: string,
+      extra: Record<string, unknown> = {},
+    ): Promise<void> {
+      await tick();
+      seq += 1;
+      await db.seedItem(
+        THREAD,
+        seq,
+        new Date(),
+        'message',
+        { text, ...extra },
+        { role },
+      );
+      await tick();
+    }
+    const reply = (text: string) => said('user', text, { fromManager: true });
+
+    async function answersShown(): Promise<unknown[]> {
+      return (await managerRows()).flatMap((row) => {
+        const { threadReplied } = row as { threadReplied?: unknown };
+        return threadReplied === undefined ? [] : [threadReplied];
+      });
+    }
+
+    it('reaches that chat once while the thread waits on its agents, also after a restart', async () => {
+      leadsWaiting.add(THREAD);
+      setThread({ ...LEADING, rootsWorking: 1 });
+      await reply('Which check is open?');
+      await service.review(THREAD);
+      await said('assistant', 'Pathing. An agent is on it.');
+      await service.review(THREAD);
+      expect(await answersShown()).toEqual([]);
+
+      setThread(LEADING);
+      await service.review(THREAD);
+      await said('assistant', 'The agent reported one more case.');
+      await service.review(THREAD);
+      const restarted = makeService();
+      await restarted.review(THREAD);
+      restarted.onModuleDestroy();
+
+      expect(await answersShown()).toEqual([
+        {
+          runId: THREAD,
+          title: 'Billing cache',
+          handle: 't1',
+          text: 'Pathing. An agent is on it.',
+          inReplyTo: {
+            text: 'Which check is open?',
+            at: expect.any(String),
+          },
+        },
+      ]);
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('reaches it while the lead sits in a wait inside its turn, and while a chat waits on a monitor', async () => {
+      await reply('Which check is open?');
+      await said('assistant', 'Pathing.');
+      setThread({ ...LEADING, rootsWorking: 1, awaitingCalls: 1 });
+      await service.review(THREAD);
+      await reply('And then?');
+      await said('assistant', 'The release.');
+      setThread({ id: THREAD, monitorsOpen: 1 });
+      await service.review(THREAD);
+
+      expect(await answersShown()).toMatchObject([
+        { text: 'Pathing.' },
+        { text: 'The release.' },
+      ]);
+    });
+
+    it('says nothing of a message typed in the chat itself, nor of one not answered yet', async () => {
+      leadsWaiting.add(THREAD);
+      setThread(LEADING);
+      await said('assistant', 'Started.');
+      await reply('Which check is open?');
+      await service.review(THREAD);
+      await said('user', 'Never mind, which agent is out?');
+      await said('assistant', 'The tester.');
+      await service.review(THREAD);
+
+      expect(await answersShown()).toEqual([]);
+    });
+
+    it('leaves it to the finish when the thread is done, and does not repeat it when the thread works again', async () => {
+      await reply('Which check is open?');
+      await said('assistant', 'None, it is ready.');
+      setThread({ id: THREAD, outcome: { summary: null, seq: 9 } });
+      await service.review(THREAD);
+      await tick();
+      setThread({ id: THREAD, monitorsOpen: 1 });
+      await service.review(THREAD);
+
+      expect(await answersShown()).toEqual([]);
+      expect(await managerRows()).toMatchObject([
+        { threadDone: [{ summary: 'None, it is ready.' }] },
+      ]);
+    });
   });
 
   it('puts no attachments on the manager card for a question row written before they existed', async () => {

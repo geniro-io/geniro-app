@@ -1564,6 +1564,8 @@ export const STAND_STUB_PROMPTS = {
   takePermissionBack: 'take my permission back',
   /** A thread asks whether to merge with one recommended option and says what it did; with `--delete` its recommended answer deletes. */
   askToMerge: 'stand:ask-to-merge',
+  /** A thread that asks through geniro's `ask_user_question` and answers a question back with `reply`, as often as it is asked one. With `--long` the reply is long. */
+  askAgain: 'stand:ask-again',
 } as const;
 
 /** The stub's background commands: long, so the panel shows how they cut. */
@@ -2198,6 +2200,7 @@ const BEHAVIOURS = {
   passPermission: passPermissionTurn,
   takePermissionBack: passPermissionTurn,
   askToMerge: askToMergeTurn,
+  askAgain: askAgainTurn,
 };
 if (argv.includes('--version')) {
   process.stdout.write('2.1.325 (Claude Code)\\n');

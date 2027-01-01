@@ -142,6 +142,10 @@ export function hostQuestionResultText(outcome: HostQuestionOutcome): string {
   return `The question could not be put to the user (${outcome.reason}). Go on without the answer, or ask again with this tool once it can be put to them — never as text in your reply, where it waits on nobody.`;
 }
 
+/** Follows an answer in the user's own words, as a part of its own so none of it reads as theirs. */
+export const ASKED_BACK_NOTE =
+  '(Geniro: these are the user’s own words, not one of your options. If they decide it, go on. If they ask you something or want it explained, the question is still open: call this tool again with the questions and options word for word as before, and your whole answer to them in `reply`, not in the question. The card then comes back with your answer and the options, also where they answered from another chat. An explanation in your reply text alone may never reach them.)';
+
 /**
  * What the agent is told when the card is on screen and the answer will arrive
  * LATER, as the run's next message (`HostQuestionOutcome`'s `posted` arm).
@@ -158,4 +162,4 @@ export function hostQuestionResultText(outcome: HostQuestionOutcome): string {
  * reply to the card, which is the one thing it needs to know to use it.
  */
 export const POSTED_QUESTION_RESULT =
-  'The question is now on the user’s screen, waiting for them. STOP HERE and end your turn: do not restate the questions or their options in your reply (the card shows them; one short line that you asked is enough), do not answer it yourself, do not guess, and do not call this tool again for the same question — a repeat call raises no new card. When they answer, their reply arrives as your next user message; continue from there.';
+  'The question is now on the user’s screen, waiting for them. STOP HERE and end your turn: do not restate the questions or their options in your reply (the card shows them; one short line that you asked is enough), do not answer it yourself, do not guess, and do not call this tool again for the same question — a repeat call raises no new card. When they answer, their reply arrives as your next user message; continue from there. If that reply asks you something instead of deciding, the question is still open: call this tool again with the questions and options word for word as before, and your whole answer to them in `reply`, not in the question.';

@@ -19,7 +19,7 @@ export interface ThreadExcerptRows {
   userMessages: readonly ExcerptRow[];
   agentMessages: readonly ExcerptRow[];
   verdicts: readonly ExcerptRow[];
-  /** The `approval_request` rows those verdicts answer. */
+  /** The `approval_request` rows those verdicts answer, and the newest ones. */
   requests: readonly ExcerptRow[];
   outcome: ExcerptRow | null;
 }
@@ -130,16 +130,29 @@ export function threadExcerpt(
  * When the user last answered a card relayed here from another chat; null when
  * they never did. A card's first verdict row is the answer and later ones say
  * what became of it. An answer the manager passed on came as a message to it.
+ * One that asked back answered nothing: its question came back on a later card.
  */
 export function answeredAnotherChatAt(
   verdicts: readonly ExcerptRow[],
   requests: readonly ExcerptRow[],
 ): number | null {
+  const cards = requests.flatMap((row) => {
+    const fields = fieldsOf(row);
+    return fields?.toolName === HOST_THREAD_QUESTION_CARD
+      ? [{ id: fields.id, asked: asRecord(fields.input) }]
+      : [];
+  });
+  const askedBack = new Set(
+    cards.flatMap(
+      ({ asked }) => asString(asRecord(asked?.askedBack)?.requestId) ?? [],
+    ),
+  );
   const relayed = new Set(
-    requests.flatMap((row) => {
-      const fields = fieldsOf(row);
-      return fields?.toolName === HOST_THREAD_QUESTION_CARD ? [fields.id] : [];
-    }),
+    cards
+      .filter(
+        ({ asked }) => !askedBack.has(asString(asked?.threadRequestId) ?? ''),
+      )
+      .map(({ id }) => id),
   );
   const answers = new Map<unknown, number>();
   for (const row of verdicts) {

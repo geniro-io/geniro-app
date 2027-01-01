@@ -2477,6 +2477,40 @@ describe('McpServerService', () => {
     ).toContain('From the caller');
   });
 
+  it('hands the asker the reply to a question back, and tells the agent what an answer in the user’s own words may be', async () => {
+    const questions = new UserQuestionBroker();
+    const replies: unknown[] = [];
+    let answer = 'main';
+    questions.register('run-1', 'agent', async (...asked) => {
+      replies.push(asked[5]);
+      return { status: 'answered', answer };
+    });
+    const ask = async (reply?: string): Promise<{ text: string }[]> => {
+      const { json } = await post(
+        service(new CallBroker(), questions),
+        'run-1',
+        'agent',
+        rpc('tools/call', {
+          name: HOST_QUESTION_TOOL,
+          arguments: {
+            questions: [
+              { question: 'Which branch?', options: [{ label: 'main' }] },
+            ],
+            ...(reply === undefined ? {} : { reply }),
+          },
+        }),
+      );
+      return (json().result as { content: { text: string }[] }).content;
+    };
+
+    expect(await ask()).toHaveLength(1);
+    answer = 'What is a branch?';
+    const [said, note] = await ask('A line of work.');
+    expect(said!.text).toBe('The user responded: What is a branch?');
+    expect(note!.text).toContain('`reply`');
+    expect(replies).toEqual([null, 'A line of work.']);
+  });
+
   it('refuses an over-long card TITLE before it reaches the asker', async () => {
     const questions = new UserQuestionBroker();
     const titles: (string | null)[] = [];

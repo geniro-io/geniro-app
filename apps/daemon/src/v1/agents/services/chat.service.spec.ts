@@ -861,6 +861,16 @@ class FakeItemDao {
       )
       .sort((a, b) => a.seq - b.seq);
   }
+  async newestRowsOfKinds(
+    runId: string,
+    kinds: readonly string[],
+    limit: number,
+  ): Promise<Item[]> {
+    return this.items
+      .filter((i) => i.runId === runId && kinds.includes(i.kind))
+      .sort((a, b) => a.seq - b.seq)
+      .slice(-limit);
+  }
   /** The real one's contract: rows of `kinds` whose payload's `id` is in `ids`. */
   async rowsByPayloadId(
     runId: string,
@@ -2895,6 +2905,58 @@ describe('ChatService', () => {
         await drain();
 
         expect(cards()).toBe(2);
+        await settle(claude);
+      });
+
+      it('brings the question back with what the user asked and the reply to it, and the answer given then reaches the agent once', async () => {
+        const { service, claude, userQuestions, approvals, itemDao } = setup();
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await service.sendMessage(run.id, 'hello');
+        const answerCard = async (words: string): Promise<string> => {
+          await drain();
+          const { requestId } = approvals.listByRun(run.id)[0]!;
+          approvals.resolve(run.id, requestId, true, words);
+          await drain();
+          return requestId;
+        };
+        const asked = userQuestions.ask(run.id, SINGLE_AGENT_NODE, MERGE, null);
+        const first = await answerCard('What is merged?');
+        await asked;
+
+        const again = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          MERGE,
+          null,
+          undefined,
+          [],
+          undefined,
+          undefined,
+          'The export fix.',
+        );
+        const second = await answerCard('Yes');
+
+        await expect(again).resolves.toEqual({
+          status: 'answered',
+          answer: 'Yes',
+        });
+        expect(approvals.listByRun(run.id)).toEqual([]);
+        expect(
+          itemDao.items
+            .filter((i) => i.kind === 'approval_request')
+            .map((i): unknown => JSON.parse(i.payload)),
+        ).toMatchObject([
+          { id: first },
+          {
+            id: second,
+            questions: [{ question: 'Merge it?' }],
+            askedBack: {
+              reply: 'The export fix.',
+              words: 'What is merged?',
+              requestId: first,
+            },
+          },
+        ]);
         await settle(claude);
       });
 

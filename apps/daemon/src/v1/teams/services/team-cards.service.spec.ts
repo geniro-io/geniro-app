@@ -168,6 +168,10 @@ function harness(
     rowsOfKinds: () => Promise.resolve([]),
     rowsOfKindsBetween: () => Promise.resolve([]),
     latestUserMessage: () => Promise.resolve(null),
+    newestRowsOfKinds: (runId: string, kinds: string[]) =>
+      Promise.resolve(
+        rows.filter((row) => row.runId === runId && kinds.includes(row.kind)),
+      ),
     rowsByPayloadId: (runId: string, kinds: string[], ids: string[]) =>
       Promise.resolve(
         rows.filter(
@@ -739,6 +743,40 @@ describe('TeamCardsService — a member’s own question', () => {
             version: 1,
           },
         ],
+      },
+    });
+  });
+
+  it('brings a member’s deferred question back with what the user asked and its reply', async () => {
+    const { service, rowsOf, approvals } = harness();
+    await service.askMember(RUN, 'worker', QUESTIONS, null);
+    const first = approvals.listByRun(RUN)[0]!.requestId;
+    approvals.resolve(RUN, first, true, 'What is it for?');
+    await vi.waitFor(() => expect(rowsOf('approval_verdict')).toHaveLength(1));
+    await vi.waitFor(async () =>
+      expect(
+        await service.askMember(
+          RUN,
+          'worker',
+          QUESTIONS,
+          null,
+          undefined,
+          [],
+          undefined,
+          undefined,
+          'It keeps the orders.',
+        ),
+      ).toEqual({ status: 'posted' }),
+    );
+
+    expect(rowsOf('approval_request').at(-1)).toMatchObject({
+      payload: {
+        questions: [{ question: 'Which database?' }],
+        askedBack: {
+          reply: 'It keeps the orders.',
+          words: 'What is it for?',
+          requestId: first,
+        },
       },
     });
   });

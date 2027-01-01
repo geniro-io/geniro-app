@@ -539,6 +539,16 @@ class FakeItemDao {
     );
   }
 
+  async newestRowsOfKinds(
+    runId: string,
+    kinds: readonly string[],
+    limit: number,
+  ): Promise<Item[]> {
+    return this.items
+      .filter((i) => i.runId === runId && kinds.includes(i.kind))
+      .sort((a, b) => a.seq - b.seq)
+      .slice(-limit);
+  }
   async rowsByPayloadId(
     runId: string,
     kinds: readonly ItemKind[],
@@ -33894,6 +33904,61 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     await drain();
     expect(cards()).toHaveLength(2);
     completeTurn(cursor.starts[1]!, 'done');
+    await drain();
+  });
+
+  it('brings a member’s question back with the user’s words and its reply, and hands a callee’s reply to its caller', async () => {
+    const { service, userQuestions, approvals, itemDao, callBroker } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a'), member('callee')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const askAgain = (caller: string) =>
+      userQuestions.ask(
+        run.id,
+        caller,
+        QUESTIONS,
+        null,
+        undefined,
+        [],
+        undefined,
+        undefined,
+        'It keeps the orders.',
+      );
+    void userQuestions.ask(run.id, 'a', QUESTIONS, null);
+    await drain();
+    const first = approvals.listByRun(run.id)[0]!.requestId;
+    approvals.resolve(run.id, first, true, 'What is it for?');
+    await drain();
+    void askAgain('a');
+    await drain();
+    const cards = itemDao.items
+      .filter((i) => i.kind === 'approval_request')
+      .map((i) => JSON.parse(i.payload) as Record<string, unknown>);
+    expect(cards.at(-1)).toMatchObject({
+      askedBack: {
+        reply: 'It keeps the orders.',
+        words: 'What is it for?',
+        requestId: first,
+      },
+    });
+
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+      mode: 'async',
+    });
+    await drain();
+    void askAgain(callerKey('callee', 'call-1'));
+    await drain();
+    const [parked] = itemDao.items.filter((i) => i.kind === 'call_question');
+    expect(parked?.payload).toContain('It keeps the orders.');
+    await service.cancel(run.id);
     await drain();
   });
 

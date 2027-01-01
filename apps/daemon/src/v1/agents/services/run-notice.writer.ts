@@ -184,6 +184,7 @@ export class RunNoticeWriter {
     fields?: Pick<
       HostRowWire,
       | 'threadDone'
+      | 'threadReplied'
       | 'waitingItems'
       | 'settingsNotice'
       | 'startFailed'

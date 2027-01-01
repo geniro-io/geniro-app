@@ -26,6 +26,7 @@ import {
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { type AskedBack, askedBackOf } from './asked-back-payload';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
 import {
   type QuestionAttachmentSet,
@@ -50,6 +51,7 @@ export interface ThreadQuestionRelay {
   questions?: unknown;
   options?: unknown;
   attached?: QuestionAttachmentSet;
+  cameBack?: AskedBack;
 }
 
 function readString(value: unknown): string | null {
@@ -85,6 +87,7 @@ export function readThreadQuestionRelay(
   const threadRequestId = readString(record.threadRequestId);
   const attached = readQuestionAttachmentSet(record);
   const inputNote = readString(record.inputNote);
+  const cameBack = askedBackOf(record);
   return {
     threadRunId,
     ...(threadRequestId === null ? {} : { threadRequestId }),
@@ -96,6 +99,7 @@ export function readThreadQuestionRelay(
     ...(record.questions === undefined ? {} : { questions: record.questions }),
     ...(record.options === undefined ? {} : { options: record.options }),
     ...(attached === null ? {} : { attached }),
+    ...(cameBack === null ? {} : { cameBack }),
   };
 }
 

@@ -43,6 +43,7 @@ paths:
 - **One conclusion a group** (user decisions): the manager is woken once, when every thread of a group the user asked for is back, and only when two or more of them were let go.
 - The manager's roster in `teamInstructions` stays byte-identical while its membership does not change: a finish must not rewrite the brief (user decision).
 - A thread with a command started after its finish is not done (user decision).
+- What a thread answers to a message the user sent from the manager's chat or the Inbox (`fromManager` on its row) reaches that chat once, also while the thread waits on its agents (user decision), and wakes nobody. A message typed in the thread itself never does.
 - `finishKeyHash` (`utils/finish-key.ts`) is the one identity of a finish that the Done news, the Inbox and Hide share. A finish wakes the manager only for a `watch`ed thread, and a watch lasts one finish (user decision).
 - Items waiting for review (memory, lessons, knowledge) are host rows written once per item, not owned cards: a standing card would keep the manager run `awaiting`.
 - A share notice to the manager carries the place's name, never a link or key.

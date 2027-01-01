@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { ChatListOutline } from '../chats/chat-list-outline';
 import { StartupScreen } from './startup-screen';
 
 const meta = {
@@ -21,6 +22,20 @@ export const SlowStart: Story = {
   args: {
     since: Date.now() - 18_000,
   },
+};
+
+/** A phone that opens a chat straight away starts on the list under it. */
+export const ChatListUnderAChat: Story = {
+  render: () => <ChatListOutline waiting={null} explanation={null} />,
+};
+
+export const ChatListUnderAChatSlow: Story = {
+  render: () => (
+    <ChatListOutline
+      waiting="Opening your chats · 18s"
+      explanation="Taking longer than usual. A long history opens slowly right after a restart."
+    />
+  ),
 };
 
 export const UpdatingData: Story = {

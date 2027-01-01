@@ -1,3 +1,3 @@
 ### Fixed
 
-- **Phone:** swiping back from a chat no longer makes the agents under the chats blink out and fade in again: the list stands as you left it, as after the back button. A menu or sheet closed by the swipe is gone at once instead of sliding away a second time
+- **Phone:** swiping back no longer looks like a reload. A chat opened straight from a notification, a link or a tab the browser brought back slides off the outline of the chat list instead of the startup logo, and the agents under the chats no longer blink out and fade in again after the swipe

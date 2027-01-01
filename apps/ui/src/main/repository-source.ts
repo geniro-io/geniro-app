@@ -60,14 +60,21 @@ export function addressesOf(remote: string): string[] {
   ];
 }
 
-/** Where a repository named by SSH is, or null for any other address. */
+/**
+ * Where a repository named by SSH is on a GitLab, or null for any other address:
+ * its path there, and the one address both forms of SSH come to, login and port
+ * with it, since a GitLab knows no home folders.
+ */
 export function sshPlaceOf(
   remote: string,
-): { host: string; path: string } | null {
-  const address = addressOf(remote);
-  return address?.scheme === 'ssh'
-    ? { host: address.host, path: address.path.replace(/\.git$/u, '') }
-    : null;
+): { path: string; address: string } | null {
+  const place = addressOf(remote);
+  if (place?.scheme !== 'ssh') {
+    return null;
+  }
+  const { login, host, port } = place;
+  const path = place.path.replace(/\.git$/u, '');
+  return { path, address: `${login}${host}${port}/${path}` };
 }
 
 interface Address {

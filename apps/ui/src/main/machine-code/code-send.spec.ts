@@ -338,24 +338,43 @@ describe(
     });
 
     describe('at a GitLab of the user’s own that the Mac reaches by SSH', () => {
-      const WEB = 'https://git.acme.test:8443/team/shelf.git';
-      const answers = (ssh: string) => {
-        git(
+      const OLD = 'git.acme.test';
+      const NEW = 'git.acme.test:8443';
+      const web = (host: string) => `https://${host}/team/shelf.git`;
+      const origin = 'ssh://git@git.acme.test:2222/team/shelf.git';
+      /** `glab` of the server is signed in to these, each naming the SSH address of its own `team/shelf`. */
+      const signedInTo = (hosts: Record<string, string>) => {
+        for (const host of Object.keys(hosts)) {
+          const config = (key: string, value: string) =>
+            git(two.home, 'config', '--global', '--add', key, value);
+          config(`url.${two.shelfUrl}.insteadOf`, web(host));
+          config(`credential.https://${host}.helper`, '');
+          config(
+            `credential.https://${host}.helper`,
+            '!/home/me/.local/bin/glab auth git-credential',
+          );
+        }
+        two.write(
+          '.local/bin/glab',
+          [
+            '#!/bin/sh',
+            '[ "$*" = "api projects/team%2Fshelf" ] || exit 1',
+            'case "$GITLAB_HOST" in',
+            ...Object.entries(hosts).map(
+              ([host, ssh]) =>
+                `'${host}') echo '${JSON.stringify({
+                  ssh_url_to_repo: ssh,
+                  http_url_to_repo: web(host),
+                })}' ;;`,
+            ),
+            'esac',
+            '',
+          ].join('\n'),
           two.home,
-          'config',
-          '--global',
-          `url.${two.shelfUrl}.insteadOf`,
-          WEB,
         );
-        git(
-          two.home,
-          'config',
-          '--global',
-          'credential.https://git.acme.test:8443.helper',
-          '!glab auth git-credential',
-        );
+        chmodSync(join(two.home, '.local/bin/glab'), 0o755);
         two.clone();
-        git(two.mac, 'remote', 'set-url', 'origin', ssh);
+        git(two.mac, 'remote', 'set-url', 'origin', origin);
       };
       const originThere = () =>
         git(
@@ -366,10 +385,13 @@ describe(
           'remote.origin.url',
         );
 
-      it('is cloned over HTTPS where the server is signed in, and the next chat finds the same project', async () => {
-        answers('git@git.acme.test:team/shelf.git');
+      it('is cloned over HTTPS from the one that names the address of the Mac as its own, though another of that name has such a project too', async () => {
+        signedInTo({
+          [OLD]: 'git@git.acme.test:team/shelf.git',
+          [NEW]: origin,
+        });
         await two.send();
-        expect(originThere()).toBe(WEB);
+        expect(originThere()).toBe(web(NEW));
 
         // Another Geniro window of the server knows nothing of the first start.
         two.projects = [];
@@ -379,16 +401,33 @@ describe(
         ]);
       });
 
-      it('is found by the name its SSH answers under', async () => {
-        answers('ssh://git@ssh.acme.test:2222/team/shelf.git');
-        two.write(
-          '.local/bin/glab',
-          '#!/bin/sh\n[ "$*" = "config get ssh_host --host git.acme.test:8443" ] && echo ssh.acme.test\n',
-          two.home,
+      it.each([
+        [
+          'none of them names it',
+          { [OLD]: 'git@git.acme.test:team/shelf.git' },
+        ],
+        ['more than one does', { [OLD]: origin, [NEW]: origin }],
+      ])(
+        'keeps the address of the Mac where %s, and has its code from here',
+        async (_, hosts) => {
+          signedInTo(hosts);
+          const placed = await two.send();
+          expect(originThere()).toBe(origin);
+          expect(read(placed.cwd, 'a.txt')).toBe('1\n2\n3\n4\n5\n6\n7\n');
+        },
+      );
+
+      it('is the same project by either form of its SSH address', async () => {
+        signedInTo({ [NEW]: 'git@ssh.acme.test:team/shelf.git' });
+        git(
+          two.mac,
+          'remote',
+          'set-url',
+          'origin',
+          'ssh://git@ssh.acme.test/team/shelf.git',
         );
-        chmodSync(join(two.home, '.local/bin/glab'), 0o755);
         await two.send();
-        expect(originThere()).toBe(WEB);
+        expect(originThere()).toBe(web(NEW));
       });
     });
 

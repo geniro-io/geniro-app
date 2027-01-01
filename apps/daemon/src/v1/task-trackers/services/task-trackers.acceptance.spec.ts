@@ -40,7 +40,10 @@ import { McpRegistryEventBus } from '../../mcp-registry/services/mcp-registry-ev
 import { McpSecretsService } from '../../mcp-registry/services/mcp-secrets.service';
 import { McpServerProcesses } from '../../mcp-registry/services/mcp-server-processes.service';
 import { McpServerRuntime } from '../../mcp-registry/services/mcp-server-runtime.service';
-import { McpServerStoreService } from '../../mcp-registry/services/mcp-server-store.service';
+import {
+  mcpServerId,
+  McpServerStoreService,
+} from '../../mcp-registry/services/mcp-server-store.service';
 import { McpTrackerReadsService } from '../../mcp-registry/services/mcp-tracker-reads.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -85,6 +88,7 @@ const JIRA = { projectId: null, name: 'jira' };
 
 describe('issues of a tracker on the board', () => {
   let orm: MikroORM;
+  let oauth: McpOAuthService;
   let em: EntityManager;
   let taskDao: TaskDao;
   let tasks: TasksService;
@@ -175,15 +179,16 @@ describe('issues of a tracker on the board', () => {
       { idleMinutes: 60 } as AgentSessionRegistry,
       { version: 'test' } as RuntimeInfo,
     );
+    oauth = new McpOAuthService(store, secrets, events, {
+      port: 47615,
+    } as RuntimeInfo);
     const runtime = new McpServerRuntime(
       store,
       secrets,
       pool,
       projects,
       events,
-      new McpOAuthService(store, secrets, events, {
-        port: 47615,
-      } as RuntimeInfo),
+      oauth,
       tempListsStore(),
     );
     runtime.onModuleInit();
@@ -193,7 +198,7 @@ describe('issues of a tracker on the board', () => {
     ];
     service = new TaskTrackersService(
       em,
-      new McpTrackerReadsService(store, runtime, projects),
+      new McpTrackerReadsService(store, runtime, projects, oauth),
       tasks,
       taskDao,
       projectDao,
@@ -840,6 +845,108 @@ describe('issues of a tracker on the board', () => {
     listing.answer = real;
     linearIssues.length = 0;
     expect((await list()).issues).toEqual([]);
+  });
+
+  describe('what a press leaves on the connection’s sign-in', () => {
+    const marked = (ref = LINEAR) =>
+      oauth.signInRefusal(mcpServerId(ref.projectId, ref.name));
+    const refuse = (words = 'permission denied') => {
+      const answers = linearOffers.answers!;
+      const held = [
+        answers.ListIssues!.answer,
+        answers.RetrieveEntities!.answer,
+      ] as const;
+      const refused = () => {
+        throw new Error(words);
+      };
+      answers.ListIssues!.answer = refused;
+      answers.RetrieveEntities!.answer = refused;
+      return () => {
+        answers.ListIssues!.answer = held[0];
+        answers.RetrieveEntities!.answer = held[1];
+      };
+    };
+
+    it('marks a refused list, and a list that is read clears it', async () => {
+      const allow = refuse();
+      await expect(list()).rejects.toMatchObject({
+        errorCode: 'TRACKER_REFUSED',
+      });
+      expect(marked()).toBe('refused');
+
+      allow();
+      await list();
+      expect(marked()).toBeNull();
+    });
+
+    it('marks a Jira sign-in that sees no site', async () => {
+      const seen = sites.splice(0);
+      await expect(
+        trackers.issues({ projectId: web.id, connection: JIRA }),
+      ).rejects.toMatchObject({ errorCode: 'TRACKER_NO_SITE' });
+      expect(marked(JIRA)).toBe('no_site');
+      expect(marked()).toBeNull();
+
+      sites.push(...seen);
+      await trackers.issues({ projectId: web.id, connection: JIRA });
+      expect(marked(JIRA)).toBeNull();
+    });
+
+    it('marks a refused Add and a refused Refresh, and a Refresh that reads clears it', async () => {
+      await take(['ENG-142']);
+      const { id } = await cardOf('ENG-142');
+      const allow = refuse();
+
+      await take(['ENG-147']);
+      expect(marked()).toBe('refused');
+      oauth.noteSignInRefusal(mcpServerId(null, 'linear'), null);
+
+      expect((await trackers.refresh({ taskIds: [id] })).failed).toEqual([
+        { taskId: id, code: 'TRACKER_REFUSED' },
+      ]);
+      expect(marked()).toBe('refused');
+
+      allow();
+      await trackers.refresh({ taskIds: [id] });
+      expect(marked()).toBeNull();
+    });
+
+    it('keeps the mark when a press got no answer', async () => {
+      refuse();
+      await expect(list()).rejects.toMatchObject({
+        errorCode: 'TRACKER_REFUSED',
+      });
+      service.pressDeadlineMs = 50;
+      linearOffers.hold = new Promise<void>(() => {});
+
+      await expect(list()).rejects.toMatchObject({
+        errorCode: 'TRACKER_NO_ANSWER',
+      });
+      expect(marked()).toBe('refused');
+    });
+
+    it('marks no connection for a card another one of the project read', async () => {
+      await take(['ENG-142']);
+      const { id } = await cardOf('ENG-142');
+      await putServer(store, web.id, 'second', {
+        kind: 'remote',
+        url: linear.url,
+      });
+      const retrieving = linearOffers.answers!.RetrieveEntities!;
+      const real = retrieving.answer;
+      let refusals = 1;
+      retrieving.answer = (args) => {
+        refusals -= 1;
+        if (refusals >= 0) {
+          throw new Error('permission denied');
+        }
+        return real(args);
+      };
+
+      expect((await trackers.refresh({ taskIds: [id] })).failed).toEqual([]);
+      expect(marked()).toBeNull();
+      expect(marked({ projectId: web.id, name: 'second' })).toBeNull();
+    });
   });
 
   it('asks a limited tracker once and says so', async () => {

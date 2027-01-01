@@ -39,6 +39,7 @@ export function aRegistryServer(
     toolCount: null,
     signedIn: false,
     signInProblem: null,
+    signInRefused: null,
     gatewayDrops: [],
     checking: false,
     retrying: false,

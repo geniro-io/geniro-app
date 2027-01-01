@@ -250,6 +250,138 @@ describe('Settings → Integrations, Linear and Jira', () => {
     expect(mcp.connectIssueTracker).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves the sign-in running at the second click of the double click that started it', async () => {
+    await render();
+    await press('Connect Linear');
+    const click = async (detail: number): Promise<void> => {
+      await act(async () => {
+        button('Cancel')!.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, detail }),
+        );
+      });
+      await settle();
+    };
+
+    await click(2);
+    expect(mcp.cancelMcpSignIn).not.toHaveBeenCalled();
+    expect(words('linear')[0]).toContain('Waiting for browser…');
+
+    await click(1);
+    expect(mcp.cancelMcpSignIn).toHaveBeenCalledOnce();
+    expect(words('linear')[0]).toContain('Not signed in');
+  });
+
+  it('says why a sign-in was turned down, with Try again and Cancel', async () => {
+    await render();
+    await press('Connect Linear');
+    mcp.getMcpSignIn.mockResolvedValue({
+      state: 'failed',
+      error: 'You declined the request.',
+      problem: null,
+    });
+    await settle(1_000);
+
+    expect(words('linear')[0]).toContain('Not signed in');
+    expect(words('linear')[0]).toContain('You declined the request.');
+    await press('Try again');
+    expect(mcp.signInMcpRegistryServer).toHaveBeenCalledTimes(2);
+    expect(mcp.connectIssueTracker).toHaveBeenCalledOnce();
+    expect(button('Cancel')).toBeDefined();
+  });
+
+  it('says a sign-in that ran out, and offers to sign in again', async () => {
+    mcp.getMcpRegistryOverview.mockResolvedValue(
+      overview(linear({ status: 'needs_sign_in' })),
+    );
+    await render();
+
+    expect(words('linear')).toEqual([
+      'Every projectSign-in ran outSign in again',
+    ]);
+    await press('Sign in again to Linear (Every project)');
+    expect(mcp.signInMcpRegistryServer).toHaveBeenCalledExactlyOnceWith({
+      scope: 'global',
+      name: 'linear',
+    });
+  });
+
+  it.each([
+    [
+      'a server that answered 401',
+      { status: 'failed', detail: 'The server refused the sign-in' },
+      'refused',
+      'It refused the sign-in',
+    ],
+    [
+      'a server that answered 403',
+      { status: 'failed', detail: 'Access refused (HTTP 403)' },
+      'refused',
+      'It refused access',
+    ],
+    ['a press that was refused', { status: 'ready' }, 'refused', 'It refused access'],
+    ['a sign-in with no Jira site', { status: 'ready' }, 'no_site', 'Sees no Jira site'],
+  ] as const)(
+    'offers to sign in again after %s, and closes once it is done',
+    async (_, state, signInRefused, said) => {
+      mcp.getMcpRegistryOverview.mockResolvedValue(
+        overview(linear({ ...state, signInRefused })),
+      );
+      await render();
+
+      expect(words('linear')).toEqual([`Every project${said}Sign in again`]);
+      expect(
+        rows('linear')[0]?.querySelector('[data-slot="attention-bar"]'),
+      ).not.toBeNull();
+
+      await press('Sign in again to Linear (Every project)');
+      expect(mcp.signInMcpRegistryServer).toHaveBeenCalledExactlyOnceWith({
+        scope: 'global',
+        name: 'linear',
+      });
+      expect(words('linear')[0]).toContain('Waiting for browser…');
+
+      mcp.getMcpSignIn.mockResolvedValue({ state: 'done' });
+      mcp.getMcpRegistryOverview.mockResolvedValue(
+        overview(linear({ status: 'ready' })),
+      );
+      await settle(1_000);
+
+      expect(words('linear')).toEqual(['Every projectConnected · Off in Web']);
+    },
+  );
+
+  it('leaves Waiting for browser when the server is still refused after its sign-in', async () => {
+    mcp.getMcpRegistryOverview.mockResolvedValue(
+      overview(linear({ status: 'ready', signInRefused: 'refused' })),
+    );
+    await render();
+    await press('Sign in again to Linear (Every project)');
+
+    mcp.getMcpSignIn.mockResolvedValue({ state: 'done' });
+    await settle(1_000);
+
+    expect(words('linear')).toEqual([
+      'Every projectIt refused accessSign in again',
+    ]);
+  });
+
+  it('keeps the words of a refused row when its new sign-in is turned down', async () => {
+    mcp.getMcpRegistryOverview.mockResolvedValue(
+      overview(linear({ status: 'ready', signInRefused: 'no_site' })),
+    );
+    await render();
+    await press('Sign in again to Linear (Every project)');
+    mcp.getMcpSignIn.mockResolvedValue({
+      state: 'failed',
+      error: 'You declined the request.',
+      problem: null,
+    });
+    await settle(1_000);
+
+    expect(words('linear')[0]).toContain('Sees no Jira site');
+    expect(words('linear')[0]).not.toContain('Not signed in');
+  });
+
   it('starts the sign-in Take tasks asked for once, and hands the request back', async () => {
     const done = vi.fn();
     await render(<Page request="linear" onRequestDone={done} />);
@@ -313,6 +445,18 @@ describe('Settings → Integrations, Linear and Jira', () => {
       expect.anything(),
     );
     expect(words('linear')[0]).toContain('Connected');
+  });
+
+  it('sends a paired phone to the Mac to sign in again after a refusal', async () => {
+    runtime.remote = true;
+    mcp.getMcpRegistryOverview.mockResolvedValue(
+      overview(linear({ status: 'ready', signInRefused: 'refused' })),
+    );
+    await render();
+
+    expect(words('linear')).toEqual([
+      'Every projectIt refused accessOn your Mac',
+    ]);
   });
 
   it('says why the list could not be read, with Retry, and never Not connected', async () => {

@@ -68,6 +68,8 @@ interface LinkedCard {
   /** What is still to be asked, the connection it was last read through first. */
   left: TrackerConnection[];
   failure: TrackerFailureCode | null;
+  /** The connection `failure` was answered by; null when none was asked. */
+  failedBy: TrackerConnectionRef | null;
   found: {
     issue: TrackerIssue | null;
     ref: TrackerConnectionRef;
@@ -115,12 +117,18 @@ export class TaskTrackersService {
     const connection = await this.readable(projectId, ref);
     const { kind } = connection;
     return this.pressed(kind, 'list', async (press) => {
-      const { textFailures, ...list } = await TRACKERS[kind].list(
-        press.read(connection, [projectId]),
-        query ?? null,
-        () => press.read(connection, [projectId], this.textsDeadlineMs),
+      const { textFailures, ...list } = await this.asked(ref, () =>
+        TRACKERS[kind].list(
+          press.read(connection, [projectId]),
+          query ?? null,
+          () => press.read(connection, [projectId], this.textsDeadlineMs),
+        ),
       );
       this.logFailures('list', kind, list.issues.length, textFailures);
+      // Refused texts leave the list on show: they neither mark the sign-in nor clear it.
+      if (!textFailures.some(({ code }) => isSignInRefusal(code))) {
+        this.reads.noteSignInRefusal(ref, null);
+      }
       const em = this.em.fork();
       const projects = new Map(
         (await this.projectDao.listAll(em)).map((project) => [
@@ -188,15 +196,18 @@ export class TaskTrackersService {
       );
       const failed: TakenIssuesWire['failed'] = [];
       const read: TrackerIssue[] = [];
+      const codes: (TrackerFailureCode | null)[] = [];
       for (const id of ids) {
         const reading = readings.get(id) ?? 'missing';
         const code = failureOf(reading);
+        codes.push(code);
         if (code !== null) {
           failed.push({ id, code });
         } else {
           read.push(reading as TrackerIssue);
         }
       }
+      this.noteAnswers(ref, codes);
       const { added, already } = await this.file(projectId, read, {
         kind,
         readAt: press.at,
@@ -250,6 +261,10 @@ export class TaskTrackersService {
   private async readCards(cards: LinkedCard[], press: Press): Promise<void> {
     const readers = new Map<string, TrackerRead>();
     const missedBy = new Map<LinkedCard, TrackerConnectionRef>();
+    const answered = new Map<
+      string,
+      { ref: TrackerConnectionRef; codes: (TrackerFailureCode | null)[] }
+    >();
     for (;;) {
       const rounds = Map.groupBy(
         cards.filter((card) => card.found === null && card.left.length > 0),
@@ -268,13 +283,19 @@ export class TaskTrackersService {
           const readings = await TRACKERS[kind].issues(read, [
             ...new Set(asked.map((card) => card.issueId)),
           ]);
+          const codes = answered.get(key)?.codes ?? [];
+          answered.set(key, { ref, codes });
           for (const card of asked) {
             card.left.shift();
             const reading = readings.get(card.issueId) ?? 'missing';
+            codes.push(failureOf(reading));
             if (reading === 'missing') {
               missedBy.set(card, missedBy.get(card) ?? ref);
             } else if (reading instanceof TrackerReadError) {
-              card.failure ??= reading.code;
+              if (card.failure === null) {
+                card.failure = reading.code;
+                card.failedBy = ref;
+              }
             } else {
               card.found = { issue: reading, ref };
             }
@@ -286,6 +307,50 @@ export class TaskTrackersService {
       if (card.found === null && card.failure === null) {
         card.found = { issue: null, ref };
       }
+    }
+    for (const [key, { ref, codes }] of answered) {
+      // A refusal marks the connection only when the press will show its words.
+      const shown = cards.flatMap(({ found, failedBy, failure }) =>
+        found === null && failedBy !== null && keyOf(failedBy) === key
+          ? [failure]
+          : [],
+      );
+      if (shown.some(isSignInRefusal)) {
+        this.noteAnswers(ref, shown);
+      } else if (!codes.some(isSignInRefusal)) {
+        this.noteAnswers(ref, codes);
+      }
+    }
+  }
+
+  /** Marks the connection a whole press was refused by. */
+  private async asked<T>(
+    ref: TrackerConnectionRef,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof TrackerReadError) {
+        this.noteAnswers(ref, [error.code]);
+      }
+      throw error;
+    }
+  }
+
+  /** What a connection's answers say of its sign-in: a refusal marks it, a read clears it, anything else says nothing. */
+  private noteAnswers(
+    ref: TrackerConnectionRef,
+    codes: readonly (TrackerFailureCode | null)[],
+  ): void {
+    if (codes.includes('TRACKER_NO_SITE')) {
+      this.reads.noteSignInRefusal(ref, 'no_site');
+    } else if (codes.includes('TRACKER_REFUSED')) {
+      this.reads.noteSignInRefusal(ref, 'refused');
+    } else if (
+      codes.some((code) => code === null || code === 'TRACKER_ISSUE_MISSING')
+    ) {
+      this.reads.noteSignInRefusal(ref, null);
     }
   }
 
@@ -320,6 +385,7 @@ export class TaskTrackersService {
                 Number(keyOf(b.ref) === last) - Number(keyOf(a.ref) === last),
             ),
           failure: unreadOf(same, last),
+          failedBy: null,
           found: null,
         };
       }),
@@ -515,6 +581,9 @@ function unreadOf(
     ? 'TRACKER_OFF'
     : null;
 }
+
+const isSignInRefusal = (code: TrackerFailureCode | null): boolean =>
+  code === 'TRACKER_REFUSED' || code === 'TRACKER_NO_SITE';
 
 function keyOf({ projectId, name }: TrackerConnectionRef): string {
   return JSON.stringify([projectId, name]);

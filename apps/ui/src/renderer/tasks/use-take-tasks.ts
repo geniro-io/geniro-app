@@ -114,7 +114,10 @@ function blockedBy(
   const here = listed.find(
     ({ ref }) => connectionKey(ref) === connectionKey(source.ref),
   );
-  if (here === undefined || here.status === TrackerConnectionStatusEnum.Off) {
+  if (here === undefined) {
+    return trackerProblem('TRACKER_CONNECTION_UNKNOWN', source.title, around);
+  }
+  if (here.status === TrackerConnectionStatusEnum.Off) {
     return trackerProblem('TRACKER_OFF', source.title, around);
   }
   return here.status === TrackerConnectionStatusEnum.NeedsSignIn ||
@@ -134,6 +137,22 @@ function firstSource(
     ) ??
     connections[0] ??
     null
+  );
+}
+
+/** The connection on show, else one of the same tracker this project has; the one on show stays where it has none. */
+function sourceIn(
+  connections: readonly TrackerConnection[],
+  shown: TrackerConnection | null,
+): TrackerConnection | null {
+  if (shown === null) {
+    return firstSource(connections);
+  }
+  const key = connectionKey(shown.ref);
+  return (
+    connections.find(({ ref }) => connectionKey(ref) === key) ??
+    firstSource(connections.filter(({ kind }) => kind === shown.kind)) ??
+    shown
   );
 }
 
@@ -303,7 +322,7 @@ export function useTakeTasks(
       if (!live()) {
         return;
       }
-      const source = onShow.current ?? firstSource(connections);
+      const source = sourceIn(connections, onShow.current);
       if (source === null) {
         setState((current) => ({ ...current, connections, listing: false }));
       } else {

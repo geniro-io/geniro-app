@@ -6,7 +6,10 @@ import { BadRequestException } from '@packages/common';
 
 import { allTools } from '../../mcp/utils/gateway-tool-names';
 import { ProjectsService } from '../../projects/services/projects.service';
-import type { McpServerStatus } from '../mcp-registry.types';
+import type {
+  McpServerStatus,
+  McpSignInRefusal,
+} from '../mcp-registry.types';
 import {
   ISSUE_TRACKER_KINDS,
   ISSUE_TRACKERS,
@@ -20,8 +23,10 @@ import {
   TrackerToolError,
 } from '../utils/tracker-read-error';
 import type { McpServerLaunch } from './mcp-client-pool.service';
+import { McpOAuthService } from './mcp-oauth.service';
 import { McpServerRuntime } from './mcp-server-runtime.service';
 import {
+  mcpServerId,
   McpServerStoreService,
   type StoredMcpServer,
 } from './mcp-server-store.service';
@@ -88,7 +93,16 @@ export class McpTrackerReadsService {
     private readonly store: McpServerStoreService,
     private readonly runtime: McpServerRuntime,
     private readonly projects: ProjectsService,
+    private readonly oauth: McpOAuthService,
   ) {}
+
+  /** What a press's reads through a connection say of its sign-in; null once one worked. */
+  noteSignInRefusal(
+    { projectId, name }: TrackerConnectionRef,
+    refusal: McpSignInRefusal | null,
+  ): void {
+    this.oauth.noteSignInRefusal(mcpServerId(projectId, name), refusal);
+  }
 
   /** The trackers a project's cards may be read through, its own before the global ones. Reaches no server. */
   async connectionsOf(projectId: string): Promise<TrackerConnection[]> {

@@ -82,19 +82,20 @@ describe('McpTrackerReadsService', () => {
       { idleMinutes: 60 } as AgentSessionRegistry,
       { version: 'test' } as RuntimeInfo,
     );
+    const oauth = new McpOAuthService(store, secrets, events, {
+      port: 47615,
+    } as RuntimeInfo);
     const runtime = new McpServerRuntime(
       store,
       secrets,
       pool,
       projects,
       events,
-      new McpOAuthService(store, secrets, events, {
-        port: 47615,
-      } as RuntimeInfo),
+      oauth,
       tempListsStore(),
     );
     close = () => pool.onApplicationShutdown();
-    reads = new McpTrackerReadsService(store, runtime, projects);
+    reads = new McpTrackerReadsService(store, runtime, projects, oauth);
     await putServer(store, null, 'linear', { kind: 'remote', url: server.url });
   });
 

@@ -185,6 +185,15 @@ function stateWords(
   server: McpRegistryServer,
   offIn: readonly string[],
 ): string {
+  if (server.signInRefused === 'no_site') {
+    return 'Sees no Jira site';
+  }
+  if (server.signInRefused === 'refused') {
+    // A server that answers everything else has no word for one refused read.
+    return server.status === 'failed'
+      ? registryStatus(server).word
+      : 'It refused access';
+  }
   if (needOf(server) === 'sign_in') {
     return server.signedIn ? 'Sign-in ran out' : 'Not signed in';
   }
@@ -367,7 +376,8 @@ function ConnectionRow({
   /** The projects that switched a global connection off. */
   offIn: readonly string[];
 }): React.JSX.Element {
-  const need = needOf(server);
+  // Only this row asks for a new sign-in: the MCP servers page and the agents go by the connection.
+  const need = server.signInRefused !== null ? 'sign_in' : needOf(server);
   const startsSignIn =
     server.projectId === null && server.name === connection.signInTo;
   const [signing, setSigning] = useState(false);
@@ -442,7 +452,8 @@ function ConnectionRow({
           api={api}
           server={server}
           row={shared}
-          onDone={() => void store.refresh()}
+          words={stateWords(server, offIn)}
+          onDone={() => void store.refresh().finally(() => setSigning(false))}
           onStop={() => setSigning(false)}
         />
       ) : (
@@ -490,6 +501,7 @@ function SigningRow({
   api,
   server,
   row,
+  words: rowWords,
   onDone,
   onStop,
 }: {
@@ -499,6 +511,8 @@ function SigningRow({
     React.ComponentProps<typeof PressRow>,
     'href' | 'title' | 'label' | 'className'
   >;
+  /** What the row said before the press, which holds if it ends without a sign-in. */
+  words: string;
   onDone: () => void;
   onStop: () => void;
 }): React.JSX.Element {
@@ -518,7 +532,7 @@ function SigningRow({
         attention={words === null}
         line={
           words === null ? (
-            'Not signed in'
+            rowWords
           ) : (
             <McpStatusWord
               tone={words.tone}

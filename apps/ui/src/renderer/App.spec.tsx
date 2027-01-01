@@ -5425,6 +5425,65 @@ describe('App — Settings → Integrations and the teams it starts', () => {
     expect(asked.filter((url) => url.includes('/trackers/'))).toEqual([]);
   });
 
+  it('starts connecting on Integrations the tracker whose Connect was pressed in Take tasks', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    await launch('#/tasks', 'none', [], {
+      '/v1/projects': [aProject({ id: 'p1', name: 'One' })],
+      '/v1/tasks/reconcile': [],
+      '/v1/mcp-registry/overview': {
+        servers: [
+          aRegistryServer({
+            id: 'global/linear',
+            name: 'linear',
+            tracker: 'linear',
+            signIn: 'oauth',
+            signedIn: false,
+            status: 'needs_sign_in',
+          }),
+        ],
+        projects: [{ id: 'p1', name: 'One', disabled: [] }],
+        trackers: [],
+        redirectUri: null,
+      },
+      '/v1/task-trackers/connections': { connections: [] },
+      '/v1/mcp-registry/trackers/linear/connect': { name: 'linear' },
+      '/v1/mcp-registry/servers/global/linear/sign-in': {
+        signInId: 's1',
+        authorizeUrl: 'https://auth.example.test/authorize',
+        redirectUri: 'http://127.0.0.1:47615/v1/mcp/oauth/callback',
+        clientRequired: null,
+      },
+    });
+    await press('Take tasks');
+    await waitUntil(
+      () =>
+        document.querySelector('button[aria-label="Connect Linear"]') !== null,
+    );
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Connect Linear"]',
+        )!
+        .click(),
+    );
+
+    const asked = (): string[] =>
+      vi
+        .mocked(fetch)
+        .mock.calls.map(([input]) =>
+          String(input instanceof Request ? input.url : input),
+        )
+        .filter((url) => url.includes('/mcp-registry/'))
+        .filter((url) => url.endsWith('/connect') || url.endsWith('/sign-in'))
+        .map((url) => new URL(url).pathname);
+    await waitUntil(() => asked().length >= 2);
+    expect(location.hash).toBe('#/settings/integrations');
+    expect(asked()).toEqual([
+      '/v1/mcp-registry/trackers/linear/connect',
+      '/v1/mcp-registry/servers/global/linear/sign-in',
+    ]);
+  });
+
   it('reads the MCP servers at once for a change made while Integrations is on show', async () => {
     await launch('#/settings/integrations', 'none', []);
     const reads = (): number =>

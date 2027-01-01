@@ -6,6 +6,7 @@ import {
   realpathSync,
   writeFileSync,
 } from 'node:fs';
+import { homedir } from 'node:os';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -78,6 +79,7 @@ interface Harness {
   lists: McpServerListsStore;
   listsDir: string;
   projects: ProjectsService;
+  oauth: McpOAuthService;
 }
 
 const servers: LoopbackMcpServer[] = [];
@@ -125,8 +127,17 @@ function harness(folders: Record<string, string> = {}): Harness {
   const secrets = new McpSecretsService(keychain.run);
   const listsDir = tempDir('mcp-lists-');
   const lists = tempListsStore(listsDir);
-  const runtime = startRuntime(store, secrets, projects, events, lists);
+  const oauth = oauthOver(store, secrets, events);
+  const runtime = startRuntime(
+    store,
+    secrets,
+    projects,
+    events,
+    lists,
+    oauth,
+  );
   return {
+    oauth,
     store,
     secrets,
     keychain,
@@ -138,12 +149,23 @@ function harness(folders: Record<string, string> = {}): Harness {
   };
 }
 
+function oauthOver(
+  store: McpServerStoreService,
+  secrets: McpSecretsService,
+  events: McpRegistryEventBus,
+): McpOAuthService {
+  return new McpOAuthService(store, secrets, events, {
+    port: 47615,
+  } as RuntimeInfo);
+}
+
 function startRuntime(
   store: McpServerStoreService,
   secrets: McpSecretsService,
   projects: ProjectsService,
   events: McpRegistryEventBus,
   lists: McpServerListsStore,
+  oauth = oauthOver(store, secrets, events),
 ): McpServerRuntime {
   const pool = new McpClientPool(
     new McpServerProcesses(),
@@ -157,9 +179,7 @@ function startRuntime(
     pool,
     projects,
     events,
-    new McpOAuthService(store, secrets, events, {
-      port: 47615,
-    } as RuntimeInfo),
+    oauth,
     lists,
   );
   runtime.onModuleInit();
@@ -698,6 +718,95 @@ describe('McpServerRuntime.stateOf', () => {
 
     expect(await stateOf(h, null, 'keyed')).toMatchObject({
       status: 'not_checked',
+    });
+  });
+});
+
+describe('McpServerRuntime.stateOf — a sign-in that works no more', () => {
+  const WISPR = mcpServerId(null, 'wispr');
+
+  async function signedInAt(
+    h: Harness,
+    offers: LoopbackMcpOffers,
+    auth: 'oauth' | 'none' = 'oauth',
+  ) {
+    const live = await serve(offers);
+    await putServer(h.store, null, 'wispr', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+      auth,
+    });
+    await h.secrets.write(WISPR, {
+      tokens: { accessToken: 'held-token', resource: live.url },
+    });
+    await h.runtime.check(null, 'wispr').catch(() => undefined);
+  }
+
+  it('says a server that answers a call 401 refused its sign-in', async () => {
+    const h = harness();
+    await signedInAt(h, { tools: ['echo'], refusesCalls: { status: 401 } });
+    const launch = await h.runtime.launch(null, 'wispr', homedir());
+
+    await h.runtime
+      .use(launch, (client) =>
+        client.callTool({ name: 'echo', arguments: {} }),
+      )
+      .catch(() => undefined);
+
+    expect(await stateOf(h, null, 'wispr')).toMatchObject({
+      status: 'failed',
+      detail: 'The server refused the sign-in',
+      signInRefused: 'refused',
+    });
+  });
+
+  it('says a server that answers 403 refused its sign-in', async () => {
+    const h = harness();
+    await signedInAt(h, {
+      tools: ['echo'],
+      refusesCalls: { status: 403, method: 'tools/list' },
+    });
+
+    expect(await stateOf(h, null, 'wispr')).toMatchObject({
+      status: 'failed',
+      signInRefused: 'refused',
+    });
+  });
+
+  it('leaves a server that gave no answer to Retry', async () => {
+    const h = harness();
+    await signedInAt(h, { tools: ['echo'], drops: 'tools/list' });
+
+    expect(await stateOf(h, null, 'wispr')).toMatchObject({
+      status: 'failed',
+      signInRefused: null,
+    });
+  });
+
+  it('carries what a press was refused for on a server that stays ready and offered', async () => {
+    const h = harness();
+    await signedInAt(h, { tools: ['echo'] });
+    h.oauth.noteSignInRefusal(WISPR, 'no_site');
+
+    const state = await stateOf(h, null, 'wispr');
+
+    expect(state).toMatchObject({ status: 'ready', signInRefused: 'no_site' });
+    const { value } = await h.store.files(null).getOrThrow('wispr');
+    expect(h.runtime.rowFields(state, value)).toMatchObject({
+      offered: true,
+      signInRefused: 'no_site',
+    });
+  });
+
+  it('says nothing of a refusal for a server with no browser sign-in', async () => {
+    const h = harness();
+    await signedInAt(h, { tools: ['echo'] }, 'none');
+    h.oauth.noteSignInRefusal(WISPR, 'refused');
+
+    expect(await stateOf(h, null, 'wispr')).toMatchObject({
+      status: 'ready',
+      signInRefused: null,
     });
   });
 });

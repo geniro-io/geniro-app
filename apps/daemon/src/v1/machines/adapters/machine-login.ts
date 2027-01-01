@@ -200,6 +200,9 @@ export abstract class MachineLogin<Grant> {
   /** What this Mac could give now, without asking anybody anything. */
   abstract offer(): Promise<LoginOffer>;
 
+  /** Whether this Mac has it at all, for one that takes no line of a setup where it has not. */
+  isOnMac?(): Promise<boolean>;
+
   /** How each host stands with a machine, or null for a sign-in that is one whole. `mine`: it holds what this Mac gave, or nobody's. */
   async hostsOf(
     _machine: MachineRef,

@@ -88,7 +88,10 @@ export function captionOf(row: SignInRow): Caption {
     case 'absent':
       return agent === null
         ? row.fix === null
-          ? { words: 'CLI not installed', tone: 'bad' }
+          ? {
+              words: `${row.id === 'gitlab' ? 'glab' : 'gh'} not installed`,
+              tone: 'bad',
+            }
           : { words: 'Needs a command', tone: 'plain' }
         : { words: 'CLI not installed', tone: 'bad' };
     case 'off':

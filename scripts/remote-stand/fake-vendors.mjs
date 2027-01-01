@@ -216,7 +216,8 @@ export async function playServer(there, modelOrigin) {
       `sudo tee '${path}' > /dev/null && sudo chmod ${mode} '${path}'`,
       text,
     );
-  await put('/usr/local/bin/glab', readFileSync(FAKE_GLAB, 'utf8'));
+  await put('/opt/stand/fake-glab.mjs', readFileSync(FAKE_GLAB, 'utf8'));
+  await there('sudo ln -sf /opt/stand/fake-glab.mjs /usr/local/bin/glab');
   await put('/opt/stand/claude-login.mjs', CLAUDE_LOGIN, '644');
   await there('sudo mv /usr/local/bin/claude /usr/local/bin/claude-real');
   await put(

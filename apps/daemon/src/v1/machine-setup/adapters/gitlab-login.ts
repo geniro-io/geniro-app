@@ -205,6 +205,10 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
     };
   }
 
+  async isOnMac(): Promise<boolean> {
+    return (await this.onMac()).length > 0;
+  }
+
   override tryAgain({ id }: MachineRef): void {
     this.macs = null;
     this.byCode.clear();

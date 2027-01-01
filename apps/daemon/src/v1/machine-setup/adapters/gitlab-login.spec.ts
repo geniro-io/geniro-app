@@ -160,6 +160,12 @@ describe('a server and the GitLab of the user', () => {
     expect(JSON.stringify(await server.stands())).not.toContain(token);
   });
 
+  it('is no matter of a Mac whose glab is signed in to nothing', async () => {
+    await expect(macLogin.isOnMac()).resolves.toBe(true);
+    mac.logins.clear();
+    await expect(startedMac().isOnMac()).resolves.toBe(false);
+  });
+
   it('makes nothing a second time over a restart of either side', async () => {
     const server = new Server('one');
     await server.round();

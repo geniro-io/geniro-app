@@ -28,6 +28,8 @@ let site: Server;
 let served: Buffer;
 let release: ReleasedArchive | null;
 let taken: number;
+/** So many connections end before an answer. */
+let breaksOff: number;
 const was = environment.windowless;
 
 const glabSaying = (version: string): string =>
@@ -56,7 +58,13 @@ beforeEach(async () => {
   execFileSync('tar', ['-czf', archive, '-C', packed, 'bin']);
   served = readFileSync(archive);
   taken = 0;
-  site = createServer((_request, response) => {
+  breaksOff = 0;
+  site = createServer((request, response) => {
+    if (breaksOff > 0) {
+      breaksOff -= 1;
+      request.socket.destroy();
+      return;
+    }
     taken += 1;
     response.end(served);
   });
@@ -88,6 +96,13 @@ it('puts the published glab where a distribution has an old one, and agents find
   expect(process.env.PATH!.split(delimiter)[0]).toBe(
     join(home, '.local', 'bin'),
   );
+});
+
+it('makes a connection that broke off again before it asks anybody', async () => {
+  breaksOff = 2;
+  await installed().install();
+  expect(taken).toBe(1);
+  await expect(installed().fits()).resolves.toBe(true);
 });
 
 it('leaves a fitting one of the owner as it is', async () => {

@@ -63,6 +63,8 @@ export interface DaemonResponseTimeouts {
   chatStartMs: number;
   suggestedReplyMs: number;
   trackerReadMs: number;
+  machineLoginMs: number;
+  machineEquipMs: number;
 }
 
 export const DAEMON_RESPONSE_TIMEOUTS: DaemonResponseTimeouts = {
@@ -74,9 +76,14 @@ export const DAEMON_RESPONSE_TIMEOUTS: DaemonResponseTimeouts = {
   chatStartMs: MACHINE_START_TIMEOUT_MS,
   suggestedReplyMs: 75_000,
   trackerReadMs: 75_000,
+  // Several calls of a CLI for each host, each of which may ask that host.
+  machineLoginMs: 120_000,
+  machineEquipMs: 8 * 60_000,
 };
 
-const LONG_POSTS: readonly [RegExp, keyof DaemonResponseTimeouts][] = [
+type LongRoutes = readonly [RegExp, keyof DaemonResponseTimeouts][];
+
+const LONG_POSTS: LongRoutes = [
   [/^\/v1\/mcp-registry\/servers\/[^/]+\/[^/]+\/check$/, 'mcpCheckMs'],
   [/^\/v1\/plugins\/[^/]+\/(?:run|tools)$/, 'pluginRunMs'],
   [/^\/v1\/plugins\/[^/]+\/(?:buttons\/[^/]+\/press|check)$/, 'pluginPressMs'],
@@ -85,7 +92,12 @@ const LONG_POSTS: readonly [RegExp, keyof DaemonResponseTimeouts][] = [
   [/^\/v1\/(?:chats|(?:teams|agent-library)\/[^/]+\/runs)$/, 'chatStartMs'],
   [/^\/v1\/chats\/[^/]+\/suggested-reply$/, 'suggestedReplyMs'],
   [/^\/v1\/task-trackers\/(?:issues|take|refresh)$/, 'trackerReadMs'],
+  [/^\/v1\/machine-intake\/logins\/[^/]+\/equip$/, 'machineEquipMs'],
 ];
+const LONG_ROUTES: Readonly<Record<string, LongRoutes>> = {
+  POST: LONG_POSTS,
+  PUT: [[/^\/v1\/machine-intake\/logins\/[^/]+$/, 'machineLoginMs']],
+};
 
 /** The response window of one request: the ordinary one, or its route's own. */
 export function responseTimeoutFor(
@@ -93,10 +105,7 @@ export function responseTimeoutFor(
   pathname: string,
   timeouts: DaemonResponseTimeouts = DAEMON_RESPONSE_TIMEOUTS,
 ): number {
-  const long =
-    method === 'POST'
-      ? LONG_POSTS.find(([path]) => path.test(pathname))
-      : undefined;
+  const long = LONG_ROUTES[method ?? '']?.find(([path]) => path.test(pathname));
   return timeouts[long?.[1] ?? 'ordinaryMs'];
 }
 

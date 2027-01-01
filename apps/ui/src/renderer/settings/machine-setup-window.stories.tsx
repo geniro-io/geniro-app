@@ -170,16 +170,19 @@ export const HostByCode: Story = {
           minutes: 15,
         },
       }),
-      gitlabRow({
-        standing: 'code',
-        from: null,
-        code: {
-          host: WORK,
-          code: 'KQ7M-2XTD',
-          url: `https://${WORK}/oauth/device`,
-          minutes: 5,
+      gitlabRow(
+        {
+          standing: 'code',
+          from: null,
+          code: {
+            host: WORK,
+            code: 'KQ7M-2XTD',
+            url: `https://${WORK}/oauth/device`,
+            minutes: 5,
+          },
         },
-      }),
+        { state: 'working', actions: [{ kind: 'cancel', label: 'Cancel' }] },
+      ),
     ]),
   },
 };
@@ -319,6 +322,12 @@ export const GlabNotThere: Story = {
   },
 };
 export const Phone: Story = { args: { remote: true } };
+export const PhoneGitlabInPart: Story = {
+  args: { ...GitlabInPart.args, remote: true },
+};
+export const PhoneHostByCode: Story = {
+  args: { ...HostByCode.args, remote: true },
+};
 export const Silent: Story = {
   args: {
     machine: {

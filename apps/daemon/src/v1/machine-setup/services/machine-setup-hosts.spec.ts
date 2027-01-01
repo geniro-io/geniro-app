@@ -64,6 +64,7 @@ class HostsLogin extends MachineLogin<z.infer<typeof grantSchema>> {
     );
   }
 
+  isOnMac = async () => this.onMac.length > 0;
   offer = async (): Promise<LoginOffer> => ({
     kind: 'unavailable',
     reason: 'none',
@@ -113,6 +114,7 @@ class HostsLogin extends MachineLogin<z.infer<typeof grantSchema>> {
 class Server {
   hosts: HostReading[] = [];
   hasGlab = true;
+  isOld = false;
   equipped = 0;
   brokenDownload = false;
   session = {
@@ -139,18 +141,23 @@ class Server {
       return {
         term: '1',
         agents: [],
-        logins: [
-          {
-            id: 'gitlab',
-            standing: 'missing',
-            mark: null,
-            from: null,
-            blocked: this.hasGlab
-              ? null
-              : { reason: 'glab is not installed on this server.', fix: null },
-            hosts: this.hosts,
-          },
-        ],
+        logins: this.isOld
+          ? []
+          : [
+              {
+                id: 'gitlab',
+                standing: 'missing',
+                mark: null,
+                from: null,
+                blocked: this.hasGlab
+                  ? null
+                  : {
+                      reason: 'glab is not installed on this server.',
+                      fix: null,
+                    },
+                hosts: this.hosts,
+              },
+            ],
       };
     }
     if (path.endsWith('/equip')) {
@@ -276,10 +283,23 @@ describe('a sign-in of several hosts on its line of the setup', () => {
     expect(browser).not.toHaveBeenCalled();
   });
 
-  it('has no line where neither the Mac nor the server knows a host', async () => {
+  it('has no line where neither the Mac nor the server knows a host, not for a moment', async () => {
     login.onMac = [];
+    const shown = vi.fn();
+    setup.onChanged(() => shown(row()));
     await start();
     expect(row()).toBeUndefined();
+    expect(shown).toHaveBeenCalled();
+    expect(shown.mock.calls.flat().every((one) => one === undefined)).toBe(
+      true,
+    );
+  });
+
+  it('has no line where the Geniro there is too old to know of it', async () => {
+    server.isOld = true;
+    await start();
+    expect(row()).toBeUndefined();
+    expect(login.granted).toEqual([]);
   });
 
   it('offers a sign-in of the server itself beside the one it was given', async () => {

@@ -182,16 +182,12 @@ function HostCodeShown({
 }
 
 /** The hosts of a sign-in to several: why one is not in, else their addresses where they say anything. */
-function HostsSignedIn({
-  hosts,
-  offered,
-  signIn,
-}: {
-  hosts: readonly SignInHost[];
+function hostsSignedIn(
+  hosts: readonly SignInHost[],
   /** Those a press of their own signs in, past the main one. */
-  offered: readonly string[];
-  signIn: (host: string) => void;
-}): React.JSX.Element | null {
+  offered: readonly string[],
+  signIn: (host: string) => void,
+): React.ReactNode {
   const out = hosts.filter(({ state }) => state !== 'in');
   if (out.length > 0) {
     return (
@@ -427,6 +423,7 @@ export function SignInItem({
         {ownWay.charAt(0).toLowerCase() + ownWay.slice(1)}
       </Link>
     );
+  const again = main?.kind === 'retry' ? 'Try again' : 'Sign in again';
   const without = agent === null ? 'agents' : 'other agents';
   const failedWords = (): React.ReactNode => (
     <Words>
@@ -527,16 +524,12 @@ export function SignInItem({
         );
       case 'in':
         if (agent === null) {
-          return (
-            <HostsSignedIn
-              hosts={hosts}
-              offered={
-                remote || held
-                  ? []
-                  : row.actions.slice(1).flatMap(({ host }) => host ?? [])
-              }
-              signIn={signInTo}
-            />
+          return hostsSignedIn(
+            hosts,
+            remote || held
+              ? []
+              : row.actions.slice(1).flatMap(({ host }) => host ?? []),
+            signInTo,
           );
         }
         return problem === null ? null : (
@@ -563,10 +556,10 @@ export function SignInItem({
               : `Chats with ${title} wait for it.`}
             {everyServer ? ' One sign-in brings it back on every server.' : ''}{' '}
             {remote ? (
-              'Sign in again on your Mac.'
+              `${again} on your Mac.`
             ) : (
               <>
-                Sign in again, or <Link onClick={leave}>leave it</Link>.
+                {again}, or <Link onClick={leave}>leave it</Link>.
               </>
             )}
           </Words>

@@ -82,9 +82,11 @@ const GIT_CHANNEL = 'geniro:adoptGitIdentity';
 const LOOK_AGAIN_MS = 60_000;
 const INSTALL_TIMEOUT_MS = 11 * 60_000;
 const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
-/** Longer than GitLab takes its own code, which ends the wait by itself. */
+/** How long GitLab takes a one-time code. */
 const HOST_CODE_MINUTES = 5;
-const EQUIP_TIMEOUT_MS = 8 * 60_000;
+/** Each longer than the gateway there waits for the same: `DAEMON_RESPONSE_TIMEOUTS` in `apps/ui/src/main/remote/daemon-proxy.ts`. */
+const GIVE_TIMEOUT_MS = 125_000;
+const EQUIP_TIMEOUT_MS = 8.5 * 60_000;
 const SIGN_IN_POLL_MS = 1_000;
 /** A CLI that keeps no usable word of its page is given up on. */
 const START_TIMEOUT_MS = 25_000;
@@ -525,15 +527,26 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Every step stands in the list from the start, so its length says how much there is. */
   private lineUp(setup: Setup): void {
-    for (const row of [
-      { id: AGENTS_ROW, title: AGENTS_TITLE, state: 'waiting' as const },
-      { id: OWNER_ROW, title: OWNER_TITLE, state: 'waiting' as const },
-      ...this.wanted().map((known) =>
-        this.rowOf(known, { state: 'waiting' }, { standing: 'waits' }),
-      ),
-    ]) {
+    const add = (
+      row: Partial<SetupRow> & Pick<SetupRow, 'id' | 'title' | 'state'>,
+    ): void => {
       if (!setup.rows.has(row.id)) {
         this.show(setup, row);
+      }
+    };
+    add({ id: AGENTS_ROW, title: AGENTS_TITLE, state: 'waiting' });
+    add({ id: OWNER_ROW, title: OWNER_TITLE, state: 'waiting' });
+    for (const known of this.wanted()) {
+      const waits = (): void =>
+        add(this.rowOf(known, { state: 'waiting' }, { standing: 'waits' }));
+      if (known.login?.isOnMac == null) {
+        waits();
+      } else {
+        // Not waited for: a host that is silent may take a minute to say so.
+        void known.login.isOnMac().then(
+          (isOn) => (isOn ? waits() : undefined),
+          () => undefined,
+        );
       }
     }
   }
@@ -680,7 +693,13 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
   ): Promise<void> {
     const id = idOf(known);
     const reading = logins.find((login) => login.id === id);
-    if (reading === undefined || setup.waits.has(id)) {
+    if (setup.waits.has(id)) {
+      return;
+    }
+    if (reading === undefined) {
+      // An older Geniro there knows no such sign-in.
+      setup.rows.delete(id);
+      this.announce();
       return;
     }
     const { standing, mark, from, blocked } = reading;
@@ -954,6 +973,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         path: `/v1/machine-intake/logins/${login.id}`,
         body: { term, from: await this.profile.ownId(), grant },
         guest: false,
+        timeoutMs: GIVE_TIMEOUT_MS,
       });
     } catch (error) {
       const mayHoldIt = error instanceof MachineAnswerLost && !signal.aborted;
@@ -1083,6 +1103,9 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
           return { host: stand.host, state: 'in', why: null };
         case 'give':
           return { host: stand.host, state: 'failed', why };
+        case 'failed':
+          // What went wrong just now says more than that the host is not signed in to.
+          return { host: stand.host, state: 'failed', why: why ?? stand.why };
         default:
           return { host: stand.host, state: stand.state, why: stand.why };
       }

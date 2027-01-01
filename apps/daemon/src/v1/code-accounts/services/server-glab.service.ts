@@ -1,6 +1,7 @@
 import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { Inject, Injectable } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
@@ -21,6 +22,8 @@ import { CodeToolsService } from './code-tools.service';
 export const GLAB_RELEASE = Symbol('GLAB_RELEASE');
 
 const UNPACK_MS = 60_000;
+const TRIES = 3;
+const PAUSE_MS = 1_000;
 
 /**
  * GitLab's own tool on a server: the one of the distribution is years behind,
@@ -65,7 +68,7 @@ export class ServerGlab {
     if (this.release === null) {
       throw notInstalled('GitLab makes none for this kind of computer');
     }
-    const archive = await downloadReleased(this.release).catch(
+    const archive = await this.download(this.release).catch(
       (error: unknown) => {
         throw notInstalled(
           error instanceof ReleaseNotTakenError && error.why === 'other-file'
@@ -88,6 +91,24 @@ export class ServerGlab {
       throw notInstalled(`${folder} could not be written`);
     }
     onPath(folder);
+  }
+
+  /** Nobody pressed for it, so a connection that broke off at once is made again before anybody is asked to. */
+  private async download(release: ReleasedArchive): Promise<Buffer> {
+    for (let left = TRIES - 1; ; left -= 1) {
+      try {
+        return await downloadReleased(release);
+      } catch (error) {
+        const isWorthIt =
+          error instanceof ReleaseNotTakenError &&
+          error.why === 'unreachable' &&
+          left > 0;
+        if (!isWorthIt) {
+          throw error;
+        }
+        await sleep(PAUSE_MS);
+      }
+    }
   }
 
   private async unpack(archive: Buffer, aside: string): Promise<void> {

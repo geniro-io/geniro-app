@@ -321,10 +321,11 @@ async function scenario(servers) {
     Object.fromEntries(
       gitlab.signIn.hosts.map(({ host, state }) => [host, state]),
     );
-  assert.deepEqual(hostsOf(asked), {
-    'git.stand.test': 'code',
-    'gitlab.com': 'in',
-  });
+  assert.deepEqual(
+    hostsOf(asked),
+    { 'git.stand.test': 'code', 'gitlab.com': 'in' },
+    JSON.stringify(asked.gitlab),
+  );
   assert.equal(mac.gitlabTokens().length, 1);
   await app.press(one, 'gitlab', 'sign-in', 'git.stand.test');
   const onServer = await until('the code of GitLab', async () => {

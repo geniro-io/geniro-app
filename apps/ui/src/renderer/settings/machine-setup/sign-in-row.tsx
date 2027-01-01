@@ -24,6 +24,7 @@ import {
   hasFailed,
   isBusy,
   mainPressOf,
+  onlyOwnWayOf,
   otherWayOf,
   ownWayOf,
   type SignInRow,
@@ -198,7 +199,14 @@ export function SignInItem({
   const { agent, standing, problem, everyServer, until } = shown.signIn;
   const stage = agent === null && !remote ? hostCode.stage : null;
   const main = mainPressOf(row);
+  const onlyOwn = onlyOwnWayOf(row);
   const held = silence !== null;
+  // Its name leaves a narrow line no room for the sign-in's own.
+  const ownBelow =
+    narrow &&
+    !remote &&
+    onlyOwn !== null &&
+    (standing === 'off' || standing === 'ended');
 
   const caption: Caption =
     stage?.kind === 'code'
@@ -250,7 +258,11 @@ export function SignInItem({
       className="min-w-[84px]"
       disabled={disabled}
       aria-label={
-        label === 'Sign in' ? `Sign in to ${title}` : `${label}: ${title}`
+        label === onlyOwn
+          ? label
+          : label === 'Sign in'
+            ? `Sign in to ${title}`
+            : `${label}: ${title}`
       }
       onClick={onClick}>
       {label}
@@ -292,8 +304,16 @@ export function SignInItem({
       case 'ending':
         return strong(main?.label ?? 'Renew', pressMain);
       case 'ended':
-        return strong(hasFailed(row) ? 'Try again' : 'Sign in', pressMain);
+        return ownBelow
+          ? null
+          : strong(
+              onlyOwn ?? (hasFailed(row) ? 'Try again' : 'Sign in'),
+              pressMain,
+            );
       case 'off':
+        if (onlyOwn !== null) {
+          return ownBelow ? null : strong(onlyOwn, pressMain);
+        }
         if (hasFailed(row)) {
           return strong('Try again', pressMain);
         }
@@ -318,7 +338,7 @@ export function SignInItem({
   // A refusal keeps the way made on the server itself in sight, by its name.
   const ownWay = ownWayOf(row);
   const ownLink =
-    ownWay === null || held ? null : (
+    ownWay === null || onlyOwn !== null || held ? null : (
       <Link onClick={() => press(id, 'sign-in')}>
         {ownWay.charAt(0).toLowerCase() + ownWay.slice(1)}
       </Link>
@@ -327,7 +347,16 @@ export function SignInItem({
     <Words>
       {sentence(problem)}{' '}
       {remote ? (
-        TRY_ON_THE_MAC
+        onlyOwn === null ? (
+          TRY_ON_THE_MAC
+        ) : (
+          'Do that on your Mac. Other agents work without it.'
+        )
+      ) : onlyOwn !== null ? (
+        <>
+          Or <Link onClick={leave}>leave it</Link>: other agents work without
+          it.
+        </>
       ) : (
         <>
           Try again, {ownLink === null ? null : <>{ownLink}, </>}
@@ -460,16 +489,8 @@ export function SignInItem({
             </Words>
           );
         }
-        // The one sign-in for every server was refused to this account.
-        const refused =
-          !remote &&
-          row.actions[0]?.kind === 'sign-in' &&
-          signIn.brings !== null;
-        return refused && note !== null ? (
-          <Words>
-            {sentence(note)}
-            {ownLink === null ? null : <> You can {ownLink}.</>}
-          </Words>
+        return !remote && onlyOwn !== null && note !== null ? (
+          <Words>{sentence(note)}</Words>
         ) : null;
       }
       default:
@@ -545,7 +566,7 @@ export function SignInItem({
         )}
       </div>
       <div aria-live="polite">
-        {below === null && refusal === null ? null : (
+        {below === null && refusal === null && !ownBelow ? null : (
           <div
             data-slot="sign-in-detail"
             className={cn(
@@ -553,6 +574,7 @@ export function SignInItem({
               !remote && 'pr-[36px] max-sm:pr-0',
             )}>
             {below}
+            {ownBelow ? <div>{strong(onlyOwn, pressMain)}</div> : null}
             {refusal === null ? null : (
               <ErrorText className="m-0">{refusal}</ErrorText>
             )}

@@ -155,6 +155,13 @@ export function ownWayOf(row: SignInRow): string | null {
     : null;
 }
 
+/** The name of the sign-in made on the server itself, where it is the only one left: the vendor refused the account the other. */
+export function onlyOwnWayOf(row: SignInRow): string | null {
+  return row.actions.some(({ kind }) => kind === 'grant')
+    ? null
+    : ownWayOf(row);
+}
+
 /** The other way in, made on the server itself, for what the first one lacks. */
 export function otherWayOf(row: SignInRow): string | null {
   const own = row.actions.findIndex(({ kind }) => kind === 'sign-in');

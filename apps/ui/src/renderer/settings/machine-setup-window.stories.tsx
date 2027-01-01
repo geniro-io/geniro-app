@@ -100,8 +100,28 @@ export const Refused: Story = {
       agentRow('claude', { standing: 'in' }),
       agentRow('codex', {
         problem:
-          'OpenAI refused this account twice. It may need a Plus or Pro plan.',
+          'OpenAI refused this account twice: 400 (invalid_grant). It may need a Plus or Pro plan.',
       }),
+      agentRow('cursor-agent'),
+      agentRow('grok'),
+      githubRow(),
+    ]),
+  },
+};
+/** The account may never sign in this way, so the other one is all its line offers. */
+export const NotAllowed: Story = {
+  args: {
+    setup: setupOf([
+      ...steps(5),
+      agentRow('claude', { standing: 'in' }),
+      agentRow(
+        'codex',
+        {
+          problem:
+            'OpenAI does not let this ChatGPT account be used this way. Sign in to Codex on each server instead.',
+        },
+        { actions: [{ kind: 'sign-in', label: 'Sign in' }] },
+      ),
       agentRow('cursor-agent'),
       agentRow('grok'),
       githubRow(),

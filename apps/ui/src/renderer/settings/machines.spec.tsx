@@ -507,10 +507,37 @@ describe('Settings → Machines', () => {
     await show();
     await choose('Setup and sign-ins');
     await press('sign in with the Codex CLI');
-    expect(pressMachineSetup).toHaveBeenCalledExactlyOnceWith({
-      machineId: 'm-1',
-      setupPressDto: { row: 'codex', kind: 'sign-in' },
-    });
+    await tap('Try again: Codex');
+    expect(pressMachineSetup.mock.calls).toMatchObject([
+      [{ setupPressDto: { row: 'codex', kind: 'sign-in' } }],
+      [{ setupPressDto: { row: 'codex', kind: 'grant' } }],
+    ]);
+  });
+
+  it('offers the one way left by its name, and no second try, once the account may not sign in the other', async () => {
+    const pressed = vi.fn(async () => undefined);
+    await windowOf(
+      setupOf([
+        ...steps(5),
+        agentRow(
+          'codex',
+          { problem: 'OpenAI does not let this ChatGPT account be used.' },
+          { actions: [{ kind: 'sign-in', label: 'Sign in' }] },
+        ),
+      ]),
+      { controls: { press: pressed, giveCode: vi.fn() } },
+    );
+    const row = document.querySelector('[data-sign-in="codex"]')!;
+    expect(row.textContent).toContain('does not let this ChatGPT account');
+    expect(row.textContent).not.toMatch(/try again/i);
+    const ways = [...row.querySelectorAll('button')].filter(({ textContent }) =>
+      /sign in/i.test(textContent ?? ''),
+    );
+    expect(ways.map(({ textContent }) => textContent)).toEqual([
+      'Sign in with the Codex CLI',
+    ]);
+    await act(async () => ways[0]!.click());
+    expect(pressed).toHaveBeenCalledExactlyOnceWith('codex', 'sign-in');
   });
 
   it('opens by hand the page the browser did not open, and waits for it', async () => {

@@ -23,15 +23,18 @@ import {
   memberApprovalOf,
   stricterApproval,
 } from '../../teams/utils/approval-order';
-import type {
-  RosterReason,
-  StartCommandCenterChatInput,
+import {
+  PERMISSION_END_TOLD_MS,
+  type RosterReason,
+  type StartCommandCenterChatInput,
 } from '../command-center.types';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
+import { StandingPermissionDao } from '../dao/standing-permission.dao';
 import type { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
+import type { StandingPermission } from '../entity/standing-permission.entity';
 import { composeManagerBrief } from '../utils/manager-brief';
 import { ensureManagerFolder } from '../utils/manager-folder';
-import { composeStatusSuffix } from '../utils/status-suffix';
+import { composeStatusSuffix, type StatusLine } from '../utils/status-suffix';
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
 import { CommandCenterStartGroupsService } from './command-center-start-groups.service';
@@ -47,6 +50,25 @@ function copyOf(agent: TeamMember): RunAgentCopy {
     instructions: agent.instructions,
     character: agent.character,
     ...accountSwitchesOf(agent, agent),
+  };
+}
+
+function permissionStateOf(
+  row: StandingPermission | undefined,
+  now: number,
+): StatusLine['permission'] {
+  if (row === undefined) {
+    return null;
+  }
+  const { endedAt, expiresAt } = row;
+  if (endedAt === null && expiresAt.getTime() > now) {
+    return { until: expiresAt.toISOString() };
+  }
+  return {
+    endedAt: (endedAt !== null && endedAt < expiresAt
+      ? endedAt
+      : expiresAt
+    ).toISOString(),
   };
 }
 
@@ -91,6 +113,7 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     private readonly events: CommandCenterEventBus,
     private readonly library: TeamOverlayService,
     private readonly groups: CommandCenterStartGroupsService,
+    private readonly permissions: StandingPermissionDao,
   ) {}
 
   onModuleInit(): void {
@@ -375,7 +398,13 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     const threads = await this.rosterThreads(managerRunId);
     const runs = threads.flatMap(({ run }) => (run === null ? [] : [run]));
     const now = Date.now();
-    const cards = await this.board.cardsOf(managerRunId, runs, now);
+    const [cards, permissions] = await Promise.all([
+      this.board.cardsOf(managerRunId, runs, now),
+      this.permissions.newestOf(
+        runs.map(({ id }) => id),
+        new Date(now - PERMISSION_END_TOLD_MS),
+      ),
+    ]);
     const byRun = new Map(cards.map((card) => [card.run.id, card]));
     return composeStatusSuffix(
       threads.flatMap(({ entry, run }) => {
@@ -392,6 +421,7 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
             pullRequest: pullRequest?.number ?? null,
             lastActivityAt: last === null ? null : Date.parse(last),
             awaitingReply: card.contact.awaitingReply,
+            permission: permissionStateOf(permissions.get(card.run.id), now),
           },
         ];
       }),

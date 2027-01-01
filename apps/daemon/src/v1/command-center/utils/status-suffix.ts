@@ -12,6 +12,17 @@ export interface StatusLine {
   /** Epoch ms of its last activity, or null. */
   lastActivityAt: number | null;
   awaitingReply: boolean;
+  /** Until when the user lets it go on without them, or since when they no longer do. */
+  permission: { until: string } | { endedAt: string } | null;
+}
+
+function permissionWords(permission: StatusLine['permission']): string | null {
+  if (permission === null) {
+    return null;
+  }
+  return 'until' in permission
+    ? `may go on without the user until ${permission.until}`
+    : `the user's permission ended at ${permission.endedAt}`;
 }
 
 const COLUMN_WORDS: Record<CommandCenterColumn, string> = {
@@ -64,6 +75,7 @@ export function composeStatusSuffix(
           line.lastActivityAt === null
             ? 'no activity yet'
             : `last activity ${ago(now - line.lastActivityAt)}`,
+          permissionWords(line.permission),
           line.awaitingReply ? 'you await its reply' : null,
         ]
           .filter((part): part is string => part !== null)

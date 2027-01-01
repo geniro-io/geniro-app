@@ -1,18 +1,11 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import { NotFoundException } from '@packages/common';
 
 import type { LibraryPlace } from '../../agent-library/agent-library.types';
 import { LibraryPlacesService } from '../../agent-library/services/library-places.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
-import type {
-  OwnTeamDefinition,
-  TeamChangeLogRecord,
-  TeamChanges,
-  TeamWire,
-} from '../teams.types';
+import type { OwnTeamDefinition, TeamChanges, TeamWire } from '../teams.types';
 import { ownsConnections } from '../utils/team-overlay';
-import { TeamChangeLogService } from './team-change-log.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamStoreService } from './team-store.service';
 
@@ -25,7 +18,6 @@ export class TeamLibraryService implements OnModuleInit {
     private readonly places: LibraryPlacesService,
     private readonly projects: ProjectDao,
     private readonly em: EntityManager,
-    private readonly changeLog: TeamChangeLogService,
   ) {}
 
   onModuleInit(): void {
@@ -137,17 +129,6 @@ export class TeamLibraryService implements OnModuleInit {
       );
     }
     return this.store.place(slug, next, baseHash);
-  }
-
-  /** What was written into a based team since it, or the project's differences it came from, existed; newest first. */
-  async changesOf(slug: string): Promise<TeamChangeLogRecord[]> {
-    const base = await this.store.baseSlugOf(slug);
-    if (base === null) {
-      throw new NotFoundException('TEAM_NOT_FOUND', `No team '${slug}'`);
-    }
-    return (await this.changeLog.entriesWithOverlaysOf(base))
-      .filter(({ teamChild }) => teamChild === (base === slug ? null : slug))
-      .reverse();
   }
 
   async placesOf(slug: string): Promise<{ places: LibraryPlace[] }> {

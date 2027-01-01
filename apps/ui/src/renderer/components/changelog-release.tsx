@@ -6,9 +6,7 @@ import {
   CHANGELOG_KIND_HEADING,
   type ChangelogEntry,
   type ChangelogKind,
-  type ChangelogRelease,
 } from '../../shared/changelog';
-import { ReleaseNote } from './release-note';
 import { Tag, type TagHue } from './ui/tag';
 import { cn } from './ui/utils';
 
@@ -159,96 +157,5 @@ export function ChangelogEntryLine({
       </span>
       {trailing}
     </li>
-  );
-}
-
-/** The DOM id a release's section carries, so a version can be jumped to. */
-export function releaseAnchorId(version: string | null): string {
-  return 'release-' + (version ?? 'unreleased');
-}
-
-/**
- * One version of the changelog as a section of the page: its number and date,
- * then each kind of change with its entries. The rule above it, when there is
- * one, is drawn by the page that lists the versions.
- */
-export function ChangelogVersion({
-  release,
-  current = false,
-  ruled = false,
-  heading,
-  subheading,
-  className,
-}: {
-  release: ChangelogRelease;
-  /** Stands for the version number in the header (a beta block's "Beta <version>"). */
-  heading?: string;
-  /** One line under the header. */
-  subheading?: string;
-  /** The release this app is running, marked so the reader can find it. */
-  current?: boolean;
-  /** Draws the hairline above the version. */
-  ruled?: boolean;
-  className?: string;
-}): React.JSX.Element {
-  return (
-    <article
-      id={releaseAnchorId(release.version)}
-      data-slot="changelog-release"
-      aria-label={
-        release.version === null
-          ? 'Not released yet'
-          : 'Version ' + release.version
-      }
-      className={cn(
-        'flex scroll-mt-4 flex-col gap-[4px] py-[14px] first:pt-0',
-        ruled && 'border-t border-border',
-        className,
-      )}>
-      <header className="flex flex-wrap items-baseline gap-x-[10px] gap-y-[2px]">
-        <h3 className="text-[15px] leading-[1.4] font-semibold tabular-nums">
-          {heading ?? release.version ?? 'Not released yet'}
-        </h3>
-        {current ? (
-          <span className="text-[12px] text-hint">this app</span>
-        ) : null}
-        {release.date === null ? null : (
-          <time
-            dateTime={release.date}
-            className="ml-auto text-[12px] whitespace-nowrap text-hint">
-            {formatReleaseDate(release.date)}
-          </time>
-        )}
-      </header>
-      {subheading === undefined ? null : (
-        <p className="m-0 text-[12px] text-hint">{subheading}</p>
-      )}
-      {release.notes === undefined ? null : (
-        <ReleaseNote
-          markdown={release.notes}
-          images={release.noteImages ?? []}
-          className="pt-[6px] pb-[4px]"
-        />
-      )}
-      {release.sections.map((section) => (
-        <section
-          key={section.kind}
-          data-kind={section.kind}
-          className="flex flex-col gap-[4px] pt-[6px]">
-          <ChangelogKindHeading kind={section.kind} />
-          <ul className={cn(ENTRY_LIST_CLASS, 'mt-[2px]')}>
-            {section.entries.map((entry, index) => (
-              <ChangelogEntryLine
-                key={index}
-                kind={section.kind}
-                entry={entry}
-                marker="quiet"
-                className="text-[13px] leading-[1.55]"
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
-    </article>
   );
 }

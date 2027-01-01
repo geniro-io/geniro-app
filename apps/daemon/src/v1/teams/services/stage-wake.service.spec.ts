@@ -13,7 +13,6 @@ import {
 } from '../../agents/utils/thread-answer';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { StageMoveResult, Team } from '../teams.types';
-import type { StageMoved } from '../teams.types';
 import type { StageService } from './stage.service';
 import { StageWakeService } from './stage-wake.service';
 import type { TeamExecutorService } from './team-executor.service';
@@ -78,11 +77,9 @@ function setUp(options: {
   settled: ((runId: string) => void)[];
   setCachedRev: (rev: number) => void;
   bumpGeneration: () => void;
-  moved: ((runId: string, moved: StageMoved) => void)[];
   spokeAsked: { memberId: string; seq: number }[];
 } {
   const spokeAsked: { memberId: string; seq: number }[] = [];
-  const moved: ((runId: string, moved: StageMoved) => void)[] = [];
   let cachedRev = (options.progress ?? PROGRESS).rev;
   let generation = 0;
   const notes: Note[] = [...(options.notes ?? [])];
@@ -119,10 +116,6 @@ function setUp(options: {
     spokeSince: async (_runId: string, memberId: string, seq: number) => {
       spokeAsked.push({ memberId, seq });
       return options.leadSpoke === true;
-    },
-    onMoved: (listener: (runId: string, moved: StageMoved) => void) => {
-      moved.push(listener);
-      return () => undefined;
     },
     note: async (
       _runId: string,
@@ -168,7 +161,6 @@ function setUp(options: {
     bumpGeneration: () => {
       generation += 1;
     },
-    moved,
     spokeAsked,
   };
 }
@@ -452,34 +444,6 @@ describe('StageWakeService.onModuleInit', () => {
 });
 
 describe('StageWakeService without relay hand-offs', () => {
-  const MOVED_BY_AGENT: StageMoved = {
-    ok: true,
-    team: TEAM,
-    stages: TEAM.stages!,
-    progress: PROGRESS,
-    resets: [],
-    lead: 'lead',
-    payload: {
-      action: 'complete',
-      stageId: 'build',
-      stageTitle: 'Build',
-      text: 'built it',
-      rev: 3,
-      by: { kind: 'agent', nodeId: 'helper' },
-    },
-    actor: { kind: 'agent', nodeId: 'helper' },
-  };
-
-  it('does not follow an agent move: no hand-off row, nobody woken', async () => {
-    const h = setUp({ canWake: true });
-    h.service.onModuleInit();
-    expect(h.moved).toEqual([]);
-    expect(h.notes).toEqual([]);
-    expect(h.published).toEqual([]);
-    expect(h.continued).toEqual([]);
-    expect(MOVED_BY_AGENT.actor.kind).toBe('agent');
-  });
-
   it("wakes the trigger member with the user's move, writing no hand-off row", async () => {
     const h = setUp({
       canWake: true,

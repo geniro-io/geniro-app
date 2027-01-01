@@ -31,17 +31,6 @@ export const Playground: Story = {
   },
 };
 
-export const EditOnly: Story = {
-  args: { preview: 'edit' },
-  render: (args) => {
-    function MdEditorDemo(): React.JSX.Element {
-      const [value, setValue] = useState(args.value);
-      return <MdEditor {...args} value={value} onChange={setValue} />;
-    }
-    return <MdEditorDemo />;
-  },
-};
-
 /**
  * A prompt carrying a `<placeholder>`, which CommonMark reads as an HTML tag.
  * The preview must show it as typed and keep every line after it — it used to
@@ -64,10 +53,6 @@ Ship: draft PR. Pass \`draft only\`.
     }
     return <MdEditorDemo />;
   },
-};
-
-export const ReadOnly: Story = {
-  args: { readOnly: true },
 };
 
 export const Empty: Story = {

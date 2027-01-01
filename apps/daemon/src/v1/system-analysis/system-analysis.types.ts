@@ -110,7 +110,6 @@ export const DigestIncidentSchema = z
     error: z.string(),
   })
   .meta({ id: 'DigestIncident' });
-export type DigestIncident = z.infer<typeof DigestIncidentSchema>;
 
 export const DigestIncidentsSchema = z
   .object({
@@ -124,7 +123,6 @@ export const DigestIncidentsSchema = z
     rows: z.array(DigestIncidentSchema),
   })
   .meta({ id: 'DigestIncidents' });
-export type DigestIncidents = z.infer<typeof DigestIncidentsSchema>;
 
 export const DigestSignalsSchema = z
   .object({
@@ -201,7 +199,6 @@ export const SystemDigestTotalsSchema = z
       .optional(),
   })
   .meta({ id: 'SystemDigestTotals' });
-export type SystemDigestTotals = z.infer<typeof SystemDigestTotalsSchema>;
 
 export const DigestFlagSchema = AgentFlagWireSchema.extend({
   /** False on a flag whose thread the digest does not read. */
@@ -371,7 +368,6 @@ export const SYSTEM_APPLY_ACTIONS = ['cards', 'implement', 'report'] as const;
 export const SystemApplyActionSchema = z
   .enum(SYSTEM_APPLY_ACTIONS)
   .meta({ id: 'SystemApplyAction' });
-export type SystemApplyAction = z.infer<typeof SystemApplyActionSchema>;
 
 export const SystemApplySchema = z.object({
   cardSeq: z.number().int().min(0),

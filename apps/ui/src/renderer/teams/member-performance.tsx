@@ -102,19 +102,6 @@ export interface MemberReading {
   title?: string;
 }
 
-/** A figure over the runs a member took part in: its median, its range under it. */
-export function spreadReading(
-  spread: FigureSpread,
-  format: (value: number) => string,
-): Pick<MemberReading, 'value' | 'detail'> {
-  return spread.min === spread.max
-    ? { value: format(spread.median) }
-    : {
-        value: format(spread.median),
-        detail: `${format(spread.min)}–${format(spread.max)}`,
-      };
-}
-
 /** The median of a per-run figure as "a run", its range in the tooltip. */
 function perRunFigure(
   spread: FigureSpread | null,

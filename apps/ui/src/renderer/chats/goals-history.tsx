@@ -9,13 +9,13 @@ import { Tag } from '../components/ui/tag';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { goalDraftsOf } from './goal-drafts';
 import { goalsHaveChecks, proofCount, proofHeadline } from './goal-state';
+import type { RunGoals } from './goals-list';
 import {
   goalCounts,
   GoalsList,
   goalsSummary,
   OUTCOME_LABEL,
 } from './goals-list';
-import type { RunGoals } from './goals-section';
 import { type RunStages, StagesSection } from './stages-section';
 import {
   ThreadTimeline,
@@ -233,11 +233,7 @@ export function GoalsPage({
         )}
       </section>
       {stages === undefined ? null : (
-        <StagesSection
-          variant="inspector"
-          stages={stages}
-          agentName={agentName}
-        />
+        <StagesSection stages={stages} agentName={agentName} />
       )}
     </div>
   );

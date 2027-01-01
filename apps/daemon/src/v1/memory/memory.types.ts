@@ -4,10 +4,7 @@ import {
   HOST_MEMORY_READ_TOOL,
   HOST_MEMORY_SEARCH_TOOL,
 } from '../agents/chat.types';
-import {
-  CLI_PROFILE_DIRS_MAX,
-  CliProfileDirsSchema,
-} from '../app-settings/app-settings.types';
+import { CliProfileDirsSchema } from '../app-settings/app-settings.types';
 import { type AgentKind, AgentKindSchema } from '../runs/runs.types';
 import { SLUG_RE } from '../teams/teams.types';
 
@@ -528,7 +525,6 @@ export const MemoryUsageFiguresSchema = z.object({
   /** The newest UTC day (`YYYY-MM-DD`) an agent read the entry, or the last stamp's. */
   lastReadAt: z.string().nullable(),
 });
-export type MemoryUsageFigures = z.infer<typeof MemoryUsageFiguresSchema>;
 
 /** One entry of the cleanup list, with its usage and why it is there. */
 export const MemoryReviewRowSchema = z
@@ -632,9 +628,6 @@ export const MemoryReviewSummaryQuerySchema = z.object({
     .max(MEMORY_AUTO_FORGET_DAYS_MAX)
     .optional(),
 });
-export type MemoryReviewSummaryQuery = z.infer<
-  typeof MemoryReviewSummaryQuerySchema
->;
 
 export const MemoryPurgeResultSchema = z.object({
   id: z.string(),
@@ -651,9 +644,6 @@ export const MemoryForgetBatchRequestSchema = z.object({
       'Forget an entry the user keeps too: set when the user pressed Forget on that very entry. Otherwise a kept entry is skipped.',
     ),
 });
-export type MemoryForgetBatchRequest = z.infer<
-  typeof MemoryForgetBatchRequestSchema
->;
 
 export const MemoryForgetBatchResultSchema = z.object({
   /** Null when nothing was forgotten. */
@@ -686,9 +676,6 @@ export const MemoryIndexPreviewQuerySchema = z
     teamSlug: z.string().min(1).max(200).regex(SLUG_RE).optional(),
   })
   .strict();
-export type MemoryIndexPreviewQuery = z.infer<
-  typeof MemoryIndexPreviewQuerySchema
->;
 
 /** How many of the entries a new run there may list fit in its index. */
 export const MemoryIndexPreviewSchema = z.object({
@@ -713,8 +700,6 @@ export const TEAM_MEMORY_FATES = ['forget', 'keep', 'global'] as const;
 export type TeamMemoryFate = (typeof TEAM_MEMORY_FATES)[number];
 export type MemoryForgetAll = z.infer<typeof MemoryForgetAllSchema>;
 
-/** TWIN: `IMPORT_PROFILES_MAX` / `IMPORT_BATCH` in `apps/ui/src/renderer/settings/memory.tsx`. */
-export const MEMORY_IMPORT_PROFILES_MAX = CLI_PROFILE_DIRS_MAX;
 export const MEMORY_IMPORT_ROWS_MAX = 1000;
 
 /** A profile of a CLI that keeps no memory is ignored. */

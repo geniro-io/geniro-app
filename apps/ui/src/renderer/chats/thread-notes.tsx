@@ -418,11 +418,6 @@ function NotesConflictCard({
   );
 }
 
-/** Whether a thread's notes hold anything worth a marker. */
-export function hasThreadNotes(notes: string | null | undefined): boolean {
-  return notesPreview(notes) !== null;
-}
-
 /**
  * What a hover shows for a thread's notes — the text trimmed and cut at `limit`
  * characters, its line breaks kept. Null when the notes hold nothing worth

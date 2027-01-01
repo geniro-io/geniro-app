@@ -12,7 +12,6 @@ import {
 import { join } from 'node:path';
 
 import { atomicCreate } from '../../../utils/atomic-file';
-import { teamFileHash } from './team-hash';
 
 /** Where backups sit, inside the library — `list()` never reads subfolders. */
 export const TEAM_BACKUP_DIR = '.backups';
@@ -114,27 +113,6 @@ export async function moveTeamToBackups(
     await rm(reserved, { force: true });
     throw error;
   }
-}
-
-/**
- * A library file's text and the hash a save must quote, or null when the file
- * is gone — the read both a save of an analysis and an approved proposal make
- * before backing the file up. Any other failure (a permission, a directory)
- * throws: it is not a deletion, and must not be reported as one.
- */
-export async function readTeamSource(
-  path: string,
-): Promise<{ source: string; hash: string } | null> {
-  let source: string;
-  try {
-    source = await readFile(path, 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return null;
-    }
-    throw error;
-  }
-  return { source, hash: teamFileHash(source) };
 }
 
 /**

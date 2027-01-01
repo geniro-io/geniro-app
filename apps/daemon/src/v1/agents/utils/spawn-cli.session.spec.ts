@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
 import { simulateSleep } from '../../../__tests__/simulate-sleep';
 import { FakeChild, fakeSpawn } from '../__tests__/fake-child';
+import { runHeadlessCli } from '../__tests__/run-headless-cli';
 import type {
   AgentEvent,
   CommandRecord,
@@ -22,7 +23,6 @@ import {
   COMMAND_GROUP_REFRESH_MS,
   CUT_OFF_COMMAND_RESULT,
   runCliSession,
-  runHeadlessCli,
   type SessionLogger,
 } from './spawn-cli';
 

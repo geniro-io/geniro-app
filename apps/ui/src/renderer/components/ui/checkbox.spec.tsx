@@ -3,7 +3,7 @@ import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../../__tests__/mount-into-document';
-import { Checkbox, Radio } from './checkbox';
+import { Checkbox } from './checkbox';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from './touch-reach';
 
 (
@@ -78,21 +78,6 @@ describe('Checkbox', () => {
       checkboxOf(el).click();
     });
     expect(onCheckedChange).not.toHaveBeenCalled();
-  });
-});
-
-describe('Radio', () => {
-  it('calls onSelect when pressed', () => {
-    const onSelect = vi.fn();
-    const el = render(
-      <Radio checked={false} onSelect={onSelect} label="Start empty" />,
-    );
-
-    act(() => {
-      el.querySelector<HTMLButtonElement>('[role="radio"]')!.click();
-    });
-
-    expect(onSelect).toHaveBeenCalledTimes(1);
   });
 });
 

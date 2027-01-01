@@ -6,7 +6,7 @@
  * These are declared here rather than taken from the SDK package on purpose:
  * the SDK is ESM-only (`"type": "module"`) while the daemon compiles to
  * CommonJS via swc, and its `Connection` wants to own the subprocess and both
- * streams — which is precisely what `runHeadlessCli` already owns (env
+ * streams — which is precisely what `runCliSession` already owns (env
  * stripping, process-group kill, stderr tail, one-terminal-event
  * normalization). We need the CLIENT half over stdio only, which is the small
  * surface below. Everything inbound is parsed defensively through `json-util`,

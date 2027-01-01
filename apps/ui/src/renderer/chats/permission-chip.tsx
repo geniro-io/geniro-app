@@ -212,7 +212,12 @@ export function PermissionChip({
                       />
                     ))}
                   </ul>
-                  <div className="sticky bottom-0 border-t border-border bg-card pt-[10px] pb-[2px] max-sm:pb-[8px]">
+                  <div
+                    className={cn(
+                      'border-t border-border bg-card pt-[10px] pb-[2px] max-sm:pb-[8px]',
+                      standing.length === 1 &&
+                        'sticky -bottom-2 -mb-2 pb-2 max-sm:bottom-0 max-sm:mb-0',
+                    )}>
                     <Button
                       type="button"
                       variant="outline"

@@ -424,6 +424,40 @@ export function Bar({
   );
 }
 
+const PLOT_GRID =
+  'grid grid-cols-[40px_minmax(0,1fr)] gap-x-[8px] max-sm:grid-cols-[44px_minmax(0,1fr)]';
+
+/**
+ * In place of a {@link Plot} whose days are still on their way: its height, its
+ * gridlines and the room for its day labels, with `children` over them.
+ */
+export function PlotWaiting({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div data-slot="plot-waiting" className={PLOT_GRID}>
+      <div className={cn('relative col-span-2', PLOT_HEIGHT)}>
+        <div className="absolute inset-y-0 right-0 left-[48px] animate-fade-in-late max-sm:left-[52px]">
+          {[0, 1, 2, 3].map((step) => (
+            <i
+              key={step}
+              style={{ bottom: `${(step / 3) * 100}%` }}
+              className={cn(
+                'absolute right-0 left-0 h-px bg-border',
+                step > 0 && 'opacity-60',
+              )}
+            />
+          ))}
+        </div>
+        {children}
+      </div>
+      <div className="col-span-2 h-[calc(1lh+5px)] text-[12px] max-sm:text-[13px]" />
+    </div>
+  );
+}
+
 /**
  * The plot: value labels at the left, solid hairline gridlines at every tick,
  * the columns, and up to five day labels under it. `ticks` run ascending; the
@@ -467,10 +501,7 @@ export function Plot({
         : `−${format(-tick)}`;
   return (
     <div
-      className={cn(
-        'grid grid-cols-[40px_minmax(0,1fr)] gap-x-[8px] max-sm:grid-cols-[44px_minmax(0,1fr)]',
-        fill && 'flex-1 grid-rows-[minmax(0,1fr)_auto]',
-      )}
+      className={cn(PLOT_GRID, fill && 'flex-1 grid-rows-[minmax(0,1fr)_auto]')}
       style={marks === undefined ? undefined : { paddingTop: MARK_ROOM }}>
       <div className={cn('relative', height)} aria-hidden="true">
         {ticks.map((tick) => (

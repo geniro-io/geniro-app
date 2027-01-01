@@ -3324,14 +3324,17 @@ describe('a chat of this Mac on the user’s server', () => {
       to: 'done',
     });
     expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    // The end of its turn may be told after the move, and finishes the card again.
     await vi.waitFor(async () => {
-      expect(released()).toHaveLength(1);
+      expect(released()).not.toEqual([]);
       expect(await over()).toEqual([runId]);
+      const [copy] = rowsOf<{ remote_state: string }>('mac', 'runs', runId);
+      expect(JSON.parse(copy!.remote_state)).toMatchObject({ ended: 'folder' });
     });
 
     const placed = door.asked.length;
     const sent = await ask(mac, 'POST', `/v1/teams/runs/${runId}/messages`, {
-      text: 'One more coat',
+      text: `WORK ${join(root, 'never-dry')}`,
       clientMessageId: randomUUID(),
     });
     expect(sent.status, JSON.stringify(sent.body)).toBe(201);
@@ -3339,6 +3342,7 @@ describe('a chat of this Mac on the user’s server', () => {
       { path: '/place', body: { runId, again: { work: 'b'.repeat(40) } } },
     ]);
     await vi.waitFor(async () => expect(await over()).toEqual([]));
+    await ask(server, 'POST', `/v1/teams/runs/${runId}/cancel`);
   });
 
   it('stops the chat of a server the user removed and puts its card back, and not one of a silent server', async () => {

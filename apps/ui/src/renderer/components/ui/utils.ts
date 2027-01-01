@@ -23,7 +23,7 @@ const twMerge = extendTailwindMerge({
         'alert-strip',
         'tab-bar',
       ],
-      text: ['title', 'kpi'],
+      text: ['title'],
       shadow: ['panel-sm', 'panel-md', 'panel-lg'],
     },
   },

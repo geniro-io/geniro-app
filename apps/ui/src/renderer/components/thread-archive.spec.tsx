@@ -4,13 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  ArchivedThreadBadge,
   ArchiveThreadIcon,
   ThreadArchiveContext,
   type ThreadArchiveOf,
   ThreadUnarchiveContext,
   type ThreadUnarchiveOf,
-  UnarchiveThreadButton,
   useThreadArchive,
   useThreadUnarchive,
 } from './thread-archive';
@@ -154,35 +152,5 @@ describe('useThreadUnarchive', () => {
     expect(unarchiveOf).toHaveBeenCalledWith('run-1');
     click(probe);
     expect(unarchive).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('UnarchiveThreadButton and ArchivedThreadBadge', () => {
-  it('puts the thread back on click and labels the badge', () => {
-    const onUnarchive = vi.fn();
-    act(() => {
-      root.render(
-        <>
-          <ArchivedThreadBadge />
-          <UnarchiveThreadButton
-            slot="thread-card-unarchive"
-            title="Fix the login redirect"
-            onUnarchive={onUnarchive}
-          />
-        </>,
-      );
-    });
-    expect(
-      container.querySelector('[data-slot="thread-archived-badge"]')
-        ?.textContent,
-    ).toBe('Archived');
-    const button = container.querySelector(
-      '[data-slot="thread-card-unarchive"]',
-    );
-    expect(button?.getAttribute('aria-label')).toBe(
-      'Unarchive Fix the login redirect',
-    );
-    click(button);
-    expect(onUnarchive).toHaveBeenCalledTimes(1);
   });
 });

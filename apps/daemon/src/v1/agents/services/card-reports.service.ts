@@ -50,12 +50,6 @@ export class CardReportsService {
     this.early.set(report.requestId, { report, at: Date.now() });
   }
 
-  /** Called with every report as it lands (the settings snapshot adopts its revision). */
-  onReport(listener: (report: CardReport) => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-
   /** The report for `requestId`, or null once `timeoutMs` passed without one. */
   waitFor(
     requestId: string,

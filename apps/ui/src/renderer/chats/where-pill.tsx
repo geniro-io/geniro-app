@@ -35,7 +35,7 @@ export interface WhereProject extends ProjectRef {
  * rows: Project, Folder and Branch, each with its own second level. The levels
  * are the project list, the recent folders with Choose folder…, and the
  * branches; their rows and their behaviour are the ones the standalone pickers
- * have (`ProjectSelect`, `DirectorySelect`, `BranchSelect`).
+ * have (`ProjectSelect`, `DirectorySelect`).
  */
 export function WherePill({
   projects,

@@ -330,7 +330,6 @@ export const MemberAvatarSchema = z
       .describe('Colour token the avatar is drawn in'),
   })
   .meta({ id: 'MemberAvatar' });
-export type MemberAvatar = z.infer<typeof MemberAvatarSchema>;
 
 /** The most a member's uploaded picture may weigh, in bytes. */
 export const MAX_AVATAR_BYTES = 1_048_576;
@@ -940,7 +939,6 @@ export type ProjectCliProfiles = z.infer<typeof ProjectCliProfilesSchema>;
 
 export type TeamMember = z.infer<typeof TeamMemberSchema>;
 export type TeamAgentPoolMember = z.infer<typeof TeamAgentPoolMemberSchema>;
-export type TeamTrigger = z.infer<typeof TeamTriggerSchema>;
 export type InstructionBlock = z.infer<typeof InstructionBlockSchema>;
 export type TeamStage = z.infer<typeof TeamStageSchema>;
 export type Team = z.infer<typeof TeamSchema>;
@@ -1018,7 +1016,6 @@ export const LegacyTeamGraphSchema = z.object({
 
 export type LegacyTeamGraph = z.infer<typeof LegacyTeamGraphSchema>;
 export type LegacyAgentNode = z.infer<typeof LegacyAgentNodeSchema>;
-export type LegacyStage = z.infer<typeof LegacyStageSchema>;
 
 const AgentCountSchema = z
   .object({ kind: AgentKindSchema, count: z.number().int() })
@@ -1728,7 +1725,6 @@ export const ProjectChatsDiscardedSchema = z.object({
 export const TeamChatsDiscardedSchema = z.object({
   deleted: z.number().int(),
 });
-export type TeamChatsDiscarded = z.infer<typeof TeamChatsDiscardedSchema>;
 
 /** A team run a crash cut off, waiting for the user's choice to continue it. */
 export const HeldRunSchema = z
@@ -1963,7 +1959,6 @@ export const SetPoolMemberRequestSchema = z.object({
       "The pool member (1-based) to run the member's own conversation on",
     ),
 });
-export type SetPoolMemberRequest = z.infer<typeof SetPoolMemberRequestSchema>;
 
 export const SET_POOL_MEMBER_APPLIED = [
   'now',
@@ -3383,7 +3378,6 @@ export const HEALTH_PROBLEM_KINDS = [
   'effort_not_offered',
   'stage_member_missing',
 ] as const;
-export type HealthProblemKind = (typeof HEALTH_PROBLEM_KINDS)[number];
 
 /**
  * One thing wrong with how a team or member is set up. `error` blocks a run
@@ -3837,7 +3831,7 @@ export type StageMoveResult =
       message: string;
     };
 
-/** A move that was written, with who made it — what `StageService.onMoved` listeners are told. */
+/** A move that was written, with who made it. */
 export type StageMoved = Extract<StageMoveResult, { ok: true }> & {
   actor: StageActor;
 };

@@ -125,8 +125,6 @@ export type BrowserOp =
       touchedSince?: number;
     };
 
-export type BrowserOpKind = BrowserOp['kind'];
-
 /**
  * `browser_request`: daemon → the registered desktop socket.
  *
@@ -216,9 +214,6 @@ export const BrowserReplySchema = z.union([
     failure: HostToolFailureSchema.optional(),
   }),
 ]);
-
-/** `browser_reply`: the desktop socket → daemon. */
-export type BrowserReply = z.infer<typeof BrowserReplySchema>;
 
 /** What a bridge request ended as, for the tool to word. */
 export type BrowserOutcome =

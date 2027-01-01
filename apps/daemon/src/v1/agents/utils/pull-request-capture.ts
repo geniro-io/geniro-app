@@ -65,7 +65,7 @@ export { pullRequestKey, pullRequestOutcomeKey };
  * quotation — `Opened <URL> for review.`, or a `grep` over an
  * exported transcript answering `…draft PR is up — <URL>\n\n**PR…` — and only a
  * result of a call that RUNS `gh pr create` is read at all
- * ({@link runsPullRequestCreate}).
+ * ({@link runsCommand}).
  *
  * GitHub on github.com only: a GitHub Enterprise host would need its own base
  * URL, and guessing one from an arbitrary `https://…/pull/N` would file a link
@@ -151,7 +151,7 @@ const PREFIX_ARGUMENT = /^(?:-\S*|\d+(?:\.\d+)?[smhd]?)$/;
 const SHELL_WRAPPER = /(?:^|[\s/])(?:sh|bash|zsh|dash|ksh)\s+-[A-Za-z]*c$/;
 
 /**
- * Whether `text` RUNS `gh pr create`, as opposed to containing those words.
+ * Whether `text` RUNS `marker` (`gh pr create`), as opposed to containing those words.
  *
  * The marker used to be matched anywhere in the input, and that filed a pull
  * request under the wrong thread on this app's own conversation: a sub-agent
@@ -165,11 +165,6 @@ const SHELL_WRAPPER = /(?:^|[\s/])(?:sh|bash|zsh|dash|ksh)\s+-[A-Za-z]*c$/;
  * quoted pattern, after an `echo`, in a sentence of prose or in a backticked
  * span of markdown, it is being talked about.
  */
-export function runsPullRequestCreate(text: string): boolean {
-  return runsCommand(text, CREATE_COMMANDS[0].marker);
-}
-
-/** Whether `text` RUNS `marker`, by the rule {@link runsPullRequestCreate} states. */
 function runsCommand(text: string, marker: string): boolean {
   let from = 0;
   for (;;) {
@@ -322,11 +317,6 @@ export function pullRequestCreateCall(
     }
   }
   return found.github || found.gitlab || found.gitlabPush ? found : null;
-}
-
-/** Whether this tool call is one that opens a pull request or a merge request. */
-export function isPullRequestCreateCall(input: unknown): boolean {
-  return pullRequestCreateCall(input) !== null;
 }
 
 /**

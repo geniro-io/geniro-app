@@ -1,11 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import {
-  ArchivedThreadBadge,
-  ArchiveThreadButton,
-  ArchiveThreadIcon,
-  UnarchiveThreadButton,
-} from './thread-archive';
+import { ArchivedThreadBadge, ArchiveThreadIcon } from './thread-archive';
 
 function ThreadArchiveControls(): React.JSX.Element {
   return (
@@ -14,17 +9,7 @@ function ThreadArchiveControls(): React.JSX.Element {
         title="Fix the login redirect"
         onArchive={() => undefined}
       />
-      <ArchiveThreadButton
-        slot="story-archive"
-        title="Fix the login redirect"
-        onArchive={() => undefined}
-      />
       <ArchivedThreadBadge />
-      <UnarchiveThreadButton
-        slot="story-unarchive"
-        title="Fix the login redirect"
-        onUnarchive={() => undefined}
-      />
     </div>
   );
 }

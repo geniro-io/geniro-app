@@ -28763,7 +28763,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
     // never act on. The new-run composer is where a branch is chosen.
     //
     // The fixture MUST opt into a repo: `getGitInfo` defaults to
-    // `isRepo: false`, and `BranchSelect` renders null for a non-repo, so the
+    // `isRepo: false`, and a branch picker renders null for a non-repo, so the
     // assertion below would hold with the chip fully restored — a false pin.
     // And the read-only branch chip is a `Chip` carrying an "On branch …"
     // title, NOT the `aria-label="Git branch"` the interactive Select uses, so

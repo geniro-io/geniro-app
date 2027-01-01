@@ -168,7 +168,6 @@ export function UsageTiles({
         return (
           <KpiTile
             key={id}
-            layout="hero"
             caption={tile.caption}
             value={tile.value}
             sub={tile.sub}

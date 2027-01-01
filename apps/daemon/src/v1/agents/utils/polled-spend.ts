@@ -12,12 +12,6 @@ export interface PolledSpend {
   polledCostEvents: number | null;
 }
 
-/** The bill of a conversation nothing has priced. */
-export const NO_POLLED_SPEND: PolledSpend = {
-  polledCostCents: null,
-  polledCostEvents: null,
-};
-
 /**
  * Put a polled bill onto a conversation's totals, REPLACING what its turns
  * said. For a CLI whose turns price nothing there is nothing to add to, and

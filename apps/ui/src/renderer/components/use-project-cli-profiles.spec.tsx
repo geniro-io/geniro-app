@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import type { DaemonClient, ProjectsChangedEvent } from '../daemon-client';
-import { announceOverlaySaved } from '../teams/team-write-signals';
+import { announceTeamsChanged } from '../teams/team-write-signals';
 import type { McpProjectProfiles } from './mcp-migration-groups';
 import { useProjectCliProfiles } from './use-project-cli-profiles';
 
@@ -73,7 +73,7 @@ describe('useProjectCliProfiles', () => {
     await settle();
     expect(seen?.profiles).toEqual([]);
     await act(async () => {
-      announceOverlaySaved('dev-team', 'p-a');
+      announceTeamsChanged();
     });
     await settle();
 

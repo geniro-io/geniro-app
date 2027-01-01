@@ -288,13 +288,7 @@ function StatsSkeleton(): React.JSX.Element {
       className="flex flex-col gap-[18px] max-sm:gap-[12px]">
       <div className="grid grid-cols-2 gap-[10px] sm:grid-cols-4">
         {['Spent', 'Worked', 'Chats', 'Pull requests'].map((caption) => (
-          <KpiTile
-            key={caption}
-            layout="hero"
-            caption={caption}
-            value=""
-            loading
-          />
+          <KpiTile key={caption} caption={caption} value="" loading />
         ))}
       </div>
       <div className="relative">

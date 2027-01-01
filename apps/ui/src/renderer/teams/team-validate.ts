@@ -3,14 +3,6 @@ import { audienceOf } from './member-schema';
 import type { BlockIssue } from './member-validate';
 import { validateStages } from './stage-validate';
 
-export type TeamIssueCode =
-  | 'TEAM_NO_MEMBERS'
-  | 'TEAM_DUPLICATE_MEMBER'
-  | 'TEAM_TRIGGER_COUNT'
-  | 'TEAM_TRIGGER_UNKNOWN'
-  | 'TEAM_DUPLICATE_BLOCK'
-  | 'TEAM_AUDIENCE_UNKNOWN';
-
 export interface TeamIssue {
   code: string;
   message: string;

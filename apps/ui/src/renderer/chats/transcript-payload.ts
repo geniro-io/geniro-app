@@ -96,3 +96,15 @@ export function payloadNumber(payload: unknown, key: string): number | null {
   }
   return null;
 }
+
+/** A text that says something: not blank, and returned untrimmed. */
+export function filledText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+export function oneOf<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+): T | null {
+  return allowed.find((item) => item === value) ?? null;
+}

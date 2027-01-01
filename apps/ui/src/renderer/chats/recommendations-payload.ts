@@ -31,6 +31,8 @@ import type {
   TeamRunStatsView,
   TeamStatsView,
 } from '../components/recommendations-figures';
+import { recordOf } from './tool-result-text';
+import { filledText, oneOf } from './transcript-payload';
 
 /**
  * Readers over the analysis rows: a `recommendations` card, its
@@ -92,16 +94,6 @@ const STATUSES: readonly RecommendationOutcomeStatus[] = [
   'failed',
 ];
 
-function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function text(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() !== '' ? value : null;
-}
-
 function count(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
     ? value
@@ -139,18 +131,8 @@ function list<T>(value: unknown, read: (entry: unknown) => T | null): T[] {
     : [];
 }
 
-function oneOf<T extends string>(
-  value: unknown,
-  allowed: readonly T[],
-): T | null {
-  return typeof value === 'string' &&
-    (allowed as readonly string[]).includes(value)
-    ? (value as T)
-    : null;
-}
-
 function readTiming(value: unknown): RecommendationsTimingView | null {
-  const row = record(value);
+  const row = recordOf(value);
   if (row === null) {
     return null;
   }
@@ -168,8 +150,8 @@ function readTiming(value: unknown): RecommendationsTimingView | null {
   }
   const sinks = Array.isArray(row.sinks)
     ? row.sinks.flatMap((entry) => {
-        const sink = record(entry);
-        const label = text(sink?.label);
+        const sink = recordOf(entry);
+        const label = filledText(sink?.label);
         const ms = count(sink?.ms);
         return label === null || ms === null ? [] : [{ label, ms }];
       })
@@ -178,9 +160,9 @@ function readTiming(value: unknown): RecommendationsTimingView | null {
 }
 
 function readRun(value: unknown): TeamRunStatsView | null {
-  const row = record(value);
-  const runId = text(row?.runId);
-  const createdAt = text(row?.createdAt);
+  const row = recordOf(value);
+  const runId = filledText(row?.runId);
+  const createdAt = filledText(row?.createdAt);
   const figures = counts(row, [
     'wallMs',
     'activeMs',
@@ -193,7 +175,7 @@ function readRun(value: unknown): TeamRunStatsView | null {
   }
   return {
     runId,
-    title: text(row.title),
+    title: filledText(row.title),
     createdAt,
     version: count(row.version),
     current: row.current === true,
@@ -203,7 +185,7 @@ function readRun(value: unknown): TeamRunStatsView | null {
 }
 
 function readModel(value: unknown): TeamModelStatsView | null {
-  const row = record(value);
+  const row = recordOf(value);
   const figures = counts(row, [
     'turns',
     'failedTurns',
@@ -213,8 +195,8 @@ function readModel(value: unknown): TeamModelStatsView | null {
     return null;
   }
   return {
-    agent: text(row.agent),
-    model: text(row.model),
+    agent: filledText(row.agent),
+    model: filledText(row.model),
     modelSource:
       oneOf(row.modelSource, ['reported', 'configured', 'unreported']) ??
       'reported',
@@ -226,8 +208,8 @@ function readModel(value: unknown): TeamModelStatsView | null {
 }
 
 function readAgent(value: unknown): TeamAgentStatsView | null {
-  const row = record(value);
-  const node = text(row?.node);
+  const row = recordOf(value);
+  const node = filledText(row?.node);
   const figures = counts(row, [
     'runs',
     'turns',
@@ -241,7 +223,7 @@ function readAgent(value: unknown): TeamAgentStatsView | null {
   }
   return {
     node,
-    agent: text(row.agent),
+    agent: filledText(row.agent),
     ...figures,
     workedMs: count(row.workedMs),
     workedPerRunMs: count(row.workedPerRunMs),
@@ -254,9 +236,9 @@ function readAgent(value: unknown): TeamAgentStatsView | null {
 }
 
 function readCall(value: unknown): TeamCallStatsView | null {
-  const row = record(value);
-  const caller = text(row?.caller);
-  const callee = text(row?.callee);
+  const row = recordOf(value);
+  const caller = filledText(row?.caller);
+  const callee = filledText(row?.callee);
   const figures = counts(row, [
     'calls',
     'failedCalls',
@@ -272,13 +254,13 @@ function readCall(value: unknown): TeamCallStatsView | null {
 function readPullRequestsAfterDone(
   value: unknown,
 ): TeamPullRequestsAfterDoneView | null {
-  const row = record(value);
+  const row = recordOf(value);
   const pullRequests = count(row?.pullRequests);
   const measured = count(row?.measured);
   const perPullRequest =
     row?.perPullRequest === null
       ? null
-      : readPerPullRequest(record(row?.perPullRequest));
+      : readPerPullRequest(recordOf(row?.perPullRequest));
   if (
     row === null ||
     pullRequests === null ||
@@ -317,9 +299,9 @@ function readPerPullRequest(
 }
 
 function readPopulation(value: unknown): TeamPopulationView | null {
-  const row = record(value);
+  const row = recordOf(value);
   const runs = count(row?.runs);
-  const perRunRow = record(row?.perRun);
+  const perRunRow = recordOf(row?.perRun);
   const perRun = counts(perRunRow, [
     'pricedRuns',
     'timedRuns',
@@ -339,9 +321,9 @@ function readPopulation(value: unknown): TeamPopulationView | null {
 }
 
 function readTeamStats(value: unknown): TeamStatsView | null {
-  const row = record(value);
+  const row = recordOf(value);
   const runs = count(row?.runs);
-  const perRunRow = record(row?.perRun);
+  const perRunRow = recordOf(row?.perRun);
   const perRun = counts(perRunRow, [
     'wallMs',
     'activeMs',
@@ -351,7 +333,7 @@ function readTeamStats(value: unknown): TeamStatsView | null {
     'calls',
     'pricedRuns',
   ] as const);
-  const totalsRow = record(row?.totals);
+  const totalsRow = recordOf(row?.totals);
   const totals = counts(totalsRow, [
     'wallMs',
     'activeMs',
@@ -383,15 +365,15 @@ function readTeamStats(value: unknown): TeamStatsView | null {
 }
 
 function readHotspot(value: unknown): RecommendationHotspotView | null {
-  const row = record(value);
-  const title = text(row?.title);
-  const why = text(row?.why);
+  const row = recordOf(value);
+  const title = filledText(row?.title);
+  const why = filledText(row?.why);
   if (row === null || title === null || why === null) {
     return null;
   }
   return {
     title,
-    node: text(row.node),
+    node: filledText(row.node),
     why,
     items: Array.isArray(row.items)
       ? row.items.filter((id): id is string => typeof id === 'string')
@@ -401,17 +383,17 @@ function readHotspot(value: unknown): RecommendationHotspotView | null {
 
 function readEvidence(value: unknown): RecommendationView['evidence'] {
   return list(value, (entry) => {
-    const ev = record(entry);
+    const ev = recordOf(entry);
     const seq = count(ev?.seq);
-    const quote = text(ev?.quote);
+    const quote = filledText(ev?.quote);
     return seq === null || quote === null
       ? null
       : {
-          runId: text(ev?.runId),
+          runId: filledText(ev?.runId),
           seq,
           quote,
-          ts: text(ev?.ts),
-          nodeId: text(ev?.nodeId),
+          ts: filledText(ev?.ts),
+          nodeId: filledText(ev?.nodeId),
         };
   });
 }
@@ -419,13 +401,13 @@ function readEvidence(value: unknown): RecommendationView['evidence'] {
 function readSize(
   value: unknown,
 ): { chars: number; approxTokens: number } | null {
-  return counts(record(value), ['chars', 'approxTokens'] as const);
+  return counts(recordOf(value), ['chars', 'approxTokens'] as const);
 }
 
 function readSizeChange(
   value: unknown,
 ): RecommendationTextChangeView['team'] | null {
-  const row = record(value);
+  const row = recordOf(value);
   const before = readSize(row?.before);
   const after = readSize(row?.after);
   return before === null || after === null ? null : { before, after };
@@ -446,13 +428,13 @@ function readAll<T>(
 function readTextChange(
   value: unknown,
 ): RecommendationTextChangeView | undefined {
-  const row = record(value);
+  const row = recordOf(value);
   const team = readSizeChange(row?.team);
   if (row === null || team === null || !Array.isArray(row.members)) {
     return undefined;
   }
   const members = list(row.members, (entry) => {
-    const memberId = text(record(entry)?.memberId);
+    const memberId = filledText(recordOf(entry)?.memberId);
     const change = readSizeChange(entry);
     return memberId === null || change === null
       ? null
@@ -466,8 +448,8 @@ function textOrNull(value: unknown): string | null | undefined {
 }
 
 function readTextEdit(value: unknown): RecommendationTextEditView | null {
-  const row = record(value);
-  const path = text(row?.path);
+  const row = recordOf(value);
+  const path = filledText(row?.path);
   const before = textOrNull(row?.before);
   const after = textOrNull(row?.after);
   return path === null ||
@@ -479,9 +461,9 @@ function readTextEdit(value: unknown): RecommendationTextEditView | null {
 }
 
 function readSource(value: unknown): RecommendationSourceView | null {
-  const row = record(value);
-  const path = text(row?.path);
-  const quote = text(row?.quote);
+  const row = recordOf(value);
+  const path = filledText(row?.path);
+  const quote = filledText(row?.quote);
   return path === null || quote === null ? null : { path, quote };
 }
 
@@ -498,10 +480,10 @@ function readMeasured(row: Record<string, unknown>): {
 }
 
 function readOption(value: unknown): RecommendationOptionView | null {
-  const row = record(value);
-  const id = text(row?.id);
-  const label = text(row?.label);
-  const consequence = text(row?.consequence);
+  const row = recordOf(value);
+  const id = filledText(row?.id);
+  const label = filledText(row?.label);
+  const consequence = filledText(row?.consequence);
   return row === null ||
     id === null ||
     !OPTION_ID.test(id) ||
@@ -512,14 +494,14 @@ function readOption(value: unknown): RecommendationOptionView | null {
 }
 
 function readInstructionReview(value: unknown): InstructionReviewView | null {
-  const row = record(value);
-  const checked = text(row?.checked);
+  const row = recordOf(value);
+  const checked = filledText(row?.checked);
   if (row === null || checked === null) {
     return null;
   }
   return {
     checked,
-    scope: counts(record(row.scope), [
+    scope: counts(recordOf(row.scope), [
       'fields',
       'members',
       'chars',
@@ -542,12 +524,12 @@ function mark(value: unknown): number | null | undefined {
 }
 
 function readMember(value: unknown): MemberAssessmentView | null {
-  const row = record(value);
-  const member = text(row?.member);
+  const row = recordOf(value);
+  const member = filledText(row?.member);
   const usefulness = mark(row?.usefulness);
   const quality = mark(row?.quality);
   const verdict = oneOf(row?.verdict, MEMBER_VERDICTS);
-  const summary = text(row?.summary);
+  const summary = filledText(row?.summary);
   if (
     row === null ||
     member === null ||
@@ -572,8 +554,8 @@ function readMember(value: unknown): MemberAssessmentView | null {
 }
 
 function readToolFigures(value: unknown): RecommendationToolView['figures'] {
-  const row = record(value);
-  const asOf = text(row?.asOf);
+  const row = recordOf(value);
+  const asOf = filledText(row?.asOf);
   const whole = counts(row, [
     'calls',
     'subagent',
@@ -587,17 +569,17 @@ function readToolFigures(value: unknown): RecommendationToolView['figures'] {
     ...whole,
     avgMs: count(row.avgMs),
     avgChars: count(row.avgChars),
-    lastAt: text(row.lastAt),
-    knownSince: text(row.knownSince),
+    lastAt: filledText(row.lastAt),
+    knownSince: filledText(row.knownSince),
     offered: count(row.offered),
     asOf,
   };
 }
 
 function readTool(value: unknown): RecommendationToolView | null {
-  const row = record(value);
+  const row = recordOf(value);
   const subjectKind = oneOf(row?.subjectKind, TOOL_SUBJECT_KINDS);
-  const subject = text(row?.subject);
+  const subject = filledText(row?.subject);
   const verdict = oneOf(row?.verdict, TOOL_VERDICTS);
   if (
     row === null ||
@@ -617,15 +599,15 @@ function readTool(value: unknown): RecommendationToolView | null {
 }
 
 function readItem(value: unknown): RecommendationView | null {
-  const row = record(value);
-  const id = text(row?.id);
+  const row = recordOf(value);
+  const id = filledText(row?.id);
   const target = oneOf(
     row?.target === 'workflow' ? 'team' : row?.target,
     RECOMMENDATION_TARGETS,
   );
   const territory = oneOf(row?.territory, TERRITORIES);
-  const title = text(row?.title);
-  const change = text(row?.change);
+  const title = filledText(row?.title);
+  const change = filledText(row?.change);
   if (
     row === null ||
     id === null ||
@@ -636,11 +618,11 @@ function readItem(value: unknown): RecommendationView | null {
   ) {
     return null;
   }
-  const impact = record(row.impact);
-  const risk = record(row.risk);
+  const impact = recordOf(row.impact);
+  const risk = recordOf(row.risk);
   const evidence = readEvidence(row.evidence);
-  const document = record(row.document);
-  const documentPlace = text(document?.place);
+  const document = recordOf(row.document);
+  const documentPlace = filledText(document?.place);
   const finding = oneOf(row.finding, INSTRUCTION_FINDINGS);
   const sources = list(row.sources, readSource);
   const options = list(row.options, readOption);
@@ -654,11 +636,11 @@ function readItem(value: unknown): RecommendationView | null {
       : {
           document: {
             place: documentPlace,
-            handle: text(document?.handle),
-            title: text(document?.title),
+            handle: filledText(document?.handle),
+            title: filledText(document?.title),
           },
         }),
-    movesWith: text(row.movesWith),
+    movesWith: filledText(row.movesWith),
     tool: readTool(row.tool),
     addressesFlags: Array.isArray(row.addressesFlags)
       ? row.addressesFlags.filter(
@@ -671,17 +653,17 @@ function readItem(value: unknown): RecommendationView | null {
     territory,
     title,
     change,
-    kind: text(row.kind) ?? '',
-    location: text(row.location) ?? '',
+    kind: filledText(row.kind) ?? '',
+    location: filledText(row.location) ?? '',
     evidence,
-    rootCause: text(row.rootCause) ?? '',
+    rootCause: filledText(row.rootCause) ?? '',
     minutesSaved: signed(impact?.minutesSaved) ?? 0,
     costSavedUsd: signed(impact?.costSavedUsd),
-    outcome: text(impact?.outcome),
-    basis: text(impact?.basis) ?? '',
+    outcome: filledText(impact?.outcome),
+    basis: filledText(impact?.basis) ?? '',
     confidence: count(impact?.confidence) ?? 0,
     risk: oneOf(risk?.level, RISKS) ?? 'medium',
-    riskNote: text(risk?.note) ?? '',
+    riskNote: filledText(risk?.note) ?? '',
   };
 }
 
@@ -693,7 +675,7 @@ function readItem(value: unknown): RecommendationView | null {
 export function readRecommendations(
   item: ChatItem,
 ): RecommendationsCardData | null {
-  const row = record(item.payload);
+  const row = recordOf(item.payload);
   if (row === null || !Array.isArray(row.items)) {
     return null;
   }
@@ -706,7 +688,7 @@ export function readRecommendations(
     return null;
   }
   return {
-    summary: text(row.summary),
+    summary: filledText(row.summary),
     timing: readTiming(row.timing),
     teamStats: readTeamStats(row.teamStats ?? row.workflowStats),
     notFolded:
@@ -729,21 +711,21 @@ export function readRecommendations(
 export function readRecommendationOutcomes(
   item: ChatItem,
 ): RecommendationOutcomes | null {
-  const row = record(item.payload);
+  const row = recordOf(item.payload);
   const cardSeq = count(row?.cardSeq);
   if (row === null || cardSeq === null || !Array.isArray(row.outcomes)) {
     return null;
   }
   const outcomes: Record<string, RecommendationOutcomeView> = {};
   for (const entry of row.outcomes) {
-    const mark = record(entry);
-    const id = text(mark?.id);
+    const mark = recordOf(entry);
+    const id = filledText(mark?.id);
     const status = oneOf(mark?.status, STATUSES);
     if (id !== null && status !== null) {
       outcomes[id] = {
         status,
-        note: text(mark?.note),
-        backup: text(mark?.backup),
+        note: filledText(mark?.note),
+        backup: filledText(mark?.backup),
       };
     }
   }
@@ -755,14 +737,14 @@ export function readApply(item: ChatItem): RecommendationApplyData | null {
   if (item.kind !== 'message' || item.role !== 'user') {
     return null;
   }
-  const apply = record(record(item.payload)?.apply);
+  const apply = recordOf(recordOf(item.payload)?.apply);
   const cardSeq = count(apply?.cardSeq);
   if (apply === null || cardSeq === null || !Array.isArray(apply.ids)) {
     return null;
   }
   const ids = apply.ids.filter((id): id is string => typeof id === 'string');
   const choices = Object.fromEntries(
-    Object.entries(record(apply.choices) ?? {}).filter(
+    Object.entries(recordOf(apply.choices) ?? {}).filter(
       (entry): entry is [string, string] =>
         typeof entry[1] === 'string' && OPTION_ID.test(entry[1]),
     ),

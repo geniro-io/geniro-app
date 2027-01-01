@@ -145,8 +145,8 @@ describe('validateCallAgentArgs', () => {
 
   it('asks every caller for a title, and still takes a call without one', () => {
     expect(callAgentSchema().required).toContain('title');
-    expect(
-      acceptedOf({ agent: 'helper', message: 'Fix the bug' }).title,
-    ).toBe('Fix the bug');
+    expect(acceptedOf({ agent: 'helper', message: 'Fix the bug' }).title).toBe(
+      'Fix the bug',
+    );
   });
 });

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { openDatabase } from '../../../__tests__/profile-database';
 import { Item } from '../../runs/entity/item.entity';
-import { SINGLE_AGENT_NODE } from '../chat.types';
+import { HOST_START_THREAD_TOOL, SINGLE_AGENT_NODE } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { type QuotedWords, UsersWordsService } from './users-words.service';
 
@@ -154,6 +154,30 @@ describe('UsersWordsService', () => {
     });
   });
 
+  it.each([
+    ['a fenced block', `\`\`\`ts\nit('${ASKS}', () => {});\n\`\`\``],
+    ['an indented block', `    it('first');\n\n    it('${ASKS}');`],
+    ['code in a line', `What does \`${ASKS}\` test?`],
+    ['a quote that goes on without its mark', `> The plan says:\n${ASKS}`],
+  ])('takes the words of %s for no request', async (_name, pasted) => {
+    await typed(
+      ['Why does it fail?', pasted, 'Give the docs to a third'].join('\n\n'),
+    );
+
+    expect(await asked(ASKS)).toBeNull();
+    expect(await asked('Give the docs to a third')).not.toBeNull();
+  });
+
+  it.each([
+    ['an indented list item', `- the cart\n    - ${ASKS}`],
+    ['a list right under a quote', `> The cart is slow.\n- ${ASKS}`],
+    ['a line with an odd backtick', `It\`s slow, ${ASKS}`],
+  ])('still counts the user’s own words in %s', async (_name, text) => {
+    await typed(text);
+
+    expect(await asked(ASKS)).toMatchObject({ rowId: 'item-1' });
+  });
+
   it('lets one request start one group: the same words again prove nothing', async () => {
     await typed(`${ASKS}. Later give the docs to a third`);
     const first = (await asked(ASKS))!;
@@ -171,6 +195,45 @@ describe('UsersWordsService', () => {
     expect((await words.saidInOpenTurn(RUN)).map(({ text }) => text)).toEqual([
       'Start the checkout thread',
     ]);
+  });
+
+  describe('a note typed beside a card’s button', () => {
+    const START = { id: 'start-1', toolName: HOST_START_THREAD_TOOL };
+    const told = () =>
+      row('system', { severity: 'info', verdictsOf: [START.id], woke: true });
+    const quotable = async () =>
+      (await words.saidInOpenTurn(RUN)).map(({ text }) => text);
+
+    it('is what the user said to the manager in the turn it opens, and starts no agent in a chat', async () => {
+      await row('approval_request', START);
+      await turnEnds();
+      await row('approval_verdict', {
+        id: START.id,
+        allow: true,
+        answer: ASKS,
+      });
+      await told();
+
+      expect(await quotable()).toEqual([ASKS]);
+      expect(await asked(ASKS)).toBeNull();
+
+      await turnEnds();
+      expect(await quotable()).toEqual([]);
+    });
+
+    it('is not what Geniro wrote there: why the act failed', async () => {
+      await row('approval_request', START);
+      await turnEnds();
+      await row('approval_verdict', {
+        id: START.id,
+        allow: true,
+        answer: 'the project is gone',
+        outcome: { kind: 'not-saved' },
+      });
+      await told();
+
+      expect(await quotable()).toEqual([]);
+    });
   });
 
   it('dates the last typed message by its press, past what Geniro wrote after it', async () => {

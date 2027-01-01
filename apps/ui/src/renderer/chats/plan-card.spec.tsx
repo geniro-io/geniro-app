@@ -185,6 +185,7 @@ describe('PlanCard', () => {
     const el = render(
       card({ verdict: false, answer: 'leave the parser alone' }),
     );
+    expect(el.textContent).toContain('leave the parser alone');
     openFold(el);
     expect(verdictOf(el).dataset.outcome).toBe('no');
     expect(verdictOf(el).textContent).toContain('You declined');

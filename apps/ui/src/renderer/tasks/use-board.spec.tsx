@@ -33,6 +33,7 @@ import type { DaemonClient } from '../daemon-client';
 import { aProject, aTask } from './__tests__/fixtures';
 import { UPLOAD_MAX_BYTES } from './attach-files';
 import { soonestRetryInMs } from './queue-holds';
+import { DraftAlreadyCreated, type RepeatedCreate } from './repeated-create';
 import { TaskDetail } from './task-detail';
 import {
   type BoardApi,
@@ -1621,7 +1622,12 @@ describe('creating a card with what the dialog staged', () => {
 
     // Created bare, so a card whose upload never happens links to nothing.
     expect(stub.createTask).toHaveBeenCalledWith({
-      createTaskDto: { projectId: 'p1', title: 'Bug', description: 'Look:' },
+      createTaskDto: {
+        id: expect.any(String),
+        projectId: 'p1',
+        title: 'Bug',
+        description: 'Look:',
+      },
     });
     expect(stub.addTaskAttachment).toHaveBeenCalledWith({
       taskId: 'new',
@@ -1846,6 +1852,178 @@ describe('creating a card with what the dialog staged', () => {
       [{ taskId: 'new', attachTaskFileDto: { path: '/docs/a.zip' } }],
       [{ taskId: 'new', attachTaskFileDto: { path: '/docs/b.csv' } }],
     ]);
+  });
+});
+
+describe('a Create pressed again after a lost answer', () => {
+  const draft: CreateTaskDto = {
+    projectId: 'p1',
+    title: 'Book the hall',
+    status: 'todo',
+    labels: ['ui'],
+    dueDate: '2027-01-05',
+  };
+  const other: CreateTaskDto = {
+    projectId: 'p1',
+    title: 'Order the badges',
+    status: 'todo',
+  };
+
+  /** A daemon that keeps its cards by id, as the create route does, and loses what a press was to hear. */
+  async function lossyBoard() {
+    const base = stubApis();
+    const cards = new Map<string, TaskDto>();
+    const link: { next: 'answer' | 'lost' | 'unsent' } = { next: 'answer' };
+    const createTask = vi.fn(
+      async ({ createTaskDto }: { createTaskDto: CreateTaskDto }) => {
+        const outcome = link.next;
+        link.next = 'answer';
+        const { id = '', earlierIds = [], ...fields } = createTaskDto;
+        const held = [id, ...earlierIds].find((sent) => cards.has(sent));
+        if (outcome !== 'unsent' && held === undefined) {
+          cards.set(
+            id,
+            task({
+              id,
+              title: fields.title,
+              description: fields.description ?? null,
+              status: fields.status ?? 'backlog',
+            }),
+          );
+        }
+        if (outcome !== 'answer') {
+          throw new FetchError(
+            new DOMException('timed out', 'TimeoutError'),
+            'daemon POST /v1/tasks failed (no answer): timed out',
+          );
+        }
+        return cards.get(held ?? id)!;
+      },
+    );
+    const updateTask = vi.fn(
+      async ({
+        taskId,
+        updateTaskDto: { title },
+      }: {
+        taskId: string;
+        updateTaskDto: UpdateTaskDto;
+      }) => {
+        const card = cards.get(taskId)!;
+        cards.set(taskId, { ...card, title: title ?? card.title });
+        return cards.get(taskId)!;
+      },
+    );
+    const moveTaskStatus = vi.fn(async ({ taskId }: { taskId: string }) =>
+      cards.get(taskId)!,
+    );
+    const board = await mount({
+      ...base.apis,
+      tasks: {
+        ...base.apis.tasks,
+        createTask,
+        updateTask,
+        moveTaskStatus,
+        reconcileTasks: vi.fn(async () => [...cards.values()]),
+      },
+    } as unknown as DaemonApis);
+    const lost: RepeatedCreate['lost'] = [];
+    const press = async (
+      dto: CreateTaskDto,
+      next: typeof link.next = 'answer',
+      choice: RepeatedCreate['choice'] = null,
+    ): Promise<unknown> => {
+      link.next = next;
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await board.current
+          .createTask(dto, undefined, undefined, { lost, choice })
+          .catch((err: unknown) => err);
+      });
+      return outcome;
+    };
+    return { board, cards, press, updateTask, moveTaskStatus };
+  }
+
+  const titles = (cards: ReadonlyMap<string, TaskDto>): string[] =>
+    [...cards.values()].map((card) => card.title);
+
+  it('makes one card, drawn once, and leaves what somebody wrote on it meanwhile', async () => {
+    const { board, cards, press, updateTask } = await lossyBoard();
+    await press(draft, 'unsent');
+    await press({ ...draft, title: 'Book the big hall' }, 'lost');
+    const [made] = [...cards.values()];
+    cards.set(made!.id, { ...made!, title: 'Renamed by an agent' });
+
+    await press({ ...draft, title: 'Book the big hall' });
+
+    expect(titles(cards)).toEqual(['Renamed by an agent']);
+    expect(updateTask).not.toHaveBeenCalled();
+    expect(board.current.tasks.map((row) => row.id)).toEqual([made!.id]);
+  });
+
+  it('asks before another task typed in the same window touches the first, and makes it beside that one', async () => {
+    const { cards, press, updateTask } = await lossyBoard();
+    await press(draft, 'lost');
+
+    const asked = await press(other);
+
+    expect(asked).toBeInstanceOf(DraftAlreadyCreated);
+    const { card, rewritten } = asked as DraftAlreadyCreated;
+    expect({ title: card.title, rewritten }).toEqual({
+      title: draft.title,
+      rewritten: false,
+    });
+    expect(titles(cards)).toEqual([draft.title]);
+
+    await press(other, 'lost', { card, as: 'new' });
+    await press(other);
+
+    expect(titles(cards)).toEqual([draft.title, other.title]);
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  it('writes onto the card only what the user changed, once they chose it', async () => {
+    const { cards, press, updateTask, moveTaskStatus } = await lossyBoard();
+    const { dueDate: _, ...undated } = draft;
+    const changed: CreateTaskDto = {
+      ...undated,
+      title: 'Book the big hall',
+      status: 'backlog',
+    };
+    await press(draft, 'lost');
+    const [made] = [...cards.values()];
+    cards.set(made!.id, { ...made!, description: 'Notes of an agent' });
+
+    const asked = (await press(changed)) as DraftAlreadyCreated;
+    expect(asked.rewritten).toBe(true);
+    await press(changed, 'answer', { card: asked.card, as: 'update' });
+
+    expect(updateTask.mock.calls).toEqual([
+      [
+        {
+          taskId: made!.id,
+          updateTaskDto: { title: 'Book the big hall', dueDate: null },
+        },
+      ],
+    ]);
+    expect(moveTaskStatus).toHaveBeenCalledWith({
+      taskId: made!.id,
+      moveTaskStatusDto: { from: 'todo', to: 'backlog' },
+    });
+    expect(cards.size).toBe(1);
+  });
+
+  it('leaves a card an agent has started in its column on that update', async () => {
+    const { cards, press, moveTaskStatus } = await lossyBoard();
+    await press(draft, 'lost');
+    const [made] = [...cards.values()];
+    cards.set(made!.id, { ...made!, status: 'in_progress' });
+    const changed: CreateTaskDto = { ...draft, status: 'backlog' };
+
+    const { card } = (await press(changed)) as DraftAlreadyCreated;
+    await press(changed, 'answer', { card, as: 'update' });
+
+    expect(moveTaskStatus).not.toHaveBeenCalled();
   });
 });
 

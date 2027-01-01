@@ -110,9 +110,9 @@ export interface AgentsStartedNote {
     readonly launchId: string;
     readonly name: string;
     readonly agent: string;
+    /** The user's own words that started it without a card. */
+    readonly words: string | null;
   }[];
-  /** The user's own words that started them without a card. */
-  readonly words: string | null;
 }
 
 export function readAgentsStarted(payload: unknown): AgentsStartedNote | null {
@@ -120,17 +120,17 @@ export function readAgentsStarted(payload: unknown): AgentsStartedNote | null {
   if (note?.phase !== 'started' || !Array.isArray(note.calls)) {
     return null;
   }
+  const wordsOf = (value: unknown): string | null =>
+    typeof value === 'string' ? value : null;
   const agents = note.calls.flatMap((raw: unknown) => {
-    const { launchId, name, agent } = recordOf(raw) ?? {};
+    const { launchId, name, agent, words } = recordOf(raw) ?? {};
     return typeof launchId === 'string' &&
       typeof name === 'string' &&
       typeof agent === 'string'
-      ? [{ launchId, name, agent }]
+      ? [{ launchId, name, agent, words: wordsOf(words ?? note.words) }]
       : [];
   });
-  return agents.length === 0
-    ? null
-    : { agents, words: typeof note.words === 'string' ? note.words : null };
+  return agents.length === 0 ? null : { agents };
 }
 
 type SettingsNoticeOf = NonNullable<ReturnType<typeof readSettingsNoticeRow>>;

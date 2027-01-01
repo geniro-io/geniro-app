@@ -64,13 +64,13 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 - A chat its agent leads is run again through its own route (`POST /v1/teams/runs/:runId/retry`): the failed message again, as the lead's turn, with `retryOf`. A saved team's run has none (`NOT_A_CHAT_RUN`).
 - Only a turn a message of the user's opened is run again. A turn Geniro opened, a called agent's answer among them, is refused, never replaced by an earlier message (the plain chat's answered turns bound it), and the transcript and the Inbox offer no Retry for it (`unsendableRows`, `retryRefused`).
 - The approval of such a chat is changed for its lead alone (`PUT …/members/:memberId/approval`), from its next turn; everyone it called is held to a stricter one and never made freer. A chat a board card started works in `auto` on every pass, so its mode is neither offered (`leadTakesApproval`) nor taken.
-- The chat's turn slot is held from the check for what is in the way until the run is a team (`claimTurn`), and an accepted call leaves `Run.pendingAgentCalls` only once the pass has made it. Until then it is kept from every other attempt to start it (`beingMade`): a card that stood long leaves several, all let go at once.
+- The chat's turn slot is held from the check for what is in the way until the run is a team (`claimTurn`), taken like any message's only once the last turn's ending is on the run row (`lastEndingWritten`), or that ending would read as the end of the agents' work; and an accepted call leaves `Run.pendingAgentCalls` only once the pass has made it. Until then it is kept from every other attempt to start it (`beingMade`): a card that stood long leaves several, all let go at once.
 - `CALLS_PER_MESSAGE` calls without a word from the user pause a chat: a card with the user there, `CALLS_SPENT` under the autopilot. A saved team's run has no such pause. Each call takes its place in the run's queue before it is made (`takeCall`), so calls made at once cannot share the last one.
 
 ## The agents under a chat
 
 - `Run.agentRows` (`RunAgentRowsService`, its one writer) is what the chat list draws under an ordinary chat: one row a conversation of its lead with an agent, and one a call not begun yet. A row stands while its agent works or waits, and after its end until the user next types in the chat; a press on a card, a queued message and Geniro's own turns remove none. A saved team's run and a system chat have none.
-- `line` is the first line of the agent's report that says something, unmarked, or why it failed without what that tells its caller to do (`withoutCallerHints`; `utils/result-line.ts`), one text for the list and the transcript; the renderer never cuts one of its own.
+- `line` is the first line of the agent's report that says something, unmarked and past a table (none: it was done with no report, and both places say so), or, for a failure, its error with its code but without what that tells its caller to do (`withoutCallerHints`; `utils/result-line.ts`), which the renderer words with `callErrorOf` in the list and the transcript alike; it never cuts one of its own.
 
 ## The manager as a saved agent
 

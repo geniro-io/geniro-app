@@ -13,6 +13,7 @@ import {
 import { randomId } from '../random-id';
 import { type A2uiComponent, overlayDrafts } from './a2ui-model';
 import { type KeptRequest, lostPressId } from './kept-presses';
+import { pressSurfaceOfRun } from './run-route';
 import {
   holdUnsaved,
   settleUnsaved,
@@ -37,8 +38,8 @@ export interface SurfaceHost {
   api: SurfaceApi;
   /** A card this run already read, so it is drawn whole from its first frame. */
   known?: (surfaceId: string) => SurfaceDto | null;
-  /** A team run presses through its own route; null for a chat. */
-  teamPress: Pick<TeamsApi, 'pressTeamSurface'> | null;
+  teams: Pick<TeamsApi, 'pressTeamSurface'>;
+  teamRun: boolean;
   /** The newest version the daemon's run state names for each card. */
   versions: ReadonlyMap<string, number>;
   /** A chat's turn is open: a press refused RUN_BUSY goes again once it is not. */
@@ -209,7 +210,7 @@ export function useSurface(
       userMessage: string | null,
       context: Record<string, unknown>,
     ): void => {
-      const { teamPress, beforePress, pressSettled } = host;
+      const { teams, teamRun, beforePress, pressSettled } = host;
       const at = { runId, group, id: componentId };
       const request: KeptRequest | null =
         secrets.size > 0 || hasHiddenField(surfaceRef.current)
@@ -230,7 +231,7 @@ export function useSurface(
       pressedHere.current.add(componentId);
       void sendPress({
         ...at,
-        isTeam: teamPress !== null,
+        isTeam: teamRun,
         keep: { clientMessageId, request },
         post: async (now) => {
           const body = {
@@ -249,11 +250,13 @@ export function useSurface(
           changes = hidden;
           try {
             await beforePress?.();
-            const next =
-              teamPress === null
-                ? await (now?.chats ?? api).pressChatSurface(body)
-                : await (now?.teams ?? teamPress).pressTeamSurface(body);
-            adopt(next);
+            adopt(
+              await pressSurfaceOfRun(
+                now ?? { chats: api, teams },
+                teamRun,
+                body,
+              ),
+            );
             settleUnsaved(runId, surfaceId, edits);
             setEdits((current) =>
               Object.fromEntries(

@@ -44,6 +44,19 @@ describe('the line that agents were started', () => {
     );
   });
 
+  it('gives each request its own line and quote when two started agents at once', async () => {
+    const row = startedRow(['rules', 'tests', 'docs']);
+    row.agentCalls.calls.forEach((call, at) =>
+      Object.assign(call, {
+        words: at < 2 ? 'do it with two agents' : 'and a third for the docs',
+      }),
+    );
+
+    expect(await drawn(row)).toBe(
+      'Started rules on codex and tests on codex.You asked: “do it with two agents”Started docs on codex.You asked: “and a third for the docs”',
+    );
+  });
+
   it('counts more than three', async () => {
     expect(await drawn(startedRow(['a', 'b', 'c', 'd']))).toBe(
       'Started 4 agents.',

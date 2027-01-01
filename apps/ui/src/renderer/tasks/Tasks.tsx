@@ -1823,11 +1823,13 @@ export function Tasks({
             epicWorker={(epicId) => epicById.get(epicId) ?? null}
             context={fieldsContextOf(draftProject)}
             onClose={() => setDraft(null)}
-            onCreate={async (input, staged, plan) => {
+            cardName={(card) => taskIdentifier(taskKeyOf(card), card.number)}
+            onCreate={async (input, staged, plan, repeat) => {
               const created = await board.createTask(
                 { projectId: draftProject.id, ...input },
                 staged,
                 () => setDraft(null),
+                repeat,
               );
               keepOnDevice(NEW_TASK_PROJECT_KEY, draftProject.id);
               if (created.type === TaskType.Epic) {

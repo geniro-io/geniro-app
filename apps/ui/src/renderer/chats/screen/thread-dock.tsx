@@ -1,8 +1,11 @@
 import { ArrowUp } from 'lucide-react';
+import { useContext } from 'react';
 
+import { AgentIdentityContext, agentShortName } from '../../agent-identity';
 import { Button } from '../../components/ui/button';
 import { hasEscapeLayer } from '../../components/ui/escape-layers';
 import { PHONE_TOUCH_REACH_CLASS } from '../../components/ui/touch-reach';
+import { CHAT_LEAD_ID } from '../agent-activity';
 import { ArchivedBar } from '../archived-bar';
 import { DOCK_COLUMN_GUTTER } from '../chat-column';
 import { ComposerAddButton } from '../composer-add-button';
@@ -172,6 +175,13 @@ export function ThreadDock({
     chatAgent,
   } = threadComposer;
   const { contextRing } = chips;
+  const identities = useContext(AgentIdentityContext);
+  const lead = wfNodes.triggers[0];
+  const ownAgentLeads =
+    activeRun?.teamOrigin === 'chat' && lead?.id === CHAT_LEAD_ID;
+  const ownAgent = ownAgentLeads
+    ? wfNodes.agents.find((member) => member.id === lead?.id)?.agent
+    : undefined;
   return (
     <div
       data-slot="composer-dock"
@@ -413,23 +423,29 @@ export function ThreadDock({
                 )}
                 {contextRing('mx-1.5 shrink-0 max-sm:ml-[24px]')}
               </>
-            ) : activeRun?.teamId && wfNodes.triggers.length > 0 ? (
+            ) : activeRun?.teamId && lead !== undefined ? (
               <>
                 {hosted?.hideRunSettings ===
                 true ? null : memberSettingsOffer !== null &&
-                  memberSettingsOffer.targetOf(wfNodes.triggers[0]!.id) !==
-                    null ? (
+                  memberSettingsOffer.targetOf(lead.id) !== null ? (
                   <ModelSlot tight={queueOffered}>
                     <RunMemberChip
-                      memberId={wfNodes.triggers[0]!.id}
+                      memberId={lead.id}
                       offer={memberSettingsOffer}
                       openRequest={composerSettingsRequest}
                       oneLine={compactComposer}
+                      named={!ownAgentLeads}
                     />
                   </ModelSlot>
                 ) : (
                   <ModelSlot tight={queueOffered}>
-                    <WhoChip who={wfNodes.triggers[0]!.name} />
+                    <WhoChip
+                      who={
+                        ownAgent === undefined
+                          ? lead.name
+                          : agentShortName(identities, ownAgent)
+                      }
+                    />
                   </ModelSlot>
                 )}
                 {contextRing('mx-1.5 shrink-0 max-sm:ml-[24px]')}

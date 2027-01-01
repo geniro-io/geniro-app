@@ -8,10 +8,19 @@ const meta = {
   args: {
     started: {
       agents: [
-        { launchId: 'l1', name: 'tax-rules', agent: 'codex' },
-        { launchId: 'l2', name: 'promo-tests', agent: 'grok' },
+        {
+          launchId: 'l1',
+          name: 'tax-rules',
+          agent: 'codex',
+          words: 'do it with two agents',
+        },
+        {
+          launchId: 'l2',
+          name: 'promo-tests',
+          agent: 'grok',
+          words: 'do it with two agents',
+        },
       ],
-      words: 'do it with two agents',
     },
   },
   decorators: [
@@ -27,5 +36,28 @@ type Story = StoryObj<typeof meta>;
 export const AskedInWords: Story = {};
 
 export const AfterStart: Story = {
-  args: { started: { ...meta.args.started, words: null } },
+  args: {
+    started: {
+      agents: meta.args.started.agents.map((agent) => ({
+        ...agent,
+        words: null,
+      })),
+    },
+  },
+};
+
+export const TwoRequests: Story = {
+  args: {
+    started: {
+      agents: [
+        ...meta.args.started.agents,
+        {
+          launchId: 'l3',
+          name: 'docs',
+          agent: 'claude',
+          words: 'and give the docs to a third',
+        },
+      ],
+    },
+  },
 };

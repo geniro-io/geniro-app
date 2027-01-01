@@ -48,13 +48,13 @@ function described(
 export function runTeamSchema(): Record<string, unknown> {
   const schema = described(toolInputSchema(ListedArgsSchema), {
     user_words:
-      'When the user asked for other agents: the words they asked with, copied exactly from their own message. Leave it out when the idea is yours: the user is then asked whether to split the work',
+      'When the user asked for other agents: the words they asked with, copied exactly from their own message. Leave it out when the idea is yours, and send everything else all the same: the user is then asked whether to split the work',
     summary:
       'One line for the card: what the agents will do, or what the change does',
     reason:
       'One sentence for the card: why these parts can go on at the same time, or why the change is needed',
     plan: `Optional, with team: the plan, one short step per line, at most ${MAX_RUN_TEAM_PLAN_LINES}`,
-    team: `To START agents from an ordinary chat: members, one entry per agent, each with its own part of the work (at most ${MAX_CHAT_TEAM_MEMBERS} beside this chat). Do not list this chat`,
+    team: `Always sent to START agents from an ordinary chat, the first time too: members, one entry per agent, each with its own part of the work (at most ${MAX_CHAT_TEAM_MEMBERS} beside this chat). Do not list this chat`,
     edits: `To CHANGE the agents you lead: one edit per agent — {op: 'add', member} with the same fields a team member takes; {op: 'remove', memberId}; {op: 'update', memberId, role?, task?, instructions?, agent?, model?, effort?, configDir?} with only the fields that change — yours included, to move yourself to another CLI, model or profile. Ids are the ones your "May call" block names; name yourself 'self'. Never sent from an ordinary chat`,
   });
   const team = (schema.properties as Record<string, Record<string, unknown>>)

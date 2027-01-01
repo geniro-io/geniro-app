@@ -229,6 +229,7 @@ import {
 } from '../../agents/utils/carried-compaction-rows';
 import { withCarriedContext } from '../../agents/utils/carried-context';
 import {
+  readAgentStarts,
   readJoinedAgents,
   readTeamDepartures,
   type RunJoinedAgent,
@@ -407,6 +408,7 @@ import {
 } from '../../agents/utils/thread-message-text';
 import { isFolderGone } from '../../agents/utils/turn-folder';
 import { turnKindReader } from '../../agents/utils/turn-kinds';
+import { retypedAt } from '../../agents/utils/typed-words';
 import {
   ANSWERABILITY_KINDS,
   unanswerablePayload,
@@ -4477,6 +4479,10 @@ export class TeamExecutorService
       undefined,
       {
         retryOf: failed.errorSeq,
+        typedAt: retypedAt(
+          failed.asked,
+          readAgentStarts(run.agentStarts).spent,
+        ),
         beforeHandOff: () => {
           void this.pullRequestNews?.personActed(runId);
         },

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
-import { openFold, verdictOf } from '../__tests__/receipt';
+import { foldToggleOf, openFold, verdictOf } from '../__tests__/receipt';
 import {
   type AvatarCropUploader,
   AvatarPicturesProvider,
@@ -1089,6 +1089,36 @@ describe('run_team cards', () => {
     typeInto(again.querySelector('textarea')!, 'Not this week');
     click(buttonNamed(again, 'Decline')!);
     expect(declined).toHaveBeenLastCalledWith(false, 'Not this week');
+  });
+
+  it.each([
+    [
+      'Not now',
+      { input: runStartOf({ asked: false, count: 2 }), verdict: false },
+    ],
+    ['Decline', { verdict: false }],
+    ['Start', { verdict: true, outcome: { kind: 'started' } }],
+    [
+      'Approve of a change',
+      {
+        input: RUN_CHANGE_PROPOSAL,
+        verdict: true,
+        outcome: { kind: 'changed' },
+      },
+    ],
+    [
+      'Approve of a team',
+      {
+        toolName: PROPOSE_TEAM,
+        input: REPLACE_TO_AUTO_PROPOSAL,
+        verdict: true,
+      },
+    ],
+  ])('keeps the note typed beside %s in sight, folded', (_button, props) => {
+    const el = render(startCard({ ...props, answer: 'Only the docs, please' }));
+
+    expect(foldToggleOf(el)?.getAttribute('aria-expanded')).toBe('false');
+    expect(foldToggleOf(el)?.textContent).toContain('Only the docs, please');
   });
 
   it('says what became of a start', () => {

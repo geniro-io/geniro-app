@@ -3,6 +3,8 @@ description: Renderer styling — design tokens only, never hardcoded colours
 paths:
   - "apps/ui/src/renderer/**"
   - "apps/ui/.storybook/**"
+  - "apps/ui/src/main/native-appearance*"
+  - "apps/ui/src/shared/themes*"
 ---
 # Renderer design system — tokens & styling
 
@@ -13,7 +15,8 @@ Style only from design tokens (Tailwind CSS v4, CSS-first `@theme`); never hardc
 - `styles/themes/<id>.css` is the only source of token values, one file per theme, and every file declares the same tokens (a missing one silently falls back to light). `styles/global.css` maps them in `@theme inline` and holds no value. Components never define a token.
 - The light theme's values are also the artifact page's fallbacks (`FALLBACK` in the daemon's `artifact-runtime.ts`): change them together.
 - A new theme is a file there plus a row in `shared/themes.ts`.
-- The theme marker is `data-theme` on `<html>`, written only by `renderer/theme/apply-theme.ts`. Never a `.dark` class or the OS media query.
+- The theme marker is `data-theme` on `<html>`, written only by `renderer/theme/apply-theme.ts`, the one way to apply a theme: it also repaints the window. Never a `.dark` class or the OS media query. Main sets `nativeTheme.themeSource` (`main/native-appearance.ts`) and reads the window background from `shared/themes.ts`, before any stylesheet exists.
+- xterm and ANSI output are themed from tokens. `ESC[90m` means dim and must never map onto `--ansi-black`. A copy of command output hands over `stripAnsi(text)`.
 
 ## Colours
 
@@ -29,27 +32,25 @@ Style only from design tokens (Tailwind CSS v4, CSS-first `@theme`); never hardc
 
 ## Sizes and type
 
-- Shared components use the sheet's pixels (`h-[24px]`, `text-[12px]`), never Tailwind's rem steps: the root font is 15px.
-- Heights: `h-control` 28, `h-field` 32, `h-menu-item` 30 (44 on a phone), `min-h-row` 44, `h-page-header` 46, `h-touch` 44. Radii: `rounded-sm` 4, `rounded-md` 6, `rounded-control` 7, `rounded-lg` 8, `rounded-card` 10, `rounded-dialog` 14, `rounded-sheet` 16.
+- Shared components use the sheet's pixels (`h-[24px]`, `text-[12px]`), never Tailwind's rem steps: the root font is not 16px.
+- Heights and radii are the named utilities of `styles/global.css` (`h-control`, `h-field`, `h-menu-item`, `min-h-row`, `h-page-header`, `h-touch`; `rounded-control`, `rounded-card`, `rounded-dialog`, `rounded-sheet`), never a number of a screen's own.
 - Type: one `type-*` utility per role. The face is the system font.
 
 ## Phone
 
 - Every press reaches 44×44 through the shared pieces, never a screen's own size: `Button`, `Chip`, `TabStrip`, menu and list rows carry it; a smaller control keeps its look and takes a `*TOUCH_REACH_*` class (`components/ui/touch-reach.ts`), never a hand-made `after:` box. A box never takes a neighbour's visible edge: that control keeps its size and is named for the owner.
 - The page is `viewport-fit=cover`: whatever touches the window's edge pads it by `env(safe-area-inset-*)`. `--tab-bar-height` holds the bottom inset, so a surface that ends at the bar adds none.
-- Below `sm` a field, select and stepper are 34px, a segmented control 30, a setting row at least 52, and a select opens a `BottomSheet`.
+- Below `sm` fields, selects, steppers, segmented controls and setting rows grow through the shared pieces, and a select opens a `BottomSheet`.
 - `node scripts/stand/cdp.mjs <launch id> reach` lists what breaks this; `align` lists rows off their centre line.
 
 ## Focus, motion, layout
 
 - Focus is `focus-outline` on a control, `focus-field` on a field, `focus-outline-inset` inside a clipping scroller, `focus-outline-label` on a press padded past its words. Never a new `ring-*` focus. A ring is drawn for keyboard navigation only (user decision): the `focus-visible:` variant and these utilities ask for `data-keyboard-nav` on the root (`ui/last-input.ts`), which Tab and the arrows set and a press clears, so a focus the app moves by itself after a click or a tap draws none. Never a raw `:focus-visible` for a ring; a text field always shows its focus.
-- Motion: fast 120ms, base 160–180, panel 200–220, one curve (`ease-standard`); leaving is a third faster (`ui/use-presence.ts`). A reward for the user's own act may be longer (`--motion-reward`, `--motion-celebrate`), played once. Under reduced motion what travels only fades.
+- Motion takes the named durations and the one curve (`ease-standard`); leaving is faster than entering (`ui/use-presence.ts`). A reward for the user's own act may be longer (`--motion-reward`, `--motion-celebrate`), played once. Under reduced motion what travels only fades.
 - Nothing loops but `Spinner` and the few marks that move in `steps()`: a loop on every display frame keeps the GPU painting (on iOS `Spinner` is a transform instead: `ui-chats-run-status.md`). A skeleton is static.
-- Hover and press change tone only, never position, size or shadow. Nothing shifts the layout: space for what appears later is reserved. One named exception (user decision): the Inbox stack on the chat list (`ui-chats-layout.md` → _The Inbox_).
+- Hover and press change tone only, never position, size or shadow. Nothing shifts the layout: space for what appears later is reserved. One named exception (user decision): the Inbox stack on the chat list (`ui-command-center.md` → _The Inbox_).
 - A button working on its press is `Button busy` (`aria-disabled`, keeps width, label and focus), never `disabled`, which drops focus to the page.
-- A page’s content is one column in the middle of the room the page has (`mx-auto` with a greatest width), whatever stands beside it; it is never pinned to one side. The width follows what is read: about 680 for settings, 968 for rows with a switch at their end, 1072 for a project, 1480 for cards and tables. A list of one-line rows in groups (Tasks, Knowledge, MCP servers) fills the width instead, its bands 8px from the page's edges; a document or a task opened from it is again one centred column of 768px of words, its form and its versions too.
-- Whatever stands in one row shares one centre line: build it on `ui/row.tsx`.
-- A fold chevron points RIGHT while folded and DOWN while open, on every fold (`FoldChevron`), never an icon of a site's own.
+- A page's content is one column in the middle of the room the page has (`mx-auto` with a greatest width, by what is read: take a neighbouring page's), never pinned to one side. A list of one-line rows in groups (Tasks, Knowledge, MCP servers) fills the width instead; a document or a task opened from it is again one centred column of words, its form and its versions too.
 
 ## Redesign: build to the reference
 

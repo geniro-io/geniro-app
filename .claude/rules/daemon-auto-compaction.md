@@ -13,7 +13,7 @@ paths:
 ---
 # Auto-compaction
 
-One number, `autoCompactPercent` (10–95, null = never), per chat or member. Asked of the CLI where it has a control, performed by geniro where it has none.
+One number, `autoCompactPercent` (null = never), per chat or member. Asked of the CLI where it has a control, performed by geniro where it has none.
 
 ## The window
 

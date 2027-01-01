@@ -12,7 +12,7 @@ paths:
 - onnxruntime-node and the sqlite-vec extension load ONLY in the child (`worker/embedding-worker.ts`), never in the daemon: a native crash ends only the child.
 - `EmbeddingProcessService` owns the one child as `AgentSessionRegistry` owns kept CLIs: spawned detached with `buildChildEnv`, journaled, closed by its own shutdown hook and by the pidfile and instance-lock hooks. It is NOT in `ProcessRegistry`, whose `activeCount` would block the idle exit and database compaction.
 - `enableCpuMemArena: false`, `enableMemPattern: false` and inputs of at most `EMBEDDING_MAX_TOKENS` keep onnxruntime away from the allocations that crash it under Electron's Node. Do not move `onnxruntime-node` past 1.31.1 or `@huggingface/tokenizers` past 0.3.0 without re-measuring that, and that both give the tokens and vectors the stored index was built with.
-- The model runs on ONE thread, and a run holds at most `EMBEDDING_BATCH_SIZE` rows and `EMBEDDING_BATCH_TOKENS` padded tokens: more threads cost twice the CPU, and a search question waits for the run in hand. Re-measure before changing either (numbers: `git log` of this file).
+- The model runs on ONE thread, and a run holds at most `EMBEDDING_BATCH_SIZE` rows and `EMBEDDING_BATCH_TOKENS` padded tokens: more threads cost twice the CPU, and a search question waits for the run in hand. Re-measure before changing either.
 - `index` and `indexChats` have their own timeout: a step on one thread is slow, never failed. After each chat step the index rests as long as the step took; documents never wait on that rest.
 
 ## embeddings.db

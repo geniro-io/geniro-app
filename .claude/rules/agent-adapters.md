@@ -1,7 +1,11 @@
 ---
-description: CLI agent adapters — abstract base class + one subdirectory per adapter
+description: CLI agent adapters — what is an adapter's fact, the base class, the call surface, credentials, approvals
 paths:
-  - "apps/daemon/src/v1/agents/**"
+  - "apps/daemon/src/v1/agents/adapters/**"
+  - "apps/daemon/src/v1/agents/agents.module.ts"
+  - "apps/daemon/src/v1/agents/**/agent-adapter*"
+  - "apps/daemon/src/v1/agents/**/approval-option*"
+  - "apps/daemon/src/v1/agents/**/card-questions*"
 ---
 # Agent adapters
 
@@ -46,7 +50,7 @@ Every fact about a specific CLI lives in its `adapters/<name>/` directory, as a 
 
 ## Credentials
 
-- Register `auth.isolatedEnvKeys` through `registerEnvIsolation` (called by `AgentAdapterRegistry`, never the constructor); `buildEnv` hands back only the adapter's own `auth.inheritedEnvKeys`. Never un-strip one because geniro merely inherits it from the user's shell (root `AGENTS.md` → _Constraints_).
+- Register `auth.isolatedEnvKeys` through `registerEnvIsolation` (called by `AgentAdapterRegistry`, never the constructor); `buildEnv` hands back only the adapter's own `auth.inheritedEnvKeys`. Never un-strip one because geniro merely inherits it from the user's shell (`apps/daemon/AGENTS.md` → _Child processes_).
 
 ## Questions, approvals, withheld commands
 

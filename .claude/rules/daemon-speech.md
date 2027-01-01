@@ -1,15 +1,12 @@
 ---
-description: Dictation — the speech child, the recording's way to text, what is never kept, and the window's side of it
+description: Dictation in the daemon — the speech child, never inventing or losing speech, what is never kept
 paths:
-  - 'apps/daemon/src/v1/speech/**'
-  - 'apps/ui/src/renderer/dictation/**'
-  - 'apps/ui/src/main/speech-model/**'
-  - 'apps/ui/src/main/microphone-access*'
+  - "apps/daemon/src/v1/speech/**"
 ---
 
 # Dictation
 
-The window records 16 kHz mono. While it records it posts what is not settled yet to `POST /v1/speech/partials` on the loopback daemon and writes the words so far into the field; at the end it posts the rest to `POST /v1/speech/transcriptions`. Recognition runs on this Mac only (user decision): no cloud engine and no eleventh kind of network call.
+The window records and posts to the loopback daemon: `POST /v1/speech/partials` while it records, `POST /v1/speech/transcriptions` at the end. Recognition runs on this Mac only (user decision): no cloud engine and no network call of its own. The window's side: `ui-dictation.md`.
 
 ## The speech child
 
@@ -43,41 +40,7 @@ The window records 16 kHz mono. While it records it posts what is not settled ye
 
 - A recording lives in memory only: the window's, the daemon's while it passes through, and the child's. The log carries the length, size, time, character count and how many words were given to spell, never one of them. A refusal's text never repeats the body, and limits are checked in the service, since the validation pipe logs a value it refuses. The child's output is dropped.
 
-## The model and its updates
-
-- This build pins one model (`main/speech-model/speech-model.manifest.json`), and that file is the only source of a newer one: nothing is looked up on the network. `SpeechModelService` owns the folder.
-- A complete model on disk goes on serving whatever its id or revision. When it is not the pinned one, `update` in `SpeechModelState` offers the pinned one in Settings → Voice and `phase` stays `ready`, so dictation never stops for an update. It downloads only on a press (user decision); no one without a model or with voice input off is asked.
-- A press leaves `update-pressed` in `speech-models/`, naming the model pressed for: a quit goes on at the next launch, and an app version that pins yet another model asks again. A failure, Cancel and voice input off take the mark away; once the new model is whole there is nothing left to stop, and Cancel does nothing.
-- `modelBytes` is the installed model alone. `leftoverBytes` is what a failed update keeps beside it: the downloader deletes the damaged file itself, and a file that passed its check stays, since the next try takes it as it is.
-- The old folder goes only after the new one is whole, checked and accepted by the daemon, and once `GET /v1/speech/status` names no recording being read with it (`busyModelDir`). A recording in hand is finished by the child that began it.
-- The daemon tells the two files of a folder apart by name, since an older app version wrote it: the detector's name holds `vad`, the other `.gguf` is the recogniser. Keep to that in a new manifest.
-- A new model comes with the app version that pins it, so with the `transcribe-cpp` that reads it. Before raising `transcribe-cpp` or changing the manifest, check that the new library still loads the model pinned before: people run it until they press Update.
-- An older app version on a newer model offers its own pinned one the same way, as "new".
-
-## Text while speaking
-
-- A partial also says where the last speech in its sound ended (`spokenSamples`), by the detector: a level in the window would take steady noise for speech and quiet speech for a pause.
-- A partial hears the chunk still going on and answers what is `settled` (chunks that are over, each heard whole one last time) and the open `tail`. The window keeps the settled texts and sends the sound from `settledSamples` on. A word cut off by the end of the sound is left out: Whisper makes it up.
-- `LiveWords`: a word two hearings in a row agree on stays as it is while the recording goes on. The last text is the settled chunks plus the rest, and replaces the words once at the end (trade-off, user decision): it sets punctuation and a few words better.
-- Text selected when the recording starts stays until the first words and gives way to them, as to typed ones; Escape and silence leave it, or bring it back. The one exception is a selection the app made itself: a queued message opens for editing with its text selected, and until the user touches that selection the words go after the text (`DictationPlace.appends`).
-- `LiveDraft` tells the dictated characters from the user's. An edit inside the dictated words, or at their end, closes them: they are the user's from then on, later words go on after them, and the last text leaves them alone, a word still open at that moment included. Escape takes out only what was dictated.
-- `FieldWriter` writes with the browser's editing commands, so the undo history stays whole; at the end the partials are undone and the text written as one step. A field without the focus gets its value set: never take the focus from another field. Nothing is written while an input method composes. While the user has tabbed to a control beside the field (`:focus-visible`), `lendFocus` gives the field the focus for the length of one live write and hides those focus events. While that control is held down (`:active`) the write waits for the next words, since a control that loses the focus loses its press. The microphone starts on `pointerdown` and leaves with it, so it cancels that event; otherwise the rest of the press gives the focus to whatever comes under the pointer.
-- Hearing takes at most half of the time. Two hearings in a row over 3 s with nothing settled in them, or a failed one, end it for this recording, and the text comes when it stops, which the field says (`textAtEnd`). Settling takes longer by itself, so it does not count.
-
 ## The wait at the end
 
 - The child tells how far it is in two steps: `reading`, once through, and `checking`, the hearing again of doubtful places, which takes most of the time. `GET /v1/speech/status` gives it as `progress`; the window asks once a second from the second second on, so a short wait shows no figures. Never a remaining time: nobody knows it.
 
-## The window's side
-
-- Every `/v1/speech` route is desktop only, and so is the button (`isRemoteRuntime`): a page over plain http has no microphone.
-- `Dictation` (`dictation/dictation.ts`) is the window's one recording and lives outside the components. Its words go to the draft it began in, where the caret stood, through the field while it is on screen and through the draft's `rewrite` when it is not, into a notice with Copy when the draft is gone (a member's message box holds its draft only while it is drawn). A failed recording is kept until Retry or Discard, and cancelling a Retry keeps it. A field's key names its draft and stays the same when the field is drawn again.
-- A recording whose field leaves the screen ends and is transcribed: the microphone is never on with nothing on screen saying so.
-- Dictation never sends, but for a user who turned on **Send after a pause** (user decisions; off by default). `Dictation.endAtPause` then ends the recording `SEND_AFTER_SECONDS` after the last speech, once some speech is settled, and presses Enter in the field when the last text is there, so the message is sent or queued as the user's own press would. `senderOf` is the one place that says when it may: only a `MESSAGE_FIELD`, started by a short press, neither typed into nor left for another field, and not begun by ⌘D while the user was typing in another field (`Run.astray`): those words may be meant for that place. In a field for a secret (`input[type=password]`, or `data-secret` while it is shown) ⌘D starts nothing anywhere. A press to finish, a lost microphone, the time limit, a failure, missed speech and words after the pause only write. `active.sends` says on screen that a pause will send, and goes the moment it no longer will.
-- The kinds of field (`DictatedFieldKind`): a message field, and `FIELD_KINDS` for an answer, an edited text and a plain one (`dictation/field-dictation.tsx`), which nothing sends or saves by itself. Such a field's Save or Submit waits while it is dictated into (`useDictatingInto`), or it would take a text half said. Escape and Enter are taken from the whole dialog that holds the field, so it stays open. The room a recording takes is there before it starts, so starting or cancelling one moves nothing: the row of actions keeps its place under it (`DictatedActions`), and an answer's microphone stands in a row under the text wherever a recording would not fit beside it. A recording is always on screen (`useRecordingInSight`; in a card with pinned buttons, `use-keep-field-in-view.ts`).
-- The names around a field come from `NamesAroundContext` (`names-around.ts`), read when a recording starts: the project, branch, members and changed files, after the user's own words, 40 in all. A surface that knows only some gives only those. A branch named by an id is left out: nobody says it, and it takes a tenth of the prompt.
-- While it runs, the field takes Escape and Enter ahead of every other handler: Escape cancels it and never stops the agent, Enter finishes, and a key held on does nothing more (`swallowHeldKey`). Send takes the check mark's place when the last text lands, and a person who pressed twice has not read it: for `LANDED_MS` from that moment (`hasJustLanded`, never from the press) Enter and what is marked `data-sends` do nothing in that field, and `SendHeldContext` makes those presses look and read as unavailable (`aria-disabled`, so the focus stays). A new way to send goes through `SendButton` or `QueueButton`. Stop, and any button that sends nothing, is never held. After it Enter is an ordinary send.
-- macOS counts the commands agents run as part of Geniro, so a microphone grant covers them (user decision: accept and warn). `AGENTS_MICROPHONE_NOTICE` is said before macOS is asked and beside the setting; never ask for access from a place that has not said it.
-- A chosen microphone is asked for with `ideal`, so an unplugged one falls back to the system's.
-- The AudioWorklet is a file in `renderer/public/`: Vite inlines a small module as a `data:` URL, which the CSP refuses.
-- Never record a real microphone or raise macOS's question in a check: `GENIRO_FAKE_MICROPHONE=<wav>%noloop` (or `denied`) on a stand, ignored by a packaged app.

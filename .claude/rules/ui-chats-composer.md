@@ -43,8 +43,7 @@ paths:
 - The Profile row is absent, never disabled, when the CLI's `configDirs[]` row names a reason; an axis with an empty listing has no row.
 - Who runs is one list everywhere (`target-select`, `target-list.tsx`): the project's own worker on top, saved agents, teams, then CLIs; inside a project the library is cut to what it offers (`target-options.ts`). A saved agent's model and approvals picked in a chat are for that chat only and never written into the CLI's remembered choices.
 - `target-select` shows a CLI this machine cannot run disabled, never hidden, and never refuses the current target.
-- That list shows five agents and five teams, the chosen one among them, then Show all; a search looks through all of them.
-- The details beside it follow the row under the pointer. A mouse on its way to them changes nothing, whatever rows it crosses; one that stops or turns away switches. A hover redraws the details alone, never the list, the chip or the page.
+- The details beside it follow the row under the pointer; a mouse on its way to them changes nothing, whatever rows it crosses. A hover redraws the details alone, never the list, the chip or the page.
 - `BranchSelect` switches the checkout; `BranchValueSelect` only records a name.
 - Context windows and model parameters come from the CLI per (CLI, model), never from a table here. Choosing a model clears both everywhere they are stored. Edit a parameter with `withModelParameter`; an inline spread writes `{id: undefined}`.
 - Auto-compact bounds are twinned in `shared/contracts.ts`.
@@ -58,7 +57,7 @@ paths:
 
 ## The box in an open chat
 
-- It is the new chat's box: + at the left, the model and the context ring at the right. On a phone the box is one line without the model while nothing is typed **or attached**, and + offers the model as Model and permissions meanwhile (`composer-model-slot.tsx`); either one gives the field a row of its own, or its hint is squeezed between the buttons and wraps. A phone's placeholder stays one line beside the context ring, Send or Queue and Stop at 360px.
+- It is the new chat's box. On a phone the box is one line without the model while nothing is typed **or attached**, and + offers the model meanwhile (`composer-model-slot.tsx`); either one gives the field a row of its own, or its hint is squeezed between the buttons and wraps.
 
 ## Who a new chat starts with
 
@@ -69,21 +68,22 @@ paths:
 - A git answer belongs to the folder it was asked about (`use-git-info.ts`): one that lands after a folder change is dropped with its offers.
 - Send waits for a branch change under way in its folder (`trackBranchMove`); a refused one keeps the message in its box, under the strip that says why.
 - A chat takes a while to create: it opens only while the user stays on the new chat it was sent from, else it is only listed. Leaving that page (another thread, another section, a phone's list) or pressing New chat on it begins another: at that moment the message on its way moves, with its pending mark and its attempt, to a box of its own (`leaveNewChat`), so no late answer touches the next draft. Never tell the two apart by comparing texts. Turning the page to another folder, project, agent, team or branch under a message on its way begins another too.
-- A message that was not taken belongs to the place it was written for (`NewChatPlace`: folder, project, agent or team with its settings, branch) and never enters a box by itself. It stays in the new-chat box only while the user is on that same chat; after that it is a row above the page (`UnsentMessages`) whose Open restores the place first and the text second, setting aside what the box holds, and whose Delete is the only thing that drops it. A folder picked on another device moves it to a row as well. The rows are kept with the drafts over a reload (`keepApart` in `composer-draft-store.ts`), and a start still out at that moment reads as may not have been sent. The project chosen by hand or by a saved configuration for the unsent new chat is kept with them, and returns after a reload only while the new chat's folder is still the one it was kept with. The first New chat after a reload keeps it, typed into or not (a phone lands on the list and returns by that press); a later one resets it to the folder's own.
+- A message that was not taken belongs to the place it was written for (`NewChatPlace`: folder, project, agent or team with its settings, branch) and never enters a box by itself. It stays in the new-chat box only while the user is on that same chat; after that it is a row above the page (`UnsentMessages`) whose Open restores the place first and the text second, setting aside what the box holds, and whose Delete is the only thing that drops it. The rows are kept with the drafts over a reload (`keepApart` in `composer-draft-store.ts`), and a start still out at that moment reads as may not have been sent.
+- The project chosen by hand or by a saved configuration for the unsent new chat is kept with them, and returns after a reload only while the new chat's folder is still the one it was kept with. The first New chat after a reload keeps it (a phone lands on the list and returns by that press); a later one resets it to the folder's own.
 - A deleted team or project is never replaced under a message, sent before or not (`recipientGone`): the box keeps the old target and its name, and Send waits under a strip that says so until the user picks who answers, or a project or folder. Only an empty box falls back to the default agent and the folder's own project.
 - The branch pill is read again after every attempt to switch, refused ones included. A refused message keeps the branch it was written for until the user picks another.
 - Pressing New chat reads the branch again, on the new-chat page too.
 
 ## Fast actions (`Settings.fastActions`)
 
-- On screen: Saved prompts, under + in the message box (`composer-add-button.tsx`) with files, the agent's skills and Set goals, in a new chat and an open one alike. No row of buttons under the box (user decision 2026-12-27).
+- On screen: Saved prompts, under + in the message box (`composer-add-button.tsx`), in a new chat and an open one alike. No row of buttons under the box (user decision).
 - A name and a description, nothing else. A press appends the description to the message box: it sends nothing and touches no chip. Never add run setup to an action.
 - The editor refuses locally whatever `settingsPatchSchema` would, because that boundary throws on the whole patch.
 - The desktop new-chat screen is laid out only once `Chats`' first `getSettings` settles, so the centred composer does not jump.
 
 ## Saved setups (`Settings.runConfigs`, `RunConfig` in code)
 
-- On screen in Chats: Saved setups. Under the new chat's box stand at most three and a way to all (`saved-setups.tsx`); a phone lists them over its docked box, each with its model or who works, and has all of them in the list's button too. The place and who works stand there as two pills over the box; the branch is in the place's sheet.
+- On screen in Chats: Saved setups (`saved-setups.tsx`), a few under the new chat's box and a way to all.
 - An edit rewrites the list as settings.json holds it at that moment (`rewriteSetting`), never a screen's copy: that erases what another device saved. Its order is the order of every menu that lists it, moved by dragging or by **Move up** and **Move down**.
 - Named new-chat setups: applying one seeds the new-chat screen, switches the branch and, when it carries a default prompt, puts it into an empty message box; it sends nothing. Never fold them together with fast actions: doing so once deleted users' saved configurations.
 - A box holding the person's own text keeps it and offers `Use the prompt of <name>`. A prompt put in and left untouched is replaced by another configuration's and cleared by New chat, across a reload (`inserted` in `composer-draft-store.ts`).

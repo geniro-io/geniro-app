@@ -7,7 +7,7 @@ paths:
 ---
 # Host tools — stages
 
-- `StageService` is the ONE writer of `stage_change` rows: a move is checked against the progress folded from every row (`teams/utils/stage-fold.ts`), written, folded into `Run.stageProgress` and announced, all in one chain per run (`RunWriteQueue`, which archiving shares; deleting does not, so a move and a nudge re-read that the run exists), so two agents finishing the same stage cannot both succeed (`STAGE_NOT_CURRENT`). Rules: `teams/utils/stage-validate.ts`, twin of the renderer's. A refusal names its fix.
+- `StageService` is the ONE writer of `stage_change` rows: a move is checked against the progress folded from every row (`teams/utils/stage-fold.ts`), written, folded into `Run.stageProgress` and announced, all in one chain per run (`RunWriteQueue`, which archiving shares; deleting does not, so a move and a nudge re-read that the run exists), so two agents finishing the same stage cannot both succeed (`STAGE_NOT_CURRENT`). `teams/utils/stage-validate.ts` is a twin of the renderer's.
 - `move_stage` is offered to every member of a run whose snapshot has walkable stages. No auto-approval.
 - The static stage map is an instruction part (`stageMapPrompt`): it joins `sessionKey` and never changes mid-run. The CURRENT stage rides each turn's prompt after the user's words, every call-tool reply, every wake and every `move_stage` reply — never the system prompt, a compaction or a slash command.
 - A staged run's row is created with its starting progress (`initialStageProgress`, the one write outside `StageService`). A move whose column write fails still counts; the column is rewritten later.

@@ -15,7 +15,7 @@ paths:
 ## Storage
 
 - `place_key` (`project:<id>`, `team:<slug>`, `global`) carries the unique `(place_key, handle)`, because SQLite treats NULLs as distinct. No foreign keys. Archive is `status`, never `deletedAt`: a permanent delete is hard, so the FTS trigger fires and the handle is freed.
-- Lists, counts, the index and visibility never read `body`: a bare read of 256 KB bodies stalls the event loop.
+- Lists, counts, the index and visibility never read `body`: a bare read of large bodies stalls the event loop.
 - `knowledge_fts`'s rank is stored in its config, so `KnowledgeTextIndexService.ensure` runs it at every boot. A revert keeps `KNOWLEDGE_TEXT_TABLES` in `skipTables`, or the schema sync throws at every boot.
 
 ## Writing

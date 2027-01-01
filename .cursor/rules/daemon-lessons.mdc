@@ -18,7 +18,7 @@ alwaysApply: false
 ## The hidden chat
 
 - No shell and no write tools: `ask` approval, `readOnly` turns with each adapter stripping its own CLI's tools, and every request the rules do not approve refused at once with no card. Never `plan`: claude then runs Sonnet whatever `--model` says.
-- geniro lists it only the tools in `hidden-lessons-gate.ts`: every tool schema rides the prompt each reflection writes to the cache, about 90% of its cost. A call is not held to that list, so a hidden lessons chat is also refused at the call: `memory_save`, `memory_forget` and `memory_feedback` (`MemoryService.isReflection`), and the recommendation and team tools (`canReview`).
+- geniro lists it only the tools in `hidden-lessons-gate.ts`: every tool schema rides the prompt each reflection writes to the cache, most of its cost. A call is not held to that list, so a hidden lessons chat is also refused at the call: `memory_save`, `memory_forget` and `memory_feedback` (`MemoryService.isReflection`), and the recommendation and team tools (`canReview`).
 - The guide shows `propose_lessons` as a script from `PROPOSE_LESSONS_EXAMPLE`, the one example the tool's description shows too.
 
 ## Filing (`LessonFilingService`)
@@ -38,7 +38,7 @@ alwaysApply: false
 
 ## The queue
 
-A reflection or check its account refused, for a usage limit or a lapsed sign-in, waits with `waitsFor` and spends no attempt (user decision 2026-12-31): until the reset the CLI named, an hour at a time when it named none, or until the account is signed in. A login counts as back only when it has worked since the refusal (`isBack`): a CLI can call an expired one signed in, and that alone starts nothing but one more try an hour. The runner passes over it meanwhile. Changing **Who reads them** or **Second check** frees what waits for that work at once, a pick refused before included; with the check off its lessons go to the user. Any other failed attempt may run again at once and counts. "Save lessons now" does not wait.
+A reflection or check its account refused, for a usage limit or a lapsed sign-in, waits with `waitsFor` and spends no attempt (user decision): until the reset the CLI named, an hour at a time when it named none, or until the account is signed in. A login counts as back only when it has worked since the refusal (`isBack`): a CLI can call an expired one signed in, and that alone starts nothing but one more try an hour. The runner passes over it meanwhile. Changing **Who reads them** or **Second check** frees what waits for that work at once, a pick refused before included; with the check off its lessons go to the user. Any other failed attempt may run again at once and counts. "Save lessons now" does not wait.
 
 ## What an account stops (`v1/background-jobs`)
 

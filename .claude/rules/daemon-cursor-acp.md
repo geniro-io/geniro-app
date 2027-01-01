@@ -18,7 +18,7 @@ paths:
 - Pick the model frame from what the agent advertised (`configOptions` / `configId`, or the legacy `models`), never from a version. `cursor-agent models` is never the picker source. `AcpSession.currentModelId` is the agent's confirmed model, never the requested one.
 - Max Mode is written explicitly every turn, ON or OFF; null reads as ON. Never map window sizes in geniro.
 - A turn naming no mode restores the default.
-- Stop is `session/cancel` with a 5 s kill fallback; `cursor-agent acp` ignores EOF.
+- Stop is `session/cancel` with a kill after a grace; `cursor-agent acp` ignores EOF.
 - Sub-agent sessions: declare `subagents` only under `clientCapabilities._meta`. Route only announced child ids; drop a child with no readable launching call. A message queues while a background sub-agent runs.
 
 ## Follow-ups
@@ -51,7 +51,7 @@ paths:
 - An MCP error result makes the row an error although the CLI said `completed`; a body without `content` is never read as one.
 - A `pending` tool call with empty arguments is held until refined. An MCP call cursor announced as `MCP: tool` is not written until an update names it, whatever is asked or started meanwhile, its own permission request included, which comes before the name in `auto` too (`unnamedToolCall`): the rows of the script it runs are filed by that name. One still unnamed when the turn ends, is stopped or loses its process is written then, with a result.
 - cursor runs a call and announces it from two streams nothing keeps in step, so where it asks no permission (`approvalMode: unrestricted`, an allow rule) a script can reach geniro before its call is named: its first row waits for the call (`mcp.callAnnouncedWithinMs`).
-- Self-reported failures (`AcpAgentFailureProtocol`) need both anchors, prefix and error class; they settle `error` INSTEAD of `turn_complete` and never reach `finalText`. One the agent then talks past is forgotten (`forgetOutlivedFailure`). Transient drops resume up to 3 times, re-sending the prompt unless the saved conversation holds it (`requestSaved`).
+- Self-reported failures (`AcpAgentFailureProtocol`) need both anchors, prefix and error class; they settle `error` INSTEAD of `turn_complete` and never reach `finalText`. One the agent then talks past is forgotten (`forgetOutlivedFailure`). Transient drops resume a few times, re-sending the prompt unless the saved conversation holds it (`requestSaved`).
 - On a failed request open tool calls close `CUT_OFF_TOOL_RESULT`; watchable delegations are adopted, never relaunched.
 - `create_plan` / `generate_image` are declined `-32601`; `create_plan` is READ first, since its todos are the plan's `task_list` snapshot. Never reintroduce the `-p` cursor adapter, its `.cursor/mcp.json` merge or its trust probe.
 - `reasoning_delta` and `tool_compose` are ephemeral; `tool_compose` carries a tool name and a byte count, never arguments.

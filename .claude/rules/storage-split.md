@@ -1,26 +1,20 @@
 ---
-description: Storage split: where each kind of data lives (YAML, settings.json, the Keychain, SQLite, userData folders) and what outlives a run's teardown
+description: Where each kind of data lives (YAML, settings.json, the Keychain, SQLite, userData folders) and what outlives a run's teardown
 paths:
-  - "apps/daemon/src/db/**"
-  - "apps/daemon/src/utils/approved-file-store*"
+  - "apps/daemon/src/db/mikro-orm.config*"
+  - "apps/daemon/src/db/*-text-index*"
   - "apps/daemon/src/v1/**/dao/**"
   - "apps/daemon/src/v1/**/entity/**"
-  - "apps/daemon/src/v1/**/*store*"
   - "apps/daemon/src/v1/**/*teardown*"
   - "apps/daemon/src/v1/**/*keychain*"
-  - "apps/daemon/src/v1/agents/**/artifact-*"
+  - "apps/daemon/src/v1/**/*store.service*"
+  - "apps/daemon/src/utils/approved-file-store*"
   - "apps/daemon/src/v1/diagnostics/**"
   - "apps/daemon/src/v1/migrations/**"
   - "apps/daemon/src/v1/storage/**"
   - "apps/ui/src/main/app-storage*"
-  - "apps/ui/src/main/settings*"
-  - "apps/ui/src/main/worktree-service*"
   - "apps/ui/src/main/config-profile-dir*"
   - "apps/ui/src/main/practice-folder*"
-  - "apps/ui/src/main/update-*"
-  - "apps/ui/src/main/browser/**"
-  - "apps/ui/src/main/search-model/**"
-  - "apps/ui/src/shared/contracts*"
 ---
 # Storage split
 
@@ -30,31 +24,25 @@ A new kind of data goes to the home its kind has here, and says whether a run's 
 
 - **Agent and team definitions → YAML, never SQLite** (`agents/<id>.agent.yaml`, `teams/<slug>.team.yaml`; what is based on another holds only its differences: `agents-library.md`).
   - Backups → `teams/.backups/<slug>.<time>.yaml`, written before anything but the user's own save replaces a file (an analysis's change, an approved `propose_team`, a version restore). Deleting a team MOVES its file there in one rename (`moveTeamToBackups`): never a copy then a delete, and a file that cannot be moved is not deleted. A team file that is a symbolic link is the exception: what it points at is copied and the link unlinked, its target untouched. A delete finds the file by the name the library lists, never by a path built from the request. Never named `*.team.yaml`, so the library never lists them.
-  - `agents/.backups/` is the same for agents. `teams/overlays/` is what migration 0009 read; nothing writes or applies it, and this release never deletes it.
-  - An exported file: what never goes into it is `agents-library.md` → _Files to share_.
-- **Plugins → `plugins/<slug>/`** (a folder: `plugin.yaml`, the page and its files), with the approved copy in `.approved/<slug>/<hash>/`, the sample kept beside it, `.backups/`, and in `.proposals/` the files a waiting card holds, gone with the card. Never SQLite or settings.json (`plugins.md`). Beside the approved copy `.tools.json` keeps what the servers of its agent steps said of their tools, names and marks only.
-- **The MCP registry → `mcp-servers/{global,projects/<projectId>}/<name>.mcp.yaml`**, each with its approved copy and backups beside it (`utils/approved-file-store.ts`), never SQLite or settings.json (`mcp-registry.md`). A registry value marked `{secret: true}` and every OAuth token live in the server's Keychain item, never the file. A project's folder and Keychain items go when the project is deleted. `mcp-servers/npx/` holds only the empty package and the shell script npm starts global `npx` servers with, rewritten when missing. `mcp-servers/account-connections.json` names the MCP servers of a CLI's account that are off for every agent, with the names each profile had when a switch was last pressed, names alone; one that could not be read stays beside it as `….unreadable-<time>`. `mcp-servers/connection-memory.json` keeps, by CLI and account folder, the names of connections that once worked and the ones the user joined or took apart, under random ids: names alone, never an address, header, env value or anything derived from one. `mcp-server-lists.json` (0600) caches what each server last listed, never a key, header, env value or token, under the hash of the server's file: an entry goes with its server or once that file changes.
-- **Settings → `settings.json`** (keys: `apps/ui/AGENTS.md` → Settings keys).
-  - What removing a key destroys, and what happens to a file that does not parse: `ui-settings.md` → _Data-loss rules_.
-  - Hand-managed lists (`fastActions`, `runConfigs`, `configProfiles`) are salvaged entry by entry on read and keep the user's order.
-  - `archiveRetentionDays` and `sharing.autoRevokeAfterDays` default to `null` because each arms a sweep that destroys something (archived chats, shared links). The daemon only executes the first (`POST /v1/chats/sweep-archived`) and owns the second's timer.
-  - Values whose vocabulary belongs to the daemon stay opaque strings on the Electron side: `shared/contracts.ts` holds no daemon shapes but `ShareDestination`.
+  - `agents/.backups/` is the same for agents. `teams/overlays/` is what migration 0009 read; nothing writes or applies it, and it is never deleted.
+- **Plugins → `plugins/<slug>/`**, with the approved copy, backups and what a waiting card holds beside it. Never SQLite or settings.json (`plugins.md`).
+- **The MCP registry → `mcp-servers/{global,projects/<projectId>}/<name>.mcp.yaml`**, each with its approved copy and backups beside it, never SQLite or settings.json (`mcp-registry.md`). A value marked `{secret: true}` and every OAuth token live in the server's Keychain item, never the file. A project's folder and Keychain items go when the project is deleted. Beside them, names alone, never an address, header, env value or anything derived from one: `account-connections.json` (what is off for every agent; one that could not be read stays beside it as `….unreadable-<time>`) and `connection-memory.json` (connections that once worked and the ones the user joined or took apart, under random ids). `mcp-server-lists.json` (0600) caches what each server last listed, never a key, header, env value or token, under the hash of the server's file: an entry goes with its server or once that file changes.
+- **Settings → `settings.json`**: `settings-keys.md`. `archiveRetentionDays` and `sharing.autoRevokeAfterDays` default to `null` because each arms a sweep that destroys something; the daemon only executes the first (`POST /v1/chats/sweep-archived`) and owns the second's timer.
 - **Pasted images → `attachments/<runId>/`.** Only `{id, mediaType}` rides the item payload; never put blobs in the DB. Dropped with the run. A downloaded gallery picture, a `show_ui` card's media (`ui-<uuid>.<ext>`, removed as soon as the card's newest version no longer shows it) and an agent's browser screenshots are stored there too. On ACP, send image blocks only to an agent that advertised `promptCapabilities.image`; otherwise send the text plus a `notice` naming what was withheld.
 - **Files uploaded from a phone → `chat-uploads/<uuid>/<name>`**, collected by the teardown of the run whose user messages name them.
-- **Member pictures → `avatars/<sha256>.<ext>`** (png/jpeg/webp/gif judged by bytes, at most 1 MB). The agent's or the team's YAML names the file. One is removed once no library file, backup, run snapshot or standing team card names it and it is over an hour old. A team export names the file only, so pictures stay on this Mac.
+- **Member pictures → `avatars/<sha256>.<ext>`** (judged by bytes). The agent's or the team's YAML names the file. One is removed once no library file, backup, run snapshot or standing team card names it and it is not fresh. A team export names the file only, so pictures stay on this Mac.
 - **Published artifacts → `artifacts/<runId>/<artifactId>/v<N>.html`** plus `meta.json` (version, serving key); the `show_artifact` row carries only the descriptor. Dropped with the run.
   - Every version is kept, because each transcript row opens the version it announced. Only a version whose page differs from what the agent wrote (its local pictures or media were copied in) has `v<N>.source.html`, the text `edits` match against, else `v<N>.html` is that text; `v<N>.images.json` and `v<N>.media.json` map each local path to its stored copy, which an edit uses once the original file is gone. `answers.json` is what the user picked on the page, for every version.
   - Local pictures are copied to `images/` and inlined as `data:` URIs; no route serves a picture to the page. Local audio and video are copied to `media/` and served by the page's own key. Both only from `/tmp`, the system temp dir or the run's folder and only as their bytes read. A saved or shared copy carries no media.
-  - Its limits (512KB of HTML) and what refuses a page: `daemon-host-tools-render.md` → _`show_artifact`_.
 - **In-app browser jars → `Partitions/geniro-browser-<runId>/`** (one per chat; user decision: plaintext on disk, like Cursor). An own-cookie tab's session is in memory only. A cookie value an agent sets is never written to SQLite, settings.json, the debug log or a transcript row: `event-to-item` masks it before the row is persisted and registers it with the redactor. Archiving or deleting a chat closes its tabs and clears its jar; a launch removes the folder of every chat the daemon answers 404 for, before any browser session is created.
 - **Search by meaning → `models/<id>-<rev7>/`** (Electron main's: downloaded when the user turns it on, kept when turned off, deleted by the user) **and `embeddings.db`** (derived, opened only by the embedding child, never through MikroORM: `daemon-embeddings.md`).
 - **Dictation → `speech-models/<id>-<rev7>/`** (Electron main's: downloaded and deleted on the user's press, kept when voice input is off; during an update the old model and the new one lie side by side, with the `update-pressed` mark). Apart from `models/`, whose whole folder goes with the search model. A recording is held in memory only, the window's, the daemon's and the speech child's: never written to disk, logged or kept once its words are in the draft (`daemon-speech.md`).
 - **Configurations geniro made → `agent-configs/<cli>/<slug>/`**: the CLI keeps that account's login in it. Removing the configuration leaves the folder, as it does one the user picked.
-- **GitHub accounts → `code-accounts/`**, names only: `accounts.json` holds the default account and `github/<login>/` the folder its processes read, with the small `gh` script they run (`daemon-run-processes.md` → _GitHub account_). Written by the daemon alone, 0600 (the script 0700), and never a token.
+- **GitHub accounts → `code-accounts/`**, names only: `accounts.json` holds the default account and `github/<login>/` the folder its processes read, with the small `gh` script they run (`daemon-github-account.md`). Written by the daemon alone, 0600 (the script 0700), and never a token.
 - **The practice's sample folder → `practice/shop-website/`**: removed only by Remove sample items, never while a thread works there or a project is set on it; main asks the daemon right before the delete and keeps the folder when it cannot tell.
-- **Task worktrees → `worktrees/<taskId>/`**, a schedule's or a message's (fire id `msg-<uuid>`) → `worktrees/sched-<fireId>/`, registry `worktrees.json`. Every git call belongs to Electron main; the daemon runs no git and is only told the path (`apps/ui/src/main/AGENTS.md` → _Task worktrees_).
+- **Task worktrees → `worktrees/<taskId>/`**, a schedule's or a message's (fire id `msg-<uuid>`) → `worktrees/sched-<fireId>/`, registry `worktrees.json`. Every git call belongs to Electron main; the daemon runs no git and is only told the path (`main-worktrees.md`).
 - **Debug log → `logs/`**, 0600 JSONL, rotated. Redaction is by registration, never by pattern: register a new credential at its mint site, before it can be logged (`v1/diagnostics/utils/redact.ts`). The `agent-stdio` channel records the user's raw CLI conversation, so it stays off unless switched on.
-  - **UI freezes → `logs/ui-freezes.jsonl`** (0600, moved to `.1` at 1 MB). At most six a minute are kept from the Mac's window and six from the paired devices together; the gateway's mark says which, never the body. It holds sizes, screen names, request paths without query or ids, and timings, never a title or any text.
+  - **UI freezes → `logs/ui-freezes.jsonl`** (0600, a closed schema, `UiFreezeRecordSchema`), rotated and rate-limited, the Mac's window and the paired devices apart; the gateway's mark says which, never the body. It holds sizes, screen names, request paths without query or ids, and timings, never a title or any text.
   - `logs/update.log` (0600) and `updates/` are the app updater's: versions, steps and paths, never a secret.
 - **Settings → Storage** lists what the folder holds and cleans it (`v1/storage`, main's `app-storage.ts`). Every delete is a press with a confirm; chats go only through the archive sweep's teardown.
 
@@ -81,7 +69,7 @@ A new kind of data goes to the home its kind has here, and says whether a run's 
 - the board, keyed by a card or its project, never by a run: `tasks`, `label_instructions`, `task_views`, `epic_plans` (every proposal and what became of it) and `epic_checks` (its conditions and answers copied in). Their `runId` may name a thread that is gone.
 - `task_labels_before`: what cards carried before `0010-task-types`. No entity maps it, and only that step's `down` reads it back.
 - `schedule_fires`: history, kept after its schedule goes; a deleted chat reads as `chatDeleted`.
-- what plugins keep, keyed by one life of a plugin and a project, never by a run: `plugin_installs`, `plugin_records` (the values its buttons saved, at most 10 000 and 10 MB a plugin), `plugin_messages` (the newest 30 a place, which carry the older answers on; their items' words live here alone, never in `items`) and `plugin_places` (when it last ran and runs next). They stay when the plugin is deleted unless the user ticks the box, and are deleted in Settings → Storage.
+- what plugins keep, keyed by one life of a plugin and a project, never by a run: `plugin_installs`, `plugin_records` (the values its buttons saved), `plugin_messages` (the newest of a place, which carry the older answers on; their items' words live here alone, never in `items`) and `plugin_places` (when it last ran and runs next). They stay when the plugin is deleted unless the user ticks the box, and are deleted in Settings → Storage.
 
 **Dropped with the run**: `items`, `node_state`, `wall_turns`, `goal_checks` (it holds command output and what the user was shown; the goal itself stays in `run_goals`), `ui_surfaces` (never holds an obscured field's value), `review_comments`, `pull_request_follows` (handed to the next thread that opened the same pull request first), `lesson_segments`, `session_context_readings`, `monitor_stop_notes`, `command_center_start_groups` and `command_center_thread_starts` (with the manager's or project's chat that asked, so Start over takes them), `standing_permissions` (with the manager's chat or the thread, whichever goes first), `thread_messages` (after each waiting one's sender is told), and `trigger_threads` with its `trigger_messages` and `trigger_cards`: the conversation in Slack a chat answers in.
 

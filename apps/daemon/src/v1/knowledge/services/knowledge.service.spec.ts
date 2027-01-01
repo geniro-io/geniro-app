@@ -125,6 +125,40 @@ describe('KnowledgeService', () => {
     await service.setStatus(made.id, 'archived');
     expect(await service.destinationAvailable(write, IN_P1)).toBe(false);
   });
+  it('answers a Save pressed again after its answer was lost with the document the first one made', async () => {
+    const id = '0b5c9a52-6f0e-4d0b-9c39-0f8f6b1f7a10';
+    const other = '5a0c1f0e-6f43-4b64-9a2c-3d1a3b0f7c22';
+    const together = await Promise.all([
+      service.create({ ...doc(), id }),
+      service.create({ ...doc(), id }),
+    ]);
+    const changed = { ...doc({ title: 'Rollback steps' }), id: other };
+    const asked = await service.create({ ...changed, earlierIds: [id] });
+
+    for (const made of [...together, asked]) {
+      expect(applied(made)).toMatchObject({
+        id,
+        title: 'Release checklist',
+        rev: 1,
+      });
+    }
+    expect((await service.counts()).active).toBe(1);
+
+    expect(applied(await service.create(changed))).toMatchObject({
+      id: other,
+      title: 'Rollback steps',
+    });
+    await service.archiveAndDelete(other, {
+      rev: 1,
+      place: 'global',
+      handle: 'rollback-steps',
+      indexed: true,
+    });
+    expect((await service.counts()).active).toBe(1);
+    applied(await service.create(changed));
+    expect((await service.counts()).active).toBe(2);
+  });
+
   describe('handles', () => {
     it('keeps one handle per place and refuses a duplicate in Global', async () => {
       applied(await service.create(doc({ handle: 'release' })));

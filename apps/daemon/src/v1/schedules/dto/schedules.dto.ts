@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
+import { REPEATED_CREATE_SHAPE } from '../../../utils/repeated-create';
 import { startTaskRunSchema } from '../../tasks/dto/task-run.dto';
 import {
   DueScheduleFireSchema,
@@ -26,7 +27,9 @@ export const createScheduleSchema = z.object({
   enabled: z.boolean().optional(),
 });
 export type CreateScheduleInput = z.infer<typeof createScheduleSchema>;
-export class CreateScheduleDto extends createZodDto(createScheduleSchema) {}
+export class CreateScheduleDto extends createZodDto(
+  createScheduleSchema.extend(REPEATED_CREATE_SHAPE),
+) {}
 
 export const updateScheduleSchema = createScheduleSchema.partial();
 export type UpdateScheduleInput = z.infer<typeof updateScheduleSchema>;

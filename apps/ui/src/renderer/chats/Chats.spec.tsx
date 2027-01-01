@@ -51,6 +51,7 @@ import { NO_TOTALS, totals } from '../__tests__/chat-totals';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { withHistoryPages } from '../__tests__/history-page';
 import { InTheShell } from '../__tests__/in-the-shell';
+import { lostAnswer } from '../__tests__/lost-answer';
 import { runtime } from '../__tests__/remote-runtime';
 import { emptyRunState } from '../__tests__/run-state';
 import type {
@@ -32956,7 +32957,7 @@ describe('Chats — the sidebar groups threads into folders', () => {
       await press(optionLabelled('New group…'));
 
       expect(groupApi.createRunGroup).toHaveBeenCalledWith({
-        createRunGroupDto: { name: 'New group' },
+        createRunGroupDto: { id: expect.any(String), name: 'New group' },
       });
       expect(api.setRunGroup).toHaveBeenCalledWith({
         runId: 'r1',
@@ -32970,6 +32971,58 @@ describe('Chats — the sidebar groups threads into folders', () => {
       expect(
         container.querySelector('[data-section-id="g2"]')!.textContent,
       ).toContain('My chat');
+    });
+
+    it('makes one group of New group… pressed again after its answer was lost, and another once that one was named', async () => {
+      interface MadeGroup {
+        createRunGroupDto: { id: string; name: string };
+      }
+      const ids = (): string[] =>
+        groupApi.createRunGroup.mock.calls.map(
+          ([asked]) => (asked as MadeGroup).createRunGroupDto.id,
+        );
+      const lose = async (): Promise<void> => {
+        groupApi.createRunGroup.mockRejectedValueOnce(lostAnswer());
+        await openMoveToGroup(container, 'My chat');
+        await press(optionLabelled('New group…'));
+      };
+      const listHolds = async (name: string): Promise<void> => {
+        groupApi.listRunGroups.mockResolvedValue([
+          work,
+          { ...work, id: ids().at(-1)!, name, position: 1 },
+        ]);
+        await act(async () => client.fireGroupsChanged());
+      };
+      groupApi.createRunGroup.mockImplementation(
+        async ({ createRunGroupDto }: MadeGroup) => ({
+          ...work,
+          ...createRunGroupDto,
+          position: 1,
+        }),
+      );
+      api.setRunGroup.mockResolvedValue({ ...run1, groupId: null });
+      const client = makeClient();
+      const container = await mount(client.client);
+
+      await lose();
+      const failure = "Couldn't move the chat to a new group";
+      expect(container.textContent).toContain(failure);
+      await listHolds('New group');
+      await openMoveToGroup(container, 'My chat');
+      await press(optionLabelled('New group…'));
+
+      expect(ids()[1]).toBe(ids()[0]);
+      expect(container.textContent).not.toContain(failure);
+      expect(
+        container.querySelectorAll(`[data-section-id="${ids()[0]}"]`),
+      ).toHaveLength(1);
+
+      await lose();
+      await listHolds('Client work');
+      await openMoveToGroup(container, 'My chat');
+      await press(optionLabelled('New group…'));
+
+      expect(ids()[3]).not.toBe(ids()[2]);
     });
 
     it('shows why when New group… cannot make the group, and files nothing', async () => {

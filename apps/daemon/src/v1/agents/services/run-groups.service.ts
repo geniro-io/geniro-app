@@ -2,6 +2,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BadRequestException, NotFoundException } from '@packages/common';
 
+import { madeByEarlierPress } from '../../../utils/repeated-create';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { Run } from '../../runs/entity/run.entity';
@@ -13,12 +14,21 @@ import {
 } from '../chat.types';
 import { RunDao } from '../dao/run.dao';
 import { RunGroupDao } from '../dao/run-group.dao';
+import { KeyedChain } from '../utils/keyed-chain';
 import { isWithinDirectory } from '../utils/path-within';
 import { resolveValidDirectory } from '../utils/resolve-directory';
 import { AgentEventBus } from './agent-events.bus';
 
 /** How many groups one sidebar may hold — a guard, not a design limit. */
 export const MAX_GROUPS = 100;
+
+interface NewRunGroup {
+  id?: string;
+  name: string;
+  color?: RunGroupColor;
+  autoCwd?: string;
+  autoTeamId?: string;
+}
 
 /**
  * The sidebar's groups: the folders a user files their chats into.
@@ -38,6 +48,8 @@ export const MAX_GROUPS = 100;
  */
 @Injectable()
 export class RunGroupsService {
+  private readonly creates = new KeyedChain();
+
   constructor(
     private readonly em: EntityManager,
     private readonly groupDao: RunGroupDao,
@@ -66,12 +78,18 @@ export class RunGroupsService {
     };
   }
 
-  async create(input: {
-    name: string;
-    color?: RunGroupColor;
-    autoCwd?: string;
-    autoTeamId?: string;
-  }): Promise<RunGroupWire> {
+  /** {@link create} for a client's press, which may be repeated under the same `id`: the group it already made is the answer, as it stands. */
+  createOnce({ id, ...input }: NewRunGroup): Promise<RunGroupWire> {
+    return this.creates.run('group', async () => {
+      const em = this.em.fork();
+      const { made, ...named } = await madeByEarlierPress({ id }, (sent) =>
+        this.groupDao.getOne({ id: sent }, { filters: false }, em),
+      );
+      return made === null ? this.create({ ...input, ...named }) : toWire(made);
+    });
+  }
+
+  async create(input: NewRunGroup): Promise<RunGroupWire> {
     const em = this.em.fork();
     const existing = await this.groupDao.listOrdered(em);
     if (existing.length >= MAX_GROUPS) {
@@ -82,6 +100,7 @@ export class RunGroupsService {
     }
     const group = await this.groupDao.create(
       {
+        ...(input.id === undefined ? {} : { id: input.id }),
         name: input.name,
         // Not a fixed default: an unstated colour cycles through the palette by
         // how many groups already exist, so a user who never opens the picker

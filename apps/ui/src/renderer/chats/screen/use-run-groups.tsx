@@ -9,6 +9,7 @@ import type {
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { useWrittenRef } from '../../components/use-written-ref';
 import { HeldRunIdsContext } from '../../held-runs/held-runs-context';
+import { sendOnce, type UnansweredPress } from '../../repeated-create';
 import { clearFailureFrom, stripFailureOf } from '../../strip-failure';
 import type { GroupCommand } from '../group-header';
 import { movedBy, pinPlacesOf, splitPinnedRuns } from '../run-group';
@@ -20,6 +21,8 @@ import type { ComposerDraftsPart } from './use-composer-drafts';
 import type { OpenRunPart } from './use-open-run';
 
 const GROUPS_SOURCE = 'chat-groups';
+const NEW_GROUP_SOURCE = 'new-chat-group';
+const NEW_GROUP = 'New group';
 
 /** Names, notes, groups, pins and the order of the chat list. */
 export function useRunGroups({
@@ -112,6 +115,7 @@ export function useRunGroups({
    * re-mount would drop the row into edit mode again, out of nowhere.
    */
   const [namingGroupId, setNamingGroupId] = useState<string | null>(null);
+  const lostGroups = useRef<UnansweredPress<{ name: string }>[]>([]);
   /**
    * The sections the user asked to see in FULL, keyed the way the list keys
    * them (`'loose'` for the ungrouped run).
@@ -774,18 +778,32 @@ export function useRunGroups({
    * folder would be a modal for a two-word answer. "Move to group → New
    * group…" in a row menu files that thread into it once it exists.
    */
-  const createNamedGroup = (): Promise<RunGroupDto> =>
-    groupApi
-      .createRunGroup({ createRunGroupDto: { name: 'New group' } })
-      .then((created) => {
-        setGroups((prev) => [...prev, created]);
-        setNamingGroupId(created.id);
-        return created;
-      });
+  const createNamedGroup = async (): Promise<RunGroupDto> => {
+    // A group named since is settled: the next press is for another one.
+    lostGroups.current = lostGroups.current.filter(
+      ({ id }) =>
+        !groups.some((group) => group.id === id && group.name !== NEW_GROUP),
+    );
+    const { made } = await sendOnce(
+      { name: NEW_GROUP },
+      lostGroups.current,
+      ({ id }) =>
+        groupApi.createRunGroup({ createRunGroupDto: { id, name: NEW_GROUP } }),
+    );
+    setError(clearFailureFrom(NEW_GROUP_SOURCE));
+    setGroups((prev) => [...prev.filter(({ id }) => id !== made.id), made]);
+    setNamingGroupId(made.id);
+    return made;
+  };
 
   const handleNewGroup = useLatestCallback((): void => {
     void createNamedGroup().catch((err: unknown) =>
-      setError(stripFailureOf(err, { action: 'create a group' })),
+      setError(
+        stripFailureOf(err, {
+          action: 'create a group',
+          source: NEW_GROUP_SOURCE,
+        }),
+      ),
     );
   }, [groupApi]);
 
@@ -795,7 +813,10 @@ export function useRunGroups({
         .then((created) => handleSetRunGroup(runId, created.id))
         .catch((err: unknown) =>
           setError(
-            stripFailureOf(err, { action: 'move the chat to a new group' }),
+            stripFailureOf(err, {
+              action: 'move the chat to a new group',
+              source: NEW_GROUP_SOURCE,
+            }),
           ),
         );
     },

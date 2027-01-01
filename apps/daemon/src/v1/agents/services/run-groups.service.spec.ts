@@ -463,6 +463,19 @@ describe('RunGroupsService.remove (in-memory sqlite)', () => {
     );
   });
 
+  it('makes one group of a New group pressed again after its answer was lost', async () => {
+    const press = () =>
+      service.createOnce({
+        id: '0b5c9a52-6f0e-4d0b-9c39-0f8f6b1f7a10',
+        name: 'New group',
+      });
+
+    const [first] = await Promise.all([press(), press()]);
+
+    expect(await press()).toEqual(first);
+    expect(await service.list()).toEqual([first]);
+  });
+
   it('nulls every project.groupId when its sidebar group is deleted and leaves other bindings', async () => {
     const bound = await service.create({ name: 'Board group' });
     const other = await service.create({ name: 'Other' });

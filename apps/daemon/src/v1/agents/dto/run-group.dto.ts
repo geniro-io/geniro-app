@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
+import { REPEATED_CREATE_SHAPE } from '../../../utils/repeated-create';
 import {
   RUN_GROUP_NAME_MAX,
   RunGroupColorSchema,
@@ -21,6 +22,7 @@ import {
 const groupNameSchema = z.string().trim().min(1).max(RUN_GROUP_NAME_MAX);
 
 export const createRunGroupSchema = z.object({
+  id: REPEATED_CREATE_SHAPE.id,
   name: groupNameSchema,
   /** Omitted = the next hue in the palette, by how many groups exist. */
   color: RunGroupColorSchema.optional(),

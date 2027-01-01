@@ -232,6 +232,24 @@ describe('TaskFilesService (in-memory sqlite)', () => {
       expect(storedFiles()).toEqual([]);
     });
 
+    it('attaches a file picked again after its answer was lost once, and another of the same name beside it', async () => {
+      await Promise.all([
+        withUploads.upload(taskId, 'notes.txt', bytes),
+        withUploads.upload(taskId, 'notes.txt', bytes),
+      ]);
+      const again = await withUploads.upload(taskId, 'notes.txt', bytes);
+
+      expect(again.attachments.map((row) => row.name)).toEqual(['notes.txt']);
+      expect(storedFiles()).toEqual(['notes.txt']);
+
+      const other = await withUploads.upload(
+        taskId,
+        'notes.txt',
+        Buffer.from('UPLOADED BYTES').toString('base64'),
+      );
+      expect(other.attachments).toHaveLength(2);
+    });
+
     it('copyOnto COPIES each file and names each refusal with its reason', async () => {
       const kept = write('kept.md');
       const outcome = await withUploads.copyOnto(

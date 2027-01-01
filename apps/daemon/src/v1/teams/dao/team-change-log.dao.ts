@@ -2,6 +2,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
+import { readStringList } from '../../agents/utils/json-util';
 import { TeamChangeLogEntry } from '../entity/team-change-log-entry.entity';
 import type { TeamChangeLogRecord } from '../teams.types';
 
@@ -31,20 +32,6 @@ interface ChangeLogDatabase {
     card_seq: TeamChangeLogEntry['cardSeq'];
     backup: TeamChangeLogEntry['backup'];
   };
-}
-
-function idsOf(json: string | null): string[] {
-  if (json === null) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(json);
-    return Array.isArray(parsed)
-      ? parsed.filter((id): id is string => typeof id === 'string')
-      : [];
-  } catch {
-    return [];
-  }
 }
 
 /** The change log of the library's teams (see the entity). */
@@ -85,7 +72,7 @@ export class TeamChangeLogDao extends BaseDao<TeamChangeLogEntry> {
       .where('card_seq', '=', cardSeq)
       .where('deleted_at', 'is', null)
       .execute();
-    return rows.flatMap((row) => idsOf(row.recommendation_ids));
+    return rows.flatMap((row) => readStringList(row.recommendation_ids));
   }
 
   /**
@@ -126,7 +113,7 @@ export class TeamChangeLogDao extends BaseDao<TeamChangeLogEntry> {
       summary: row.summary,
       reason: row.reason,
       userNote: row.user_note,
-      recommendationIds: idsOf(row.recommendation_ids),
+      recommendationIds: readStringList(row.recommendation_ids),
       chatRunId: row.chat_run_id,
       cardSeq: row.card_seq,
       backup: row.backup,

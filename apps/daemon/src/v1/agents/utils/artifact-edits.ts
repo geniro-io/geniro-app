@@ -1,3 +1,4 @@
+import { occurrences } from '../../../utils/occurrences';
 import type { ArtifactEdit } from '../chat.types';
 
 export type ArtifactEditsResult =
@@ -48,18 +49,6 @@ export function applyArtifactEdits(
 
 function oversize(label: string, maxBytes: number): string {
   return `${label}: the page would be over the ${Math.floor(maxBytes / 1024)}KB limit — publish a smaller one`;
-}
-
-function occurrences(text: string, needle: string): number {
-  let count = 0;
-  for (
-    let at = text.indexOf(needle);
-    at !== -1;
-    at = text.indexOf(needle, at + needle.length)
-  ) {
-    count += 1;
-  }
-  return count;
 }
 
 function replaceFirst(text: string, needle: string, replacement: string) {

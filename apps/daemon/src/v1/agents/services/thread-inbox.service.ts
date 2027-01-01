@@ -537,7 +537,14 @@ function permissionIn(row: ThreadMessage): ThreadPermission | null {
   }
   const permission = JSON.parse(row.permission) as ThreadPermission;
   if (row.permissionEnded) {
-    return { ...permission, ended: row.permissionEnded };
+    return {
+      ...permission,
+      ended: row.permissionEnded,
+      endedAt:
+        row.permissionEnded === 'time'
+          ? permission.until
+          : row.createdAt.toISOString(),
+    };
   }
   return Date.parse(permission.until) > Date.now() ? permission : null;
 }

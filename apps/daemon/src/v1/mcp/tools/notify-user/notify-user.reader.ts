@@ -1,3 +1,4 @@
+import { cappedText } from '../../../../utils/tool-arg-synonyms';
 import {
   AgentAskActionSchema,
   type AskAction,
@@ -15,11 +16,7 @@ export function readHostNotify(args: unknown): string | null {
     return null;
   }
   const { message } = args as { message?: unknown };
-  if (typeof message !== 'string') {
-    return null;
-  }
-  const trimmed = message.trim();
-  return trimmed === '' ? null : trimmed.slice(0, MAX_NOTIFY_MESSAGE_LENGTH);
+  return cappedText(message, MAX_NOTIFY_MESSAGE_LENGTH);
 }
 
 /** What the request asks for; a word that names neither is dropped, not refused. */

@@ -639,23 +639,6 @@ describe('the newest row on screen', () => {
     expect(lastSeqOnScreen(scroller, own(41, 42, 50))).toBe(42);
   });
 
-  it('never counts a row hidden behind the band a phone’s Latest stands on', () => {
-    const scroller = scrollerWith([
-      { attr: 'data-transcript-seq', seq: 41, top: 120 },
-      { attr: 'data-transcript-seq', seq: 42, top: 360 },
-    ]);
-    const pane = document.createElement('div');
-    pane.innerHTML =
-      '<div data-slot="transcript-floats"><div data-slot="tail-band"></div></div>';
-    pane.prepend(scroller);
-    const band = pane.querySelector<HTMLElement>('[data-slot="tail-band"]')!;
-    band.getBoundingClientRect = () => ({ top: 350, height: 50 }) as DOMRect;
-
-    expect(lastSeqOnScreen(scroller, own(41, 42))).toBe(42);
-    band.dataset.shown = '';
-    expect(lastSeqOnScreen(scroller, own(41, 42))).toBe(41);
-  });
-
   it('is never a member’s later row inside an earlier card, and nothing where no row shows', () => {
     const scroller = scrollerWith([
       { attr: 'data-transcript-seq', seq: 11, top: 20 },

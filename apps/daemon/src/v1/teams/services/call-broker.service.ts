@@ -32,7 +32,6 @@ import {
   callNumber,
   RESTART_CONTINUED_KEY,
 } from '../../agents/utils/call-seed';
-import { callTitleFromMessage } from '../../agents/utils/call-title';
 import { quotedCommand } from '../../agents/utils/command-text';
 import { originFields } from '../../agents/utils/row-origin';
 import { callEndStatus } from '../../agents/utils/run-state-folds';
@@ -41,14 +40,17 @@ import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import type {
   CallAgentAnswer,
   CalleeActivityWire,
+  CalleeMessageOutcome,
   CalleePoolPlan,
   CalleeTurnOutcome,
   CallEnvelope,
   CallHoldRelease,
+  CallMessage,
   CallMode,
   CallPublishedAction,
   CallPublishedPage,
   CallSettledResult,
+  HostWord,
   ParkQuestionInput,
   PoolSkipWire,
   ResetWakeHooks,
@@ -385,14 +387,16 @@ interface ActiveCall {
   /** Whether a wait has handed this stall over; a later wait on the call waits. */
   stallShown: boolean;
   /**
-   * message_agent messages the callee could not take YET, oldest first — see
+   * Messages the callee could not take YET, oldest first — see
    * {@link PENDING_MESSAGE_RETRY_MS}. Delivered in order by
    * {@link messageRetry}; whatever is left when the call settles is recorded
    * as undelivered.
    */
-  pendingMessages: string[];
+  pendingMessages: CallMessage[];
   /** Messages in a held wake's prompt, awaiting evidence that the CLI took it. */
-  wakingMessages: string[];
+  wakingMessages: CallMessage[];
+  /** The {@link HostWord}s the callee's turn took, by delivery id, until it is known to have read them. */
+  hostDeliveries: Set<string>;
   /** The results in the call's wake prompt, collected once its CLI took it. */
   wakingResults: WakeResults | null;
   messageRetry: NodeJS.Timeout | null;
@@ -2132,6 +2136,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       saidStalled: false,
       pendingMessages: [],
       wakingMessages: [],
+      hostDeliveries: new Set(),
       wakingResults: args.results ?? null,
       messageRetry: null,
       blockedOnVerdicts: 0,
@@ -2173,9 +2178,6 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         message: args.message,
         ...(args.thread !== undefined ? { thread: args.thread } : {}),
         title: args.title,
-        ...(args.title === callTitleFromMessage(args.message)
-          ? { titleFromMessage: true as const }
-          : {}),
         ...(selected.plan !== null ? { member: selected.plan.member } : {}),
         ...(folder !== null ? { folder } : {}),
         ...(args.again !== undefined ? { retryOf: args.again.callId } : {}),
@@ -3465,7 +3467,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   private wakeHeldWithMessages(
     state: RunCallState,
     call: ActiveCall,
-    callerMessages: readonly string[],
+    callerMessages: readonly CallMessage[],
     userMessage: string | null,
   ): void {
     const fromCaller = [...call.pendingMessages.splice(0), ...callerMessages];
@@ -3477,9 +3479,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         [],
         [],
         workingSubCalls(state, calleeKeyOf(call)),
-        [...fromCaller, ...(userMessage !== null ? [userMessage] : [])].join(
-          '\n\n',
-        ),
+        [
+          ...fromCaller.map(({ text }) => text),
+          ...(userMessage !== null ? [userMessage] : []),
+        ].join('\n\n'),
         this.wakeFootnotes(state, calleeKeyOf(call)),
       ),
     );
@@ -3590,7 +3593,12 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // A call held for its callee's own calls has no turn to join: the message
     // opens the next one, with anything queued ahead of it in front.
     if (call.hold !== null) {
-      this.wakeHeldWithMessages(state, call, [args.message], null);
+      this.wakeHeldWithMessages(
+        state,
+        call,
+        [{ text: args.message, row: null }],
+        null,
+      );
       return {
         status: 'ok',
         result: {
@@ -3601,16 +3609,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         },
       };
     }
-    // Behind an earlier message still waiting, or not takeable yet: held on
-    // the call and delivered in order (PENDING_MESSAGE_RETRY_MS). Never
-    // overtakes one queued before it.
-    const outcome =
-      call.pendingMessages.length > 0
-        ? null
-        : state.capability.messageCallee(args.call_id, args.message);
-    if (outcome === null || !outcome.delivered) {
-      call.pendingMessages.push(args.message);
-      this.scheduleMessageRetry(runId, args.call_id, call);
+    const outcome = this.offerMessage(state, args.call_id, call, {
+      text: args.message,
+      row: null,
+    });
+    if (outcome === null) {
       return {
         status: 'ok',
         result: {
@@ -3621,13 +3624,6 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         },
       };
     }
-    this.recordDeliveredMessage(
-      state,
-      args.call_id,
-      call,
-      args.message,
-      outcome.deliveryId,
-    );
     return {
       status: 'ok',
       result: {
@@ -3642,7 +3638,67 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * A message_agent message that reached the callee: row, and a fresh silence
+   * Hand a message to the callee's running turn, or null when it has to wait:
+   * behind an earlier one, behind the callee's own question, or for a turn that
+   * can take it. Then it is held on the call and delivered in order
+   * ({@link PENDING_MESSAGE_RETRY_MS}), never ahead of one queued before it.
+   */
+  private offerMessage(
+    state: RunCallState,
+    callId: string,
+    call: ActiveCall,
+    message: CallMessage,
+  ): Extract<CalleeMessageOutcome, { delivered: true }> | null {
+    const outcome =
+      call.pendingMessages.length > 0 || call.parked !== null
+        ? null
+        : state.capability.messageCallee(callId, message.text);
+    if (outcome === null || !outcome.delivered) {
+      call.pendingMessages.push(message);
+      this.scheduleMessageRetry(state.runId, callId, call);
+      return null;
+    }
+    this.recordDeliveredMessage(
+      state,
+      callId,
+      call,
+      message,
+      outcome.deliveryId,
+    );
+    return outcome;
+  }
+
+  /**
+   * Geniro's own word to every agent at work in this run's open calls, whoever
+   * called it. It takes the way a `message_agent` message takes, and opens no
+   * turn: a callee waiting between two turns reads it with its next one, unless
+   * its process works by itself meanwhile. One whose call ends first is owed it
+   * on that conversation's next turn.
+   */
+  tellOpenCalls(runId: string, word: HostWord): void {
+    const state = this.runs.get(runId);
+    if (state === undefined) {
+      return;
+    }
+    for (const [callId, call] of state.activeCalls) {
+      if (
+        call.failReason !== null ||
+        state.capability.isCancelled() ||
+        isFinishedWork(state, call)
+      ) {
+        state.capability.oweNote?.(call.conversationId, word.text);
+      } else if (call.hold === null) {
+        this.offerMessage(state, callId, call, word);
+      } else if (waitsForStretch(state, call)) {
+        this.wakeHeldWithMessages(state, call, [word], null);
+      } else {
+        call.pendingMessages.push(word);
+      }
+    }
+  }
+
+  /**
+   * A message that reached the callee: row, and a fresh silence
    * window. The callee itself said nothing, so a stalled call stays stalled.
    * `followUpId` is the id it rode into the turn with, kept on the row so a
    * drop's "not delivered" row can retract it (`markMessageDropped`).
@@ -3651,10 +3707,20 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     state: RunCallState,
     callId: string,
     call: ActiveCall,
-    message: string,
+    { text, row }: CallMessage,
     followUpId?: string,
   ): void {
     this.armSilenceWatch(state.runId, callId, call);
+    if (row !== null) {
+      if (followUpId !== undefined) {
+        call.hostDeliveries.add(followUpId);
+      }
+      state.capability.persistItem(call.calleeId, 'system', null, {
+        ...row,
+        callId,
+      });
+      return;
+    }
     state.capability.persistItem(
       callerNodeOf(call.owner),
       'call_answer',
@@ -3666,7 +3732,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           ? { callerConversationId: callerConversationOf(call.owner) }
           : {}),
         calleeNodeId: call.calleeId,
-        message,
+        message: text,
         outcome: 'message',
         // TWIN PARSER: `apps/ui/src/renderer/chats/not-sent-messages.ts`
         // pairs this with the `followUpId` of a later "not delivered" row and
@@ -3757,6 +3823,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const state = this.runs.get(runId);
     const call = state?.activeCalls.get(callId);
     if (!state || !call) {
+      return;
+    }
+    if (call.hostDeliveries.delete(followUpId)) {
+      state.capability.oweNote?.(call.conversationId, message);
       return;
     }
     this.recordUndeliveredMessage(
@@ -3893,7 +3963,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // Queued while the turn was ending, and the call is now HELD: no turn will
     // take them until one is opened for them.
     if (call.hold !== null && call.pendingMessages.length > 0) {
-      this.wakeHeldWithMessages(state, call, [], null);
+      // A word of Geniro's alone waits for the next turn: it opens none.
+      if (
+        call.pendingMessages.some(({ row }) => row === null) ||
+        waitsForStretch(state, call)
+      ) {
+        this.wakeHeldWithMessages(state, call, [], null);
+      }
       return;
     }
     // A parked callee is blocked on its caller's answer; the messages wait
@@ -3903,7 +3979,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       if (message === undefined || call.parked !== null) {
         break;
       }
-      const outcome = state.capability.messageCallee(callId, message);
+      const outcome = state.capability.messageCallee(callId, message.text);
       if (!outcome.delivered) {
         break;
       }
@@ -3943,7 +4019,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     }
     const taken = call.pendingMessages.splice(0);
     call.wakingMessages.push(...taken);
-    return taken;
+    return taken.map(({ text }) => text);
   }
 
   /**
@@ -3960,13 +4036,20 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       clearTimeout(call.messageRetry);
       call.messageRetry = null;
     }
-    for (const message of [...call.wakingMessages, ...call.pendingMessages]) {
+    for (const { text, row } of [
+      ...call.wakingMessages,
+      ...call.pendingMessages,
+    ]) {
+      if (row !== null) {
+        state.capability.oweNote?.(call.conversationId, text);
+        continue;
+      }
       this.recordUndeliveredMessage(
         state,
         callId,
         call.owner,
         call.calleeId,
-        message,
+        text,
         call.failReason ??
           'The callee ended before the message could be delivered.',
       );

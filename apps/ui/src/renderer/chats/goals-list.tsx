@@ -106,6 +106,18 @@ export const GOAL_STATUS_LABEL: Record<RunGoal['status'], string> = {
   dropped: 'Dropped',
 };
 
+/** A run's goals, its outcome, and the user's hand on them — what the progress popup draws. */
+export interface RunGoals {
+  goals: readonly RunGoal[];
+  outcome: ThreadOutcome | null;
+  actions?: GoalsActions;
+  /** The thread these are, so a switch reads the proofs afresh. */
+  runId?: string;
+  checks?: GoalChecksContext;
+  /** Asks the daemon to compare the proofs with the code again. */
+  refresh?: () => Promise<unknown>;
+}
+
 export const OUTCOME_LABEL: Record<ThreadOutcome['kind'], string> = {
   success: 'Success',
   partial: 'Partial',
@@ -189,12 +201,6 @@ export function goalCounts(goals: readonly RunGoal[]): {
     achieved: counted.filter((goal) => goal.status === 'achieved').length,
     counted: counted.length,
   };
-}
-
-/** How many of the goals not dropped were achieved, as `2/3`; null with none counted. */
-export function goalsFigure(goals: readonly RunGoal[]): string | null {
-  const { achieved, counted } = goalCounts(goals);
-  return counted === 0 ? null : `${achieved}/${counted}`;
 }
 
 const SUMMARY_ORDER: readonly RunGoal['status'][] = [

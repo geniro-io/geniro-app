@@ -460,6 +460,7 @@ import {
   type CallHoldRelease,
   type CallMode,
   type CallPublishedPage,
+  type HostWord,
   type MemberQuestionCards,
   type NodeStateWire,
   type PoolSkip,
@@ -3398,6 +3399,11 @@ export class TeamExecutorService
     return (await this.liveRuns.get(runId)?.joinThreadMessage(join)) ?? 'idle';
   }
 
+  /** Geniro's own word to every member at work in a call of this run; it opens no turn. */
+  tellWorkingMembers(runId: string, word: HostWord): void {
+    this.callBroker.tellOpenCalls(runId, word);
+  }
+
   /**
    * Open the lead a turn of its own for a waiting message: `prompt` opens it
    * and the turn's drain carries the message. A settled run is walked again
@@ -4997,8 +5003,6 @@ export class TeamExecutorService
     this.runOutcomes?.forgetRun(runId);
     this.compactingCallers.delete(runId);
     this.compactingRowOwners.delete(runId);
-    this.flags?.forgetRun(runId);
-    this.milestones?.forgetRun(runId);
     this.stages?.forget(runId);
   }
 
@@ -14877,6 +14881,12 @@ export class TeamExecutorService
                 .interrupts,
               deliveryId,
             };
+          },
+          oweNote: (conversationId, text) => {
+            this.sessions.oweKeyNote(
+              callSessionKey(runId, conversationId),
+              text,
+            );
           },
           // Per CONVERSATION: a member's callee turns say nothing about whether
           // its own conversation — or another call's — has a turn to answer in.

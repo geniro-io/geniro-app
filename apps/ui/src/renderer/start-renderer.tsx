@@ -106,6 +106,14 @@ export function startRenderer(): void {
     let pairingShown = false;
     let signedIn = false;
 
+    function showStartup(): void {
+      root.render(
+        <StrictMode>
+          <StartupPage since={Date.now()} />
+        </StrictMode>,
+      );
+    }
+
     function showPairing(): void {
       pairingShown = true;
       const key = scannedKey;
@@ -117,6 +125,7 @@ export function startRenderer(): void {
               key={key ?? 'number'}
               onPaired={() => {
                 signedIn = true;
+                showStartup();
                 renderApp();
               }}
               scannedKey={key}
@@ -190,11 +199,7 @@ export function startRenderer(): void {
           showPairing();
         }
       });
-      root.render(
-        <StrictMode>
-          <StartupPage since={Date.now()} />
-        </StrictMode>,
-      );
+      showStartup();
       void readPairing().then((pairing) => {
         if (pairing === 'unpaired') {
           showPairing();

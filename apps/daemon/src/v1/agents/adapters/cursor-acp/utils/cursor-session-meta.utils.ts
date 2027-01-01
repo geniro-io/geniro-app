@@ -28,7 +28,7 @@ const META_MAX_BYTES = 256 * 1024;
  * CLI to re-read a file geniro's own turns just wrote is seconds spent for a
  * string sitting on disk.
  *
- * Synchronous, like `readCursorContextUsage` beside it and for the same reason:
+ * Synchronous, like `readCursorContextCheckpoint` beside it and for the same reason:
  * it is a single small file, and the callers are already inside an async hop.
  * Read-only and failure-swallowing by construction — geniro owns this directory
  * but not the format, so a missing file, a schema that has moved and unreadable

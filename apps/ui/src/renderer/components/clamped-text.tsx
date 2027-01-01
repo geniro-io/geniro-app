@@ -23,9 +23,8 @@ const clampedVariants = cva('m-0 whitespace-pre-wrap break-words', {
 
 /**
  * Text held to a few lines, with a › Show more / ⌄ Show less toggle that
- * appears only when the text is cut, pressed 44px tall on a phone. Given `onOpen`, the toggle opens the whole text
- * elsewhere instead of unfolding it in place. Cut text drops its empty lines,
- * so the … always ends a line with words. Given `expanded`, whether it is
+ * appears only when the text is cut, pressed 44px tall on a phone. Cut text
+ * drops its empty lines, so the … always ends a line with words. Given `expanded`, whether it is
  * unfolded is the caller's, told through `onExpandedChange`.
  */
 export function ClampedText({
@@ -34,27 +33,17 @@ export function ClampedText({
   slot,
   className,
   toggleClassName,
-  onOpen,
-  openLabel = 'Open full text',
-  actions,
   lead,
   expanded: expandedByCaller,
   onExpandedChange,
   toggleLabel,
-  title,
   cut = false,
 }: {
   text: string;
   lines: 2 | 3 | 4 | 10;
   slot: string;
   className?: string;
-  /** The tooltip of the text itself. */
-  title?: string;
   toggleClassName?: string;
-  onOpen?: () => void;
-  openLabel?: React.ReactNode;
-  /** Controls drawn beside the toggle, shown whether or not the text is cut. */
-  actions?: React.ReactNode;
   /** Drawn inline before the text, inside the same clamped paragraph. */
   lead?: React.ReactNode;
   expanded?: boolean;
@@ -105,7 +94,6 @@ export function ClampedText({
       <p
         ref={bodyRef}
         data-slot={slot}
-        title={title}
         className={cn(
           clampedVariants({ clamp: expanded ? 'none' : lines }),
           className,
@@ -113,35 +101,25 @@ export function ClampedText({
         {lead}
         {squeezed ? withoutEmptyLines(text) : text}
       </p>
-      {overflowing || cut || expanded || actions !== undefined ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {overflowing || cut || expanded ? (
-            <button
-              type="button"
-              aria-expanded={onOpen === undefined ? expanded : undefined}
-              onClick={onOpen ?? toggle}
-              className={cn(
-                'self-start rounded-md text-xs font-medium text-muted-foreground hover:text-foreground max-sm:text-[13px] max-sm:inline-flex max-sm:items-center max-sm:gap-[3px]',
-                PHONE_TOUCH_REACH_CLASS,
-                toggleClassName,
-              )}>
-              {onOpen !== undefined ? (
-                openLabel
-              ) : toggleLabel !== undefined ? (
-                toggleLabel(expanded)
-              ) : (
-                <>
-                  <FoldChevron
-                    open={expanded}
-                    className="size-[12px] sm:hidden"
-                  />
-                  {expanded ? 'Show less' : 'Show more'}
-                </>
-              )}
-            </button>
-          ) : null}
-          {actions}
-        </div>
+      {overflowing || cut || expanded ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={toggle}
+          className={cn(
+            'self-start rounded-md text-xs font-medium text-muted-foreground hover:text-foreground max-sm:text-[13px] max-sm:inline-flex max-sm:items-center max-sm:gap-[3px]',
+            PHONE_TOUCH_REACH_CLASS,
+            toggleClassName,
+          )}>
+          {toggleLabel !== undefined ? (
+            toggleLabel(expanded)
+          ) : (
+            <>
+              <FoldChevron open={expanded} className="size-[12px] sm:hidden" />
+              {expanded ? 'Show less' : 'Show more'}
+            </>
+          )}
+        </button>
       ) : null}
     </div>
   );

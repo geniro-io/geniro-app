@@ -119,11 +119,14 @@ function permissionEndedPrompt({
   words,
   givenAt,
   ended,
+  endedAt,
 }: ThreadPermission): string {
   return [
-    `From Geniro itself: ${ended === 'time' ? 'the time ran out of' : 'the user ended'} the permission they gave this thread on ${givenAt}:`,
+    `From Geniro itself: ${ended === 'time' ? 'the time ran out of' : 'the user ended'} the permission they gave this thread on ${givenAt}. It ended at ${endedAt}. Their message was:`,
     wordsFenced(words),
-    'From now on it allows nothing. Merge nothing on it, and ask the user as you did before it. Tell this at once to every agent you gave the permission to, or that may still be working on it. What is already done stays.',
+    'It allows nothing any more. Merge nothing on it, and ask the user as you did before it. If nobody passed it on to you, nothing changes for you.',
+    '- Geniro tells this itself to every agent at work in a call of this thread. Say it again in the next message you send to any other agent you gave the permission to.',
+    `- What was done before ${endedAt} stays, and what was under way may have landed after it. Before you report on merges or pushes, look up when each one landed and compare. Name what landed later, and what you could not check; never say that nothing did without having looked.`,
   ].join('\n');
 }
 

@@ -26,6 +26,7 @@ import {
   readCalibration,
 } from './claude-delegate-cost.utils';
 import { ClaudeDelegateSpendTracker } from './claude-delegate-spend.utils';
+import { trimOldest } from './trim-oldest.utils';
 
 /**
  * The running totals claude's own cost ledger reports, per CLI SESSION.
@@ -585,17 +586,6 @@ export class ClaudeSessionCostLedger {
     return sessionId !== null && this.compacted.delete(sessionId);
   }
 
-  /** Drop a finished session's entry. */
-  forget(sessionId: string): void {
-    this.totals.delete(sessionId);
-    this.extraUsage.delete(sessionId);
-    this.pendingResumes.delete(sessionId);
-    this.compacted.delete(sessionId);
-    this.unconfirmedResumes.delete(sessionId);
-    this.freshSessions.delete(sessionId);
-    this.measured.delete(sessionId);
-  }
-
   /**
    * Record the new high-water mark, evicting the oldest entry past the cap.
    *
@@ -615,23 +605,6 @@ export class ClaudeSessionCostLedger {
     if (persist) {
       this.store?.write(this.totals);
     }
-  }
-}
-
-/**
- * Drop the oldest entries of an insertion-ordered collection past `max` — the
- * bound every per-session and per-delegate record here keeps.
- */
-function trimOldest<K>(
-  collection: Map<K, unknown> | Set<K>,
-  max: number,
-): void {
-  while (collection.size > max) {
-    const oldest = collection.keys().next();
-    if (oldest.done === true) {
-      break;
-    }
-    collection.delete(oldest.value);
   }
 }
 

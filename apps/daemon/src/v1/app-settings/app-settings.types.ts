@@ -270,7 +270,6 @@ export type LessonChoice = NonNullable<
   AppSettingsValues['lessons']['reflector']
 >;
 export type RunConfig = z.infer<typeof RunConfigSchema>;
-export type FastAction = z.infer<typeof FastActionSchema>;
 export type ConfigProfile = z.infer<typeof ConfigProfileSchema>;
 
 /** One list's change as an agent names it: items to add, to update by id, and ids to remove. */

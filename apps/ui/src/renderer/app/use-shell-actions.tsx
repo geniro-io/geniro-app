@@ -141,7 +141,7 @@ export function useShellActions({
   const openMostUrgent = useLatestCallback((): void => {
     const { needs } = inbox.view.get();
     if (jumpAmong(waiting.filter(({ runId }) => needs.has(runId))) === null) {
-      inbox.opening.set({ key: null, option: null });
+      inbox.opening.set({ key: null });
     }
   }, [waiting, view, openRunId, inbox]);
   useNextWaitingShortcut(jumpToNextWaiting);

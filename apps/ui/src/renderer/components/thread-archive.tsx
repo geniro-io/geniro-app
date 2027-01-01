@@ -1,15 +1,8 @@
 import { Archive, ArchiveRestore } from 'lucide-react';
-import { type ComponentProps, createContext, useContext } from 'react';
+import { createContext, useContext } from 'react';
 
-import {
-  type ThreadCardSecondaryAction,
-  ThreadCardSecondaryButton,
-} from './thread-card-actions';
-import {
-  type ThreadActionButton,
-  type ThreadActionForm,
-  ThreadHeadIcon,
-} from './thread-head';
+import type { ThreadCardSecondaryAction } from './thread-card-actions';
+import { ThreadHeadIcon } from './thread-head';
 import { Tag } from './ui/tag';
 
 /**
@@ -100,52 +93,7 @@ export function unarchiveThreadAction(
   };
 }
 
-/** The Archive a finished thread offers in plain sight. */
-export function ArchiveThreadButton({
-  slot,
-  title,
-  onArchive,
-  emphasis,
-  form,
-}: {
-  slot: string;
-  title: string;
-  onArchive: () => void;
-  emphasis?: ComponentProps<typeof ThreadActionButton>['emphasis'];
-  form?: ThreadActionForm;
-}): React.JSX.Element {
-  return (
-    <ThreadCardSecondaryButton
-      slot={slot}
-      action={archiveThreadAction(title, onArchive)}
-      emphasis={emphasis}
-      form={form}
-    />
-  );
-}
-
 /** The mark a thread that was archived wears where it is still shown. */
 export function ArchivedThreadBadge(): React.JSX.Element {
   return <Tag data-slot="thread-archived-badge">Archived</Tag>;
-}
-
-/** Put an archived thread back. */
-export function UnarchiveThreadButton({
-  slot,
-  title,
-  onUnarchive,
-  form,
-}: {
-  slot: string;
-  title: string;
-  onUnarchive: () => void;
-  form?: ThreadActionForm;
-}): React.JSX.Element {
-  return (
-    <ThreadCardSecondaryButton
-      slot={slot}
-      action={unarchiveThreadAction(title, onUnarchive)}
-      form={form}
-    />
-  );
 }

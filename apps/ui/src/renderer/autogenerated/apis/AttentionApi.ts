@@ -25,10 +25,6 @@ export interface AttentionApiCreateUserItemRequest {
     createUserItemDto: CreateUserItemDto;
 }
 
-export interface AttentionApiDeleteUserItemRequest {
-    itemId: string;
-}
-
 export interface AttentionApiUpdateUserItemRequest {
     itemId: string;
     updateUserItemDto: UpdateUserItemDto;
@@ -84,50 +80,6 @@ export class AttentionApi extends runtime.BaseAPI {
     async createUserItem(requestParameters: AttentionApiCreateUserItemRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<UserItem> {
         const response = await this.createUserItemRaw(requestParameters, initOverrides);
         return await response.value();
-    }
-
-    /**
-     * 
-     */
-    async deleteUserItemRaw(requestParameters: AttentionApiDeleteUserItemRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
-        if (requestParameters['itemId'] == null) {
-            throw new runtime.RequiredError(
-                'itemId',
-                'Required parameter "itemId" was null or undefined when calling deleteUserItem().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/attention/items/{itemId}`;
-        urlPath = urlPath.replace(`{${"itemId"}}`, encodeURIComponent(String(requestParameters['itemId'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'DELETE',
-            headers: headerParameters,
-            query: queryParameters,
-        }, initOverrides);
-
-        return new runtime.VoidApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async deleteUserItem(requestParameters: AttentionApiDeleteUserItemRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
-        await this.deleteUserItemRaw(requestParameters, initOverrides);
     }
 
     /**

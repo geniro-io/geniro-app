@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 
 import { ThemePair } from '../../__stories__/sheet';
-import { Checkbox, Radio } from './checkbox';
+import { Checkbox } from './checkbox';
 
 function CheckboxDemo(): React.JSX.Element {
   const [checked, setChecked] = useState(true);
@@ -55,39 +55,23 @@ export const WithDescription: Story = {
   ),
 };
 
-/** The one-of-these radios and the as-many-as-apply checkboxes, with a disabled one of each. */
+/** Ticked, empty and disabled. */
 export const Sheet: Story = {
   render: () => (
     <ThemePair>
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Radio checked onSelect={() => {}} label="Build with AI" />
-          <Radio checked={false} onSelect={() => {}} label="Start empty" />
-          <Radio
-            checked={false}
-            disabled
-            onSelect={() => {}}
-            label="Start empty"
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Checkbox
-            checked
-            onCheckedChange={() => {}}
-            label="Extract lessons"
-          />
-          <Checkbox
-            checked={false}
-            onCheckedChange={() => {}}
-            label="Tick shown"
-          />
-          <Checkbox
-            checked
-            disabled
-            onCheckedChange={() => {}}
-            label="Extract lessons"
-          />
-        </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Checkbox checked onCheckedChange={() => {}} label="Extract lessons" />
+        <Checkbox
+          checked={false}
+          onCheckedChange={() => {}}
+          label="Tick shown"
+        />
+        <Checkbox
+          checked
+          disabled
+          onCheckedChange={() => {}}
+          label="Extract lessons"
+        />
       </div>
     </ThemePair>
   ),

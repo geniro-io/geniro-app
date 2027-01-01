@@ -1,10 +1,13 @@
-import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import { environment } from '../../../environments';
+import {
+  readSweptVersion,
+  writeSweptVersion,
+} from '../../../utils/sweep-marker';
 import type { Item } from '../../runs/entity/item.entity';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
@@ -290,7 +293,7 @@ export class ItemCallIndexService {
   }
 
   private ruleChanged(): Promise<boolean> {
-    this.ruleChange ??= this.sweptVersion().then(
+    this.ruleChange ??= readSweptVersion(this.markerPath).then(
       (swept) => swept !== CALL_MEMBERSHIP_VERSION,
     );
     return this.ruleChange;
@@ -430,30 +433,13 @@ export class ItemCallIndexService {
     }
   }
 
-  /** The rule version the last finished sweep ran under, or null when none finished. */
-  private async sweptVersion(): Promise<number | null> {
-    try {
-      const version = Number.parseInt(
-        await readFile(this.markerPath, 'utf8'),
-        10,
-      );
-      return Number.isNaN(version) ? null : version;
-    } catch {
-      return null;
-    }
-  }
-
   /**
    * A failed write costs the next launch the whole sweep again — every team
    * run stamped again — which is slow, not wrong.
    */
   private async markSwept(): Promise<void> {
     try {
-      await writeFile(
-        this.markerPath,
-        `${CALL_MEMBERSHIP_VERSION}\n${new Date().toISOString()}\n`,
-        'utf8',
-      );
+      await writeSweptVersion(this.markerPath, CALL_MEMBERSHIP_VERSION);
     } catch (err) {
       this.logger.warn(
         `could not record the call-membership sweep as done: ${err instanceof Error ? err.message : String(err)}`,

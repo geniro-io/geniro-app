@@ -348,7 +348,8 @@ export class ThreadDeliveryService implements OnModuleInit {
   /**
    * Tell the thread that what the user allowed it is over: inside its running
    * turn, behind the answer to a question it stands on, else with its next
-   * turn. It opens none.
+   * turn. It opens none. The members at work are told too, each in its own
+   * turn: a lead waiting for an async call has none to pass the word on in.
    */
   async tellPermissionEnded(
     from: HostWakeOwner,
@@ -356,7 +357,19 @@ export class ThreadDeliveryService implements OnModuleInit {
     permission: ThreadPermission,
     ended: PermissionOver,
   ): Promise<void> {
-    await this.inbox.permissionEnded(from, runId, permission, ended);
+    const told = await this.inbox.permissionEnded(
+      from,
+      runId,
+      permission,
+      ended,
+    );
+    if (told !== null) {
+      const word = [rowEntryOf(told)];
+      this.executor.tellWorkingMembers(runId, {
+        text: threadMessagesPrompt(word),
+        row: threadMessagesRow(word),
+      });
+    }
     await this.joinEnds(runId);
   }
 

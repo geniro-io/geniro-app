@@ -41,6 +41,7 @@ export function aRegistryServer(
     signInProblem: null,
     gatewayDrops: [],
     checking: false,
+    retrying: false,
     tracker: null,
     ...overrides,
   };

@@ -53,6 +53,12 @@ function cardText(questions: readonly CardQuestion[]): string {
     .join('\n');
 }
 
+/** Stands in the user's words for the earlier ones that were too long to go with them. */
+function leftOutLine(said: readonly { whole: string }[]): string {
+  const chars = said.reduce((sum, { whole }) => sum + whole.length, 0);
+  return `(Geniro: the user wrote ${said.length === 1 ? 'one more message' : `${said.length} more messages`} to the manager just before this, ${chars} characters, too long to pass on. If that may limit what they allow here, ask them.)`;
+}
+
 /** When the user wrote a message: the press, for one that waited on a phone or in the queue. */
 function pressedAt(row: WireRow, payload: Record<string, unknown>): number {
   const pressed = Date.parse(textOf(asRecord(payload.pressTrace)?.pressedAt));
@@ -260,23 +266,33 @@ export class UsersWordsService {
   }
 
   /**
-   * Everything a person said to this chat for its open turn, whole and in their
-   * order: what they typed, and what they answered the chat's own questions.
-   * Null when nobody typed anything.
+   * Everything a person said to this chat for its open turn, in their order:
+   * what they typed, and what they answered the chat's own questions. Each is
+   * whole: what does not fit `maxChars` loses its oldest ones, and the text says
+   * so itself; the newest stays whatever its length. Null when nobody typed
+   * anything.
    */
   async saidWhole(
     chatRunId: string,
-  ): Promise<{ rowId: string; text: string } | null> {
+    maxChars: number,
+  ): Promise<{ rowId: string; text: string; leftOut: number } | null> {
     const said = (await this.typedForRequest(chatRunId, null)).sort(
       (a, b) => a.seq - b.seq,
     );
     const last = said.at(-1);
-    return last === undefined
-      ? null
-      : {
-          rowId: last.rowId,
-          text: said.map(({ whole }) => whole).join('\n\n'),
-        };
+    if (last === undefined) {
+      return null;
+    }
+    const textFrom = (first: number): string =>
+      [
+        ...(first === 0 ? [] : [leftOutLine(said.slice(0, first))]),
+        ...said.slice(first).map(({ whole }) => whole),
+      ].join('\n\n');
+    let leftOut = 0;
+    while (leftOut < said.length - 1 && textFrom(leftOut).length > maxChars) {
+      leftOut += 1;
+    }
+    return { rowId: last.rowId, text: textFrom(leftOut), leftOut };
   }
 
   private async typedForRequest(

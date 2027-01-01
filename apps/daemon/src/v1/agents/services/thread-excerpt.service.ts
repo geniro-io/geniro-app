@@ -7,6 +7,8 @@ import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { asRecord, asString, parseJsonColumn } from '../utils/json-util';
 import {
+  answeredAnotherChatAt,
+  type ExcerptRow,
   type ThreadExcerpt,
   threadExcerpt,
   type ThreadStanding,
@@ -37,15 +39,7 @@ export class ThreadExcerptService {
     }
     const { agentMessages, userMessages, verdicts, outcome } =
       await this.newestRows(runId, ROWS_PER_KIND, em);
-    const requests = await this.itemDao.rowsByPayloadId(
-      runId,
-      ['approval_request'],
-      verdicts.flatMap(
-        (row) => asString(asRecord(parseJsonColumn(row.payload))?.id) ?? [],
-      ),
-      undefined,
-      em,
-    );
+    const requests = await this.requestsOf(runId, verdicts, em);
     const members =
       run.teamId === null
         ? null
@@ -68,7 +62,7 @@ export class ThreadExcerptService {
   /**
    * Where a thread's own conversation stands: the newest of its messages,
    * answered cards and recorded outcomes, who spoke last and as which member.
-   * Null while nobody has.
+   * An answer on another chat's card is the user speaking. Null while nobody has.
    */
   async standing(runId: string): Promise<ThreadStanding | null> {
     const em = this.em.fork();
@@ -83,9 +77,50 @@ export class ThreadExcerptService {
     }
     return {
       afterSeq: Math.max(...said),
-      agentSpokeLast: agent !== undefined && agent.seq > (user?.seq ?? -1),
+      agentSpokeLast:
+        agent !== undefined &&
+        agent.seq > (user?.seq ?? -1) &&
+        !(
+          (newest.verdicts[0]?.seq ?? -1) > agent.seq &&
+          (await this.answeredAnotherChatSince(runId, agent.seq, em))
+        ),
       memberId: agent?.memberId ?? null,
     };
+  }
+
+  private async answeredAnotherChatSince(
+    runId: string,
+    seq: number,
+    em: EntityManager,
+  ): Promise<boolean> {
+    const verdicts = await this.newestVerdicts(runId, ROWS_PER_KIND, em);
+    const requests = await this.requestsOf(runId, verdicts, em);
+    return (answeredAnotherChatAt(verdicts, requests) ?? -1) > seq;
+  }
+
+  private newestVerdicts(runId: string, limit: number, em: EntityManager) {
+    return this.itemDao.newestRowsInCalls(
+      runId,
+      OWN_FLOW,
+      { kinds: ['approval_verdict'], limit },
+      em,
+    );
+  }
+
+  private requestsOf(
+    runId: string,
+    verdicts: readonly ExcerptRow[],
+    em: EntityManager,
+  ) {
+    return this.itemDao.rowsByPayloadId(
+      runId,
+      ['approval_request'],
+      verdicts.flatMap(
+        (row) => asString(asRecord(parseJsonColumn(row.payload))?.id) ?? [],
+      ),
+      undefined,
+      em,
+    );
   }
 
   private async newestRows(runId: string, limit: number, em: EntityManager) {
@@ -102,12 +137,7 @@ export class ThreadExcerptService {
       { userMessages: true, kinds: ['message'], limit },
       em,
     );
-    const verdicts = await this.itemDao.newestRowsInCalls(
-      runId,
-      OWN_FLOW,
-      { kinds: ['approval_verdict'], limit },
-      em,
-    );
+    const verdicts = await this.newestVerdicts(runId, limit, em);
     const [outcome] = await this.itemDao.newestRowsInCalls(
       runId,
       OWN_FLOW,

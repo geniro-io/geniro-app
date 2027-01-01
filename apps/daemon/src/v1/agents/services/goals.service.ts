@@ -1,12 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { EntityManager } from '@mikro-orm/sqlite';
-import {
-  Injectable,
-  Logger,
-  type OnModuleInit,
-  Optional,
-} from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import { Goal } from '../../runs/entity/goal.entity';
 import { GoalCheck } from '../../runs/entity/goal-check.entity';
@@ -176,7 +171,7 @@ interface GoalsWrite {
  * by a check that passed or by the user.
  */
 @Injectable()
-export class GoalsService implements OnModuleInit {
+export class GoalsService {
   private readonly logger = new Logger(GoalsService.name);
   private readonly writes = new KeyedChain();
   private readonly effectListeners = new Set<(effects: GoalsEffects) => void>();
@@ -190,12 +185,6 @@ export class GoalsService implements OnModuleInit {
     @Optional() private readonly checkDao?: GoalCheckDao,
     @Optional() private readonly notices?: RunNoticeWriter,
   ) {}
-
-  onModuleInit(): void {
-    this.bus.allDeleted().subscribe((runId) => {
-      this.writes.forget(runId);
-    });
-  }
 
   onEffects(listener: (effects: GoalsEffects) => void): () => void {
     this.effectListeners.add(listener);

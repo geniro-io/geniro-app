@@ -126,7 +126,6 @@ const PARTS: [
           line: 'Which colour?',
           title: 'Billing export',
           projectColor: null,
-          options: [],
           urgent: true,
           still: null,
           behind: [],

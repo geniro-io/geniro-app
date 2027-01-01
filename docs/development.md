@@ -97,3 +97,9 @@ never does), set the repo
 `HOMEBREW_TAP_TOKEN` (a PAT with write access to the tap). With the
 variable unset the `bump-cask` job is skipped; with it set and the token missing
 or expired, the job fails on purpose.
+
+## Counting defect sources
+
+Every `fix` pull request names the change that introduced the defect (`Defect source: …`; [AGENTS.md](../AGENTS.md#issues-and-pull-requests)).
+
+Take the PRs merged in a window that starts after #1307 merged (before it a missing line means unknown, not zero) and ended at least 14 days ago. The figure is the share of them that a fix PR merged within the next 14 days names as source with severity high or medium; each source PR counts once, however many fixes name it. Report fix PRs without the line separately, as unknown. Read the lines from merged PR bodies, from the window's start to 14 days past its end: `gh pr list -R geniro-io/geniro-app --state merged --search "merged:YYYY-MM-DD..YYYY-MM-DD" --limit 1000 --json number,title,mergedAt,body`. At 1000 results the list is cut: split the date range and merge the parts by PR number.

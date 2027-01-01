@@ -1,6 +1,4 @@
-import { useState } from 'react';
-
-import { useLatestCallback } from '../components/use-latest-callback';
+import { useDeviceView } from '../components/use-device-view';
 import type { TeamsGrouping, TeamsOrdering } from './library-bands';
 
 const KEY = 'geniro:teams-view';
@@ -33,15 +31,12 @@ export const DEFAULT_TEAMS_VIEW: TeamsView = {
   folded: [],
 };
 
-function keptView(): TeamsView {
-  let kept: Partial<Record<keyof TeamsView, unknown>> = {};
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    kept = typeof parsed === 'object' && parsed !== null ? parsed : {};
-  } catch {
-    localStorage.removeItem(KEY);
-  }
-  const { grouping, ordering, needsSetup, folded } = kept;
+function viewOf({
+  grouping,
+  ordering,
+  needsSetup,
+  folded,
+}: Partial<Record<keyof TeamsView, unknown>>): TeamsView {
   return {
     grouping: grouping === 'project' || grouping === 'none' ? grouping : 'team',
     ordering: ordering === 'name' ? 'name' : 'changed',
@@ -56,14 +51,5 @@ export function useTeamsView(): [
   TeamsView,
   (change: Partial<TeamsView>) => void,
 ] {
-  const [view, setView] = useState(keptView);
-  const change = useLatestCallback(
-    (next: Partial<TeamsView>): void => {
-      const changed = { ...view, ...next };
-      setView(changed);
-      localStorage.setItem(KEY, JSON.stringify(changed));
-    },
-    [view],
-  );
-  return [view, change];
+  return useDeviceView(KEY, viewOf);
 }

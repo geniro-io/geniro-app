@@ -8,7 +8,7 @@ import {
 import type { UserItemsService } from '../services/user-items.service';
 import { AttentionItemsController } from './attention-items.controller';
 
-const ROUTES = ['list', 'create', 'update', 'remove'] as const;
+const ROUTES = ['list', 'create', 'update'] as const;
 
 describe('AttentionItemsController', () => {
   it('is open to a paired device: no route carries a desktop guard', () => {

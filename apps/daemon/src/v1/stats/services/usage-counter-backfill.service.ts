@@ -5,11 +5,10 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { yieldToEventLoop } from '../../agents/utils/event-loop-slices';
 import { UsageCounterDao } from '../dao/usage-counter.dao';
 import {
-  type ToolCallJournalRow,
   USAGE_JOURNAL_PASSES,
   type UsageCounterBackfillState,
-  type UsageCounterRow,
 } from '../stats.types';
+import { journalCount } from '../utils/journal-count';
 
 const PASS = USAGE_JOURNAL_PASSES.counterBackfill;
 
@@ -90,7 +89,9 @@ export class UsageCounterBackfillService implements OnModuleInit {
         )
       ).map((run) => [run.id, run.projectId ?? '']),
     );
-    const counts = rows.map((row) => journalCount(row, projects));
+    const counts = rows.map((row) =>
+      journalCount(row, row.origin ?? 'direct', projects),
+    );
     const cursor = { occurredAt: last.occurredAt, id: last.id };
     await em.transactional(async (tx) => {
       await this.dao.add(counts, tx);
@@ -108,29 +109,4 @@ export class UsageCounterBackfillService implements OnModuleInit {
     };
     return true;
   }
-}
-
-function journalCount(
-  row: ToolCallJournalRow,
-  projects: ReadonlyMap<string, string>,
-): UsageCounterRow {
-  const timed = row.durationMs !== null;
-  return {
-    subjectKind: 'tool',
-    subject: row.tool,
-    source: row.mcpServer ?? '',
-    agentKind: row.agentKind ?? '',
-    origin: row.origin ?? 'direct',
-    projectId: projects.get(row.runId) ?? '',
-    calls: 1,
-    errors: row.ok ? 0 : 1,
-    refused: 0,
-    durationMsTotal: timed ? Math.max(0, row.durationMs ?? 0) : 0,
-    timedCalls: timed ? 1 : 0,
-    resultCharsTotal: 0,
-    sizedCalls: 0,
-    offeredSessions: 0,
-    firstAt: row.occurredAt,
-    lastAt: row.occurredAt,
-  };
 }

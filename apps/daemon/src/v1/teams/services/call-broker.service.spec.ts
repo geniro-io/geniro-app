@@ -407,18 +407,6 @@ describe('CallBroker', () => {
     });
     const started = items.find((i) => i.kind === 'call_started')!;
     expect(started.payload.title).toBe('Get concrete UAT links from the DB');
-    expect(started.payload).not.toHaveProperty('titleFromMessage');
-  });
-
-  it('marks a title written from the message, so readers write it again under their rule', async () => {
-    const { broker, items } = harness();
-    await broker.callAgent('run-1', 'orch', {
-      agent: 'helper',
-      message: 'Review PR #1055 (draft). Repo /Users/x/geniro-app.',
-      title: 'Review PR #1055 (draft)',
-    });
-    const started = items.find((i) => i.kind === 'call_started')!;
-    expect(started.payload.titleFromMessage).toBe(true);
   });
 
   it('resolves the callee by display name and refuses names off the call wiring', async () => {
@@ -8486,6 +8474,74 @@ describe('CallBroker — a call waits for the calls its callee made', () => {
     expect(h.broker.messageDeliveryNotice('run-1', 'orch')?.prompt).toContain(
       'changed requirement',
     );
+  });
+
+  describe('told that the user’s permission is over', () => {
+    const ENDED = {
+      text: 'the permission is over',
+      row: { severity: 'info' as const, message: 'Over.', woke: false },
+    };
+    const endedRows = (items: RecordedItem[]) =>
+      items
+        .filter((item) => item.payload.message === 'Over.')
+        .map(({ kind, memberId, payload }) => [kind, memberId, payload.callId]);
+
+    it('reaches an agent at work at any depth, and one between turns with its next turn', async () => {
+      const h = await engineerDelegated();
+      const release = released(h.broker.holdCall('run-1', 'call-1')!);
+
+      h.broker.tellOpenCalls('run-1', ENDED);
+
+      expect(h.messages).toEqual([{ callId: 'call-2', text: ENDED.text }]);
+      expect(release()).toBeUndefined();
+      await finishSubCall(h, 1, 'found it');
+      expect(release()).toMatchObject({ kind: 'wake' });
+      expect(h.broker.takeQueuedMessages('run-1', 'call-1')).toEqual([
+        ENDED.text,
+      ]);
+      h.broker.confirmWakingMessages('run-1', 'call-1');
+      expect(endedRows(h.items)).toEqual([
+        ['system', 'res', 'call-2'],
+        ['system', 'helper', 'call-1'],
+      ]);
+    });
+
+    it('waits for a turn that cannot take it yet, and is owed to the conversation whose call ends first', async () => {
+      vi.useFakeTimers();
+      try {
+        const h = await engineerRefusingMessages();
+        const owed: string[] = [];
+        h.capability.oweNote = (conversationId, text) => {
+          owed.push(`${conversationId}: ${text}`);
+        };
+        h.broker.tellOpenCalls('run-1', ENDED);
+        h.capability.messageCallee = (callId, text) => {
+          if (callId === 'call-2') {
+            return { delivered: false, reason: 'refused' };
+          }
+          h.messages.push({ callId, text });
+          return { delivered: true, interrupts: false, deliveryId: 'd-1' };
+        };
+        await vi.advanceTimersByTimeAsync(600);
+        expect(h.messages).toEqual([{ callId: 'call-1', text: ENDED.text }]);
+        expect(owed).toEqual([]);
+
+        h.broker.markMessageDropped('run-1', 'call-1', ENDED.text, 'd-1');
+        h.broker.cancelAgent('run-1', ENGINEER, {
+          call_id: 'call-2',
+          reason: 'plan changed',
+        });
+
+        expect(owed).toEqual([
+          `call-1: ${ENDED.text}`,
+          `call-2: ${ENDED.text}`,
+        ]);
+        expect(h.broker.messageDeliveryNotice('run-1', 'orch')).toBeNull();
+        expect(h.broker.messageDeliveryNotice('run-1', ENGINEER)).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('wakes a HELD call with a message its caller sends it', async () => {

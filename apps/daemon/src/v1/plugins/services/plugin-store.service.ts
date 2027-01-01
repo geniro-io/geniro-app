@@ -24,6 +24,7 @@ import {
   BACKUPS_KEPT,
 } from '../../../utils/approved-file-store';
 import { atomicWrite } from '../../../utils/atomic-file';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import {
   type ApprovedPlugin,
   PLUGIN_MANIFEST,
@@ -103,7 +104,7 @@ export function withManifest(files: PluginFiles, text: string): PluginFiles {
 @Injectable()
 export class PluginStoreService implements OnApplicationBootstrap {
   readonly dir: string;
-  private readonly saving = new Map<string, Promise<unknown>>();
+  private readonly saving = new KeyedChain();
   private readonly held = new Map<string, number>();
   private readonly pageChecks = new Map<string, string | null>();
 
@@ -120,7 +121,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
       () => [] as string[],
     );
     for (const slug of slugs.filter((name) => PLUGIN_SLUG_RE.test(name))) {
-      await this.serialized(slug, () => this.sweepApproved(slug));
+      await this.saving.run(slug, () => this.sweepApproved(slug));
     }
   }
 
@@ -156,7 +157,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
 
   /** The plugin as it stands on disk, or null when there is no such folder. */
   get(slug: string): Promise<StoredPlugin | null> {
-    return this.serialized(slug, () => this.standing(slug));
+    return this.saving.run(slug, () => this.standing(slug));
   }
 
   async getOrThrow(slug: string): Promise<StoredPlugin> {
@@ -180,7 +181,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
     files: PluginFiles,
     { baseHash, approve, sample, tools }: PluginWriteOptions,
   ): Promise<StoredPlugin> {
-    return this.serialized(slug, async () => {
+    return this.saving.run(slug, async () => {
       const before = await this.standing(slug);
       assertBase(slug, before, baseHash);
       const read = this.read({
@@ -206,7 +207,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
     hash: string,
     tools?: PluginToolsSnapshot,
   ): Promise<StoredPlugin> {
-    return this.serialized(slug, async () => {
+    return this.saving.run(slug, async () => {
       const stored = await this.standingOrThrow(slug);
       assertBase(slug, stored, hash);
       if (stored.error !== null) {
@@ -230,7 +231,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
     change: (text: string) => string,
     { keepsApproval }: { keepsApproval: boolean },
   ): Promise<StoredPlugin> {
-    return this.serialized(slug, async () => {
+    return this.saving.run(slug, async () => {
       const stored = await this.standingOrThrow(slug);
       assertBase(slug, stored, baseHash);
       if ((await lstat(this.pathOf(slug))).isSymbolicLink()) {
@@ -257,7 +258,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
 
   /** Remove a plugin and its approved copy after backing it up; false when there was none. */
   delete(slug: string): Promise<boolean> {
-    return this.serialized(slug, async () => {
+    return this.saving.run(slug, async () => {
       const path = this.pathOf(slug);
       const folder = await this.readFolder(path);
       await removePluginFolder(this.approvedDir(slug));
@@ -281,7 +282,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
    * its name is another plugin.
    */
   dropRemoved(slug: string): Promise<boolean> {
-    return this.serialized(slug, async () => {
+    return this.saving.run(slug, async () => {
       const gone = await lstat(this.pathOf(slug)).then(
         () => false,
         (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT',
@@ -328,9 +329,9 @@ export class PluginStoreService implements OnApplicationBootstrap {
         return;
       }
       this.held.delete(key);
-      void this.serialized(slug, () => this.sweepApproved(slug)).catch(
-        () => undefined,
-      );
+      void this.saving
+        .run(slug, () => this.sweepApproved(slug))
+        .catch(() => undefined);
     };
   }
 
@@ -365,7 +366,7 @@ export class PluginStoreService implements OnApplicationBootstrap {
     hash: string,
     tools: PluginToolsSnapshot,
   ): Promise<void> {
-    return this.serialized(slug, async () => {
+    return this.saving.run(slug, async () => {
       if ((await this.standing(slug))?.approved?.hash === hash) {
         await atomicWrite(
           this.besidePath(slug, hash, TOOLS_FILE),
@@ -597,20 +598,6 @@ export class PluginStoreService implements OnApplicationBootstrap {
     for (const { name } of dated.slice(BACKUPS_KEPT)) {
       await rm(join(base, name), { recursive: true, force: true });
     }
-  }
-
-  private serialized<T>(slug: string, work: () => Promise<T>): Promise<T> {
-    const previous = this.saving.get(slug) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(work);
-    this.saving.set(slug, next);
-    void next
-      .finally(() => {
-        if (this.saving.get(slug) === next) {
-          this.saving.delete(slug);
-        }
-      })
-      .catch(() => undefined);
-    return next;
   }
 }
 

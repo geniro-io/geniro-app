@@ -12,6 +12,7 @@ import { ProcessRegistry } from '../v1/agents/services/process-registry';
 import { EmbeddingProcessService } from '../v1/embeddings/services/embedding-process.service';
 import { McpServerProcesses } from '../v1/mcp-registry/services/mcp-server-processes.service';
 import { SpeechProcessService } from '../v1/speech/services/speech-process.service';
+import { endChildren } from './end-children';
 import { DAEMON_LOCK_FILE_NAME, releaseInstanceLock } from './instance-lock';
 
 /**
@@ -47,15 +48,13 @@ export class InstanceLockLifecycle implements OnApplicationShutdown {
   ) {}
 
   async onApplicationShutdown(): Promise<void> {
-    // Started, closed, THEN awaited: closing the kept processes in the same
-    // tick the drain starts is what keeps a graceful quit from waiting out the
-    // whole drain window, and keeps the close listeners suppressed.
-    const drained = this.processes.drain();
-    const ended = this.sessions.closeAll();
-    this.embeddings?.closeAll();
-    this.mcpServers?.closeAll();
-    this.speech?.closeAll();
-    await Promise.all([drained, ended]);
+    await endChildren({
+      processes: this.processes,
+      sessions: this.sessions,
+      embeddings: this.embeddings,
+      mcpServers: this.mcpServers,
+      speech: this.speech,
+    });
     releaseInstanceLock(join(environment.userDataDir, DAEMON_LOCK_FILE_NAME));
   }
 }

@@ -329,7 +329,6 @@ export const StartGroupWorkWireSchema = z
       ),
   })
   .meta({ id: 'StartGroupWork' });
-export type StartGroupWorkWire = z.infer<typeof StartGroupWorkWireSchema>;
 
 // No `.meta({ id })` — a RESPONSE DTO ROOT.
 export const StartGroupSchema = z.object({
@@ -348,7 +347,6 @@ export const REPORTED_NOTICE_KINDS = [
   'agent-updates',
   'agent-sign-in',
 ] as const satisfies readonly (typeof SETTINGS_NOTICE_KINDS)[number][];
-export type ReportedNoticeKind = (typeof REPORTED_NOTICE_KINDS)[number];
 
 export const NOTICE_ITEMS_MAX = 200;
 export const NOTICE_ITEM_MAX_CHARS = 500;
@@ -408,7 +406,6 @@ export const ThreadDoneDismissalSchema = z
       ),
   })
   .meta({ id: 'ThreadDoneDismissal' });
-export type ThreadDoneDismissal = z.infer<typeof ThreadDoneDismissalSchema>;
 
 // No `.meta({ id })` — a RESPONSE DTO ROOT.
 export const SettingsNoticesSchema = z.object({
@@ -551,6 +548,8 @@ export interface CommandCenterChangedEvent {
 /** How long a standing permission lasts when the user named no time. */
 export const PERMISSION_DEFAULT_MS = 12 * HOUR_MS;
 export const PERMISSION_MAX_MS = 7 * 24 * HOUR_MS;
+/** How long the manager is told of each turn that a thread's permission ended. */
+export const PERMISSION_END_TOLD_MS = 24 * HOUR_MS;
 
 export type PermissionEnd =
   PermissionOver | 'replaced' | 'withdrawn' | 'archived' | 'deleted';

@@ -20,6 +20,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import {
   MCP_SIGN_IN_OFFER_AUTHS,
@@ -30,11 +31,16 @@ import {
   type McpSignInStart,
   type McpSignInState,
 } from '../mcp-registry.types';
+import { connectionProblem, mayPass } from '../utils/connection-problem';
 import { maskOf, type TextMask } from '../utils/mask-server-secrets';
 import { mcpServerFileText } from '../utils/mcp-server-file';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
-import { mcpServerId, McpServerStoreService } from './mcp-server-store.service';
+import {
+  mcpServerId,
+  mcpServerScopeOf,
+  McpServerStoreService,
+} from './mcp-server-store.service';
 
 /** Geniro's Client ID Metadata Document, served from the release host (`site/oauth/`). */
 export const MCP_OAUTH_CIMD_URL =
@@ -106,6 +112,8 @@ interface RefreshFailure {
   final: boolean;
   /** What the row says, in place of the usual words. */
   detail?: string;
+  /** The provider could not be reached, which may pass by itself. */
+  mayPass?: boolean;
 }
 
 /** What a finished callback tells the page and the caller. */
@@ -142,7 +150,7 @@ export class McpOAuthService {
   /** Raised each time a server's sign-in is ended or replaced by hand: a sign-in begun under an older one stores nothing. */
   private readonly epochs = new Map<string, number>();
   /** The last Keychain change queued per server, so each re-reads what the one before wrote. */
-  private readonly keychainTurns = new Map<string, Promise<unknown>>();
+  private readonly keychainTurns = new KeyedChain();
   /** Whether a server set to keys or none publishes an OAuth sign-in, as its last check found. */
   private readonly offers = new Map<
     string,
@@ -385,7 +393,7 @@ export class McpOAuthService {
     ]);
     let stored: boolean;
     try {
-      stored = await this.inKeychainTurn(pending.id, async () => {
+      stored = await this.keychainTurns.run(pending.id, async () => {
         if (pending.epoch !== this.epochOf(pending.id)) {
           return false;
         }
@@ -447,7 +455,7 @@ export class McpOAuthService {
     const id = mcpServerId(projectId, name);
     await this.store.files(projectId).getOrThrow(name);
     this.endSignIn(id);
-    const bundle = await this.inKeychainTurn(id, async () => {
+    const bundle = await this.keychainTurns.run(id, async () => {
       const stored = await this.secrets.read(id);
       const { tokens: _t, client, ...rest } = stored ?? {};
       await this.putBundle(
@@ -489,7 +497,7 @@ export class McpOAuthService {
     await this.signableServer(projectId, name);
     const id = mcpServerId(projectId, name);
     this.endSignIn(id);
-    await this.inKeychainTurn(id, async () => {
+    await this.keychainTurns.run(id, async () => {
       const bundle = (await this.secrets.read(id)) ?? {};
       const { tokens: _t, ...rest } = bundle;
       await this.putBundle(id, {
@@ -624,6 +632,11 @@ export class McpOAuthService {
     return renewal;
   }
 
+  /** Whether the last renewal failed in a way that may pass by itself. */
+  renewalMayPass(id: string): boolean {
+    return this.refreshFailures.get(id)?.mayPass === true;
+  }
+
   /** The server answered 401 to this token: renew it before the next use. */
   markRejected(id: string, accessToken: string): void {
     this.rejected.set(id, accessToken);
@@ -638,7 +651,7 @@ export class McpOAuthService {
       at: Date.now(),
       detail: 'The server no longer accepts this sign-in — sign in again',
     });
-    this.events.publish({ scope: scopeOfId(id), reason: 'changed' });
+    this.events.publish({ scope: mcpServerScopeOf(id), reason: 'changed' });
   }
 
   /** Stop a sign-in that has not come back yet: a late return to its page is refused. */
@@ -830,8 +843,9 @@ export class McpOAuthService {
         error: errorText(error, mask),
         final,
         at: Date.now(),
+        mayPass: !final && mayPass(connectionProblem(error), true),
       });
-      this.events.publish({ scope: scopeOfId(id), reason: 'changed' });
+      this.events.publish({ scope: mcpServerScopeOf(id), reason: 'changed' });
       throw new BadRequestException(
         final ? 'MCP_SERVER_NOT_SIGNED_IN' : 'MCP_SIGN_IN_REFRESH_FAILED',
         final
@@ -864,7 +878,7 @@ export class McpOAuthService {
     renewedFrom: string,
     renewed: McpOAuthTokens,
   ): Promise<McpOAuthTokens | null> {
-    return this.inKeychainTurn(id, async () => {
+    return this.keychainTurns.run(id, async () => {
       const latest = await this.secrets.read(id).catch(() => undefined);
       if (latest !== undefined && latest?.tokens?.accessToken !== renewedFrom) {
         return latest?.tokens ?? null;
@@ -888,7 +902,7 @@ export class McpOAuthService {
     if (bundle.client !== undefined) {
       await this.revokeQuietly(id, tokens, bundle.client);
     }
-    await this.inKeychainTurn(id, () => this.putBundle(id, rest));
+    await this.keychainTurns.run(id, () => this.putBundle(id, rest));
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
     this.failedSignIns.delete(id);
@@ -1128,18 +1142,6 @@ export class McpOAuthService {
     this.epochs.set(id, this.epochOf(id) + 1);
   }
 
-  private inKeychainTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
-    const turn = (this.keychainTurns.get(id) ?? Promise.resolve()).then(work);
-    const settled = turn.catch(() => undefined);
-    this.keychainTurns.set(id, settled);
-    void settled.then(() => {
-      if (this.keychainTurns.get(id) === settled) {
-        this.keychainTurns.delete(id);
-      }
-    });
-    return turn;
-  }
-
   private putBundle(id: string, bundle: McpSecretBundle): Promise<void> {
     return this.secrets.write(id, bundle);
   }
@@ -1264,10 +1266,6 @@ function sameResource(resource: string, url: string | undefined): boolean {
       configuredResource: resource,
     })
   );
-}
-
-function scopeOfId(id: string): string {
-  return id.startsWith('project/') ? (id.split('/')[1] ?? 'global') : 'global';
 }
 
 /** The status a refused code exchange leaves: a wrong client ID or secret said as such. */

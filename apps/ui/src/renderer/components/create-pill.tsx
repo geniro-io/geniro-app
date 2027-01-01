@@ -34,7 +34,6 @@ export function CreatePill({
     <button
       type="button"
       data-slot="create-pill"
-      data-notice-above=""
       aria-label={label}
       data-tour={tour}
       disabled={disabled}

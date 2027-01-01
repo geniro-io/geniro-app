@@ -9,6 +9,7 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
+import { occurrences } from '../../../../utils/occurrences';
 import { ScriptCapabilityError } from '../script-capability';
 import { askedPath, isWithin } from './readable-path';
 
@@ -109,19 +110,6 @@ export function textOf(bytes: Buffer, path: string): string {
     throw new ScriptCapabilityError(`${path} is not a UTF-8 text file`);
   }
   return text;
-}
-
-/** How many times `part` occurs in `text`, without overlapping. */
-export function occurrences(text: string, part: string): number {
-  let count = 0;
-  for (
-    let at = text.indexOf(part);
-    at !== -1;
-    at = text.indexOf(part, at + part.length)
-  ) {
-    count += 1;
-  }
-  return count;
 }
 
 /**

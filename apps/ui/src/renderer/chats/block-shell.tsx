@@ -1,15 +1,13 @@
 import { ChevronDown } from 'lucide-react';
-import { createContext, useContext, useLayoutEffect, useRef } from 'react';
+import { createContext, useLayoutEffect, useRef } from 'react';
 
 import { scrollParentOf } from '../components/scroll-parent';
 import { TranscriptCardBody } from '../components/transcript-card';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { Row, RowText } from '../components/ui/row';
-import { Spinner } from '../components/ui/spinner';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
-import { formatExactUsd, formatTokens } from './agent-activity';
 import { ClampedMarkdown } from './clamped-markdown';
 import {
   RUN_STATUS_META,
@@ -123,24 +121,6 @@ export function BlockStateMark({
       {status === 'untracked' ? (
         <span className="sr-only">{blockStatusLabel(status)}</span>
       ) : null}
-    </span>
-  );
-}
-
-/** Kept for a pill that names a status in a word — the tool rows read it. */
-export function StatusBadge({
-  status,
-  title,
-}: {
-  status: BlockStatus;
-  title?: string;
-}): React.JSX.Element {
-  return (
-    <span
-      data-slot="block-status-badge"
-      title={title}
-      className="rounded-sm bg-accent px-[6px] text-[11px] leading-[18px] font-medium text-muted-foreground">
-      {blockStatusLabel(status)}
     </span>
   );
 }
@@ -663,158 +643,6 @@ export function BlockResult({
         accentClass={cn(resultAccent(status), 'text-foreground')}
       />
     </div>
-  );
-}
-
-/**
- * The block's figures: tools, tokens, context, cost — each drawn only when
- * something answers it. Set in 11.5px under the work they describe.
- */
-export function BlockToolFooter({
-  count,
-  countTitle,
-  tokens = null,
-  costUsd = null,
-  contextTokens = null,
-  contextWindowTokens = null,
-  note,
-  action,
-  className,
-}: {
-  count: number;
-  /** What the count is OVER, where that is not the block on screen. */
-  countTitle?: string;
-  /** Input + output the work inside reported; null when unmeasured. */
-  tokens?: number | null;
-  /** What it cost; null when the CLI reported none. */
-  costUsd?: number | null;
-  /**
-   * How full this agent's own context window is — drawn only when {@link tokens}
-   * is absent. A different quantity from a turn's spend, so it is labelled
-   * `ctx` and never shares the tokens slot.
-   */
-  contextTokens?: number | null;
-  /** The window that reading is scaled against; null when unknown. */
-  contextWindowTokens?: number | null;
-  note?: React.ReactNode;
-  /** A control drawn at the row's start, beside Collapse. */
-  action?: React.ReactNode;
-  className?: string;
-}): React.JSX.Element | null {
-  const showContext = tokens === null && contextTokens !== null;
-  const collapse = useContext(BlockCollapseContext);
-  if (
-    count === 0 &&
-    tokens === null &&
-    costUsd === null &&
-    !showContext &&
-    !note &&
-    !action &&
-    collapse === null
-  ) {
-    return null;
-  }
-  return (
-    <div
-      data-slot="block-footer"
-      className={cn(
-        'flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11.5px] text-hint',
-        className,
-      )}>
-      {collapse === null ? null : (
-        <button
-          type="button"
-          data-slot="block-footer-collapse"
-          onClick={collapse}
-          className="-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline">
-          <FoldChevron open className="size-[14px]" />
-          Collapse
-        </button>
-      )}
-      {action ? <span className="shrink-0">{action}</span> : null}
-      {count === 0 ? null : (
-        <span
-          data-slot="block-footer-count"
-          className="whitespace-nowrap tabular-nums"
-          {...(countTitle === undefined ? {} : { title: countTitle })}>
-          {count} tool{count === 1 ? '' : 's'}
-        </span>
-      )}
-      {tokens === null ? null : (
-        <span
-          data-slot="block-footer-tokens"
-          className="whitespace-nowrap tabular-nums">
-          {formatTokens(tokens)} tokens
-        </span>
-      )}
-      {showContext && contextTokens !== null ? (
-        <span
-          data-slot="block-footer-context"
-          title={
-            contextWindowTokens === null
-              ? 'How full this agent’s context window is. This CLI reports no token usage per reply, so this is the only token figure it gives.'
-              : `Context window ${formatTokens(contextTokens)} of ${formatTokens(contextWindowTokens)}. This CLI reports no token usage per reply, so this is the only token figure it gives.`
-          }
-          className="whitespace-nowrap tabular-nums">
-          {formatTokens(contextTokens)} ctx
-        </span>
-      ) : null}
-      {costUsd === null ? null : (
-        <span
-          data-slot="block-footer-cost"
-          className="whitespace-nowrap tabular-nums">
-          {formatExactUsd(costUsd)}
-        </span>
-      )}
-      {note}
-    </div>
-  );
-}
-
-/** The block header's name line — the one identity both card kinds show. */
-export function BlockTitle({
-  children,
-}: {
-  children: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
-      {children}
-    </span>
-  );
-}
-
-/**
- * The block's live line — what it is doing, while it is still doing it — led
- * by the same {@link Spinner} every other live row in the app carries.
- */
-export function BlockPendingLine({
-  children,
-  pulse = true,
-  clamp = 'none',
-}: {
-  children: React.ReactNode;
-  /** Whether the line carries the live spinner; the text itself never animates. */
-  pulse?: boolean;
-  /** Whether a long line is cut to one. */
-  clamp?: 'none' | 'one';
-}): React.JSX.Element {
-  return (
-    <span
-      className={cn(
-        'flex min-w-0 items-center gap-1',
-        clamp === 'one' && 'flex-1',
-      )}>
-      {pulse ? <Spinner /> : null}
-      <span
-        data-slot="block-pending"
-        className={cn(
-          'text-[12px] text-muted-foreground',
-          clamp === 'one' && 'block min-w-0 flex-1 truncate',
-        )}>
-        {children}
-      </span>
-    </span>
   );
 }
 

@@ -1,3 +1,5 @@
+import { occurrences } from '../../../utils/occurrences';
+
 /**
  * One change an analysis asks of a team — a PATCH, never the whole file.
  *
@@ -167,18 +169,6 @@ function fieldsUnder(
     fields: stringFields(holder, named),
     where: named.length === 0 ? ' in the team' : ` under ${named.join('/')}`,
   };
-}
-
-function occurrences(text: string, find: string): number {
-  let count = 0;
-  for (
-    let at = text.indexOf(find);
-    at !== -1;
-    at = text.indexOf(find, at + find.length)
-  ) {
-    count += 1;
-  }
-  return count;
 }
 
 function replaceText(

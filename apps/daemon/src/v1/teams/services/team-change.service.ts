@@ -10,6 +10,7 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { budgetedReads } from '../../agents/utils/before-deadline';
 import { containsRule } from '../../agents/utils/instruction-policy';
+import { readColumn } from '../../agents/utils/json-util';
 import {
   appliedCardOf,
   appliesOf,
@@ -25,7 +26,6 @@ import type { AgentKind } from '../../runs/runs.types';
 import {
   type InstructionBlock,
   type Team,
-  type TeamOverlaySnapshot,
   TeamOverlaySnapshotSchema,
 } from '../teams.types';
 import {
@@ -129,18 +129,6 @@ export interface TeamChange {
 }
 
 type Answer = Record<string, unknown>;
-
-function readOverlaySnapshot(raw: string | null): TeamOverlaySnapshot | null {
-  if (raw === null) {
-    return null;
-  }
-  try {
-    const parsed = TeamOverlaySnapshotSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-}
 
 /** What a run's turns were composed with beside the team, as the instruction measure takes it. */
 export function instructionSettingsOf(
@@ -267,7 +255,7 @@ export class TeamChangeService {
     slug: string,
     overlay: { snapshot: string | null; projectId: string | null },
   ): Promise<Answer> {
-    const started = readOverlaySnapshot(overlay.snapshot);
+    const started = readColumn(overlay.snapshot, TeamOverlaySnapshotSchema);
     const projectId = started?.projectId ?? overlay.projectId;
     if (projectId === null) {
       return started === null ? {} : { overlay: started };

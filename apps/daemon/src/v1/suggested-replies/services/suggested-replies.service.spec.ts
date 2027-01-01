@@ -40,6 +40,7 @@ import { ItemCallIndexService } from '../../agents/services/item-call-index.serv
 import type { ModelVocabularyStore } from '../../agents/services/model-vocabulary.store';
 import type { ModelsService } from '../../agents/services/models.service';
 import { ThreadExcerptService } from '../../agents/services/thread-excerpt.service';
+import { ANSWERED_ANOTHER_CHAT } from '../../agents/utils/thread-excerpt';
 import { backgroundServices } from '../../background-jobs/__tests__/background-services';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
@@ -403,6 +404,52 @@ describe('suggested replies (in-memory sqlite)', () => {
     };
     await expect(reason()).resolves.toBe('off');
   });
+
+  it('offers nothing after the user answers another chat’s question, until this agent writes again', async () => {
+    await replies.suggest('run-1');
+    await row('approval_request', {
+      id: 'thread_question#1',
+      toolName: 'thread_question',
+      input: {
+        threadRunId: 'run-2',
+        questions: [{ question: 'Merge the fix?' }],
+      },
+    });
+    const verdict = {
+      id: 'thread_question#1',
+      allow: true,
+      answer: 'Merge it',
+    };
+    await row('approval_verdict', { ...verdict, outcome: 'waiting' });
+    await expect(replies.suggest('run-1')).resolves.toMatchObject({
+      status: 'none',
+      text: null,
+      reason: 'no_answer_yet',
+    });
+    expect(asked).toHaveLength(1);
+
+    await said('assistant', 'The other chat goes on');
+    await row('approval_verdict', { ...verdict, outcome: 'delivered' });
+    await expect(reason()).resolves.toBeNull();
+    expect(asked[1]!.prompt).toContain(ANSWERED_ANOTHER_CHAT);
+    expect(asked[1]!.prompt).not.toContain('Merge');
+  });
+
+  it.each<[string, string, Record<string, unknown>]>([
+    ['this chat’s own card', 'AskUserQuestion', {}],
+    [
+      'a card of another chat the manager passed their words to',
+      'thread_question',
+      { via: 'manager', userWords: 'go on' },
+    ],
+  ])(
+    'still offers a reply after an answer on %s',
+    async (_what, toolName, spoken) => {
+      await row('approval_request', { id: 'c1', toolName });
+      await row('approval_verdict', { id: 'c1', allow: true, ...spoken });
+      await expect(reason()).resolves.toBeNull();
+    },
+  );
 
   it.each(['used', 'dismissed'] as const)(
     'tells every device that a reply was %s, and nothing of one only shown',

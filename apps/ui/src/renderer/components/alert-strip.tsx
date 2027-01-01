@@ -62,8 +62,6 @@ const REOPEN = 'Quit and reopen Geniro.';
 const STARTING = 'Starting Geniro…';
 const STARTING_WAIT = 'This can take about 15 seconds.';
 
-export const CONNECTION_STARTING = `${STARTING} ${STARTING_WAIT}`;
-
 export const MAC_NOT_ANSWERING = `${MAC_HEADLINE} ${MAC_CHECK}`;
 
 export const SERVICE_NOT_ANSWERING = `${NOT_RESPONDING} Retry starts it again.`;

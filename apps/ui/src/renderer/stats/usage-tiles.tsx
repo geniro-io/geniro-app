@@ -171,13 +171,7 @@ export function UsageTiles({
     return (
       <div data-slot="stats-hero" className={HERO_GRID}>
         {HERO_METRIC_IDS.map((id) => (
-          <KpiTile
-            key={id}
-            layout="hero"
-            caption={HERO_CAPTION[id]}
-            value={null}
-            loading
-          />
+          <KpiTile key={id} caption={HERO_CAPTION[id]} value={null} loading />
         ))}
       </div>
     );
@@ -191,7 +185,6 @@ export function UsageTiles({
         return (
           <KpiTile
             key={id}
-            layout="hero"
             caption={tile.caption}
             value={tile.value}
             sub={tile.sub}

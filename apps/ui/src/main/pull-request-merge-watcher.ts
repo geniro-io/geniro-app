@@ -4,6 +4,7 @@ import type {
   PullRequestRefResult,
 } from '../shared/contracts';
 import { pullRequestsMerged } from '../shared/pull-requests-landed';
+import { daemonPost, daemonRead, messageOf } from './daemon-call';
 import { readRef, refHostFields } from './pull-request-refs';
 import { readPullRequestsByRef } from './pull-requests';
 
@@ -19,9 +20,6 @@ import { readPullRequestsByRef } from './pull-requests';
  */
 const TICK_INTERVAL_MS = 5 * 60_000;
 
-/** How long any one daemon call may take before the tick gives up on it. */
-const FETCH_TIMEOUT_MS = 10_000;
-
 /**
  * How many pull requests one sweep may ask about.
  *
@@ -33,9 +31,6 @@ const FETCH_TIMEOUT_MS = 10_000;
  * part of its pull requests and a capped sweep still reaches every card.
  */
 const MAX_WATCHED_PULL_REQUESTS = 60;
-
-/** How much of an unparseable error body one log line may carry. */
-const MAX_DETAIL_CHARS = 300;
 
 /** One card in review, as `GET /v1/tasks/awaiting-merge` gives it. */
 interface AwaitingMergeTask {
@@ -163,12 +158,16 @@ export class PullRequestMergeWatcher {
     this.ticking = true;
     try {
       const tasks = readAwaitingMerge(
-        await this.read(handle, '/v1/tasks/awaiting-merge'),
+        await daemonRead<unknown>(
+          handle,
+          '/v1/tasks/awaiting-merge',
+          this.deps.fetchTimeoutMs,
+        ),
       );
       await this.settleMerged(handle, tasks);
     } catch (error) {
       this.deps.log(
-        `the merge watcher could not read its cards: ${reason(error)}`,
+        `the merge watcher could not read its cards: ${messageOf(error)}`,
       );
     } finally {
       // Recorded even when the read failed: a daemon that is refusing this
@@ -256,17 +255,18 @@ export class PullRequestMergeWatcher {
       // TWIN PARSER: `reportPullRequestMergedSchema` in
       // `apps/daemon/src/v1/tasks/dto/task.dto.ts` — `mergedAt` is required
       // there even when null, so an unknown time is said rather than left out.
-      await this.post(
+      await daemonPost(
         handle,
         `/v1/tasks/${encodeURIComponent(task.taskId)}/pull-request-merged`,
         { url, mergedAt },
+        this.deps.fetchTimeoutMs,
       );
       this.deps.log(`"${task.title}" is done — ${url} was merged`);
     } catch (error) {
       // The daemon refusing is an ordinary outcome, not an incident: the card
       // moved while the lookup was in flight, or it was deleted outright.
       this.deps.log(
-        `the merge watcher did not end "${task.title}": ${reason(error)}`,
+        `the merge watcher did not end "${task.title}": ${messageOf(error)}`,
       );
     }
   }
@@ -277,36 +277,6 @@ export class PullRequestMergeWatcher {
 
   private now(): number {
     return this.deps.now?.() ?? Date.now();
-  }
-
-  private async read(handle: DaemonHandle, path: string): Promise<unknown> {
-    const res = await fetch(`http://${handle.host}:${handle.port}${path}`, {
-      headers: { authorization: `Bearer ${handle.token}` },
-      signal: AbortSignal.timeout(this.deps.fetchTimeoutMs ?? FETCH_TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      throw new Error(await describeFailure('GET', path, res));
-    }
-    return (await res.json()) as unknown;
-  }
-
-  private async post(
-    handle: DaemonHandle,
-    path: string,
-    body: unknown,
-  ): Promise<void> {
-    const res = await fetch(`http://${handle.host}:${handle.port}${path}`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${handle.token}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(this.deps.fetchTimeoutMs ?? FETCH_TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      throw new Error(await describeFailure('POST', path, res));
-    }
   }
 }
 
@@ -425,57 +395,4 @@ function leftOverFirst(
     tasks.filter((task) => task.taskId === id),
   );
   return [...waited, ...tasks.filter((task) => !waited.includes(task))];
-}
-
-function reason(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/**
- * What a refused call actually said — the twin of `AutopilotConductor`'s own
- * reader, and kept beside it rather than shared, on that file's own terms: this
- * process holds none of the daemon's types, so the body is untrusted JSON read
- * defensively at each timer that talks to it.
- */
-async function describeFailure(
-  method: string,
-  path: string,
-  res: Response,
-): Promise<string> {
-  const detail = await res
-    .text()
-    .then((body) => detailOf(body))
-    .catch(() => null);
-  return detail === null
-    ? `${method} ${path} answered ${res.status}`
-    : `${method} ${path} answered ${res.status}: ${detail}`;
-}
-
-function detailOf(body: string): string | null {
-  const text = body.trim();
-  if (text === '') {
-    return null;
-  }
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (parsed !== null && typeof parsed === 'object') {
-      const row = parsed as Record<string, unknown>;
-      const message =
-        typeof row.description === 'string'
-          ? row.description
-          : typeof row.message === 'string'
-            ? row.message
-            : null;
-      if (message !== null) {
-        return typeof row.errorCode === 'string'
-          ? `${row.errorCode} — ${message}`
-          : message;
-      }
-    }
-  } catch {
-    // Not JSON: the raw text below is the best that can be said.
-  }
-  return text.length > MAX_DETAIL_CHARS
-    ? `${text.slice(0, MAX_DETAIL_CHARS)}…`
-    : text;
 }

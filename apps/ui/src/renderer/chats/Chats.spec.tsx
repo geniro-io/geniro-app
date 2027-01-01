@@ -33025,6 +33025,35 @@ describe('Chats — the sidebar groups threads into folders', () => {
       expect(ids()[3]).not.toBe(ids()[2]);
     });
 
+    it('puts the chat into the group it already made when New group… is pressed again after the move’s answer was lost', async () => {
+      const made = { ...work, id: 'g2', name: 'New group', position: 1 };
+      groupApi.createRunGroup.mockResolvedValue(made);
+      api.setRunGroup
+        .mockRejectedValueOnce(lostAnswer())
+        .mockResolvedValue({ ...run1, groupId: 'g2' });
+      const container = await mount(makeClient().client);
+      const pressNewGroup = async (): Promise<void> => {
+        await openMoveToGroup(container, 'My chat');
+        await press(optionLabelled('New group…'));
+      };
+
+      await pressNewGroup();
+      const failure = "Couldn't move the chat";
+      expect(container.textContent).toContain(failure);
+      await pressNewGroup();
+
+      expect(groupApi.createRunGroup).toHaveBeenCalledTimes(1);
+      const moved = { runId: 'r1', setRunGroupDto: { groupId: 'g2' } };
+      expect(api.setRunGroup.mock.calls).toEqual([[moved], [moved]]);
+      expect(
+        container.querySelector('[data-section-id="g2"]')!.textContent,
+      ).toContain('My chat');
+      expect(container.textContent).not.toContain(failure);
+
+      await pressNewGroup();
+      expect(groupApi.createRunGroup).toHaveBeenCalledTimes(2);
+    });
+
     it('shows why when New group… cannot make the group, and files nothing', async () => {
       groupApi.createRunGroup.mockRejectedValue(new Error('disk is full'));
       const container = await mount(makeClient().client);

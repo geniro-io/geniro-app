@@ -37691,7 +37691,6 @@ describe('Chats — what the list on show leaves out', () => {
           line: 'Which colour?',
           title: 'My chat',
           projectColor: null,
-          options: [],
           urgent: true,
           still: null,
           behind: [],

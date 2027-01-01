@@ -302,7 +302,6 @@ describe('InboxStack on a decision whose thread is still working', () => {
         stack: {
           ...QUESTION,
           kind: 'decision',
-          options: [],
           line: 'Try the build.',
           still: {
             status: 'monitoring',

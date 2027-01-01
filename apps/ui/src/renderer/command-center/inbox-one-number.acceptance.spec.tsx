@@ -337,7 +337,7 @@ describe('one number of what needs the user', () => {
         (runId) => !store.view.get().needs.has(runId),
       );
     const dismissInGallery = async (key: string): Promise<void> => {
-      act(() => store.opening.set({ key, option: null }));
+      act(() => store.opening.set({ key }));
       await settle();
       await act(async () => {
         await new Promise((resolve) => {
@@ -407,7 +407,7 @@ describe('one number of what needs the user', () => {
     open(afterOpening);
     await expectEveryPlaceToShow(7, 3);
 
-    act(() => store.opening.set({ key: 'finished:done-b', option: null }));
+    act(() => store.opening.set({ key: 'finished:done-b' }));
     await settle();
     act(() => store.opening.set(null));
     await expectEveryPlaceToShow(7, 3);

@@ -211,9 +211,7 @@ export function UserItemsSection({
           <ItemRow
             key={item.id}
             item={item}
-            onOpen={() =>
-              store.opening.set({ key: `item:${item.id}`, option: null })
-            }
+            onOpen={() => store.opening.set({ key: `item:${item.id}` })}
             onClose={() => closeItem(item)}
           />
         ))}

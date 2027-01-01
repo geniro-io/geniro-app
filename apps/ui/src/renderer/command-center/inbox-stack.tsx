@@ -1,6 +1,6 @@
 import { cva } from 'class-variance-authority';
 import { CircleX } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { RelativeAge } from '../chats/relative-age';
 import { RunStatusIcon } from '../chats/run-status';
@@ -88,99 +88,6 @@ function StackCount({ view }: { view: InboxView }): React.JSX.Element | null {
   );
 }
 
-const CHIP_CLASS =
-  'pointer-events-auto relative flex h-[26px] shrink-0 cursor-pointer items-center rounded-control bg-accent px-[10px] text-[12.5px] font-medium whitespace-nowrap text-foreground transition-colors duration-fast ease-standard focus-outline is-hover:bg-[color-mix(in_srgb,var(--accent),var(--foreground)_9%)] max-sm:h-[36px] max-sm:px-[14px] max-sm:text-[14px] max-sm:after:absolute max-sm:after:-inset-x-[3px] max-sm:after:-inset-y-[4px]';
-
-/** How many options fit whole on one line, given each chip's width and the width of the "+N" that would stand for the rest. */
-export function optionsThatFit(
-  widths: readonly number[],
-  room: number,
-  moreWidth: number,
-  gap: number,
-): number {
-  let used = 0;
-  let fits = 0;
-  for (const [at, width] of widths.entries()) {
-    const rest = at < widths.length - 1 ? moreWidth + gap : 0;
-    if (used + width + rest > room) {
-      break;
-    }
-    used += width + gap;
-    fits += 1;
-  }
-  return fits;
-}
-
-const CHIP_GAP = 6;
-
-function OptionChips({
-  options,
-  onOpen,
-}: {
-  options: readonly string[];
-  onOpen: (option: string | null) => void;
-}): React.JSX.Element {
-  const row = useRef<HTMLDivElement>(null);
-  const ruler = useRef<HTMLDivElement>(null);
-  const [fits, setFits] = useState(0);
-  useLayoutEffect(() => {
-    const measure = (): void => {
-      if (row.current === null || ruler.current === null) {
-        return;
-      }
-      const widths = [...ruler.current.children].map(
-        (chip) => chip.getBoundingClientRect().width,
-      );
-      const more = widths.pop() ?? 0;
-      setFits(optionsThatFit(widths, row.current.clientWidth, more, CHIP_GAP));
-    };
-    measure();
-    if (row.current === null || typeof ResizeObserver === 'undefined') {
-      return;
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(row.current);
-    return () => observer.disconnect();
-  }, [options]);
-  const left = options.length - fits;
-  return (
-    <div ref={row} className="relative flex min-w-0 gap-[6px]">
-      <div
-        ref={ruler}
-        aria-hidden="true"
-        inert
-        className="invisible absolute flex">
-        {[...options, `+${options.length}`].map((option, at) => (
-          <span key={at} className={CHIP_CLASS}>
-            {option}
-          </span>
-        ))}
-      </div>
-      {options.slice(0, fits).map((option, at) => (
-        <button
-          key={at}
-          type="button"
-          data-slot="inbox-stack-option"
-          title="Open with this choice marked"
-          className={CHIP_CLASS}
-          onClick={() => onOpen(option)}>
-          {option}
-        </button>
-      ))}
-      {left === 0 ? null : (
-        <button
-          type="button"
-          data-slot="inbox-stack-more"
-          aria-label={fits === 0 ? 'Answer' : `All ${options.length} options`}
-          className={cn(CHIP_CLASS, fits > 0 && 'text-muted-foreground')}
-          onClick={() => onOpen(null)}>
-          {fits === 0 ? 'Answer' : `+${left}`}
-        </button>
-      )}
-    </div>
-  );
-}
-
 const surfaceVariants = cva(
   'absolute rounded-[12px] shadow-[0_0_0_1px_var(--border)]',
 );
@@ -253,7 +160,7 @@ function TopCard({
 }: {
   stack: InboxStackView;
   view: InboxView;
-  onOpen: (option: string | null) => void;
+  onOpen: () => void;
 }): React.JSX.Element {
   const { icon: Icon } = ATTENTION_GROUP_LOOK[ATTENTION_GROUP_OF[stack.kind]];
   return (
@@ -269,7 +176,7 @@ function TopCard({
         data-slot="inbox-stack-open"
         aria-label={`Needs you, ${inboxCountWords(view)}. ${stack.who} ${stack.verb}: ${stack.line}${stack.still === null ? '' : `. ${stack.still.words}${DECIDE_LATER}`}`}
         className="absolute inset-0 cursor-pointer rounded-b-[12px] focus-outline-inset"
-        onClick={() => onOpen(null)}
+        onClick={onOpen}
       />
       {stack.urgent ? (
         <AttentionBar
@@ -317,35 +224,23 @@ function TopCard({
         <p className="m-0 mt-[4px] line-clamp-2 text-[13px] wrap-anywhere leading-[17px] font-semibold text-foreground max-sm:mt-[5px] max-sm:text-[15px] max-sm:leading-[20px]">
           {stack.line}
         </p>
-        <div className="mt-auto min-w-0">
-          {stack.options.length > 0 ? (
-            <OptionChips options={stack.options} onOpen={onOpen} />
-          ) : stack.kind === 'question' ? (
-            <button
-              type="button"
-              data-slot="inbox-stack-more"
-              className={CHIP_CLASS}
-              onClick={() => onOpen(null)}>
-              Answer
-            </button>
-          ) : (
-            <span className="flex min-w-0 items-center gap-[6px] text-[12px] leading-[26px] text-muted-foreground max-sm:text-[13px]">
-              {stack.projectColor === null ? null : (
-                <PaletteDot color={stack.projectColor} size="sm" />
-              )}
-              <span className="truncate">{stack.title}</span>
-              {stack.still === null ? null : (
-                <span className="ml-auto flex shrink-0 items-center gap-[4px] font-medium text-foreground">
-                  <RunStatusIcon
-                    status={stack.still.status}
-                    className="size-[12px]"
-                  />
-                  <span data-slot="inbox-stack-still">{stack.still.short}</span>
-                </span>
-              )}
+        <span className="mt-auto flex min-w-0 items-center gap-[6px] text-[12px] leading-[26px] text-muted-foreground max-sm:text-[13px]">
+          {stack.projectColor === null ? null : (
+            <PaletteDot color={stack.projectColor} size="sm" />
+          )}
+          <span data-slot="inbox-stack-title" className="truncate">
+            {stack.title}
+          </span>
+          {stack.still === null ? null : (
+            <span className="ml-auto flex shrink-0 items-center gap-[4px] font-medium text-foreground">
+              <RunStatusIcon
+                status={stack.still.status}
+                className="size-[12px]"
+              />
+              <span data-slot="inbox-stack-still">{stack.still.short}</span>
             </span>
           )}
-        </div>
+        </span>
       </div>
     </div>
   );
@@ -414,7 +309,7 @@ function CardBody({
 }: {
   shape: Exclude<Shape, { kind: 'none' }>;
   store: InboxStore;
-  onOpen: (option: string | null) => void;
+  onOpen: () => void;
 }): React.JSX.Element {
   switch (shape.kind) {
     case 'cards':
@@ -523,10 +418,9 @@ export function InboxStack({
   });
   const keepFocus = useFocusAfterCard(root, shape);
   const many = behind.length > 0 || (shape?.kind === 'loading' && shape.many);
-  const open = (option: string | null): void =>
+  const open = (): void =>
     store.opening.set({
       key: drawn.kind === 'cards' ? drawn.stack.key : null,
-      option,
     });
   return (
     <li

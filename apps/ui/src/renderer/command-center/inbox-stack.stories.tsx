@@ -42,7 +42,6 @@ const QUESTION: InboxStackView = {
   line: 'Which colour should the billing export use when the account is suspended?',
   title: 'Billing export',
   projectColor: null,
-  options: ['Red', 'Blue', 'Keep the current one', 'Ask later'],
   urgent: true,
   still: null,
   behind: ['approval', 'decision', 'failed'],
@@ -55,7 +54,6 @@ const FAILED_CARD: InboxStackView = {
   verb: 'failed',
   line: 'The build broke: two specs fail after the upgrade.',
   title: 'Upgrade dependencies',
-  options: [],
   still: null,
   behind: [],
 };
@@ -141,7 +139,7 @@ export const Default: Story = {
   ),
 };
 
-/** The narrowest the chat list goes: fewer options fit. */
+/** The narrowest the chat list goes. */
 export const Narrow: Story = {
   render: () => <Stack view={MANY} width={220} />,
 };

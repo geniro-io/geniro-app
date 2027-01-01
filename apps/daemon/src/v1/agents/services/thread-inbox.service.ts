@@ -255,15 +255,21 @@ export class ThreadInboxService {
   /**
    * What the user allowed this thread is over: no message says it any more, and
    * the thread is owed the word, unless it never knew of the permission. The
-   * word may come late, and a permission given since stands on.
+   * word may come late, and a permission given since stands on. Of a thread on
+   * another machine only that machine knows which of them it has.
    */
   async permissionEnded(
     from: HostWakeOwner,
     toRunId: string,
     permission: ThreadPermission,
     ended: PermissionOver,
+    isElsewhere = false,
   ): Promise<ThreadMessage | null> {
-    return (await this.messages.dropPermissions(toRunId, permission.givenAt))
+    const isOwed = await this.messages.dropPermissions(
+      toRunId,
+      permission.givenAt,
+    );
+    return isOwed || isElsewhere
       ? this.messages.create({
           fromRunId: from.runId,
           // The manager that gave it may run in another Geniro.

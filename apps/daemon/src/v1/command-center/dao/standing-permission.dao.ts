@@ -57,6 +57,10 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
     );
   }
 
+  async stands(id: string): Promise<boolean> {
+    return (await this.count({ id, ...STANDS }, this.em.fork())) > 0;
+  }
+
   /** What ran out by `now` and was told to nobody yet. */
   listRunOut(now: Date): Promise<StandingPermission[]> {
     return this.getRepo(this.em.fork()).find(

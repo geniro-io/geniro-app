@@ -342,7 +342,8 @@ describe(
       const NEW = 'git.acme.test:8443';
       const web = (host: string) => `https://${host}/team/shelf.git`;
       const origin = 'ssh://git@git.acme.test:2222/team/shelf.git';
-      /** `glab` of the server is signed in to these, each naming the SSH address of its own `team/shelf`. */
+      const asked = () => read(two.home, 'asked.log');
+      /** `glab` of the server is signed in to these, each with the SSH address of its projects, and keeps what it was asked. */
       const signedInTo = (hosts: Record<string, string>) => {
         for (const host of Object.keys(hosts)) {
           const config = (key: string, value: string) =>
@@ -358,14 +359,17 @@ describe(
           '.local/bin/glab',
           [
             '#!/bin/sh',
-            '[ "$*" = "api projects/team%2Fshelf" ] || exit 1',
+            `echo "$GITLAB_HOST $*" >> '${join(two.home, 'asked.log')}'`,
+            '[ "$*" = "api projects?membership=true&simple=true&per_page=1" ] || exit 1',
             'case "$GITLAB_HOST" in',
             ...Object.entries(hosts).map(
               ([host, ssh]) =>
-                `'${host}') echo '${JSON.stringify({
-                  ssh_url_to_repo: ssh,
-                  http_url_to_repo: web(host),
-                })}' ;;`,
+                `'${host}') echo '${JSON.stringify([
+                  {
+                    ssh_url_to_repo: `${ssh}tools/first.git`,
+                    http_url_to_repo: `https://${host}/tools/first.git`,
+                  },
+                ])}' ;;`,
             ),
             'esac',
             '',
@@ -385,13 +389,15 @@ describe(
           'remote.origin.url',
         );
 
-      it('is cloned over HTTPS from the one that names the address of the Mac as its own, though another of that name has such a project too', async () => {
+      it('is cloned over HTTPS from the one that answers at the SSH address of the Mac, though another has the same name, and is named to neither', async () => {
         signedInTo({
-          [OLD]: 'git@git.acme.test:team/shelf.git',
-          [NEW]: origin,
+          [OLD]: 'git@git.acme.test:',
+          [NEW]: 'ssh://git@git.acme.test:2222/',
         });
         await two.send();
         expect(originThere()).toBe(web(NEW));
+        expect(asked()).toContain(NEW);
+        expect(asked()).not.toContain('shelf');
 
         // Another Geniro window of the server knows nothing of the first start.
         two.projects = [];
@@ -402,11 +408,14 @@ describe(
       });
 
       it.each([
+        ['none of them answers there', { [OLD]: 'git@git.acme.test:' }],
         [
-          'none of them names it',
-          { [OLD]: 'git@git.acme.test:team/shelf.git' },
+          'more than one does',
+          {
+            [OLD]: 'ssh://git@git.acme.test:2222/',
+            [NEW]: 'ssh://git@git.acme.test:2222/',
+          },
         ],
-        ['more than one does', { [OLD]: origin, [NEW]: origin }],
       ])(
         'keeps the address of the Mac where %s, and has its code from here',
         async (_, hosts) => {
@@ -414,11 +423,30 @@ describe(
           const placed = await two.send();
           expect(originThere()).toBe(origin);
           expect(read(placed.cwd, 'a.txt')).toBe('1\n2\n3\n4\n5\n6\n7\n');
+          expect(asked()).not.toContain('shelf');
         },
       );
 
+      it('is named to no GitLab when it is a private one of GitHub', async () => {
+        signedInTo({ [OLD]: 'git@git.acme.test:' });
+        const secret = 'git@github.com:acme-corp/secret.git';
+        git(two.mac, 'remote', 'set-url', 'origin', secret);
+        const web = 'https://github.com/acme-corp/secret.git';
+        const nearby = `url.${two.shelfUrl}.insteadOf`;
+        git(two.home, 'config', '--global', '--add', nearby, web);
+        two.write('bin/ssh', '#!/bin/sh\nexit 255\n', two.home);
+        chmodSync(join(two.home, 'bin/ssh'), 0o755);
+        vi.stubEnv('PATH', `${join(two.home, 'bin')}:${process.env.PATH}`);
+
+        const placed = await two.send();
+
+        expect(originThere()).toBe(web);
+        expect(read(placed.cwd, 'a.txt')).toBe('1\n2\n3\n4\n5\n6\n7\n');
+        expect(asked()).not.toMatch(/acme-corp|secret/u);
+      });
+
       it('is the same project by either form of its SSH address', async () => {
-        signedInTo({ [NEW]: 'git@ssh.acme.test:team/shelf.git' });
+        signedInTo({ [NEW]: 'git@ssh.acme.test:' });
         git(
           two.mac,
           'remote',

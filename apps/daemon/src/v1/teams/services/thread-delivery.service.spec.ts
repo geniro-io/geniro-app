@@ -646,6 +646,16 @@ describe('ThreadDeliveryService: an idle chat', () => {
     await expect(h.send()).resolves.toMatchObject({ outcome: 'woken' });
   });
 
+  it('calls a message that is in the mailbox waiting, whatever broke after that', async () => {
+    const h = harness({}, { running: true });
+    h.inbox.markDelivered.mockRejectedValueOnce(new Error('disk full'));
+
+    await expect(h.send()).resolves.toMatchObject({
+      outcome: 'waiting',
+      reason: 'not_started',
+    });
+  });
+
   it('never wakes for a message the inbox refused', async () => {
     const h = harness();
     h.inbox.accept.mockRejectedValue(new Error('REFUSED'));

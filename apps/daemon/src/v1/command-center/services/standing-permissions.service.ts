@@ -237,9 +237,20 @@ export class StandingPermissionsService
       );
       this.events.publishChanged([threadRunId], 'permission');
       await this.waitForNext();
-      if (await this.returnOpen(threadRunId, permission)) {
+      if (await this.returnOpen(id, threadRunId, permission)) {
         await this.delivery.deliverBehindAnswer(threadRunId);
       }
+    });
+  }
+
+  /**
+   * Nobody knows whether the thread took the message. It may work by what it was
+   * allowed before as well, so both stand until either is ended.
+   */
+  async leaveUnconfirmed({ threadRunId }: GivenPermission): Promise<void> {
+    await this.quietly(threadRunId, async () => {
+      this.events.publishChanged([threadRunId], 'permission');
+      await this.waitForNext();
     });
   }
 
@@ -273,10 +284,13 @@ export class StandingPermissionsService
         until: row.expiresAt.toISOString(),
         threads: [],
       };
-      group.threads.push({
-        runId: row.threadRunId,
-        title: titles.get(row.threadRunId) ?? UNTITLED_THREAD,
-      });
+      // The same words again, after nobody knew whether they had arrived.
+      if (!group.threads.some(({ runId }) => runId === row.threadRunId)) {
+        group.threads.push({
+          runId: row.threadRunId,
+          title: titles.get(row.threadRunId) ?? UNTITLED_THREAD,
+        });
+      }
       groups.set(row.groupId, group);
     }
     return [...groups.values()];
@@ -320,17 +334,19 @@ export class StandingPermissionsService
 
   /** True when a question the thread stood on was given back to it. */
   private async returnOpen(
+    id: string,
     runId: string,
     permission: ThreadPermission,
   ): Promise<boolean> {
     let returned = false;
     for (const entry of this.approvals.listByRun(runId)) {
-      returned = (await this.returnQuestion(entry, permission)) || returned;
+      returned = (await this.returnQuestion(id, entry, permission)) || returned;
     }
     return returned;
   }
 
   private async returnQuestion(
+    id: string,
     { runId, requestId, question }: PendingApproval,
     permission: ThreadPermission,
   ): Promise<boolean> {
@@ -354,6 +370,10 @@ export class StandingPermissionsService
       return false;
     }
     await this.acts.ask(runId, { kind: 'questionReturns' });
+    // The user may have ended it while a machine was asked.
+    if (!(await this.dao.stands(id))) {
+      return false;
+    }
     try {
       this.answers.answer(
         runId,
@@ -384,7 +404,7 @@ export class StandingPermissionsService
     by: PermissionEnd,
   ): Promise<void> {
     const ended: StandingPermission[] = [];
-    for (const row of rows) {
+    for (const row of by === 'replaced' ? rows : await this.withOlder(rows)) {
       if (await this.dao.end(row.id, by, new Date())) {
         ended.push(row);
       }
@@ -399,10 +419,33 @@ export class StandingPermissionsService
     if (by === 'replaced') {
       return;
     }
-    await this.tellThreads(ended, by === 'time' ? 'time' : 'user');
+    const newest = [
+      ...new Map(ended.map((row) => [row.threadRunId, row])).values(),
+    ];
+    await this.tellThreads(newest, by === 'time' ? 'time' : 'user');
     if (by === 'user' || by === 'time') {
-      await this.tellManagers(ended, by);
+      await this.tellManagers(newest, by);
     }
+  }
+
+  /** With what stands from before them for the same threads, oldest first: a thread told of an end drops that too. */
+  private async withOlder(
+    rows: readonly StandingPermission[],
+  ): Promise<StandingPermission[]> {
+    const standing = await this.dao.listStanding(new Date(), {
+      threadRunIds: rows.map(({ threadRunId }) => threadRunId),
+    });
+    return [
+      ...standing.filter((older) =>
+        rows.some(
+          (row) =>
+            row.id !== older.id &&
+            row.threadRunId === older.threadRunId &&
+            row.createdAt >= older.createdAt,
+        ),
+      ),
+      ...rows,
+    ];
   }
 
   private async tellThreads(

@@ -36,7 +36,7 @@ function nextStepOf(answer: TellThreadsAnswer): string {
   }
   if (unknown.length > 0) {
     lines.push(
-      `No word from ${unknown.map((row) => row.to).join(', ')}: the computer that thread runs on went silent before it said whether the message arrived, so the thread may have it. Tell the user so.${answer.permission?.status === 'given' ? ` What the user allowed stands until ${answer.permission.until} all the same, and they can end it above the message box.` : ''}`,
+      `No word from ${unknown.map((row) => row.to).join(', ')}: the computer that thread runs on went silent before it said whether the message arrived, so the thread may have it. Tell the user so.${answer.permission?.status === 'given' ? ` So what the user allowed now is not confirmed, and it ends nothing they allowed before: such a thread may still work by the earlier permission. Both stay above the message box, this one until ${answer.permission.until}. Tell the user that, and never that the earlier one is over or replaced. If their new words take something back, offer to end it all (\`permission\` with \`end\`): the thread hears that as soon as its computer answers.` : ''}`,
     );
   }
   if (waiting.length > 0) {

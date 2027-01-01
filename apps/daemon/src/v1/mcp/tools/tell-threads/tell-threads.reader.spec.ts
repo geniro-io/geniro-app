@@ -212,7 +212,8 @@ describe('tellThreadsResultText', () => {
       permission: { status: 'given', until: '2027-01-01T09:19:00.000Z' },
     });
     expect(text).toContain('No word from t1');
-    expect(text).toContain('stands until 2027-01-01T09:19:00.000Z');
+    expect(text).toContain('not confirmed, and it ends nothing');
+    expect(text).toContain('until 2027-01-01T09:19:00.000Z');
     expect(text).not.toContain('got the user');
     expect(text).not.toContain('Each thread above got the message');
   });

@@ -246,10 +246,12 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         );
       }
     }
-    const reached = sent.filter((row) => row.outcome !== 'refused').length;
-    const reachedAny = reached > 0;
-    if (given !== null && reachedAny) {
-      await this.permissions.announce(managerRunId, given, reached);
+    const reachedAny = sent.some((row) => row.outcome !== 'refused');
+    const confirmed = sent.filter(
+      (row) => row.outcome !== 'refused' && row.outcome !== 'unknown',
+    ).length;
+    if (given !== null && confirmed > 0) {
+      await this.permissions.announce(managerRunId, given, confirmed);
     }
     return {
       sent,
@@ -329,9 +331,8 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       const mayHaveIt = error instanceof MachineAnswerLost;
       if (given !== null) {
-        // One the thread may work by stays in the list, where the user can end it.
         await (mayHaveIt
-          ? this.permissions.settle(given)
+          ? this.permissions.leaveUnconfirmed(given)
           : this.permissions.withdraw(given));
       }
       return {

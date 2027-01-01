@@ -12,17 +12,17 @@ const GLAB_FOR_HOST =
 const TIMEOUT_MS = 15_000;
 const ANSWER_MAX_BYTES = 4 * 1024 * 1024;
 
-const projectSchema = z.object({
-  ssh_url_to_repo: z.string(),
-  http_url_to_repo: z.string(),
-});
+const projectsSchema = z.array(
+  z.object({ ssh_url_to_repo: z.string(), http_url_to_repo: z.string() }),
+);
 
 /**
  * The HTTPS address of a repository the Mac reaches by SSH, on a GitLab this
  * machine is signed in to: git is let in there by what `glab` holds, and by
- * SSH it has no key. Two servers may stand behind one name, each with a project
- * of that path, so the GitLab itself has to name the SSH address of the Mac as
- * this project's. Null where none of them does, or more than one.
+ * SSH it has no key. A GitLab names one SSH login, host and port in every
+ * project, so any project of its user says which that is. The name of this one
+ * is told to none of them. Null where no GitLab answers at the SSH address of
+ * the Mac, or more than one does.
  */
 export async function gitlabWebAddressOf(
   remote: string,
@@ -32,10 +32,12 @@ export async function gitlabWebAddressOf(
     return null;
   }
   const named = await Promise.all(
-    (await hostsOfGlab()).map((host) => webAddressAt(host, place)),
+    (await hostsOfGlab()).map((host) => webRootOf(host, place.server)),
   );
-  const [address, ...others] = named.filter((one) => one !== null);
-  return address === undefined || others.length > 0 ? null : address;
+  const [root, ...others] = named.filter((one) => one !== null);
+  return root === undefined || others.length > 0
+    ? null
+    : `${root}/${place.path}.git`;
 }
 
 /** The hosts git asks `glab` about. */
@@ -57,13 +59,11 @@ async function hostsOfGlab(): Promise<string[]> {
   return [...new Set(hosts)];
 }
 
-async function webAddressAt(
-  host: string,
-  { address, path }: { address: string; path: string },
-): Promise<string | null> {
+/** Where the projects of this GitLab are over HTTPS, when it is the one that answers at `server` by SSH. */
+async function webRootOf(host: string, server: string): Promise<string | null> {
   const { stdout } = await runCli(
     'glab',
-    ['api', `projects/${encodeURIComponent(path)}`],
+    ['api', 'projects?membership=true&simple=true&per_page=1'],
     {
       cwd: homedir(),
       env: {
@@ -83,11 +83,14 @@ async function webAddressAt(
       maxBuffer: ANSWER_MAX_BYTES,
     },
   );
-  const project = projectSchema.safeParse(parsed(stdout));
-  return project.success &&
-    sshPlaceOf(project.data.ssh_url_to_repo)?.address === address &&
-    project.data.http_url_to_repo.startsWith(`https://${host}/`)
-    ? project.data.http_url_to_repo
+  const any = projectsSchema.safeParse(parsed(stdout)).data?.[0];
+  const there = sshPlaceOf(any?.ssh_url_to_repo ?? '');
+  const web = any?.http_url_to_repo ?? '';
+  const end = `/${there?.path}.git`;
+  return there?.server === server &&
+    web.startsWith(`https://${host}/`) &&
+    web.endsWith(end)
+    ? web.slice(0, -end.length)
     : null;
 }
 

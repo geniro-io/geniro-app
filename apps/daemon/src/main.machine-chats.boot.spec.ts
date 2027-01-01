@@ -2162,33 +2162,35 @@ describe('a chat of this Mac on the user’s server', () => {
     );
   });
 
-  it('keeps a permission the server may have taken where the user can end it, and ends it there once it answers', async () => {
-    const manager = await ask(mac, 'POST', '/v1/command-center/chat', {
-      agentKind: 'claude',
-    });
-    const runId = await start('Hello');
-    await settled(runId);
-    const standing = async () => {
-      const { body } = await ask(mac, 'GET', '/v1/command-center/permissions');
-      return (
-        body.permissions as { id: string; threads: { runId: string }[] }[]
-      ).filter(({ threads }) => threads.some((one) => one.runId === runId));
-    };
-    const allowedThere = () =>
-      rowsOf<{ permission: string | null; permission_ended: string | null }>(
-        'server',
-        'thread_messages',
-        runId,
-      ).filter(
-        (row) => row.permission !== null && row.permission_ended === null,
-      );
-    expect(
-      (await say(manager.body.id, 'They may merge by themselves')).status,
-    ).toBe(201);
+  const standingFor = async (runId: string) => {
+    const { body } = await ask(mac, 'GET', '/v1/command-center/permissions');
+    return (
+      body.permissions as {
+        id: string;
+        words: string;
+        threads: { runId: string }[];
+      }[]
+    ).filter(({ threads }) => threads.some((one) => one.runId === runId));
+  };
+  const endFor = (id: string, runId: string) =>
+    ask(mac, 'POST', `/v1/command-center/permissions/${id}/end`, { runId });
+  const allowedThere = (runId: string) =>
+    rowsOf<{ permission: string | null; permission_ended: string | null }>(
+      'server',
+      'thread_messages',
+      runId,
+    ).filter((row) => row.permission !== null && row.permission_ended === null);
+  /** The user says it to the manager, who passes it on as their permission. */
+  const permits = async (managerId: string, words: string, runId: string) => {
+    expect((await say(managerId, words)).status).toBe(201);
+    const isOver = (status?: string) =>
+      itemsOf('mac', managerId).some(({ payload }) =>
+        payload.includes(words),
+      ) && status === 'failed';
     await vi.waitFor(() =>
       expect(
-        rowsOf<{ status: string }>('mac', 'runs', manager.body.id)[0]!.status,
-      ).toBe('failed'),
+        isOver(rowsOf<{ status: string }>('mac', 'runs', managerId)[0]?.status),
+      ).toBe(true),
     );
     // Its CLI here fails at once, and the user's words are passed on in an open turn alone.
     const database = new DatabaseSync(join(root, 'mac', 'geniro.db'));
@@ -2196,32 +2198,74 @@ describe('a chat of this Mac on the user’s server', () => {
       .prepare(
         "delete from items where run_id = ? and kind in ('turn_complete', 'turn_cancelled', 'error')",
       )
-      .run(manager.body.id);
+      .run(managerId);
     database.close();
+    return async () =>
+      JSON.stringify(
+        await toolCall(managerId, 'tell_threads', {
+          to: [runId],
+          message: 'Go on by yourself.',
+          expect_reply: false,
+          permission: { give: true },
+        }),
+      );
+  };
 
-    gateway.loseMessage(true);
-    const told = await toolCall(manager.body.id, 'tell_threads', {
-      to: [runId],
-      message: 'Go on by yourself.',
-      expect_reply: false,
-      permission: { give: true },
+  it('keeps a permission the server may have taken where the user can end it, and ends it there once it answers', async () => {
+    const manager = await ask(mac, 'POST', '/v1/command-center/chat', {
+      agentKind: 'claude',
     });
-    expect(JSON.stringify(told)).toContain('unknown');
-    await push('no-answer');
-    await vi.waitFor(() => expect(allowedThere()).toHaveLength(1));
-
-    const [permission] = await standing();
-    await ask(
-      mac,
-      'POST',
-      `/v1/command-center/permissions/${permission!.id}/end`,
-      { runId },
+    const runId = await start('Hello');
+    await settled(runId);
+    const pass = await permits(
+      manager.body.id,
+      'They may merge by themselves',
+      runId,
     );
-    expect(await standing()).toEqual([]);
+    gateway.loseMessage(true);
+    expect(await pass()).toContain('unknown');
+    await push('no-answer');
+    await vi.waitFor(() => expect(allowedThere(runId)).toHaveLength(1));
+
+    const [permission] = await standingFor(runId);
+    await endFor(permission!.id, runId);
+    expect(await standingFor(runId)).toEqual([]);
 
     gateway.mend();
     await push();
-    await vi.waitFor(() => expect(allowedThere()).toEqual([]));
+    await vi.waitFor(() => expect(allowedThere(runId)).toEqual([]));
+    await settled(runId);
+  });
+
+  it('keeps the permission a lost one was to replace, which its thread still works by, and ends it there', async () => {
+    const manager = await ask(mac, 'POST', '/v1/command-center/chat', {
+      agentKind: 'claude',
+    });
+    const runId = await start('Hello');
+    await settled(runId);
+    const words = ['They may merge by themselves', 'Finish, but do not merge'];
+    await (
+      await permits(manager.body.id, words[0]!, runId)
+    )();
+    await vi.waitFor(() => expect(allowedThere(runId)).toHaveLength(1));
+    await settled(runId);
+    const pass = await permits(manager.body.id, words[1]!, runId);
+
+    gateway.cut();
+    expect(await pass()).toContain('unknown');
+    const standing = await standingFor(runId);
+    expect(standing.map((one) => one.words.includes(words[1]!))).toEqual([
+      false,
+      true,
+    ]);
+    expect(allowedThere(runId)).toHaveLength(1);
+
+    await push('no-answer');
+    await endFor(standing[0]!.id, runId);
+    expect(await standingFor(runId)).toHaveLength(1);
+    gateway.mend();
+    await push();
+    await vi.waitFor(() => expect(allowedThere(runId)).toEqual([]));
     await settled(runId);
   });
 

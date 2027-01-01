@@ -90,6 +90,7 @@ describe('a permission the user gave the manager', () => {
   let broughtBehind: string[];
   let refuseSend: boolean;
   let losesAnswer: boolean;
+  let whileAsked: () => Promise<void>;
   let joins: boolean;
   let inbox: ThreadInboxService;
   let notices: object[];
@@ -102,6 +103,11 @@ describe('a permission the user gave the manager', () => {
     approvals = new ApprovalRegistry();
     const chats = {} as ChatService;
     const acts = noMachineActs();
+    const perform = acts.ask.bind(acts);
+    vi.spyOn(acts, 'ask').mockImplementation(async (runId, ask) => {
+      await whileAsked();
+      return perform(runId, ask);
+    });
     inbox = new ThreadInboxService(
       db.em,
       new ThreadMessageDao(db.em),
@@ -151,7 +157,9 @@ describe('a permission the user gave the manager', () => {
         permission: ThreadPermission,
         by: PermissionOver,
       ) => {
-        if (await inbox.permissionEnded(from, runId, permission, by)) {
+        if (
+          await inbox.permissionEnded(from, runId, permission, by, losesAnswer)
+        ) {
           toldEnded.push(`${runId} ${by}`);
         }
       },
@@ -252,6 +260,7 @@ describe('a permission the user gave the manager', () => {
     broughtBehind = [];
     refuseSend = false;
     losesAnswer = false;
+    whileAsked = async () => undefined;
     joins = true;
     notices = [];
     seq = 0;
@@ -579,20 +588,76 @@ describe('a permission the user gave the manager', () => {
       expect((await standing()).map(({ runId }) => runId)).toEqual([OTHER]);
     });
 
-    it('takes its place when the thread may have got it, and can be ended', async () => {
-      losesAnswer = true;
-      await expect(tell(GIVE, ['t1'])).resolves.toMatchObject({
-        sent: [{ outcome: 'unknown', code: 'MACHINE_ANSWER_LOST' }],
-        permission: { status: 'given' },
+    describe('that nobody knows whether the thread got', () => {
+      const OWN = 't1 пусть закончит, но не вливает.';
+      const wordsFor = async (thread: string) =>
+        (await permissions.list()).flatMap(({ words, threads }) =>
+          threads.flatMap(({ runId }) => (runId === thread ? [words] : [])),
+        );
+      const end = async (words: string) =>
+        permissions.endGroup(
+          (await permissions.list()).find((one) => one.words === words)!.id,
+          THREAD,
+        );
+
+      beforeEach(async () => {
+        losesAnswer = true;
+        notices.length = 0;
       });
-      const group = (await permissions.list()).find(({ threads }) =>
-        threads.some(({ runId }) => runId === THREAD),
-      )!;
 
-      await permissions.endGroup(group.id, THREAD);
+      it('replaces nothing and answers no question: both stand, and the manager’s chat announces neither', async () => {
+        const card = await asks(THREAD, [MERGE]);
+        await expect(tell(GIVE, ['t1'])).resolves.toMatchObject({
+          sent: [{ outcome: 'unknown', code: 'MACHINE_ANSWER_LOST' }],
+          permission: { status: 'given' },
+        });
 
-      expect(toldEnded).toEqual([`${THREAD} user`]);
-      expect((await standing()).map(({ runId }) => runId)).toEqual([OTHER]);
+        await expect(wordsFor(THREAD)).resolves.toEqual([WORDS, OWN]);
+        expect(approvals.listByRun(THREAD)).toMatchObject([
+          { requestId: card },
+        ]);
+        expect(received).toEqual([]);
+        expect(notices).toEqual([]);
+      });
+
+      it('leaves the later when the earlier is ended, and the thread is told', async () => {
+        await tell(GIVE, ['t1']);
+        await end(WORDS);
+
+        expect(toldEnded).toEqual([`${THREAD} user`]);
+        await expect(wordsFor(THREAD)).resolves.toEqual([OWN]);
+      });
+
+      it('takes the earlier along when it is ended, as one chat', async () => {
+        await tell(GIVE, ['t1']);
+        await end(OWN);
+
+        expect(toldEnded).toEqual([`${THREAD} user`]);
+        await expect(wordsFor(THREAD)).resolves.toEqual([]);
+        expect(notices).toMatchObject([{ permissionEnded: { threads: 1 } }]);
+      });
+
+      it('names the chat once when the same words are passed on again, and replaces all once they arrive', async () => {
+        await tell(GIVE, ['t1']);
+        await tell(GIVE, ['t1']);
+        await expect(wordsFor(THREAD)).resolves.toEqual([WORDS, OWN]);
+
+        losesAnswer = false;
+        await tell(GIVE, ['t1']);
+        await expect(wordsFor(THREAD)).resolves.toEqual([OWN]);
+      });
+    });
+
+    it('answers no question by what the user ended while the thread was asked', async () => {
+      await asks(THREAD, [MERGE]);
+      whileAsked = async () => {
+        whileAsked = async () => undefined;
+        await permissions.endForThreads([THREAD]);
+      };
+      await tell(GIVE, ['t1']);
+
+      expect(received).toEqual([]);
+      expect(approvals.listByRun(THREAD)).toHaveLength(1);
     });
 
     it('leaves the first as it was when it could not be sent', async () => {

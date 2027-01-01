@@ -415,14 +415,22 @@ export class ThreadDeliveryService implements OnModuleInit {
         replyCreditUntil === null ? null : new Date(replyCreditUntil),
       permission,
     });
-    const { outcome, reason } = await this.routing.run(toRunId, () =>
-      this.route(toRunId, [accepted], {
-        mayJoin: true,
-        resending: false,
-        pressed: permission !== undefined,
-        forUser,
-      }),
-    );
+    // It is in the mailbox by now, whatever came of telling the thread: no refusal.
+    const { outcome, reason } = await this.routing
+      .run(toRunId, () =>
+        this.route(toRunId, [accepted], {
+          mayJoin: true,
+          resending: false,
+          pressed: permission !== undefined,
+          forUser,
+        }),
+      )
+      .catch((err: unknown): Routed => {
+        this.logger.error(
+          `run ${toRunId} could not be told of a message that waits for it: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return { outcome: 'waiting', reason: 'not_started' };
+      });
     const target = await this.runDao.getById(toRunId, this.em.fork());
     return {
       outcome,
@@ -466,7 +474,13 @@ export class ThreadDeliveryService implements OnModuleInit {
     permission: ThreadPermission,
     ended: PermissionOver,
   ): Promise<void> {
-    await this.inbox.permissionEnded(from, runId, permission, ended);
+    await this.inbox.permissionEnded(
+      from,
+      runId,
+      permission,
+      ended,
+      this.acts.isElsewhere(runId),
+    );
     await this.joinEnds(runId);
   }
 

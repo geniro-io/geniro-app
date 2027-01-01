@@ -1389,13 +1389,12 @@ describe('CommandCenterOpsService', () => {
       user_words: 'yes',
     };
 
-    it('answers the thread it names, told of every thread whose question the words could mean', async () => {
+    it('answers the thread it names', async () => {
       await service.answerQuestion(MANAGER, input);
 
       expect(answers.answer).toHaveBeenCalledWith(
         MANAGER,
         expect.objectContaining({ runId: 'thread-1', handle: 't1' }),
-        ['thread-1', 'thread-2'],
         input,
       );
     });

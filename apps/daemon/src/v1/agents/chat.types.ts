@@ -13716,7 +13716,7 @@ export const AnswerQuestionSchema = z.object({
           .max(MAX_ANSWER_LENGTH)
           .nullish()
           .describe(
-            "The user's own answer when it is none of the options, or what they added to one.",
+            "The user's own answer when it is none of the options, or what they added to one, copied exactly from what they wrote: never your wording, a translation or a summary.",
           ),
       }),
     )
@@ -13763,7 +13763,7 @@ export const PluginItemSchema = z.object({
     .nullish()
     .transform((value) => value ?? undefined)
     .describe(
-      "With an action: the user's own words from this turn that name the item by its number, copied exactly.",
+      "With an action: the user's own words from this turn that name the item, copied exactly.",
     ),
 });
 export type HostPluginItemInput = Partial<z.infer<typeof PluginItemSchema>>;
@@ -13772,7 +13772,6 @@ export type HostPluginItemRefusal =
   | 'NOT_MANAGER'
   | 'NOT_USERS_WORDS'
   | 'OLDER_THAN_MESSAGE'
-  | 'WHICH_MESSAGE'
   | 'NO_SUCH_MESSAGE'
   | 'NO_SUCH_ITEM'
   | 'NO_SUCH_ACTION'
@@ -13829,8 +13828,6 @@ export interface CommandCenterRequest {
     options: {
       label: string;
       description: string | null;
-      /** True when the thread marked it "(Recommended)", else null. */
-      recommended: true | null;
     }[];
   }[];
 }

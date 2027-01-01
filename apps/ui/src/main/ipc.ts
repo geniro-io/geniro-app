@@ -32,7 +32,11 @@ import {
   refusedRemoteSettingsKeys,
   REMOTE_REFUSED_SETTINGS_KEYS,
 } from './app-settings';
-import { clearBrowserCache, readAppStorage } from './app-storage';
+import {
+  clearBrowserCache,
+  countWorktrees,
+  readAppStorage,
+} from './app-storage';
 import { refusingPreviewSenders } from './artifact-preview';
 import {
   cancelBrowserAgentRequest,
@@ -1349,6 +1353,15 @@ export function registerIpc(
         app.getPath('userData'),
         storageEntryNamesSchema.parse(unclaimed),
         finishedCards,
+      ),
+  );
+  handle(
+    IPC.countStorageWorktrees,
+    denyRemotely("reads the computer running geniro's own files"),
+    (_event, names: unknown) =>
+      countWorktrees(
+        app.getPath('userData'),
+        storageEntryNamesSchema.parse(names),
       ),
   );
   handle(

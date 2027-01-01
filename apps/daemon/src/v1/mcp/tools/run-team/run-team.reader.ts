@@ -284,7 +284,7 @@ export function agentStartResultText(outcome: AgentStartOutcome): string {
     case 'asked':
       return JSON.stringify({
         status: outcome.status,
-        note: `The user sees one card${outcome.suggested ? ' that suggests the split' : ''}. End your turn now: on Start, Geniro gives each agent its task by itself and you are started again with their results; any other answer arrives as your next message.`,
+        note: `The user sees one card${outcome.suggested ? ' that suggests the split' : ''}. End your turn now: on Start, Geniro gives each agent its task by itself and you are started again with their results; any other answer arrives as your next message. ${outcome.suggested ? 'A message they type instead of pressing Start closes the card and starts nobody: when it only says yes, call run_team again for a new card and leave user_words out: a yes is not a request for agents. Never' : 'Never'} start agents for this with another tool, your CLI's own sub-agents included.`,
       });
   }
 }

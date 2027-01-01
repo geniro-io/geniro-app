@@ -56,6 +56,12 @@ export const MemorySaveArgsSchema = z
       .describe(
         'user — who the user is and how they work; feedback — a correction or preference the user gave; project — a convention, decision or fact about this codebase; reference — where something lives. Default project.',
       ),
+    isRule: z
+      .boolean()
+      .optional()
+      .describe(
+        "true when it sets what agents must or must never do, false when it only states a fact. An entry marked false can be cleaned out once nobody reads it. Left out, it is kept as if it might be a rule; an update keeps the entry's own mark.",
+      ),
     scope: z
       .enum(['project', 'global', 'team'])
       .optional()

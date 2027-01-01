@@ -8,6 +8,7 @@ import type { ThreadMessage } from '../chats/hosted-thread';
 import { hasStoredQueue } from '../chats/queued-message-store';
 import type { ManagerNotices } from '../chats/use-manager-notices';
 import { type ThreadPullRequestStore } from '../chats/use-thread-pull-requests';
+import { WaitingChat } from '../chats/waiting-conversation';
 import type { WaitingItemsStore } from '../chats/waiting-items-context';
 import type { WorkingThread } from '../chats/working-threads-card';
 import { type LiveValue, useLiveValue } from '../components/live-value';
@@ -19,6 +20,7 @@ import {
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useKeptWhileSame } from '../components/use-kept-while-same';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useRunConfigSources } from '../projects/use-run-config-sources';
@@ -74,7 +76,7 @@ function ManagerHead({ chrome }: { chrome: ManagerChrome }): React.JSX.Element {
     <header
       data-slot="manager-head"
       className={cn(
-        'flex h-page-header shrink-0 items-center gap-[8px] border-b border-border bg-background pr-[12px] pl-[20px] max-sm:h-[52px] max-sm:pl-[8px]',
+        'flex h-page-header shrink-0 items-center gap-[8px] border-b border-border bg-background pr-[12px] pl-[20px] max-sm:h-[56px] max-sm:pl-[8px]',
         chrome.onShowList !== null && 'pl-[8px]',
       )}>
       {chrome.onBack === null ? null : (
@@ -106,6 +108,22 @@ function ManagerHead({ chrome }: { chrome: ManagerChrome }): React.JSX.Element {
   );
 }
 
+/** The manager's place while what its chat needs to open is read. */
+function ManagerWait({ chrome }: { chrome: ManagerChrome }): React.JSX.Element {
+  return useNarrowViewport() ? (
+    <WaitingChat
+      title={MANAGER_TITLE}
+      onBack={chrome.onBack}
+      waiting={chrome.waiting}
+    />
+  ) : (
+    <>
+      <ManagerHead chrome={chrome} />
+      <LoadingState>Loading the Manager…</LoadingState>
+    </>
+  );
+}
+
 /**
  * The manager's chat in the Chats page's own column. Once opened it stays
  * mounted, hidden, while another thread is on show, and a queue left from
@@ -125,23 +143,21 @@ export function ManagerPane(props: ManagerPaneProps): React.JSX.Element | null {
   if (slot === null || (!open && !wanted)) {
     return null;
   }
-  const waiting =
-    board.cards !== null ? null : board.error === null ? (
-      <LoadingState>Loading the Manager…</LoadingState>
-    ) : (
-      <LoadFailed
-        what="the Manager"
-        message={board.error}
-        onRetry={board.retry}
-      />
-    );
   return createPortal(
-    <>
-      {waiting === null && board.manager !== null ? null : (
+    board.cards !== null ? (
+      <ManagerChat {...props} />
+    ) : board.error === null ? (
+      <ManagerWait chrome={chrome} />
+    ) : (
+      <>
         <ManagerHead chrome={chrome} />
-      )}
-      {waiting ?? <ManagerChat {...props} chrome={props.chrome} />}
-    </>,
+        <LoadFailed
+          what="the Manager"
+          message={board.error}
+          onRetry={board.retry}
+        />
+      </>
+    ),
     slot,
   );
 }
@@ -288,24 +304,28 @@ function ManagerChat({
     ],
   );
 
+  const shownChrome = useLiveValue(chrome);
   if (choice === null) {
-    return null;
+    return <ManagerWait chrome={shownChrome} />;
   }
   return board.manager === null ? (
-    <ManagerStart
-      apis={apis}
-      choice={choice}
-      onPick={pick}
-      agents={sources.agents}
-      agentsRead={sources.agentsRead}
-      cliDetections={sources.cliDetections}
-      capabilities={capabilities}
-      capabilitiesLoading={capabilitiesLoading}
-      approvalCapabilityFor={sources.approvalCapabilityFor}
-      recentConfigDirs={sources.recentConfigDirs}
-      configProfiles={sources.configProfiles}
-      onOpened={board.reload}
-    />
+    <>
+      <ManagerHead chrome={shownChrome} />
+      <ManagerStart
+        apis={apis}
+        choice={choice}
+        onPick={pick}
+        agents={sources.agents}
+        agentsRead={sources.agentsRead}
+        cliDetections={sources.cliDetections}
+        capabilities={capabilities}
+        capabilitiesLoading={capabilitiesLoading}
+        approvalCapabilityFor={sources.approvalCapabilityFor}
+        recentConfigDirs={sources.recentConfigDirs}
+        configProfiles={sources.configProfiles}
+        onOpened={board.reload}
+      />
+    </>
   ) : (
     <ManagerDock
       apis={apis}

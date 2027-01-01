@@ -43,7 +43,7 @@ export function useRequestCardView({
     unsentAnswerOf,
     chatAgentName,
   } = requestCards;
-  const { wfNodes } = vocabulary;
+  const { shownLead } = vocabulary;
   const { nodeMeta } = teamSnapshot;
   const shownRunId = activeRun?.id ?? null;
   const shownFolder = activeRun?.cwd ?? null;
@@ -136,8 +136,7 @@ export function useRequestCardView({
                     deadRequestKeys.has(`${item.runId}:${requestId}`))))
             }
             asker={
-              typeof item.memberId === 'string' &&
-              item.memberId !== wfNodes.rootId
+              typeof item.memberId === 'string' && item.memberId !== shownLead
                 ? requesterOf(item)
                 : null
             }
@@ -165,7 +164,7 @@ export function useRequestCardView({
       onOpenProject,
       onOpenAgent,
       requesterOf,
-      wfNodes.rootId,
+      shownLead,
       shownRunId,
       shownFolder,
     ],

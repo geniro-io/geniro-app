@@ -56,7 +56,7 @@ These tools write or read only the run's own records and run nothing by themselv
 
 ## Team notes
 
-- One run-wide store of append-only rows; a correction is a newer note naming the old one in `supersedes`. A `pointer` needs a `subject` in the stored form (`utils/team-note-subject.ts`) and replaces the same MEMBER's standing pointer about it; the daemon replaces nothing else (user decision).
+- One run-wide store of append-only rows; a correction is a newer note naming the old one in `supersedes`. A `pointer` needs a `subject` in the stored form (`utils/team-note-subject.ts`) and replaces the same MEMBER's standing pointer about it; the daemon replaces nothing else (user decision). A brief is about the pull requests it names and the subjects notes were filed under; a word shaped like a ticket key is a ticket only then, so no list of standards (`SHA-256`) is kept.
 - Only a note a conversation was shown counts as read, kept in memory and forgotten on a compaction, a new session id or a read that may not have reached it: it over-reports, never hides. A call's opening message carries the callee's unread notes and the sheet, which count as given only once the CLI took the message. The unread figure and the sheet never ride the system prompt.
 - A pointer about a pull request that ended AFTER it was written leaves the active notes, computed on each read; an end nobody could read leaves it active. The daemon asks no host: Electron main reports the states (`PullRequestStandings`).
 

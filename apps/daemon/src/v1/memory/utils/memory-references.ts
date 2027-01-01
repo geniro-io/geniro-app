@@ -1,26 +1,10 @@
 import { isAbsolute, normalize, sep } from 'node:path';
 
-/** Characters of the body read with the title for a stated limit. */
-export const STATES_RULE_BODY_CHARS = 200;
-
 /** Paths kept per entry; a longer list adds nothing to the reference check. */
 export const REFERENCED_PATHS_MAX = 20;
 
-const LIMIT_WORDS =
-  /(?<![\p{L}\p{N}])(never|must not|forbidden)(?![\p{L}\p{N}])/iu;
-const LIMIT_STEMS = /(?<![\p{L}\p{N}])(нельзя|никогда|запрещ)/iu;
-
 const PATH_TOKEN =
   /(?<![\w./~@:-])([\w@.][\w.@-]*(?:\/[\w.@-]+)+(?::\d+(?:[-:]\d+)*)?)(?=$|[\s`'")\]},;!?]|[.:](?:\s|$))/gu;
-
-/**
- * Whether the title or the opening of the body states a limit — the lexical
- * sign that an entry is a rule, read in English and Russian.
- */
-export function statesRule(title: string, body: string): boolean {
-  const text = `${title}\n${body.slice(0, STATES_RULE_BODY_CHARS)}`;
-  return LIMIT_WORDS.test(text) || LIMIT_STEMS.test(text);
-}
 
 /**
  * The repo-relative file paths an entry names: a token with at least one

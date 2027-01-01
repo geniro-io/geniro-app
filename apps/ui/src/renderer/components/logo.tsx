@@ -3,7 +3,8 @@ import { cn } from './ui/utils';
 
 const SIZES = {
   topbar: 'h-[26px]',
-  nav: 'h-9',
+  bar: 'h-[34px]',
+  rail: 'w-[62px]',
   hero: 'h-16',
 } as const;
 

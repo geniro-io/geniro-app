@@ -110,7 +110,6 @@ export interface DigestCandidate {
   outcome: 'failed' | 'partial' | null;
   unmetGoals: number;
   refusedApprovals: number;
-  corrections: number;
   analysisRefusals: number;
 }
 
@@ -140,10 +139,7 @@ export function digestScore(signals: DigestScoreSignals): number {
     w.disagreementFlag * signals.disagreementFlags +
     w.failedOutcome * (signals.outcome === null ? 0 : 1) +
     w.unmetGoal * signals.unmetGoals +
-    w.refusal *
-      (signals.refusedApprovals +
-        signals.corrections +
-        signals.analysisRefusals) +
+    w.refusal * (signals.refusedApprovals + signals.analysisRefusals) +
     Math.min(byKind.geniro + byKind.otherMcp, w.failedToolCallsCap)
   );
 }
@@ -281,7 +277,6 @@ export async function foldSystemDigest(input: {
         outcome: candidate.outcome,
         unmetGoals: candidate.unmetGoals,
         refusedApprovals: candidate.refusedApprovals,
-        corrections: candidate.corrections,
         analysisRefusals: candidate.analysisRefusals,
         failedToolCalls: candidate.failedTools.length,
         failedToolCallsByKind: failedToolCallsByKind(candidate.failedTools),

@@ -12,7 +12,7 @@ import type {
 } from '../../agents/chat.types';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
-import { namesNumber, wordsWithin } from '../../agents/utils/users-words';
+import { wordsWithin } from '../../agents/utils/users-words';
 import { AnswerForUserService } from '../../command-center/services/answer-for-user.service';
 import { CommandCenterService } from '../../command-center/services/command-center.service';
 import { CommandCenterStartsService } from '../../command-center/services/command-center-starts.service';
@@ -206,35 +206,12 @@ export class PluginItemsService {
         'Pass in `words` what the user wrote in this turn to name the item, copied exactly.',
       );
     }
-    if (
-      open.length > 1 &&
-      !after.some(
-        ({ text }) =>
-          wordsWithin(text, message.name) !== null ||
-          wordsWithin(text, messageHandle(message.row)) !== null,
-      )
-    ) {
-      return refused(
-        'WHICH_MESSAGE',
-        `Several plugins have a message open (${open.map(({ name }) => `“${name}”`).join(', ')}) and the user's words name none of them. Ask which one.`,
-      );
-    }
     const { items } = message.content;
     const item = number === undefined ? undefined : items[number - 1];
     if (number === undefined || item === undefined) {
       return refused(
         'NO_SUCH_ITEM',
         `It has items 1–${items.length}${number === undefined ? '; name one' : `, not ${number}`}.`,
-      );
-    }
-    if (
-      !namesNumber(words, number) &&
-      // Start presses nothing: its card asks the user, and one item leaves nothing to mix up.
-      (action !== START_ACTION || items.length > 1)
-    ) {
-      return refused(
-        'NOT_USERS_WORDS',
-        `Those words do not name item ${number}. Ask the user with a question whose options name it, "Item ${number}: …" and "Leave it": the option they pick is their word.`,
       );
     }
     if (message.answers[number] !== undefined) {

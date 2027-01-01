@@ -39,6 +39,7 @@ const GRAPH: ReadCommandCenterAnswer = {
       status: 'completed',
       awaiting: null,
       requests: [],
+      permissions: [],
       awaitingReply: false,
       pullRequest: 42,
       taskCard: null,

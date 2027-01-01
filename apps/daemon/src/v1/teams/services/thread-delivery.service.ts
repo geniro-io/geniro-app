@@ -23,7 +23,7 @@ import {
   type ThreadMessageAnswer,
   type ThreadMessageOutcome,
   type ThreadMessageReason,
-  type ThreadMessageRowEntry,
+  type ThreadPermission,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -37,7 +37,10 @@ import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
-import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import {
+  rowEntryOf,
+  ThreadInboxService,
+} from '../../agents/services/thread-inbox.service';
 import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
 import { speaksForUser } from '../../agents/utils/host-command-center';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
@@ -63,6 +66,7 @@ import { isMessageableThread } from '../../agents/utils/thread-runs';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
+import type { ThreadMessage } from '../../runs/entity/thread-message.entity';
 import { isColdAndLarge } from '../utils/prompt-cache-standing';
 import {
   TeamExecutorService,
@@ -84,11 +88,7 @@ interface Routed {
   reason: ThreadMessageReason | null;
 }
 
-/** What is owed about a message on its way: the row and the ids it carries. */
-type Routable = ThreadMessageRowEntry & {
-  wokeAt: Date | null;
-  wakes: number;
-};
+type Routable = ThreadMessage;
 
 function titleOf(run: Run): string {
   return redactSecrets(run.title ?? UNTITLED_THREAD);
@@ -267,6 +267,8 @@ export class ThreadDeliveryService implements OnModuleInit {
     toRunId: string;
     text: string;
     replyCreditUntil?: Date | null;
+    /** What the user allowed the thread, already checked: then the message is theirs, and no limit holds it back. */
+    permission?: ThreadPermission;
     origin?: RowOrigin;
   }): Promise<ThreadMessageAnswer> {
     const fromMember =
@@ -284,6 +286,7 @@ export class ThreadDeliveryService implements OnModuleInit {
       this.route(draft.toRunId, [accepted], {
         mayJoin: true,
         resending: false,
+        pressed: draft.permission !== undefined,
         forUser,
       }),
     );
@@ -333,6 +336,35 @@ export class ThreadDeliveryService implements OnModuleInit {
     });
   }
 
+  /** A thread that no longer waits on a question takes what waited behind it. */
+  async deliverBehindAnswer(runId: string): Promise<void> {
+    await this.release(runId, { mayJoin: true });
+  }
+
+  /**
+   * Tell the thread that the user took their permission back: inside its
+   * running turn, else with its next one. It opens no turn.
+   */
+  async tellPermissionEnded(
+    from: HostWakeOwner,
+    runId: string,
+    permission: ThreadPermission,
+  ): Promise<void> {
+    const note = await this.inbox.permissionEnded(from, runId, permission);
+    if (note === null) {
+      return;
+    }
+    await this.routing.run(runId, async () => {
+      const run = await this.runDao.getById(runId, this.em.fork());
+      if (run === null || run.archivedAt !== null) {
+        return;
+      }
+      await (run.teamId === null
+        ? this.joinChat(run, [note], false)
+        : this.joinTeam(run, [note], false));
+    });
+  }
+
   /** Wake whoever a daemon restart left owed. */
   async republishOwed(): Promise<void> {
     const owed = await this.inbox.owedRunIds();
@@ -340,7 +372,7 @@ export class ThreadDeliveryService implements OnModuleInit {
     for (const runId of this.profiles
       ? await this.profiles.ownedIdsOf(owed)
       : owed) {
-      await this.release(runId, true);
+      await this.release(runId, { resending: true });
     }
   }
 
@@ -375,12 +407,19 @@ export class ThreadDeliveryService implements OnModuleInit {
   }
 
   /** What a thread is owed goes out now, or says why it still waits. */
-  private async release(runId: string, resending = false): Promise<void> {
+  private async release(
+    runId: string,
+    terms: Partial<RouteTerms> = {},
+  ): Promise<void> {
     try {
       await this.routing.run(runId, async () => {
         const owed = await this.inbox.listOwed(runId);
         if (owed.length > 0) {
-          await this.route(runId, owed, { mayJoin: false, resending });
+          await this.route(runId, owed, {
+            mayJoin: false,
+            resending: false,
+            ...terms,
+          });
         }
       });
     } catch (err) {
@@ -546,11 +585,16 @@ export class ThreadDeliveryService implements OnModuleInit {
       deliveryId,
     );
     try {
-      await this.chats.sendMessage(run.id, threadMessagesPrompt(messages), [], {
-        joinOnly: true,
-        hostRow: threadMessagesRow(messages),
-        deliveryId,
-      });
+      await this.chats.sendMessage(
+        run.id,
+        threadMessagesPrompt(messages.map(rowEntryOf)),
+        [],
+        {
+          joinOnly: true,
+          hostRow: threadMessagesRow(messages.map(rowEntryOf)),
+          deliveryId,
+        },
+      );
       return 'joined';
     } catch (err) {
       await this.inbox.returnDropped([deliveryId]);
@@ -575,8 +619,8 @@ export class ThreadDeliveryService implements OnModuleInit {
       );
     }
     const answer = await this.executor.joinThreadMessage(run.id, {
-      prompt: threadMessagesPrompt(messages),
-      row: threadMessagesRow(messages),
+      prompt: threadMessagesPrompt(messages.map(rowEntryOf)),
+      row: threadMessagesRow(messages.map(rowEntryOf)),
       deliveryId,
       overBudget,
       onDropped: () => {

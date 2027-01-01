@@ -143,6 +143,44 @@ describe('threadMessagesPrompt', () => {
   });
 });
 
+describe('a permission of the user beside a message', () => {
+  const given = {
+    words: 'вливайте сами',
+    givenAt: '2026-12-31T21:19:00.000Z',
+    until: '2027-01-01T09:19:00.000Z',
+    allows: ['merge' as const],
+  };
+  const message = {
+    id: 'm1',
+    fromRunId: 'manager',
+    fromTitle: 'Manager',
+    fromMember: null,
+    text: 'go on',
+  };
+
+  it('stands outside the fence of the agent’s text, and is not there without one', () => {
+    const closes = /<\/thread-message-[^>]+>/;
+    const [, after] = threadMessagesPrompt([
+      { ...message, permission: given },
+    ]).split(new RegExp(`${closes.source}$`, 'm'));
+
+    expect(after).toContain('вливайте сами');
+    expect(after).toContain(given.until);
+    expect(threadMessagesPrompt([message]).split(closes).at(-1)!.trim()).toBe(
+      '',
+    );
+  });
+
+  it('once ended is told in the app’s voice, with no message of an agent', () => {
+    const prompt = threadMessagesPrompt([
+      { ...message, permission: { ...given, ended: true } },
+    ]);
+
+    expect(prompt).toContain('вливайте сами');
+    expect(prompt).not.toContain('<thread-message-');
+  });
+});
+
 describe('threadMessageNotDeliveredNote', () => {
   it.each([
     ['removed', 'the user removed it'],

@@ -92,6 +92,23 @@ export interface PendingApproval {
   given?: { allow: boolean; answer?: string; userWords?: string };
 }
 
+/** What the user said that a verdict is given on, when no press of theirs gives it. */
+export interface SpokenFor {
+  userWords: string;
+  /** Said ahead of the question, as a standing permission: nobody saw this card. */
+  ahead?: true;
+}
+
+/** Answers a question for the user under a permission of theirs. */
+export interface StandingAnswerer {
+  /** Whether the card may be answered at all; only then is it kept from the user meanwhile. */
+  mayAnswer(entry: PendingApproval): boolean;
+  /** Answers the card through {@link ApprovalRegistry.resolve}, or says it is the user's. */
+  answer(entry: PendingApproval): Promise<boolean>;
+  /** The card is the user's after all. */
+  left(entry: PendingApproval): void;
+}
+
 /**
  * In-flight approval requests across all runs, keyed by (runId, requestId).
  * The team executor tracks a request when an `ask` member pauses; the WS
@@ -105,8 +122,11 @@ export class ApprovalRegistry {
   private readonly logger = new Logger(ApprovalRegistry.name);
   private readonly pending = new Map<string, PendingApproval>();
   private readonly answered = new Set<(runId: string) => void>();
+  private standing: StandingAnswerer | null = null;
+  /** Cards a standing permission is being read for: nobody is asked yet. */
+  private readonly deciding = new Set<PendingApproval>();
   /** The user's words behind each verdict a manager passed on, until its row is written. */
-  private readonly passedOn = new Map<string, string>();
+  private readonly passedOn = new Map<string, SpokenFor>();
 
   private key(runId: string, requestId: string): string {
     return `${runId}::${requestId}`;
@@ -152,6 +172,41 @@ export class ApprovalRegistry {
       );
     }
     this.pending.set(key, approval);
+    void this.decide(approval);
+  }
+
+  answerBy(standing: StandingAnswerer | null): void {
+    this.standing = standing;
+  }
+
+  /** Offer one open card to the user's standing permission; true when it was answered. */
+  async decide(entry: PendingApproval): Promise<boolean> {
+    const { standing } = this;
+    if (
+      standing === null ||
+      !this.isOpen(entry) ||
+      !standing.mayAnswer(entry)
+    ) {
+      return false;
+    }
+    this.deciding.add(entry);
+    let answered = false;
+    try {
+      answered = await standing.answer(entry);
+    } catch (error) {
+      this.logger.error(
+        `run ${entry.runId}: card ${entry.requestId} is left to the user, its permission could not be read: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    this.deciding.delete(entry);
+    if (!answered && this.isOpen(entry)) {
+      standing.left(entry);
+    }
+    return answered;
+  }
+
+  private isOpen(entry: PendingApproval): boolean {
+    return this.pending.get(this.key(entry.runId, entry.requestId)) === entry;
   }
 
   /**
@@ -177,7 +232,7 @@ export class ApprovalRegistry {
   /**
    * Deliver a verdict; false when the request is unknown, settled, or dead, and
    * when it {@link waitsForMac}. `via` is where the press came from; absent
-   * reads as not the Mac. `userWords` are what the user said to the manager
+   * reads as not the Mac. `spoken` is what the user said to the manager
    * that passes this answer on, kept for the verdict's row ({@link verdictRow}).
    */
   resolve(
@@ -187,7 +242,7 @@ export class ApprovalRegistry {
     answer?: string,
     optionId?: string,
     via?: VerdictVia,
-    userWords?: string,
+    spoken?: SpokenFor,
   ): boolean {
     const key = this.key(runId, requestId);
     const entry = this.pending.get(key);
@@ -195,8 +250,8 @@ export class ApprovalRegistry {
       return false;
     }
     this.pending.delete(key);
-    if (userWords !== undefined) {
-      this.passedOn.set(key, userWords);
+    if (spoken !== undefined) {
+      this.passedOn.set(key, spoken);
     }
     const accepted = this.respondTo(entry, allow, answer, optionId);
     if (accepted === false) {
@@ -207,10 +262,12 @@ export class ApprovalRegistry {
     entry.given = {
       allow,
       ...(answer === undefined ? {} : { answer }),
-      ...(userWords === undefined ? {} : { userWords }),
+      ...(spoken === undefined ? {} : { userWords: spoken.userWords }),
     };
-    for (const listener of this.answered) {
-      listener(runId);
+    if (spoken?.ahead !== true) {
+      for (const listener of this.answered) {
+        listener(runId);
+      }
     }
     return true;
   }
@@ -225,12 +282,12 @@ export class ApprovalRegistry {
       return payload;
     }
     const key = this.key(runId, record.id);
-    const userWords = this.passedOn.get(key);
-    if (userWords === undefined) {
+    const spoken = this.passedOn.get(key);
+    if (spoken === undefined) {
       return payload;
     }
     this.passedOn.delete(key);
-    return { ...record, via: 'manager', userWords };
+    return { ...record, via: 'manager', ...spoken };
   }
 
   /** Hear every card a person answered. */
@@ -365,7 +422,7 @@ export class ApprovalRegistry {
   ): RunAwaiting | null {
     let found: RunAwaiting | null = null;
     for (const entry of this.pending.values()) {
-      if (entry.runId !== runId || ignore(entry)) {
+      if (entry.runId !== runId || this.deciding.has(entry) || ignore(entry)) {
         continue;
       }
       if (entry.question) {
@@ -383,6 +440,11 @@ export class ApprovalRegistry {
    */
   listByRun(runId: string): PendingApproval[] {
     return [...this.pending.values()].filter((p) => p.runId === runId);
+  }
+
+  /** {@link listByRun} without the cards a standing permission is being read for. */
+  waitingOnUser(runId: string): PendingApproval[] {
+    return this.listByRun(runId).filter((entry) => !this.deciding.has(entry));
   }
 
   /** Every run with at least one card pending, whatever kind. */

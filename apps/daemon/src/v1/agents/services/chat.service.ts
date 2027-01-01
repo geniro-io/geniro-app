@@ -1618,10 +1618,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * Used only when nothing is still awaiting — a second open card means the run
    * is still parked and the phrase must stay down.
    */
-  private announceAwaiting(
-    runId: string,
-    resumedActivity: string | null = null,
-  ): void {
+  announceAwaiting(runId: string, resumedActivity: string | null = null): void {
     const awaiting = this.awaitingOf(runId);
     this.bus.publishRunStatus({
       runId,

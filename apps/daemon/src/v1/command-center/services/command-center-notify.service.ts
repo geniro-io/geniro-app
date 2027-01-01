@@ -695,7 +695,7 @@ export class CommandCenterNotifyService
     runId: string,
     em: EntityManager,
   ): Promise<boolean> {
-    if (this.approvals.listByRun(runId).length > 0) {
+    if (this.approvals.waitingOnUser(runId).length > 0) {
       return true;
     }
     if (run === null) {
@@ -812,7 +812,7 @@ export class CommandCenterNotifyService
     handle: string,
     run: RunWire,
   ): Promise<void> {
-    const open = this.approvals.listByRun(run.id);
+    const open = this.approvals.waitingOnUser(run.id);
     await this.closeRelays(
       run.id,
       managerRunId,

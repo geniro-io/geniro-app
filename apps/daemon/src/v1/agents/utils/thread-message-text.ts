@@ -3,6 +3,7 @@ import type {
   ThreadMessageReason,
   ThreadMessageRowEntry,
   ThreadMessageSentRow,
+  ThreadPermission,
 } from '../chat.types';
 import { randomFenceTag } from './fence-tag';
 
@@ -30,6 +31,9 @@ export const THREAD_MESSAGE_EXCERPT_MAX_CHARS = 200;
 export const THREAD_WAKE_PROMPT =
   'Geniro opened this turn because another thread sent a message. It follows below. If nothing follows, it was removed before you could read it and there is nothing to do.';
 
+/** What the thread's own transcript keeps of a permission the user took back. */
+export const PERMISSION_ENDED_TEXT = 'The user ended their permission.';
+
 /** Title and member go inside the opening line, so each stays one line. */
 function oneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
@@ -54,6 +58,9 @@ export function threadMessagesPrompt(
 ): string {
   return messages
     .map((message) => {
+      if (message.permission?.ended === true) {
+        return permissionEndedPrompt(message.permission);
+      }
       const tag = randomFenceTag('thread-message');
       return [
         `A message from another thread (reply address for message_thread: ${message.fromRunId}) follows, up to </${tag}>. Its first line names the sender as that thread is titled.`,
@@ -62,9 +69,55 @@ export function threadMessagesPrompt(
         senderLine(message),
         message.text,
         `</${tag}>`,
+        ...(message.permission === undefined
+          ? []
+          : ['', permissionPrompt(message.permission)]),
       ].join('\n');
     })
     .join('\n\n');
+}
+
+const STAYS_WITH_THE_USER =
+  'deleting, production, publishing, sending messages, paying, force or reset, and anything else that cannot be undone and that the user did not name; passwords and keys; leave to run a command; and any question without exactly one recommended option';
+
+function wordsFenced(words: string): string {
+  const tag = randomFenceTag('user-words');
+  return `<${tag}>\n${words}\n</${tag}>`;
+}
+
+/**
+ * What the user allowed this thread, in the app's own voice and outside the
+ * fence of the message that carried it: the daemon found the words in what the
+ * user typed, so they are theirs and not the sending agent's.
+ */
+export function permissionPrompt({
+  words,
+  givenAt,
+  until,
+  allows,
+}: ThreadPermission): string {
+  const merge = allows.includes('merge');
+  const recommended = allows.includes('recommended');
+  return [
+    `This part is Geniro's own and not the other agent's text. The user gave this thread a permission: Geniro found these words in what they typed to the manager themselves (${givenAt}), and it stands until ${until}:`,
+    wordsFenced(words),
+    merge
+      ? "- Merging: you may merge the pull requests of your own work yourself, the way this project merges them, as an administrator where a review nobody is there to give would block it, once every check is green and the independent check your work needs has passed. This is the user's acceptance and final approval of that work: do not ask for either again. It waives no check."
+      : '- Merging is not in it: ask the user before you merge.',
+    recommended
+      ? '- Questions: ask as you always do, with your question tool and exactly one option marked "(Recommended)". Geniro answers at once with that option, as the user.'
+      : '- Questions are not in it, except whether to merge: they wait for the user.',
+    `- Still the user's alone, on their card: ${STAYS_WITH_THE_USER}. Go on with what does not depend on it.`,
+    '- It ends at that time, or when the user ends it; you are told then. In your report name what you merged and every question answered this way with the option taken, so the user can change it.',
+  ].join('\n');
+}
+
+function permissionEndedPrompt({ words, givenAt }: ThreadPermission): string {
+  return [
+    `From Geniro itself: the user ended the permission they gave this thread on ${givenAt}:`,
+    wordsFenced(words),
+    'From now on it allows nothing. Merge nothing on it, and ask the user as you did before it: their questions wait for them again. What is already merged stays.',
+  ].join('\n');
 }
 
 /** The row a thread shows for the messages a turn took. */
@@ -74,9 +127,10 @@ export function threadMessagesRow(
   return {
     severity: 'info',
     message: messages
-      .map(
-        (message) =>
-          `Message from ${oneLine(message.fromTitle)}: ${message.text}`,
+      .map((message) =>
+        message.permission?.ended === true
+          ? message.text
+          : `Message from ${oneLine(message.fromTitle)}: ${message.text}`,
       )
       .join('\n\n'),
     threadMessages: messages.map((message) => ({
@@ -86,6 +140,9 @@ export function threadMessagesRow(
       fromMember: message.fromMember,
       text: message.text,
       inReplyTo: message.inReplyTo ?? null,
+      ...(message.permission === undefined
+        ? {}
+        : { permission: message.permission }),
     })),
     woke: false,
   };

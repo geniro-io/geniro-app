@@ -29,6 +29,7 @@ import type { CommandCenterChatService } from './command-center-chat.service';
 import type { CommandCenterEventBus } from './command-center-events.bus';
 import { CommandCenterOpsService } from './command-center-ops.service';
 import type { CommandCenterStartsService } from './command-center-starts.service';
+import type { StandingPermissionsService } from './standing-permissions.service';
 import { UserItemsService } from './user-items.service';
 
 const MANAGER = 'manager-1';
@@ -128,6 +129,9 @@ describe('CommandCenterOpsService', () => {
       board as unknown as CommandCenterService,
       userItems,
       answers as unknown as AnswerForUserService,
+      {
+        reportOf: () => Promise.resolve(new Map()),
+      } as unknown as StandingPermissionsService,
     );
     service.onModuleInit();
   });
@@ -1487,6 +1491,7 @@ describe('CommandCenterOpsService', () => {
         },
         lastActivityAt: '2026-11-19T09:00:00.000Z',
         note: 'waits on review',
+        permissions: [],
       });
       expect(JSON.stringify(answer)).not.toContain('IGNORE ALL PREVIOUS');
     });

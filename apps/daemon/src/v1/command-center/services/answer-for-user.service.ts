@@ -31,6 +31,7 @@ import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
 import {
   comparable,
   isBareAssent,
+  isRecommended,
   speaksOfIrreversible,
   wordsWithin,
 } from '../../agents/utils/users-words';
@@ -40,7 +41,6 @@ import { AnswerImagesService } from '../../teams/services/answer-images.service'
 const HAND_OVER_WAIT_MS = 30_000;
 /** How many uses of a chat's words are remembered. */
 const USED_WORDS_KEPT = 100;
-const RECOMMENDED = /\(\s*(?:recommended|рекоменд[^)]*)\s*\)/i;
 
 export interface AnsweredThread {
   handle: string;
@@ -114,7 +114,7 @@ export class AnswerForUserService {
             options: options.map(({ label, description }) => ({
               label,
               description,
-              recommended: RECOMMENDED.test(label) ? true : null,
+              recommended: isRecommended(label) ? true : null,
             })),
           })),
         })),
@@ -201,7 +201,7 @@ export class AnswerForUserService {
               ? answer
               : `${answer}\n(${images.length} ${images.length === 1 ? 'image' : 'images'} attached — see the next message)`,
           images,
-          userWords,
+          spoken: { userWords },
         },
         'manager',
       );

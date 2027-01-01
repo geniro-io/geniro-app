@@ -1,5 +1,5 @@
 import { Mail, Reply } from 'lucide-react';
-import { memo, useContext } from 'react';
+import { Fragment, memo, useContext } from 'react';
 
 import { boardAttentionOf } from '../command-center/board-attention';
 import { THREAD_STATUS_TEXT } from '../command-center/card-view';
@@ -36,6 +36,7 @@ import {
 import { plainPreview } from './brief-text';
 import { ChatLink } from './browser/chat-link';
 import { ClaimedFinishesContext, isClaimed } from './claimed-finishes';
+import { ThreadPermissionRow } from './permission-rows';
 import { formatClockTime, formatRelativeTime } from './relative-time';
 import {
   drawsDoneCard,
@@ -533,15 +534,21 @@ export function ThreadEventRow({
       return (
         <div data-slot="thread-event-lines" className="flex flex-col">
           {row.messages.map((message) => (
-            <ThreadMessageLine
-              key={message.id}
-              runId={message.fromRunId}
-              title={message.fromTitle}
-              member={message.fromMember}
-              inReplyTo={message.inReplyTo?.text ?? null}
-              text={message.text}
-              at={at}
-            />
+            <Fragment key={message.id}>
+              {message.permission === undefined ? null : (
+                <ThreadPermissionRow permission={message.permission} at={at} />
+              )}
+              {message.permission?.ended === true ? null : (
+                <ThreadMessageLine
+                  runId={message.fromRunId}
+                  title={message.fromTitle}
+                  member={message.fromMember}
+                  inReplyTo={message.inReplyTo?.text ?? null}
+                  text={message.text}
+                  at={at}
+                />
+              )}
+            </Fragment>
           ))}
         </div>
       );

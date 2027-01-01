@@ -8,8 +8,12 @@ import {
   type WireRow,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
-import { storedCardQuestions } from '../utils/card-questions';
+import {
+  answersByQuestion,
+  storedCardQuestions,
+} from '../utils/card-questions';
 import { asArray, asRecord, parseJsonColumn } from '../utils/json-util';
+import { passageAround } from '../utils/permission-words';
 import { isGeniroWritten, newestTyped, typedAt } from '../utils/typed-words';
 import { isBareAssent, withoutQuotes, wordsWithin } from '../utils/users-words';
 
@@ -262,10 +266,45 @@ export class UsersWordsService {
     return null;
   }
 
+  /**
+   * The user's own sentences `quote` stands in, among what a person typed in
+   * this chat's open turn or chose on the chat's own question: the words a
+   * standing permission is read from. Quotes, code, a card of another thread
+   * and an answer a manager passed on are nobody's permission.
+   */
+  async saidWhole(
+    chatRunId: string,
+    quote: string,
+  ): Promise<{ rowId: string; passage: string } | null> {
+    if (isBareAssent(quote)) {
+      return null;
+    }
+    for (const { rowId, text, chosen } of await this.typedForRequest(
+      chatRunId,
+      null,
+    )) {
+      for (const said of chosen ?? [text]) {
+        const passage = passageAround(said, quote);
+        if (passage !== null) {
+          return { rowId, passage };
+        }
+      }
+    }
+    return null;
+  }
+
   private async typedForRequest(
     chatRunId: string,
     lead: string | null,
-  ): Promise<{ rowId: string; text: string; card: string | null }[]> {
+  ): Promise<
+    {
+      rowId: string;
+      text: string;
+      card: string | null;
+      /** What the user answered each question of `card`, without the questions' own words. */
+      chosen: string[] | null;
+    }[]
+  > {
     const em = this.em.fork();
     const messages = [
       ...(await this.itemDao.newestUserMessages(
@@ -337,6 +376,7 @@ export class UsersWordsService {
                 rowId: id,
                 text: withoutQuotes(textOf(asRecord(read)?.text)),
                 card: null,
+                chosen: null,
               },
             ];
       });
@@ -353,6 +393,10 @@ export class UsersWordsService {
               rowId: row.id,
               text: textOf(payload.answer),
               card: cardText(request!.questions),
+              chosen: answersByQuestion(
+                textOf(payload.answer),
+                request!.questions,
+              ).flatMap((value) => (value === null ? [] : [value])),
             },
           ]
         : [];

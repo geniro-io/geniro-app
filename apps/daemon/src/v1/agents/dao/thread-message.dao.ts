@@ -3,7 +3,11 @@ import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
 import { ThreadMessage } from '../../runs/entity/thread-message.entity';
-import type { ThreadContact, ThreadMessageReason } from '../chat.types';
+import type {
+  StoredMessageReason,
+  ThreadContact,
+  ThreadMessageReason,
+} from '../chat.types';
 
 /** What a turn still owes and a wake may open one for. */
 const OWED = {
@@ -185,6 +189,7 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
 
   async returnToWaiting(
     ids: readonly string[],
+    reason: StoredMessageReason,
     txEm?: EntityManager,
   ): Promise<void> {
     await (txEm ?? this.em.fork()).nativeUpdate(
@@ -192,11 +197,28 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
       { id: { $in: [...ids] } },
       {
         status: 'waiting',
-        reason: 'running_turn',
+        reason,
         deliveredAt: null,
         deliveryId: null,
       },
     );
+  }
+
+  /** The thread's messages no longer say what was allowed; true when one was still unread. */
+  async dropPermissions(
+    fromRunId: string,
+    toRunId: string,
+  ): Promise<{ unread: boolean }> {
+    const em = this.em.fork();
+    const given = {
+      fromRunId,
+      toRunId,
+      permission: { $ne: null },
+      $or: [{ reason: null }, { reason: { $ne: 'permission_ended' } }],
+    } satisfies FilterQuery<ThreadMessage>;
+    const unread = await this.count({ ...given, status: 'waiting' }, em);
+    await em.nativeUpdate(ThreadMessage, given, { permission: null });
+    return { unread: unread > 0 };
   }
 
   async cancel(ids: readonly string[], txEm?: EntityManager): Promise<void> {

@@ -1257,7 +1257,7 @@ function QuestionCard({
   const headerRow = fold !== undefined || settledLine ? null : header;
   const settledAbout =
     userWords !== null
-      ? `“${userWords}”`
+      ? `${answerText === '' ? '' : `${oneLine(answerText)} · `}“${userWords}”`
       : !verdict
         ? settledQuestion
         : answerText !== ''

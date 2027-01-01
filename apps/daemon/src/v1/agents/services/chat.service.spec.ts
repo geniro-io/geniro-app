@@ -4762,7 +4762,7 @@ describe('ChatService', () => {
         'Postgres',
         undefined,
         'manager',
-        'take postgres',
+        { userWords: 'take postgres' },
       );
       await drain();
 

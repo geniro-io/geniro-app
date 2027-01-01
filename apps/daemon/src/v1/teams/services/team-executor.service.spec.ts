@@ -5322,15 +5322,9 @@ describe('TeamExecutorService', () => {
 
       const card = cardIdFor(approvals, run.id, 'q-1');
       expect(
-        approvals.resolve(
-          run.id,
-          card,
-          true,
-          'Yes',
-          undefined,
-          'manager',
-          'yes, ship it',
-        ),
+        approvals.resolve(run.id, card, true, 'Yes', undefined, 'manager', {
+          userWords: 'yes, ship it',
+        }),
       ).toBe(true);
       await drain();
 

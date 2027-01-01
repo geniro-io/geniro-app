@@ -87,7 +87,9 @@ function receivedMessageIds(item: ItemWire): string[] {
     item.kind === 'system'
       ? ((asRecord(item.payload) ?? {}) as Pick<HostRowWire, 'threadMessages'>)
       : {};
-  return (threadMessages ?? []).map((message) => message.id);
+  return (threadMessages ?? [])
+    .filter((message) => message.permission?.ended !== true)
+    .map((message) => message.id);
 }
 
 /**

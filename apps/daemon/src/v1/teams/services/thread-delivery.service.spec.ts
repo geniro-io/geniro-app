@@ -8,6 +8,7 @@ import type {
   HostWakeOwner,
   RunStatusEvent,
   ThreadListFilter,
+  ThreadPermission,
 } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
@@ -245,6 +246,7 @@ function harness(
             .map((row) => row.toRunId),
         ),
     ),
+    permissionEnded: vi.fn(async (): Promise<Row | null> => null),
     wakesInLastHour: vi.fn(async () => opts.wakes ?? 0),
     joinsInLastHour: vi.fn(async () => opts.joins ?? 0),
   };
@@ -382,6 +384,51 @@ function sentRow(): HostRowWire['threadMessageSent'] {
 
 beforeEach(() => {
   rows.written.length = 0;
+});
+
+describe('ThreadDeliveryService: a permission of the user', () => {
+  const permission: ThreadPermission = {
+    words: 'вливайте сами',
+    givenAt: '2026-12-31T21:19:00.000Z',
+    until: '2999-01-01T00:00:00.000Z',
+    allows: ['merge'],
+  };
+
+  it('wakes a thread no message of an agent would: cold, large and over its wakes', async () => {
+    const h = harness(
+      {
+        contextTokens: 900_000,
+        contextWindowTokens: 1_000_000,
+        promptCacheExpiresAt: new Date(0),
+        promptCacheTtlMs: 300_000,
+      },
+      { wakes: 6 },
+    );
+    await expect(h.send()).resolves.toMatchObject({ outcome: 'waiting' });
+
+    await expect(
+      h.service.send({ from, toRunId: TARGET, text: 'go on', permission }),
+    ).resolves.toMatchObject({ outcome: 'woken' });
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    'once ended joins a running turn (%s) and opens none',
+    async (running, joined) => {
+      const h = harness(
+        { status: running ? 'running' : 'completed' },
+        { running },
+      );
+      h.inbox.permissionEnded.mockImplementation(async () => h.storeQuiet());
+
+      await h.service.tellPermissionEnded(from, TARGET, permission);
+
+      expect(h.chats.sendMessage).toHaveBeenCalledTimes(joined);
+      expect(h.published).toEqual([]);
+    },
+  );
 });
 
 describe('ThreadDeliveryService: an idle chat', () => {

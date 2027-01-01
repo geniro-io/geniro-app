@@ -9989,6 +9989,19 @@ export interface EmbeddingStatusDtoPendingModel {
 /**
  * 
  * @export
+ * @interface EndPermissionDto
+ */
+export interface EndPermissionDto {
+    /**
+     * End it for this thread alone; every thread of it otherwise
+     * @type {string}
+     * @memberof EndPermissionDto
+     */
+    runId?: string;
+}
+/**
+ * 
+ * @export
  * @interface EpicCheck
  */
 export interface EpicCheck {
@@ -32136,6 +32149,98 @@ export interface StalledCallSettledDto {
      * @memberof StalledCallSettledDto
      */
     callId: string;
+}
+/**
+ * 
+ * @export
+ * @interface StandingPermission
+ */
+export interface StandingPermission {
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermission
+     */
+    id: string;
+    /**
+     * The user's own sentences that gave it
+     * @type {string}
+     * @memberof StandingPermission
+     */
+    words: string;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof StandingPermission
+     */
+    allows: Array<StandingPermissionAllowsEnum>;
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermission
+     */
+    givenAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermission
+     */
+    until: string;
+    /**
+     * 
+     * @type {Array<StandingPermissionThreadsInner>}
+     * @memberof StandingPermission
+     */
+    threads: Array<StandingPermissionThreadsInner>;
+}
+
+
+/**
+ * @export
+ */
+export const StandingPermissionAllowsEnum = {
+    Recommended: 'recommended',
+    Merge: 'merge'
+} as const;
+export type StandingPermissionAllowsEnum = typeof StandingPermissionAllowsEnum[keyof typeof StandingPermissionAllowsEnum];
+
+/**
+ * 
+ * @export
+ * @interface StandingPermissionThreadsInner
+ */
+export interface StandingPermissionThreadsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermissionThreadsInner
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermissionThreadsInner
+     */
+    title: string;
+    /**
+     * Questions of this thread answered under it
+     * @type {number}
+     * @memberof StandingPermissionThreadsInner
+     */
+    answered: number;
+}
+/**
+ * 
+ * @export
+ * @interface StandingPermissionsDto
+ */
+export interface StandingPermissionsDto {
+    /**
+     * What the user allowed threads ahead of time and stands now
+     * @type {Array<StandingPermission>}
+     * @memberof StandingPermissionsDto
+     */
+    permissions: Array<StandingPermission>;
 }
 /**
  * 

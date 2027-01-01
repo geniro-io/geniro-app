@@ -8721,6 +8721,13 @@ export interface HostRowWire {
    * `apps/ui/src/renderer/chats/thread-starts-payload.ts`.
    */
   startGroups?: string[];
+  /**
+   * The manager's chat: what the user's words just allowed, and how many threads.
+   *
+   * TWIN PARSER: read by `readPermissionGiven` in
+   * `apps/ui/src/renderer/chats/permission-payload.ts`.
+   */
+  permissionGiven?: { threads: number; until: string; allows: Permit[] };
   /** What happened to the run's goals: a check's result, or an agent's change of one. */
   goalEvent?: GoalEventRow;
   /**
@@ -8906,6 +8913,9 @@ export type ThreadMessageReason =
   | 'cold_and_large'
   | 'wake_limit';
 
+/** Why a stored message waits; the word that a permission ended waits for the next turn and opens none. */
+export type StoredMessageReason = ThreadMessageReason | 'permission_ended';
+
 export const THREAD_MESSAGE_REASONS = [
   'running_turn',
   'stopped',
@@ -8932,6 +8942,13 @@ export interface ThreadMessageRowEntry {
   fromMember: string | null;
   text: string;
   inReplyTo?: ThreadMessageReply | null;
+  /**
+   * What the user allowed the receiving thread, checked by the daemon and never part of `text`.
+   *
+   * TWIN PARSER: read by `readThreadPermission` in
+   * `apps/ui/src/renderer/chats/permission-payload.ts`.
+   */
+  permission?: ThreadPermission;
 }
 
 /**
@@ -13206,6 +13223,59 @@ export const THREAD_NOTE_MAX_CHARS = 500;
 /** The longest quote of the user `answer_question` takes. */
 export const ANSWER_WORDS_MAX_CHARS = 2000;
 
+/** What the user can allow a thread ahead of time: its recommended answers, its merges. */
+export const PERMITS = ['recommended', 'merge'] as const;
+export type Permit = (typeof PERMITS)[number];
+
+/** A standing permission as the thread it was given to reads it. */
+export interface ThreadPermission {
+  /** The user's own sentences. */
+  words: string;
+  givenAt: string;
+  until: string;
+  allows: Permit[];
+  /** The user took it back: nothing is allowed any more. */
+  ended?: true;
+}
+
+const TellPermissionSchema = z.union([
+  z
+    .object({
+      user_words: z
+        .string()
+        .min(1)
+        .max(ANSWER_WORDS_MAX_CHARS)
+        .describe(
+          "The user's own words that allow it, copied exactly from what they typed to you or picked on your question in this turn: the whole sentences that speak of it. Words with no mention of merging never allow merging; words with no mention of recommended answers never allow those.",
+        ),
+      allows: z
+        .array(z.enum(PERMITS))
+        .min(1)
+        .describe(
+          '`recommended`: each question of these threads with exactly one option marked recommended is answered with it. `merge`: they merge their own pull requests once every check passes. Only what the words say.',
+        ),
+      until: z.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          'When it ends, ISO with an offset, as the user named it; 12 hours from now when they named no time. At most 7 days.',
+        ),
+    })
+    .strict(),
+  z
+    .object({
+      end: z
+        .literal(true)
+        .describe('The user takes back what they allowed these threads.'),
+    })
+    .strict(),
+]);
+export type TellPermission = z.infer<typeof TellPermissionSchema>;
+
+/** Why `tell_threads` took no permission, and so sent nothing. */
+export type PermissionRefusal =
+  'NOT_USERS_WORDS' | 'NOT_SAID' | 'BAD_UNTIL' | 'ONLY_MANAGER';
+
 /** `tell_threads`' arguments. */
 export const TellThreadsSchema = z.object({
   to: z
@@ -13230,6 +13300,9 @@ export const TellThreadsSchema = z.object({
     .describe(
       'True only when the user asked you to watch these threads or tell them when they finish: the next finish of each then wakes you once, and that wake ends its watch. False stops watching them. Omit it to leave watching as it is; an unwatched thread that finishes only gets a Done card in your chat, with no turn of yours.',
     ),
+  permission: TellPermissionSchema.optional().describe(
+    'Only when the user said these threads may go on without them: merge by themselves, or take the recommended answers. Or `{ end: true }` when they take that back.',
+  ),
 });
 export type TellThreadsInput = z.infer<typeof TellThreadsSchema>;
 
@@ -13252,6 +13325,19 @@ export interface TellThreadsAnswer {
   }[];
   /** What the call set watching to for every thread it reached; absent when it left watching as it was. */
   watch?: boolean;
+  /** What became of the call's `permission`; a refused one sent nothing. */
+  permission?:
+    | { status: 'given'; until: string; allows: Permit[] }
+    | { status: 'ended' }
+    | { status: 'refused'; code: PermissionRefusal; reason: string };
+}
+
+/** One question Geniro answered under a standing permission. */
+export interface PermissionAnswer {
+  at: string;
+  request: string;
+  question: string;
+  answer: string;
 }
 
 /** `note_thread`'s arguments. */
@@ -13635,6 +13721,17 @@ export interface CommandCenterGraphThread {
   taskCard: { identifier: string | null; title: string; status: string } | null;
   lastActivityAt: string | null;
   note: string | null;
+  /** What the user allowed this thread ahead of time in the last days, newest last, with every question answered under it. */
+  permissions: CommandCenterThreadPermission[];
+}
+
+export interface CommandCenterThreadPermission {
+  words: string;
+  allows: Permit[];
+  until: string;
+  /** False once it ran out or was ended. */
+  stands: boolean;
+  answered: Omit<PermissionAnswer, 'request'>[];
 }
 
 /** The command center's graph now: every active thread, finished ones last. */

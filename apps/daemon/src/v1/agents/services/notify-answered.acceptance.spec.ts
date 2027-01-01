@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { threadInboxDb } from '../__tests__/thread-inbox-db';
-import type { ItemWire } from '../chat.types';
+import type { ItemWire, ThreadMessageRowEntry } from '../chat.types';
 import { RunDao } from '../dao/run.dao';
 import { ThreadMessageDao } from '../dao/thread-message.dao';
 import { threadMessagesRow } from '../utils/thread-message-text';
 import { readUserFlag, writeUserFlag } from '../utils/user-flag';
 import { NotifyBroker } from './notify.broker';
+import { rowEntryOf } from './thread-inbox.service';
 
 type Db = Awaited<ReturnType<typeof threadInboxDb>>;
 
@@ -46,8 +47,10 @@ describe('a flag answered through the command center’s manager', () => {
   });
 
   /** The row a turn writes once its agent holds the message, whichever way it came. */
-  const agentReceives = async (fromRunId: string, createdAt: Date) => {
-    const message = await db.seedMessage({ fromRunId, createdAt });
+  const agentReceives = async (fromRunId: string, createdAt: Date) =>
+    agentTakes(rowEntryOf(await db.seedMessage({ fromRunId, createdAt })));
+
+  const agentTakes = async (message: ThreadMessageRowEntry) => {
     const item: ItemWire = {
       id: 'row',
       runId: 'target',
@@ -79,6 +82,25 @@ describe('a flag answered through the command center’s manager', () => {
 
   it('stands when it was raised after the message was sent, which does not answer it', async () => {
     await agentReceives('manager', BEFORE);
+
+    expect(await standingFlag()).toBe('Turn the VPN on');
+  });
+
+  it('stands when the manager’s thread only heard that a permission ended', async () => {
+    const message = await db.seedMessage({
+      fromRunId: 'manager',
+      createdAt: AFTER,
+    });
+    await agentTakes({
+      ...rowEntryOf(message),
+      permission: {
+        words: 'вливайте сами',
+        givenAt: BEFORE.toISOString(),
+        until: AFTER.toISOString(),
+        allows: ['merge'],
+        ended: true,
+      },
+    });
 
     expect(await standingFlag()).toBe('Turn the VPN on');
   });

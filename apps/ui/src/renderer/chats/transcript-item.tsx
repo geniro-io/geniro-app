@@ -57,6 +57,7 @@ import { readMilestonePayload } from './milestone-payload';
 import { MilestoneRow } from './milestone-row';
 import { callFollowUpId, NotSentMessagesContext } from './not-sent-messages';
 import { NotSentNotice } from './not-sent-notice';
+import { PermissionGivenRow } from './permission-rows';
 import { PluginMessageCard } from './plugin-message-card';
 import {
   PullRequestMergedRow,
@@ -656,6 +657,9 @@ export const TranscriptItem = memo(function TranscriptItem({
             time={formatClockTime(item.createdAt)}
           />
         );
+      }
+      if (view.kind === 'permission-given') {
+        return <PermissionGivenRow given={view.given} at={item.createdAt} />;
       }
       if (view.kind === 'mcp-notes') {
         return <McpNotesRow message={view.message} notes={view.notes} />;

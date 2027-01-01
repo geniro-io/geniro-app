@@ -19,6 +19,7 @@ import { CommandCenterNotice } from '../entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
 import { CommandCenterStartGroup } from '../entity/command-center-start-group.entity';
 import { CommandCenterThreadStart } from '../entity/command-center-thread-start.entity';
+import { StandingPermission } from '../entity/standing-permission.entity';
 import { UserItem } from '../entity/user-item.entity';
 
 /** The tables the command center and the stand seeders read, on an in-memory database with the production schema generator. */
@@ -39,6 +40,7 @@ export async function commandCenterDb() {
         CommandCenterThreadStart,
         CommandCenterNotice,
         CommandCenterDoneDismissal,
+        StandingPermission,
         UserItem,
       ],
       allowGlobalContext: true,

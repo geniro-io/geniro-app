@@ -8,7 +8,6 @@ import {
 import type React from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { focusRaisesKeyboard } from '../components/hardware-keyboard';
 import {
   CardLayoutProvider,
   DOCKED_HEAD_CLASS,
@@ -17,7 +16,7 @@ import { Button } from '../components/ui/button';
 import { hasEscapeLayer } from '../components/ui/escape-layers';
 import { FOCUSABLE_SELECTOR } from '../components/ui/focus-trap';
 import { FoldChevron } from '../components/ui/fold-chevron';
-import { focusOnNothing } from '../components/ui/return-focus';
+import { focusOnNothing, focusTakenFrom } from '../components/ui/return-focus';
 import {
   PHONE_TOUCH_REACH_UP_CLASS,
   PHONE_TOUCH_ROW_CLASS,
@@ -32,6 +31,7 @@ import {
   PROPOSE_SCHEDULE,
   THREAD_STARTS_CARD,
 } from './geniro-tool';
+import { focusChatComposer } from './row-focus';
 import { scheduleAskWords } from './schedule-proposal-payload';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { readThreadStartsCard, startsAskWords } from './thread-starts-payload';
@@ -167,17 +167,7 @@ function focusAfterCardLeft(
     next.focus({ preventScroll: true });
     return;
   }
-  for (let node = around; node !== null; node = node.parentElement) {
-    const field = node.querySelector<HTMLElement>(
-      '[data-slot="composer-field"]',
-    );
-    if (field !== null) {
-      if (!focusRaisesKeyboard(field)) {
-        field.focus({ preventScroll: true });
-      }
-      return;
-    }
-  }
+  focusChatComposer(around);
 }
 
 /**
@@ -221,7 +211,7 @@ function useFocusAfterCardLeaves(
         return;
       }
       queueMicrotask(() => {
-        held.current = !target.isConnected;
+        held.current = focusTakenFrom(target);
       });
     },
   };

@@ -7,7 +7,10 @@ import { cn } from '../components/ui/utils';
 /** The mark of a chat worked by whoever its project runs, since nobody was named. */
 export function ProjectDefaultTag(): React.JSX.Element {
   return (
-    <Tag data-slot="project-default" className="shrink-0 font-normal">
+    <Tag
+      data-slot="project-default"
+      // A hovered row takes the tag's own ground, so the tag then stands on the card's.
+      className="shrink-0 font-normal [@media(hover:hover)]:[[data-slot=work-row-header]:hover_&]:bg-card [@media(hover:hover)]:[[data-slot=work-under]:hover_&]:bg-card [@media(hover:hover)]:[[data-slot=work-row-header]:hover+[data-slot=work-under]_&]:bg-card">
       project default
     </Tag>
   );

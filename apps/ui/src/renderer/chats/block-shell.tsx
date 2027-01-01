@@ -265,6 +265,7 @@ export function WorkRow({
   fold,
   oneLine = false,
   topped = false,
+  lone = false,
   children,
   className,
   ...props
@@ -273,6 +274,8 @@ export function WorkRow({
   oneLine?: boolean;
   /** The leading face and the state stand on the title's line however many lines follow it. */
   topped?: boolean;
+  /** A `topped` row whose title is all it says: from the roomy width it is still a 44px row with one press over it. */
+  lone?: boolean;
   leading?: React.ReactNode;
   title: React.ReactNode;
   /** One muted line under the title. */
@@ -418,7 +421,9 @@ export function WorkRow({
         onClick={openFromHeader}
         className={cn(
           'flex min-h-[36px] min-w-0 items-center gap-[12px] px-[12px] py-[8px] text-[13px]',
-          topped && 'max-sm:text-[15px]',
+          // 11px holds the row's 44px presses inside a card that cuts what stands past it.
+          topped && 'max-sm:pt-[11px] max-sm:text-[15px]',
+          lone && 'roomy:py-[12px]',
           !oneLine && 'compact:flex-wrap compact:gap-y-[4px]',
           fold !== undefined &&
             'cursor-pointer transition-colors duration-fast hover:bg-accent max-sm:min-h-touch',
@@ -443,6 +448,7 @@ export function WorkRow({
                   'self-start max-sm:text-[15px]',
                   PHONE_TOUCH_REACH_TALL_CLASS,
                 ),
+              lone && 'roomy:-my-[12px] roomy:py-[12px]',
             )}>
             {content}
           </button>

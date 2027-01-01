@@ -73,6 +73,13 @@ function Dock({
   );
 }
 
+/** What Chrome does to a pressed control while its answer is on the way: it takes the keyboard from it and disables it. */
+const dropByDisabling = (button: HTMLButtonElement): Promise<void> =>
+  act(async () => {
+    button.blur();
+    button.disabled = true;
+  });
+
 function draw(node: React.ReactNode): {
   el: HTMLElement;
   redraw: (node: React.ReactNode) => void;
@@ -119,6 +126,41 @@ describe('foldsInManager', () => {
 });
 
 describe('PinnedRequests over the requests of other chats', () => {
+  it('keeps the keyboard after an answer disables its button: on the next card, then in the message box', async () => {
+    const dock = (ids: string[]): React.JSX.Element => (
+      <div>
+        <PinnedRequests
+          requests={[]}
+          others={{
+            requests: ids.map(asked),
+            elsewhere: NOWHERE,
+            open: true,
+            onOpenChange: () => undefined,
+            shownId: ids[0],
+            onShow: () => undefined,
+          }}
+          renderCard={(card) => <button type="button">{card.id}</button>}
+          askerOf={() => null}
+        />
+        <textarea data-slot="composer-field" />
+      </div>
+    );
+    const { el, redraw } = draw(dock(['a', 'b']));
+    const answerIn = (id: string): HTMLButtonElement =>
+      el.querySelector(`[data-dock-card="${id}"] button`)!;
+
+    answerIn('a').focus();
+    await dropByDisabling(answerIn('a'));
+    redraw(dock(['b']));
+    expect(document.activeElement).toBe(answerIn('b'));
+
+    await dropByDisabling(answerIn('b'));
+    await act(async () => redraw(dock([])));
+    expect(document.activeElement).toBe(
+      el.querySelector('[data-slot="composer-field"]'),
+    );
+  });
+
   it('holds them on one line, and one that arrives opens nothing and leaves the message box alone', () => {
     const { el, redraw } = draw(<Dock own={[]} others={[asked('a')]} />);
     const field = el.querySelector<HTMLTextAreaElement>(

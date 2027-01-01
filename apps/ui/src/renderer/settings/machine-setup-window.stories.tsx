@@ -92,6 +92,22 @@ export const ReadyWithoutClaude: Story = {
     ]),
   },
 };
+/** The vendor's refusal under the line of Codex, and the other way in beside Try again. */
+export const Refused: Story = {
+  args: {
+    setup: setupOf([
+      ...steps(5),
+      agentRow('claude', { standing: 'in' }),
+      agentRow('codex', {
+        problem:
+          'OpenAI refused this account twice. It may need a Plus or Pro plan.',
+      }),
+      agentRow('cursor-agent'),
+      agentRow('grok'),
+      githubRow(),
+    ]),
+  },
+};
 /** The one sign-in that ended is shown at once. */
 export const Ended: Story = {
   args: {

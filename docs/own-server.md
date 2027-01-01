@@ -71,7 +71,7 @@ Once the server is in the list, your Mac gets it ready. The window **Set up <nam
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Claude       | **Sign in** on its line, once for every server. It makes a token for a year, kept in your Keychain and given to every server you add. Geniro offers a new one 30 days before it ends. |
 | Codex        | **Sign in** on its line opens ChatGPT, once on each server. Each has a session of its own, which it renews by itself.                                                                 |
-| Cursor, Grok | Once on each server: they have no sign-in that several machines can share. The page opens on your Mac.                                                                                |
+| Cursor, Grok | Once on each server: they have no sign-in that several machines can share. The page opens on your Mac, for both on cursor.com.                                                        |
 | GitHub       | `gh` on the server gets the sign-in of `gh` on your Mac: of the account **Settings → Integrations** uses by default, when you chose one. Without one, connect it with a code.         |
 
 Each sign-in is one line with its own **Sign in**, and what there is to say about it stands under that line. A second server asks for no sign-in to Claude or GitHub. What failed says why and has **Try again**, and the others go on without it. When your browser did not open, open the page again or copy its link. A sign-in that ended says so in the list; renew it, or press **leave it** when you no longer use that agent there.
@@ -80,7 +80,7 @@ Each sign-in is one line with its own **Sign in**, and what there is to say abou
 
 **Several GitHub accounts.** A server is signed in to one. A chat from the Mac works as the account its project uses there. When the server is signed in to another one, GitHub refuses that chat's agent and the chat says why, so nothing is pushed under the wrong name. Run `gh auth login` on the server as the account the chat names.
 
-**When OpenAI refuses.** Some ChatGPT accounts, those of a workspace for example, may not be used this way. Geniro says so and offers to sign in with the Codex CLI on each server. A Codex chat begun with one way of signing in cannot go on with the other: start a new one.
+**When OpenAI refuses.** Not every ChatGPT account may be used this way: [OpenAI names Plus and Pro](https://developers.openai.com/siwc/quickstart), and a workspace may forbid it. When OpenAI refuses the first answer, the same browser tab goes on to its page once more, and OpenAI says there what the account lacks, or lets it in. Then press **Cancel** in Geniro and choose **Sign in with the Codex CLI** under **⋯**, which asks for no such permission and is offered under a refused sign-in too. A Codex chat begun with one way of signing in cannot go on with the other: start a new one.
 
 **What is sent.** The sign-ins above, your git name and email, your time zone and language, and what the [next part](#4-the-same-memory-rules-and-tools) names, the keys of your MCP servers with it. It all goes to the server over its SSH, and the sign-ins and keys stand there in a file only your user may read. Whoever can sign in to the server as your user, or as root, can use them: add only a server you trust.
 

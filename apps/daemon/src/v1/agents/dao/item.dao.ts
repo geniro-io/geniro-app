@@ -367,6 +367,9 @@ const USER_MESSAGES_BEFORE = 10;
 /** How many seqs of a run one statement of a whole-run read covers. */
 const SEQS_PER_READ = 2_000;
 
+/** How many rows one statement opens for their role alone: each may wait on the disk. */
+const ROLES_PER_READ = 200;
+
 /** Segment-end seeks per stretch before the event loop is given a turn. */
 const SPINE_SEEKS_PER_TURN = 200;
 
@@ -474,30 +477,50 @@ export class ItemDao extends BaseDao<Item> {
     return this.getRepo(em).findOneOrFail({ id: itemId, runId });
   }
 
+  /**
+   * One run's user messages, oldest first, a window of {@link SEQS_PER_READ}
+   * seqs per query. No index tells them from the agents' messages, so a read
+   * of them opens every message row of the thread; the event loop turns
+   * between the windows.
+   */
+  private async *userMessageWindows(runId: string, em: EntityManager) {
+    for await (const { after, through } of this.seqWindows(runId, -1, em)) {
+      yield em
+        .getKysely<ChatTextDatabase>({ convertValues: false })
+        .selectFrom('items')
+        .where('run_id', '=', runId)
+        .where('kind', 'in', kindList(['message']))
+        .where('seq', '>', after)
+        .where('seq', '<=', through)
+        .where('role', '=', 'user')
+        .where('deleted_at', 'is', null)
+        .orderBy('run_id', 'asc')
+        .orderBy('kind', 'asc')
+        .orderBy('seq', 'asc');
+    }
+  }
+
   /** One acknowledged user send, scoped to its run and excluding deleted rows. */
   async userMessageByClientId(
     runId: string,
     clientMessageId: string,
   ): Promise<Item | null> {
     const em = this.em.fork();
-    const row = await em
-      .getKysely<ChatTextDatabase>({ convertValues: false })
-      .selectFrom('items')
-      .select('id')
-      .where('run_id', '=', runId)
-      .where('kind', '=', 'message')
-      .where('role', '=', 'user')
-      .where('deleted_at', 'is', null)
-      .where(
-        (eb) => payloadField<string>(eb, '$.clientMessageId'),
-        '=',
-        clientMessageId,
-      )
-      .orderBy('seq', 'asc')
-      .executeTakeFirst();
-    return row === undefined
-      ? null
-      : this.getRepo(em).findOne({ id: row.id, runId });
+    for await (const window of this.userMessageWindows(runId, em)) {
+      const row = await window
+        .select('id')
+        .where(
+          (eb) => payloadField<string>(eb, '$.clientMessageId'),
+          '=',
+          clientMessageId,
+        )
+        .limit(1)
+        .executeTakeFirst();
+      if (row !== undefined) {
+        return this.getRepo(em).findOne({ id: row.id, runId });
+      }
+    }
+    return null;
   }
 
   /** The user message that sent one of these "not sent" messages again (`SendExtras.resends`). */
@@ -506,25 +529,21 @@ export class ItemDao extends BaseDao<Item> {
     deliveryIds: readonly string[],
   ): Promise<Item | null> {
     const em = this.em.fork();
-    const rows = await em
-      .getKysely<ChatTextDatabase>({ convertValues: false })
-      .selectFrom('items')
-      .select(['id', (eb) => payloadField(eb, '$.resends').as('resends')])
-      .where('run_id', '=', runId)
-      .where('kind', '=', 'message')
-      .where('role', '=', 'user')
-      .where('deleted_at', 'is', null)
-      .where((eb) => payloadField(eb, '$.resends'), 'is not', null)
-      .orderBy('seq', 'asc')
-      .execute();
-    const row = rows.find(({ resends }) =>
-      asArray(parseJsonColumn(resends)).some(
-        (id) => typeof id === 'string' && deliveryIds.includes(id),
-      ),
-    );
-    return row === undefined
-      ? null
-      : this.getRepo(em).findOne({ id: row.id, runId });
+    for await (const window of this.userMessageWindows(runId, em)) {
+      const rows = await window
+        .select(['id', (eb) => payloadField(eb, '$.resends').as('resends')])
+        .where((eb) => payloadField(eb, '$.resends'), 'is not', null)
+        .execute();
+      const row = rows.find(({ resends }) =>
+        asArray(parseJsonColumn(resends)).some(
+          (id) => typeof id === 'string' && deliveryIds.includes(id),
+        ),
+      );
+      if (row !== undefined) {
+        return this.getRepo(em).findOne({ id: row.id, runId });
+      }
+    }
+    return null;
   }
 
   /** Whether one of these "not sent" messages is a card's answer of these very words (`literalMark`). */
@@ -533,22 +552,21 @@ export class ItemDao extends BaseDao<Item> {
     deliveryIds: readonly string[],
     text: string,
   ): Promise<boolean> {
-    const row = await this.em
-      .fork()
-      .getKysely<ChatTextDatabase>({ convertValues: false })
-      .selectFrom('items')
-      .select('id')
-      .where('run_id', '=', runId)
-      .where('kind', '=', 'message')
-      .where('role', '=', 'user')
-      .where('deleted_at', 'is', null)
-      .where((eb) => payloadField(eb, '$.literal'), 'is not', null)
-      .where((eb) => payloadField<string>(eb, '$.deliveryId'), 'in', [
-        ...deliveryIds,
-      ])
-      .where((eb) => payloadField<string>(eb, '$.text'), '=', text)
-      .executeTakeFirst();
-    return row !== undefined;
+    for await (const window of this.userMessageWindows(runId, this.em.fork())) {
+      const row = await window
+        .select('id')
+        .where((eb) => payloadField(eb, '$.literal'), 'is not', null)
+        .where((eb) => payloadField<string>(eb, '$.deliveryId'), 'in', [
+          ...deliveryIds,
+        ])
+        .where((eb) => payloadField<string>(eb, '$.text'), '=', text)
+        .limit(1)
+        .executeTakeFirst();
+      if (row !== undefined) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Whether the user's answer to this card stands in the run as a message marked "not sent". */
@@ -2099,23 +2117,27 @@ export class ItemDao extends BaseDao<Item> {
 
   /**
    * {@link timelineSpine}'s projection, less `inCall`, of one run's rows of
-   * `kinds` only, off the `(runId, kind, seq)` index.
+   * `kinds` only, off the `(runId, kind, seq)` index, a window of seqs at a
+   * time: each row is opened for its role and time.
    */
   async spineRowsOfKinds(
     runId: string,
     kinds: readonly ItemKind[],
     txEm?: EntityManager,
   ): Promise<RailRow[]> {
-    return (
-      await this.railQuery(runId, txEm)
+    const rows: RailRow[] = [];
+    for await (const { after, through } of this.seqWindows(runId, -1, txEm)) {
+      const window = await this.railQuery(runId, txEm)
         .where('kind', 'in', kindList(kinds))
+        .where('seq', '>', after)
+        .where('seq', '<=', through)
         .orderBy('run_id', 'asc')
         .orderBy('kind', 'asc')
         .orderBy('seq', 'asc')
-        .execute()
-    )
-      .map(railRowOf)
-      .sort((a, b) => a.seq - b.seq);
+        .execute();
+      rows.push(...window.map(railRowOf).sort((a, b) => a.seq - b.seq));
+    }
+    return rows;
   }
 
   /**
@@ -2235,14 +2257,14 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     txEm?: EntityManager,
   ): Promise<Pick<Item, 'seq' | 'kind' | 'payload'>[]> {
-    return this.getRepo(txEm).find(
-      { runId, kind: 'message', role: 'user' },
-      {
-        orderBy: { seq: 'asc' },
-        fields: ['seq', 'kind', 'payload'],
-        disableIdentityMap: true,
-      },
-    );
+    const rows: Pick<Item, 'seq' | 'kind' | 'payload'>[] = [];
+    for await (const window of this.userMessageWindows(
+      runId,
+      txEm ?? this.em.fork(),
+    )) {
+      rows.push(...(await window.select(['seq', 'kind', 'payload']).execute()));
+    }
+    return rows;
   }
 
   /**
@@ -2491,29 +2513,47 @@ export class ItemDao extends BaseDao<Item> {
   ): Promise<Map<string, number>> {
     const em = txEm ?? this.em.fork();
     const stamped = await this.payloadRefsStamped(runId, em);
-    const rows = await em
-      .getKysely<ChatTextDatabase>({ convertValues: false })
-      .selectFrom((db) =>
-        db
-          .selectFrom('items')
-          .select((eb) =>
-            payloadRef(eb, 'parent_tool_use_id', stamped).as('delegate_id'),
-          )
-          .where('run_id', '=', runId)
-          .where('kind', '=', 'message')
-          .where('role', '=', 'assistant')
-          .where('deleted_at', 'is', null)
-          .where('seq', '<=', maxSeq)
-          .as('delegate_messages'),
-      )
-      .select((eb) => ['delegate_id', eb.fn.countAll<number>().as('messages')])
-      .where('delegate_id', 'is not', null)
-      .where('delegate_id', '!=', '')
-      .groupBy('delegate_id')
+    const db = em.getKysely<ChatTextDatabase>({ convertValues: false });
+    // The index on `parentToolUseId` holds all of this but the role, which is
+    // then read off the rows a batch at a time.
+    const written = await db
+      .selectFrom('items')
+      .select((eb) => [
+        'rowid',
+        payloadRef(eb, 'parent_tool_use_id', stamped).as('delegate_id'),
+      ])
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'message')
+      .where('deleted_at', 'is', null)
+      .where(unindexedSeq, '<=', maxSeq)
+      .where((eb) => payloadRef(eb, 'parent_tool_use_id', stamped), '>', '')
       .execute();
-    return new Map(
-      rows.map((row) => [String(row.delegate_id), Number(row.messages)]),
-    );
+    const counts = new Map<string, number>();
+    const slice = eventLoopSlicer();
+    for (const batch of idBatches(written, ROLES_PER_READ)) {
+      await slice();
+      const assistant = new Set(
+        (
+          await db
+            .selectFrom('items')
+            .select('rowid')
+            .where(
+              'rowid',
+              'in',
+              batch.map((row) => row.rowid),
+            )
+            .where('role', '=', 'assistant')
+            .execute()
+        ).map((row) => row.rowid),
+      );
+      for (const { rowid, delegate_id: delegateId } of batch) {
+        if (assistant.has(rowid)) {
+          const id = String(delegateId);
+          counts.set(id, (counts.get(id) ?? 0) + 1);
+        }
+      }
+    }
+    return counts;
   }
 
   /**
@@ -2974,18 +3014,18 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     deliveryIds: readonly string[],
   ): Promise<Pick<Item, 'seq' | 'payload'>[]> {
-    return this.em
-      .fork()
-      .getKysely<ChatTextDatabase>({ convertValues: false })
-      .selectFrom('items')
-      .select(['seq', 'payload'])
-      .where('run_id', '=', runId)
-      .where('kind', '=', 'message')
-      .where('role', '=', 'user')
-      .where('deleted_at', 'is', null)
-      .where((eb) => payloadField(eb, '$.deliveryId'), 'in', [...deliveryIds])
-      .orderBy('seq', 'asc')
-      .execute();
+    const rows: Pick<Item, 'seq' | 'payload'>[] = [];
+    for await (const window of this.userMessageWindows(runId, this.em.fork())) {
+      rows.push(
+        ...(await window
+          .select(['seq', 'payload'])
+          .where((eb) => payloadField(eb, '$.deliveryId'), 'in', [
+            ...deliveryIds,
+          ])
+          .execute()),
+      );
+    }
+    return rows;
   }
 
   /** Whether a later row says it ran the failed row at `seq` again. */

@@ -3013,7 +3013,7 @@ describe('ItemDao (in-memory sqlite)', () => {
       ]);
       stop();
 
-      const { sql, params } = sent[0]!;
+      const { sql, params } = sent.at(-1)!;
       const plan = await orm.em
         .getConnection()
         .execute<{ detail: string }[]>(`explain query plan ${sql}`, params);
@@ -3205,6 +3205,148 @@ describe('ItemDao (in-memory sqlite)', () => {
         ).toEqual([]);
       },
     );
+
+    it.each<[string, (read: ItemDao) => Promise<unknown>, unknown]>([
+      [
+        'opens the rail of a long thread',
+        async (read) =>
+          (await read.spineRowsOfKinds('run-a', ['message', 'reasoning'])).map(
+            (row) => row.seq,
+          ),
+        [0, 2_100, 4_500],
+      ],
+      [
+        'labels its user messages',
+        async (read) =>
+          (await read.userMessagePayloadRows('run-a')).map((row) => row.seq),
+        [0, 4_500],
+      ],
+      [
+        'sends a message',
+        async (read) =>
+          (await read.userMessageByClientId('run-a', 'press-1'))?.seq,
+        4_500,
+      ],
+      [
+        'sends one again',
+        async (read) =>
+          (await read.userMessageResending('run-a', ['d-1']))?.seq,
+        4_500,
+      ],
+      [
+        'finds the message sent again',
+        async (read) =>
+          (await read.userMessagesDelivered('run-a', ['d-2'])).map(
+            (row) => row.seq,
+          ),
+        [4_500],
+      ],
+      [
+        'tells a card’s answer sent again',
+        (read) => read.isLiteralAnswer('run-a', ['d-2'], 'yes'),
+        true,
+      ],
+    ])(
+      '%s without opening every message in one go, which stopped the app for seconds',
+      async (_what, read, expected) => {
+        for (const [seq, role, payload] of [
+          [0, 'user', { text: 'hi' }],
+          [2_100, 'assistant', { text: 'hello' }],
+          [
+            4_500,
+            'user',
+            {
+              text: 'yes',
+              clientMessageId: 'press-1',
+              resends: ['d-1'],
+              deliveryId: 'd-2',
+              literal: true,
+            },
+          ],
+        ] as const) {
+          await dao.create({
+            runId: 'run-a',
+            seq,
+            kind: 'message',
+            role,
+            payload: JSON.stringify(payload),
+          });
+        }
+        const { sent, stop } = await recordSentStatements(orm);
+
+        expect(await read(dao)).toEqual(expected);
+        stop();
+
+        const reads: string[] = [];
+        for (const { sql, params } of sent) {
+          const plan = await orm.em
+            .getConnection()
+            .execute<{ detail: string }[]>(`explain query plan ${sql}`, params);
+          reads.push(
+            ...plan
+              .map((step) => step.detail)
+              .filter((step) => step.includes('items_run_id_kind_')),
+          );
+        }
+        expect(reads.length).toBeGreaterThan(1);
+        expect(
+          reads.filter(
+            (step) =>
+              !step.endsWith(
+                'items_run_id_kind_seq_index (run_id=? AND kind=? AND seq>? AND seq<?)',
+              ),
+          ),
+        ).toEqual([]);
+      },
+    );
+
+    it('counts what sub-agents wrote off the index, opening their rows alone and few at a time', async () => {
+      await new RunDao(orm.em.fork()).create({
+        id: 'run-a',
+        status: 'running',
+        teamId: null,
+      });
+      const at = new Date(Date.UTC(2026, 9, 27));
+      await orm.em.fork().insertMany(
+        Item,
+        Array.from({ length: 450 }, (_, seq) => ({
+          id: `row-${seq}`,
+          runId: 'run-a',
+          seq,
+          kind: 'message' as const,
+          role: seq === 449 ? 'user' : 'assistant',
+          parentToolUseId: seq < 50 ? null : 'toolu_a',
+          payload: '{}',
+          createdAt: at,
+          updatedAt: at,
+        })),
+      );
+      const { sent, stop } = await recordSentStatements(orm);
+
+      expect([...(await dao.delegateMessageCounts('run-a', 1_000))]).toEqual([
+        ['toolu_a', 399],
+      ]);
+      stop();
+
+      const opened: number[] = [];
+      const plans: string[] = [];
+      for (const { sql, params } of sent.filter((s) => /items/.test(s.sql))) {
+        const plan = await orm.em
+          .getConnection()
+          .execute<{ detail: string }[]>(`explain query plan ${sql}`, params);
+        const step = plan.map(({ detail }) => detail).join(' | ');
+        if (step.includes('USING COVERING INDEX')) {
+          continue;
+        }
+        plans.push(step);
+        opened.push(params.length - 1);
+      }
+      expect(new Set(plans)).toEqual(
+        new Set(['SEARCH items USING INTEGER PRIMARY KEY (rowid=?)']),
+      );
+      expect(opened.reduce((sum, rows) => sum + rows, 0)).toBe(400);
+      expect(Math.max(...opened)).toBeLessThan(400);
+    });
 
     it('pages a conversation of several calls across all of them, newest or oldest first', async () => {
       const calls = ['a', 'b', 'c', 'b', 'a', 'a', 'b'];

@@ -2583,6 +2583,7 @@ function ApprovalCardBody({
         verdict={verdict}
         verdictOption={verdictOption}
         answer={answer}
+        returned={returned}
         outcome={outcome}
         expired={expired}
         onRespond={onRespond}
@@ -2883,6 +2884,7 @@ function RelayedRequestCard({
   verdict,
   verdictOption,
   answer,
+  returned,
   outcome,
   expired,
   onRespond,
@@ -2893,6 +2895,7 @@ function RelayedRequestCard({
   verdict: boolean | null;
   verdictOption: string | null;
   answer: string | null;
+  returned: boolean;
   outcome: unknown;
   expired: boolean;
   onRespond: React.ComponentProps<typeof ApprovalCard>['onRespond'];
@@ -2968,6 +2971,7 @@ function RelayedRequestCard({
           verdict={verdict}
           verdictOption={verdictOption}
           answer={answer}
+          returned={returned}
           fold={fold}
           // Open, the relay draws its pages above the thread's messages.
           attached={collapsed ? relay.attached : undefined}

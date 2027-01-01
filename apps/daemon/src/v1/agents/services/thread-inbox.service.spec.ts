@@ -524,16 +524,10 @@ describe('ThreadInboxService — a permission of the user', () => {
     expect(ranOut).not.toHaveProperty('permission');
   });
 
-  it('replaced before the thread read it reaches it once, as the newest says', async () => {
+  it('replaced before the thread read it reaches it once, as the newest says, though the agent’s words are the same', async () => {
     await give({ ...STANDS, words: 'вливайте всё' });
     at(1);
-    await db.service.accept({
-      from,
-      fromMember: null,
-      toRunId: 'target',
-      text: 'later',
-      permission: { ...STANDS, words: 'всё, кроме миграции' },
-    });
+    await give({ ...STANDS, words: 'всё, кроме миграции' });
 
     const taken = await db.service.takeForTurn('target');
     expect(taken.map(({ permission: given }) => given?.words)).toEqual([

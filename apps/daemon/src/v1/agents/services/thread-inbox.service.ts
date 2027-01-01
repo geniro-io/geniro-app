@@ -55,7 +55,7 @@ export interface ThreadMessageDraft {
   text: string;
   /** Until when the first reply from the receiver may wake the sender past its budgets. */
   replyCreditUntil?: Date | null;
-  /** What the user allowed the receiver. */
+  /** What the user allowed the receiver: then the message is theirs, and no limit on how often an agent writes holds it. */
   permission?: ThreadPermission;
 }
 
@@ -131,12 +131,15 @@ export class ThreadInboxService {
     }
     const text = redactSecrets(draft.text);
     const now = Date.now();
-    const recent = await this.messages.sentSince(
-      fromRunId,
-      draft.toRunId,
-      new Date(now - THREAD_MESSAGE_REPEAT_WINDOW_MS),
-      em,
-    );
+    const recent =
+      draft.permission === undefined
+        ? await this.messages.sentSince(
+            fromRunId,
+            draft.toRunId,
+            new Date(now - THREAD_MESSAGE_REPEAT_WINDOW_MS),
+            em,
+          )
+        : [];
     if (recent.some((message) => message.text === text)) {
       throw new BadRequestException(
         'REPEATED_MESSAGE',

@@ -307,24 +307,27 @@ describe('PluginStepsService', () => {
       'the CLI’s own',
       () => (servers = [slack({ status: 'needs_sign_in' }), linear]),
       'geniro_linear',
+      {
+        text: 'Slack (work) needs sign-in: do it in the MCP servers of a Claude agent on work',
+        action: null,
+      },
     ],
     [
       'the registry’s',
       () =>
         (registry = { status: 'needs_sign_in', detail: null, offered: false }),
       'claude.ai Slack',
+      { text: 'linear needs sign-in', action: 'mcp' },
     ],
   ])(
     'reads the other source when one needs a sign-in, and tells of it: %s',
-    async (_whose, change, left) => {
+    async (_whose, change, left, told) => {
       const snapshot = await steps.look(PLUGIN);
       change();
 
       expect(await run(snapshot)).toMatchObject({
         data: { items: [] },
-        missed: [
-          { text: expect.stringContaining('sign-in') as string, action: 'mcp' },
-        ],
+        missed: [told],
       });
       expect(questions()).toBe(1);
       const { input } = asked.at(-1)!;
@@ -346,8 +349,8 @@ describe('PluginStepsService', () => {
       data: { items: [] },
       missed: [
         {
-          text: expect.stringContaining('off for every agent') as string,
-          action: 'mcp',
+          text: 'Slack is off for every agent: turn it on in the MCP servers of a Claude agent',
+          action: null,
         },
       ],
     });
@@ -361,7 +364,7 @@ describe('PluginStepsService', () => {
 
     expect(looked.map(({ own }) => own)).toEqual([[]]);
     expect(snapshot!.problem).toBe(
-      'Slack is off for every agent in MCP servers',
+      'Slack is off for every agent: turn it on in the MCP servers of a Claude agent',
     );
     expect(
       snapshot!.steps['check/work']!.map(({ server, state }) => [

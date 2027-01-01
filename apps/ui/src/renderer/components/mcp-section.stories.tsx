@@ -204,7 +204,7 @@ export const OffForEveryAgent: Story = {
       servers: [],
       warning: null,
       accountConnections: claudeAccount({ names: ['claude.ai Mail'] }),
-      switchForEveryAgent: () => undefined,
+      switchForEveryAgent: () => Promise.resolve(true),
     },
   },
 };

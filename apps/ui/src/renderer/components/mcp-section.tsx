@@ -1371,7 +1371,7 @@ export function McpSection({
                 aria-label={`All MCP servers of your ${account.account} accounts for every agent`}
                 checked={!account.all}
                 onCheckedChange={(on) =>
-                  onForEveryAgent(account.agent, null, on)
+                  void onForEveryAgent(account.agent, null, on)
                 }
               />
             </div>

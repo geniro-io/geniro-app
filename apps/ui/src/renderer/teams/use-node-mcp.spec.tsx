@@ -657,13 +657,18 @@ describe('useMemberRegistryServers', () => {
       const { latest } = mountRegistry(api, null);
       await wait(0);
 
+      let kept: Promise<boolean>[] = [];
       act(() => {
-        void latest().switchForEveryAgent!('claude', GMAIL, true);
-        void latest().switchForEveryAgent!('claude', null, false);
+        kept = [
+          latest().switchForEveryAgent!('claude', GMAIL, true),
+          latest().switchForEveryAgent!('claude', null, false),
+        ];
       });
       await act(async () => writes[0]!.reject(new Error('disk is full')));
       await act(async () => writes[1]!.resolve());
       await wait(0);
+
+      await expect(Promise.all(kept)).resolves.toEqual([false, true]);
 
       expect(offOf(latest())).toEqual({ all: true, names: [GMAIL] });
       expect(latest().switchRefusal).toContain('Gmail');

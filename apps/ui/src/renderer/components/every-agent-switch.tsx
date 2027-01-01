@@ -10,12 +10,12 @@ import { Button } from './ui/button';
 import { Switch } from './ui/switch';
 import { cn } from './ui/utils';
 
-/** Switches an account's MCP server for every agent, or with a null name all of the account's. */
+/** Switches an account's MCP server for every agent, or with a null name all of the account's; settles with whether it was kept. */
 export type SwitchForEveryAgent = (
   agent: AgentKind,
   name: string | null,
   on: boolean,
-) => void;
+) => Promise<boolean>;
 
 /** The switch of an MCP server that is off for every agent: it asks before it turns the server on for all of them. */
 export function TurnOnForEveryAgent({
@@ -23,7 +23,7 @@ export function TurnOnForEveryAgent({
   server,
   label,
   onSwitch,
-  onTurnedOn,
+  ownOff,
 }: {
   account: AccountConnectionsOff;
   /** As the agent app names it. */
@@ -31,11 +31,39 @@ export function TurnOnForEveryAgent({
   /** As the row names it. */
   label: string;
   onSwitch: SwitchForEveryAgent;
-  /** What else the press was for, done with it. */
-  onTurnedOn?: () => void;
+  /** Set where the agent the window is about has it off too: the press turns that on as well. */
+  ownOff?: {
+    /** The one profile it is off on there, or null for all of the agent's. */
+    on: string | null;
+    onTurnOn: () => void;
+  };
 }): React.JSX.Element {
   const [asking, setAsking] = useState(false);
   const all = offForEveryAgent(account, server) === 'all';
+  const said = [
+    all
+      ? `All of them are off for every agent, ${label} with them.`
+      : `${label} is off for every agent now.`,
+    ownOff === undefined
+      ? null
+      : `This agent also switched it off itself${ownOff.on === null ? '' : ` on ${ownOff.on}`}; that is undone too.`,
+    !all
+      ? `${ownOff === undefined ? 'An' : 'Another'} agent that switched it off itself keeps it off.`
+      : account.unreadable
+        ? 'Geniro can’t read which ones you switched off one by one, so those turn on too.'
+        : 'Any other you switched off one by one stays off.',
+  ];
+  const turnOn = async (): Promise<void> => {
+    const kept = await Promise.all([
+      ...(all ? [onSwitch(account.agent, null, true)] : []),
+      ...(account.names.includes(server)
+        ? [onSwitch(account.agent, server, true)]
+        : []),
+    ]);
+    if (kept.every(Boolean)) {
+      ownOff?.onTurnOn();
+    }
+  };
   return (
     <>
       <Switch
@@ -58,17 +86,9 @@ export function TurnOnForEveryAgent({
           onCancel={() => setAsking(false)}
           onConfirm={() => {
             setAsking(false);
-            if (all) {
-              onSwitch(account.agent, null, true);
-            }
-            if (account.names.includes(server)) {
-              onSwitch(account.agent, server, true);
-            }
-            onTurnedOn?.();
+            void turnOn();
           }}>
-          {all
-            ? `All of them are off for every agent, ${label} with them. Those you switched off one by one stay off.`
-            : `${label} is off for every agent now. An agent that switched it off itself keeps it off.`}
+          {said.filter((sentence) => sentence !== null).join(' ')}
         </ConfirmDialog>
       ) : null}
     </>
@@ -136,7 +156,7 @@ export function EveryAgentLine({
               ? 'All of them are off; turn those on first'
               : undefined
           }
-          onCheckedChange={(on) => onSwitch(account.agent, server, on)}
+          onCheckedChange={(on) => void onSwitch(account.agent, server, on)}
         />
       </span>
     </div>
@@ -184,7 +204,7 @@ export function AllForEveryAgent({
               variant="secondary"
               size="sm"
               aria-label={`Turn on all MCP servers of your ${account} accounts for every agent`}
-              onClick={() => onSwitch(agent, null, true)}>
+              onClick={() => void onSwitch(agent, null, true)}>
               Turn all on
             </Button>
           </span>
@@ -200,7 +220,7 @@ export function AllForEveryAgent({
         onSelect={(agent) =>
           on
             .filter((account) => account.agent === agent)
-            .forEach((account) => onSwitch(account.agent, null, false))
+            .forEach((account) => void onSwitch(account.agent, null, false))
         }
       />
     </>

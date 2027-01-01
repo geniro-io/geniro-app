@@ -83,12 +83,13 @@ export function turningOn(
 ): SwitchForEveryAgent | undefined {
   return press === undefined
     ? undefined
-    : (agent, name, on) =>
-        void press(agent, name, on).then(() => {
-          if (on) {
-            onTurnedOn?.();
-          }
-        });
+    : async (agent, name, on) => {
+        const kept = await press(agent, name, on);
+        if (on && kept) {
+          onTurnedOn?.();
+        }
+        return kept;
+      };
 }
 
 /** The CLI servers of one profile that are copies of Geniro servers, by the CLI server's name. */
@@ -209,10 +210,8 @@ export interface RegistryServers {
   turnOnEverywhere?: (server: McpRegistryServer) => void;
   /** The accounts whose connections can be kept off, by agent app, with what is off for every agent; absent until read. */
   accountConnections?: readonly AccountConnectionsOff[];
-  /** Switches one for every agent, settled once that is written and read again; absent where the surface cannot. */
-  switchForEveryAgent?: (
-    ...press: Parameters<SwitchForEveryAgent>
-  ) => Promise<void>;
+  /** Settles once the switch is written and read again; absent where the surface cannot. */
+  switchForEveryAgent?: SwitchForEveryAgent;
   /** Why the last such switch was not kept, or null. */
   switchRefusal?: string | null;
 }

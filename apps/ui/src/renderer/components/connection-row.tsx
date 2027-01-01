@@ -393,7 +393,7 @@ function PartsSwitch({
   name,
   label,
   parts,
-  everywhere,
+  on,
   onSwitch,
   onTurnOnInApp,
   onForEveryAgent,
@@ -402,18 +402,20 @@ function PartsSwitch({
   name: string;
   label: string;
   parts: readonly ConnectionPart[];
-  everywhere: boolean;
+  /** The profiles it is for, in words; null for every one of the agent's. */
+  on: string | null;
 } & Pick<
   ConnectionActions,
   'onSwitch' | 'onTurnOnInApp' | 'onForEveryAgent' | 'onOpenServer'
 >): React.JSX.Element {
+  const everywhere = on === null;
   const free = parts.filter(switchable);
   if (free.length > 0) {
     return (
       <Switch
         aria-label={label}
         checked={free.some(({ offBy }) => offBy === null)}
-        onCheckedChange={(on) => onSwitch(parts, on, everywhere)}
+        onCheckedChange={(isOn) => onSwitch(parts, isOn, everywhere)}
       />
     );
   }
@@ -439,9 +441,9 @@ function PartsSwitch({
         server={held.server.name}
         label={name}
         onSwitch={onForEveryAgent}
-        onTurnedOn={
+        ownOff={
           parts.some(({ profile, server }) => profile.off.has(server.name))
-            ? () => onSwitch(parts, true, everywhere)
+            ? { on, onTurnOn: () => onSwitch(parts, true, everywhere) }
             : undefined
         }
       />
@@ -668,7 +670,11 @@ export function AppConnectionRow({
           name={name}
           label={`Load ${name}`}
           parts={shown}
-          everywhere={picked === null}
+          on={
+            picked === null
+              ? null
+              : shown.map(({ profile }) => nameOf(profile)).join(' and ')
+          }
         />
       }>
       {row.group === 'gone' || profiles.length === 1 ? null : (
@@ -704,7 +710,7 @@ export function AppConnectionRow({
                   name={name}
                   label={`Load ${name} on ${nameOf(part.profile)}`}
                   parts={[part]}
-                  everywhere={false}
+                  on={nameOf(part.profile)}
                 />
               }
             />

@@ -146,7 +146,9 @@ async function open(
             : {
                 accountConnections: [off],
                 switchForEveryAgent: async (agent, name, on) => {
-                  forAll(agent, name, on);
+                  if (forAll(agent, name, on) === false) {
+                    return false;
+                  }
                   setOff((was) =>
                     name === null
                       ? { ...was, all: !on }
@@ -158,6 +160,7 @@ async function open(
                           ],
                         },
                   );
+                  return true;
                 },
               }),
         }}
@@ -921,6 +924,81 @@ describe('MemberConnections', () => {
       expect(page.forAll.mock.calls).toEqual([['claude', GMAIL, true]]);
       await vi.waitFor(() =>
         expect(page.asked().length).toBeGreaterThan(asked),
+      );
+    });
+
+    it.each([
+      ['turns it on for this agent too', true],
+      ['leaves this agent’s switch alone when that is not kept', false],
+    ])(
+      'says that this agent switched it off itself as well, and %s',
+      async (_does, kept) => {
+        const page = await open(
+          { ...onWork, mcpDisabled: [GMAIL] },
+          { [OWN]: { [GMAIL]: 'unknown' } },
+          null,
+          null,
+          undefined,
+          { account: { names: [GMAIL] } },
+        );
+        page.forAll.mockReturnValue(kept);
+
+        await flip(page.row(GMAIL));
+        expect(document.body.textContent).toContain(
+          'This agent also switched it off itself; that is undone too. Another agent that switched it off itself keeps it off.',
+        );
+        await press(document.body, 'Turn on');
+
+        expect(isOn(page.row(GMAIL))).toBe(String(kept));
+        expect(page.member().mcpDisabled ?? []).toEqual(kept ? [] : [GMAIL]);
+      },
+    );
+
+    it('names the one account of this agent it is turned on for', async () => {
+      const page = await open(
+        { ...MEMBER, mcpDisabled: [GMAIL] },
+        {
+          [OWN]: { [GMAIL]: 'unknown' },
+          [BACKUP]: { [GMAIL]: 'unknown' },
+        },
+        null,
+        null,
+        undefined,
+        { account: { names: [GMAIL] } },
+      );
+      await press(page.row(GMAIL), 'Gmail');
+      const line = [
+        ...page
+          .row(GMAIL)
+          .querySelectorAll<HTMLElement>('[data-slot="connection-profile"]'),
+      ].find(({ textContent }) => textContent?.includes('Spare'))!;
+
+      await act(async () =>
+        line.querySelector<HTMLElement>('[role="switch"]')!.click(),
+      );
+      expect(document.body.textContent).toContain(
+        'This agent also switched it off itself on Claude Spare;',
+      );
+      await press(document.body, 'Turn on');
+
+      expect(words(page.row(GMAIL))).toContain('Spare');
+      expect(words(page.row(GMAIL))).not.toBe('Off');
+    });
+
+    it('promises to keep none off one by one while what was switched off cannot be read', async () => {
+      const page = await open(
+        onWork,
+        { [OWN]: { [GMAIL]: 'unknown' } },
+        null,
+        null,
+        undefined,
+        { account: { all: true, unreadable: true } },
+      );
+
+      await flip(page.row(GMAIL));
+
+      expect(document.body.textContent).toContain(
+        'Geniro can’t read which ones you switched off one by one, so those turn on too.',
       );
     });
 

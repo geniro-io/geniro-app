@@ -128,7 +128,7 @@ const meta = {
     onUnlinkCopy: noop,
     onRefresh: noop,
     onSwitch: noop,
-    onForEveryAgent: noop,
+    onForEveryAgent: () => Promise.resolve(true),
     onSignIn: noop,
     onSame: noop,
   },

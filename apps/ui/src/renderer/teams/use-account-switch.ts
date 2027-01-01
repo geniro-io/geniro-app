@@ -56,8 +56,8 @@ export function useAccountSwitch({
   refresh: () => Promise<unknown>;
 }): {
   accounts: readonly AccountConnectionsOff[] | undefined;
-  /** Settles once every press so far is written and read again, or refused. */
-  set: (...press: Parameters<SwitchForEveryAgent>) => Promise<void>;
+  /** Settles once every press so far is written and read again, or refused, with whether this one was kept. */
+  set: SwitchForEveryAgent;
   /** Why the last switch was not kept, or null. */
   refusal: string | null;
 } {
@@ -65,6 +65,7 @@ export function useAccountSwitch({
   const [refusal, setRefusal] = useState<string | null>(null);
   const queue = useRef<readonly Press[]>([]);
   const writing = useRef<Promise<void> | null>(null);
+  const refused = useRef(new WeakSet<Press>());
   const keep = (next: readonly Press[]): void => {
     queue.current = next;
     setWaiting(next);
@@ -98,6 +99,7 @@ export function useAccountSwitch({
         setRefusal(
           `Couldn’t turn ${what} ${press.off ? 'off' : 'on'} for every agent: ${reason}.`,
         );
+        refused.current.add(press);
         keep(queue.current.filter((other) => other !== press));
       }
     }
@@ -106,14 +108,16 @@ export function useAccountSwitch({
   const set = useLatestCallback(
     async (
       ...[agent, name, on]: Parameters<SwitchForEveryAgent>
-    ): Promise<void> => {
+    ): Promise<boolean> => {
       if (api === null) {
-        return;
+        return false;
       }
+      const press: Press = { agent, name, off: !on };
       setRefusal(null);
-      keep([...queue.current, { agent, name, off: !on }]);
+      keep([...queue.current, press]);
       writing.current ??= write(api);
       await writing.current;
+      return !refused.current.has(press);
     },
     [api],
   );

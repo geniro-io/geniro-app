@@ -12,6 +12,7 @@ import {
 import { GroupBar } from './group-bar';
 
 const noop = (): void => undefined;
+const kept = (): Promise<boolean> => Promise.resolve(true);
 
 const STATES: readonly AccountConnectionsOff[] = [
   claudeAccount(),
@@ -25,7 +26,7 @@ function Controls({ phone }: { phone: boolean }): React.JSX.Element {
       {STATES.map((account, at) => (
         <div key={at} className="flex flex-col gap-[4px]">
           <GroupBar label="From Claude · Work" folded={false} onFold={noop}>
-            <AllForEveryAgent accounts={[account]} onSwitch={noop} />
+            <AllForEveryAgent accounts={[account]} onSwitch={kept} />
           </GroupBar>
           <AccountsUnreadable accounts={[account]} />
           <EveryAgentLine
@@ -33,7 +34,7 @@ function Controls({ phone }: { phone: boolean }): React.JSX.Element {
             server="claude.ai Gmail"
             label="Gmail"
             phone={phone}
-            onSwitch={noop}
+            onSwitch={kept}
           />
         </div>
       ))}
@@ -41,7 +42,7 @@ function Controls({ phone }: { phone: boolean }): React.JSX.Element {
         account={STATES[1]!}
         server="claude.ai Gmail"
         label="Gmail"
-        onSwitch={noop}
+        onSwitch={kept}
       />
     </div>
   );

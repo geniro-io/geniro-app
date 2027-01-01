@@ -354,7 +354,8 @@ export class PluginStepsService {
             ? 'needs_sign_in'
             : 'server_unavailable',
           missed.map(({ notice }) => notice.text).join('. '),
-          missed[0]?.notice.action ?? null,
+          missed.find(({ notice }) => notice.action !== null)?.notice.action ??
+            null,
         );
       }
       const allowed = servers.flatMap(([server, tools]) =>
@@ -779,6 +780,10 @@ function unaddressed(
     }));
 }
 
+/** Where the CLI's own servers are switched and signed in to: the MCP servers page lists Geniro's alone. */
+const agentServers = (account: string | null): string =>
+  `the MCP servers of a Claude agent${account === null ? '' : ` on ${account}`}`;
+
 /** A server the look did not start. */
 const unmetServer = (server: string): ToolsOfServer => ({
   server,
@@ -791,8 +796,8 @@ const offEverywhereServer = (server: string): MissedServer => ({
   server,
   signIn: false,
   notice: {
-    text: `${serverLabel(server)} is off for every agent in MCP servers`,
-    action: 'mcp',
+    text: `${serverLabel(server)} is off for every agent: turn it on in ${agentServers(null)}`,
+    action: null,
   },
 });
 
@@ -805,7 +810,7 @@ const missedServer = (
   signIn: state === 'needs_sign_in',
   notice: {
     text: serverProblem(server, state, account ?? null),
-    action: 'mcp',
+    action: isRegistry(server) ? 'mcp' : null,
   },
 });
 
@@ -828,7 +833,9 @@ function serverProblem(
       : `${serverLabel(server)} (${account})`;
   switch (state) {
     case 'needs_sign_in':
-      return `${name} needs sign-in`;
+      return isRegistry(server)
+        ? `${name} needs sign-in`
+        : `${name} needs sign-in: do it in ${agentServers(account)}`;
     case 'missing':
       return `${name} is not among the MCP servers`;
     default:

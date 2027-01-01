@@ -31,6 +31,7 @@ import type { ThreadChangesPart } from './use-thread-changes';
 import type { ThreadComposerPart } from './use-thread-composer';
 import type { ThreadLifecyclePart } from './use-thread-lifecycle';
 import type { ThreadOpeningPart } from './use-thread-opening';
+import type { ThreadProcessesPart } from './use-thread-processes';
 import type { ThreadProgressPart } from './use-thread-progress';
 import type { ThreadSearchPart } from './use-thread-search';
 import type { ThreadVocabularyPart } from './use-thread-vocabulary';
@@ -75,6 +76,7 @@ export function useThreadChips({
   chatSections,
   commands,
   threadComposer,
+  processes,
 }: {
   screen: ChatsScreen;
   shell: ChatsShellPart;
@@ -98,6 +100,7 @@ export function useThreadChips({
   chatSections: ChatSectionsPart;
   commands: ChatCommandsPart;
   threadComposer: ThreadComposerPart;
+  processes: ThreadProcessesPart;
 }) {
   const { hosted, onOpenSettings, terminalOpen, onToggleTerminal } = screen;
   const {
@@ -105,6 +108,7 @@ export function useThreadChips({
     phoneViewport,
     composerSettingsRequest,
     agentsApi,
+    chatApi,
     isHosted,
     setRenaming,
   } = shell;
@@ -181,7 +185,8 @@ export function useThreadChips({
   } = vocabulary;
   const { listedTeamName, listedAgentName, composerDefault } = newChatSetups;
   const { activeRunStatus } = threadActivity;
-  const { callBlockIndex, openCall, threadLiveCost } = callReveal;
+  const { callBlockIndex, openCall, threadLiveCost, threadTotals } = callReveal;
+  const { openTurnsShown } = processes;
   const {
     toggleInspector,
     openProgressTimeline,
@@ -235,6 +240,7 @@ export function useThreadChips({
     [callBlockIndex, openCall, runLead],
   );
 
+  const severalAgents = runLead !== null && wfNodes.agents.length > 1;
   const contextRing = (className: string): React.ReactNode => {
     if (activeRun === null) {
       return null;
@@ -259,7 +265,10 @@ export function useThreadChips({
     }
     // A phone keeps the ring and says why it is empty, instead of leaving it out.
     const teamRead = wfNodes.triggers.length > 0;
-    if (!phoneViewport && (!teamRead || chatContext.tokens === null)) {
+    if (
+      !phoneViewport &&
+      (!teamRead || (chatContext.tokens === null && !severalAgents))
+    ) {
       return null;
     }
     return (
@@ -271,19 +280,32 @@ export function useThreadChips({
         contextWindowTokens={chatContext.window}
         contextEstimated={chatContext.estimated}
         unmeasured={
-          !phoneViewport
-            ? null
-            : teamRead
-              ? NO_READING_REPORTED
-              : NO_TEAM_READ
+          !phoneViewport ? null : teamRead ? NO_READING_REPORTED : NO_TEAM_READ
         }
         live={isWorkingRunStatus(activeRunStatus)}
         runningCost={
-          runLead === null ? null : liveNodeCost(nodeLiveCosts, runLead)
+          severalAgents
+            ? threadLiveCost
+            : runLead === null
+              ? null
+              : liveNodeCost(nodeLiveCosts, runLead)
         }
         side="top"
         layout="full"
         compaction={{ last: lastCompaction }}
+        wholeChat={
+          severalAgents
+            ? {
+                api: chatApi,
+                totals: threadTotals.recorded,
+                runningTurns: openTurnsShown?.length ?? 0,
+                names: {
+                  profiles: configProfiles,
+                  detections: cliDetections,
+                },
+              }
+            : undefined
+        }
       />
     );
   };

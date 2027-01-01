@@ -89,6 +89,7 @@ function draft(
     startLine: line,
     endLine: line,
     quote,
+    context: null,
     body,
     status: 'draft',
     sentSeq: null,
@@ -130,6 +131,7 @@ const REVIEW: ReviewController = {
   sending: 'idle',
   note: createLiveValue(''),
   cancelWaiting: () => undefined,
+  keepContexts: async () => undefined,
 };
 
 const PULL_REQUEST: DisplayedPullRequest = {

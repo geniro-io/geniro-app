@@ -4,106 +4,75 @@ import {
   type GitChange,
   type ReadFileLinesRequest,
 } from '../../shared/contracts';
+import { parseFileDiff, quoteMatches } from './review-diff-model';
 import {
-  anchorComment,
-  type ParsedFileDiff,
-  parseFileDiff,
-  quoteMatches,
-} from './review-diff-model';
-import type { ReviewComment } from './use-review-comments';
+  type LinePlace,
+  type PlacedLines,
+  placeInDiff,
+  type Standing,
+} from './review-line-place';
 
 export type ReadFileLines = (
   request: ReadFileLinesRequest,
 ) => Promise<FileLines>;
 
-/**
- * What is known of a comment's lines. `unchecked` is a line in no hunk with no
- * file to read, as on a paired device: it may well be untouched, so it is never
- * said to be outdated.
- */
-export type Standing = 'stands' | 'outdated' | 'unchecked';
-
-/** Starts the folder of a comment made on a file its host sent, whose lines were all in the diff. */
-export const PULL_REQUEST_PLACE = 'pull-request:';
-
-export function standingInDiff(
-  comment: ReviewComment,
-  change: GitChange,
-  { hunks, truncatedLines }: ParsedFileDiff,
-): Standing {
-  if (anchorComment(comment, hunks).kind !== 'outdated') {
-    return 'stands';
-  }
-  if (comment.side === 'new' && change.status === 'deleted') {
-    return 'outdated';
-  }
-  const quoted = comment.quote.split('\n');
-  const otherTextThere = hunks.some((hunk) =>
-    hunk.rows.some((row) => {
-      const line =
-        comment.side !== 'new' ||
-        comment.startLine === null ||
-        row.kind === 'removed' ||
-        row.newLine === null
-          ? undefined
-          : quoted[row.newLine - comment.startLine];
-      return line !== undefined && !quoteMatches([row.text], line);
-    }),
-  );
-  if (otherTextThere) {
-    return 'outdated';
-  }
-  if (change.diff === null || truncatedLines !== null) {
-    return 'unchecked';
-  }
-  return comment.side === 'old' || comment.folder.startsWith(PULL_REQUEST_PLACE)
-    ? 'outdated'
-    : 'unchecked';
-}
-
-/** Where the file itself puts a comment {@link standingInDiff} left unchecked. */
+/** Whether the file itself has the quoted lines at the place the diff left unchecked. */
 export async function standingOnDisk(
-  comment: ReviewComment,
+  quote: string,
+  from: number,
   folder: string,
   path: string,
   readFileLines: ReadFileLines,
 ): Promise<Standing> {
-  if (comment.side !== 'new' || comment.startLine === null) {
-    return 'unchecked';
-  }
-  const from = comment.startLine;
+  const height = quote.split('\n').length;
   const read = await readFileLines({
     dir: folder,
     path,
     at: 'worktree',
     from,
-    to: Math.min(comment.endLine ?? from, from + FILE_LINES_MAX - 1),
+    to: from + Math.min(height, FILE_LINES_MAX) - 1,
   }).catch(() => null);
   if (read === null || read.unavailableReason !== null) {
     return 'unchecked';
   }
-  return quoteMatches(read.lines, comment.quote) ? 'stands' : 'outdated';
+  return quoteMatches(read.lines, quote) ? 'stands' : 'outdated';
 }
 
-/** Whether a comment is known to be outdated in a file the review lists, as its card shows it. */
-export async function isOutdated(
-  comment: ReviewComment,
+/** Where a comment stands in a file the review lists, as its card shows it. */
+export async function placeNow(
+  comment: PlacedLines,
   file: { folder: string; change: GitChange },
   readFileLines: ReadFileLines | undefined,
-): Promise<boolean> {
-  const inDiff = standingInDiff(
+): Promise<LinePlace> {
+  const { change, folder } = file;
+  const place = placeInDiff(
     comment,
-    file.change,
-    parseFileDiff(file.change.diff ?? null),
+    change,
+    parseFileDiff(change.diff ?? null),
   );
-  const standing =
-    inDiff === 'unchecked' && readFileLines !== undefined
-      ? await standingOnDisk(
-          comment,
-          file.folder,
-          file.change.path,
-          readFileLines,
-        )
-      : inDiff;
-  return standing === 'outdated';
+  const { standing, start } = place;
+  if (
+    standing !== 'unchecked' ||
+    start === null ||
+    readFileLines === undefined
+  ) {
+    return place;
+  }
+  return settled(
+    place,
+    await standingOnDisk(
+      comment.quote,
+      start,
+      folder,
+      change.path,
+      readFileLines,
+    ),
+  );
+}
+
+/** A place the diff left unchecked, with what the file said of it. */
+export function settled(place: LinePlace, onDisk: Standing): LinePlace {
+  return onDisk === 'outdated'
+    ? { standing: 'outdated', start: null }
+    : { standing: onDisk, start: place.start };
 }

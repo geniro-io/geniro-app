@@ -23,6 +23,7 @@ import {
   type KeptSessionState,
   MIN_KEPT_SESSION_LIMIT,
 } from '../chat.types';
+import { spelledAccountDir } from '../utils/plan-limits-ledger';
 import type { RecordedGroup } from '../utils/process-descendants';
 import { retryRefusedStart } from '../utils/retry-refused-start';
 import { runTagEnv } from '../utils/run-process-scan';
@@ -44,6 +45,7 @@ import type {
   SessionCloseOptions,
   StoppedCommands,
 } from '../utils/spawn-cli';
+import type { TurnAccount } from '../utils/turn-account';
 import { SHUTDOWN_DRAIN_MS } from './process-registry';
 import { currentRunOwner } from './run-process-attribution.service';
 
@@ -257,6 +259,8 @@ interface KeptSession {
   agent: string;
   cwd: string;
   configDir: string | null;
+  /** The account it runs on, as its folder pinned it when it started. */
+  account: TurnAccount;
   session: AgentSession;
 }
 
@@ -274,6 +278,8 @@ interface SessionEntry {
   cwd: string;
   /** The profile it runs under — null for the CLI's default one. */
   configDir: string | null;
+  /** {@link KeptSession.account}; its model is the newest turn's. */
+  account: TurnAccount;
   /**
    * Why this process can no longer serve a turn, or null.
    *
@@ -663,6 +669,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
       const handle = existing.session.startTurn(reuseInput, onEvent);
       if (handle) {
         const carried = reuseInput !== input;
+        existing.account = { ...existing.account, model: input.model ?? null };
         this.tellStopped(runId, carried, onEvent);
         if (stale !== null && deferred !== null) {
           if (stale.rowWritten !== true) {
@@ -703,6 +710,11 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
       const heldApproval: SessionEntry['heldApproval'] = {
         current: onHeldApproval,
       };
+      const configDir = spelledAccountDir(
+        input.configDir ?? null,
+        adapter.readConfigDirPin(input.cwd)?.effective ?? null,
+        input.cwd,
+      );
       const session = adapter.startSession(turnInput, {
         // A daemon that is shutting down must not keep a process alive past the
         // drain: `close()` would have to arrive from a hook that has already run.
@@ -762,6 +774,11 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
         agent: adapter.getConfig().kind,
         cwd: input.cwd,
         configDir: input.configDir ?? null,
+        account: {
+          agentKind: adapter.getConfig().kind,
+          configDir,
+          model: input.model ?? null,
+        },
         stale: null,
         lastUsedAt: Date.now(),
         offTurnActiveAt: 0,
@@ -1256,6 +1273,14 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     return entry && entry.session.alive ? entry.session : null;
   }
 
+  /** The account the process under this key runs on, or null when none started. */
+  accountOf(key: string): TurnAccount | null {
+    const entry = this.entries.get(key);
+    return entry === undefined || entry.session.pid === null
+      ? null
+      : entry.account;
+  }
+
   /**
    * Every live kept process, whichever run it serves, with the agent, folder
    * and profile it was spawned for. Like {@link peek}, reading does not refresh
@@ -1270,6 +1295,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
           agent: entry.agent,
           cwd: entry.cwd,
           configDir: entry.configDir,
+          account: entry.account,
           session: entry.session,
         });
       }

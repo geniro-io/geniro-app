@@ -68,6 +68,66 @@ describe('ReviewCommentsService — the comments of a review', () => {
     await db.orm.close(true);
   });
 
+  it('gives back what stood around the quote as it was added, and null for a comment made before that was kept', async () => {
+    const context = {
+      diff: 7,
+      blob: '08a3091',
+      above: [1, 2, 3],
+      below: [4],
+      base: { from: 11, to: 12 },
+      removed: 0,
+      copies: 1,
+    };
+    ok(await db.service.add('run-1', DRAFT));
+    await db.em
+      .getConnection()
+      .execute('alter table review_comments drop column context');
+    await db.orm.schema.update({ safe: true });
+    ok(await db.service.add('run-1', { ...DRAFT, context }));
+
+    expect(
+      (await db.service.list('run-1'))!.map((comment) => comment.context),
+    ).toEqual([null, context]);
+  });
+
+  it('fills what stands around a comment that has nothing, and changes no other field and no filled one', async () => {
+    const context = {
+      diff: 7,
+      blob: null,
+      above: [1],
+      below: [],
+      base: { from: 3, to: 3 },
+      removed: 0,
+      copies: 0,
+    };
+    ok(await db.service.add('run-1', DRAFT));
+    ok(await db.service.add('run-1', { ...DRAFT, context }));
+    ok(await db.service.add('run-1', { ...DRAFT, side: 'file' }));
+    await db.seedRun('run-2');
+    const other = ok(await db.service.add('run-2', DRAFT)).changed[0]!;
+    await db.em
+      .getConnection()
+      .execute('update review_comments set updated_at = 1000');
+    const before = (await db.service.list('run-1'))!;
+
+    const kept = ok(
+      await db.service.keepContexts(
+        'run-1',
+        [...before, other].map(({ id }) => ({
+          id,
+          context: { ...context, diff: 8 },
+        })),
+      ),
+    );
+
+    expect(kept.comments).toEqual([
+      { ...before[0]!, context: { ...context, diff: 8 } },
+      before[1],
+      before[2],
+    ]);
+    expect(await db.service.list('run-2')).toMatchObject([{ context: null }]);
+  });
+
   it('adds a draft under the next number, numbering each run on its own', async () => {
     const first = ok(await db.service.add('run-1', DRAFT));
     const second = ok(
@@ -342,9 +402,32 @@ describe('ReviewCommentsService — sending the review', () => {
 
     const text = deliver.mock.calls[0]![0].text;
     expect(text).toContain(
-      '#2 · line 40 (new) · outdated, no longer in the diff:',
+      '#2 · line 40 (new) · outdated, these lines changed or cannot be told from a copy:',
     );
     expect(text).not.toContain('#1 · line 12 (new) · outdated');
+  });
+
+  it('names a draft by the number its lines have now, in the message and on the sent row', async () => {
+    const added = ok(
+      await db.service.add('run-1', { ...DRAFT, startLine: 20, endLine: 22 }),
+    );
+    ok(await db.service.add('run-1', DRAFT));
+    const deliver = accepting(9);
+
+    await db.service.send(
+      'run-1',
+      {
+        clientMessageId: 'm-1',
+        note: null,
+        moved: [{ id: added.changed[0]!.id, startLine: 35 }],
+      },
+      deliver,
+    );
+
+    const { text, review } = deliver.mock.calls[0]![0];
+    expect(text).toContain('#1 · lines 35–37 (new):');
+    expect(text).toContain('#2 · line 12 (new):');
+    expect(review.comments[0]).toMatchObject({ startLine: 35, endLine: 37 });
   });
 
   it('leaves every draft a draft when the turn is busy, and lets the refusal through', async () => {

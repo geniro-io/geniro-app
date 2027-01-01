@@ -115,7 +115,7 @@ describe('CodexMachineLogin', () => {
     const mac = loginIn(folder(), false);
     openAi.codesRefused = 3;
     await expect(mac.grant(machine('one'), ask())).rejects.toThrow(
-      /refused this account twice.*plan/,
+      'refused this account twice: 400 (invalid_grant). It may need a Plus or Pro plan.',
     );
     expect(openAi.pages).toHaveLength(2);
     expect(openAi.told).toContain('Not signed in');

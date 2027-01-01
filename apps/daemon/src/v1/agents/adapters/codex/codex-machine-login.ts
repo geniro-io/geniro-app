@@ -48,8 +48,6 @@ const HELPER_EVERY_MS = 5 * 60_000;
 const HELPER_TIMEOUT_MS = 30_000;
 /** What OpenAI answers a good code of a registration that may not use the plan, or not yet. */
 const REFUSED_GRANT = 'invalid_grant';
-const REFUSED_TWICE =
-  'OpenAI refused this account twice. It may need a Plus or Pro plan.';
 const NOT_ALLOWED =
   'OpenAI does not let this ChatGPT account be used this way. Sign in to Codex on each server instead.';
 
@@ -179,7 +177,7 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
           }
           throw new Error(
             why === REFUSED_GRANT && account === null
-              ? REFUSED_TWICE
+              ? `OpenAI refused this account twice: ${answer.status}${inBrackets(why)}. It may need a Plus or Pro plan.`
               : `OpenAI answered ${answer.status} to the sign-in${inBrackets(why)}`,
           );
         }

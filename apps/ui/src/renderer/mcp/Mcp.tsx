@@ -57,19 +57,10 @@ import {
 } from '../settings/use-mcp-registry-controller';
 import { useProjectMcpSwitches } from '../settings/use-project-mcp-switches';
 import { ProjectDot } from '../teams/project-mark';
-import {
-  accountConnectionId,
-  AccountConnections,
-  accountStatesOf,
-  isAccountDrawn,
-  LoadingRows,
-  standingOf,
-} from './account-connections';
 import { connectionChips, ConnectionsFilter } from './connections-filter';
 import {
   ALL_CONNECTIONS,
   type ConnectionsNarrowing,
-  GENIRO,
   groupsOf,
   offInOf,
   ownServersOf,
@@ -78,15 +69,10 @@ import {
   statesIn,
 } from './mcp-groups';
 import { ConnectionsHeaderActions } from './mcp-header';
-import {
-  type AccountConnectionsApi,
-  useAccountConnections,
-} from './use-account-connections';
 import type { McpOverviewProject, McpOverviewStore } from './use-mcp-overview';
 import { WorksIn } from './works-in';
 
 export type McpPageClient = McpPlaceToolsClient &
-  AccountConnectionsApi &
   Pick<McpRegistryApi, 'setProjectMcpRegistryDisabled'>;
 
 /** A list this short is read at a glance, so it offers no search. */
@@ -113,7 +99,7 @@ export interface McpListPlace {
 }
 
 /**
- * The Connections page: every server Geniro keeps, of every place, in one list
+ * The MCP servers page: every server Geniro keeps, of every place, in one list
  * with what needs the user on top; or what one project's chats get, where each
  * switch is for that project alone. A filter hides rows and changes no switch. `store` is the shell's own copy, which the menu counts from too.
  */
@@ -167,7 +153,6 @@ export function Mcp({
     refresh: store.refresh,
   });
   const { disabledIn } = switches;
-  const accounts = useAccountConnections({ api, client });
   const projects = useMemo(
     () =>
       stored.map((project) => ({
@@ -227,8 +212,6 @@ export function Mcp({
   const [searchOpen, setSearchOpen] = useState(false);
   const [filter, setFilter] = useState(listPlace.current.filter);
   const { state } = filter;
-  // A project's view holds Geniro's own connections alone.
-  const from = place === null ? filter.from : null;
   const { closeDetails } = overlays;
   const searchedPlace = useRef(place);
   useEffect(() => {
@@ -258,35 +241,14 @@ export function Mcp({
   }, [listPlace, place, search, filter]);
   const all = servers ?? [];
   const needle = search.trim().toLowerCase();
-  const narrowed = needle !== '' || state !== null || from !== null;
-  const drawnFor = [place ?? '', needle, state ?? '', from ?? ''].join('\n');
+  const narrowed = needle !== '' || state !== null;
+  const drawnFor = [place ?? '', needle, state ?? ''].join('\n');
   const scroll = useKeptScroll(
     listPlace.current.scroll,
     drawnFor,
     servers !== null,
   );
-  const accountList =
-    current === null ? (accounts.list?.accounts ?? []) : ([] as const);
-
-  const accountsHere = accountList.map((account) => ({
-    account,
-    states: accountStatesOf(account, all),
-  }));
-  const held = useHeldPlaces(
-    new Map([
-      ...statesIn(current, all),
-      ...accountsHere.flatMap(({ account, states }) =>
-        [...states].map(
-          ([name, stands]) =>
-            [
-              accountConnectionId(account.agent, name),
-              standingOf(stands),
-            ] as const,
-        ),
-      ),
-    ]),
-    drawnFor,
-  );
+  const held = useHeldPlaces(statesIn(current, all), drawnFor);
   const onTop = (server: McpRegistryServer): boolean =>
     held.placeOf(server.id)?.needs ?? false;
   const inState = (id: string): boolean => {
@@ -298,36 +260,10 @@ export function Mcp({
     );
   };
   const matches = (server: McpRegistryServer): boolean =>
-    (from === null || from === GENIRO) &&
     inState(server.id) &&
     (needle === '' ||
       server.name.toLowerCase().includes(needle) ||
       addressOf(server.target).toLowerCase().includes(needle));
-  const shownAccounts = accountsHere.map(({ account, states }) => ({
-    account,
-    states,
-    chosen: from === account.agent,
-    shown: account.connections.filter(
-      ({ name, label }) =>
-        (from === null || from === account.agent) &&
-        inState(accountConnectionId(account.agent, name)) &&
-        (needle === '' ||
-          name.toLowerCase().includes(needle) ||
-          label.toLowerCase().includes(needle)),
-    ),
-  }));
-  const setAccount: typeof accounts.set = (agent, name, on) => {
-    const switched =
-      name === null
-        ? (accountList
-            .find((account) => account.agent === agent)
-            ?.connections.map((connection) => connection.name) ?? [])
-        : [name];
-    for (const connection of switched) {
-      held.hold(accountConnectionId(agent, connection));
-    }
-    accounts.set(agent, name, on);
-  };
   const setEnabled = useLatestCallback(
     (server: McpRegistryServer, enabled: boolean): void => {
       held.hold(server.id);
@@ -492,18 +428,10 @@ export function Mcp({
       />
     );
 
-  const shownError =
-    error ?? switches.error ?? accounts.error ?? controller.error;
-  const accountCount = accountList.flatMap(
-    ({ connections }) => connections,
-  ).length;
+  const shownError = error ?? switches.error ?? controller.error;
   const found =
-    (view === null ? all.filter(matches).length : own.length + shared.length) +
-    shownAccounts.flatMap(({ shown }) => shown).length;
-  const noMatch =
-    narrowed &&
-    found === 0 &&
-    !shownAccounts.some((account) => isAccountDrawn(account, narrowed));
+    view === null ? all.filter(matches).length : own.length + shared.length;
+  const noMatch = narrowed && found === 0;
   const showAll = (): void => {
     setFilter(ALL_CONNECTIONS);
     setSearch('');
@@ -523,10 +451,8 @@ export function Mcp({
             needsYou(server),
         ).length;
 
-  const asksAccounts = accountList.some(({ single }) => !single);
-  const checkable = api !== null && (onScreen.length > 0 || asksAccounts);
-  const offersSearch =
-    all.length + accountCount >= SEARCH_FROM || search !== '';
+  const checkable = api !== null && onScreen.length > 0;
+  const offersSearch = all.length >= SEARCH_FROM || search !== '';
   const searchUnder =
     offersSearch && narrowHeader && (searchOpen || search !== '');
   const bringIn =
@@ -547,8 +473,7 @@ export function Mcp({
       <SectionHeader
         view="mcp"
         actions={
-          servers === null ||
-          (remote && all.length + accountList.length === 0) ? null : (
+          servers === null || (remote && all.length === 0) ? null : (
             <ConnectionsHeaderActions
               search={
                 offersSearch
@@ -578,24 +503,13 @@ export function Mcp({
                 />
               }
               filter={
-                <ConnectionsFilter
-                  filter={{ state, from }}
-                  onFilter={setFilter}
-                  accounts={accountList}
-                />
+                <ConnectionsFilter filter={filter} onFilter={setFilter} />
               }
               remote={remote}
               onAdd={tools.openAdd}
               onBringIn={tools.openMove}
               onCheckAll={
-                checkable
-                  ? () => {
-                      controller.recheck(onScreen);
-                      if (asksAccounts) {
-                        accounts.ask();
-                      }
-                    }
-                  : undefined
+                checkable ? () => controller.recheck(onScreen) : undefined
               }
             />
           )
@@ -622,7 +536,7 @@ export function Mcp({
           ) : null}
           {servers !== null && narrowed ? (
             <FilterStrip
-              chips={connectionChips({ state, from }, setFilter, accountList)}
+              chips={connectionChips(filter, setFilter)}
               found={`${found} ${found === 1 ? 'MCP server' : 'MCP servers'}`}
               onClear={() => setFilter(ALL_CONNECTIONS)}
             />
@@ -636,7 +550,6 @@ export function Mcp({
                 onDismiss={() => {
                   setError(null);
                   switches.clearError();
-                  accounts.clearError();
                   controller.setError(null);
                 }}
               />
@@ -703,7 +616,7 @@ export function Mcp({
                         variant="secondary"
                         size="sm"
                         onClick={showAll}>
-                        {state === null && from === null
+                        {state === null
                           ? 'Clear the search'
                           : 'Show every MCP server'}
                       </Button>
@@ -713,7 +626,7 @@ export function Mcp({
                       : 'The search looks at names and addresses.'}
                   </EmptyState>
                 </div>
-              ) : servers.length === 0 && accountList.length === 0 ? (
+              ) : servers.length === 0 ? (
                 <div className="flex flex-1 flex-col justify-center">
                   <EmptyState
                     icon={<Plug />}
@@ -726,20 +639,6 @@ export function Mcp({
                 </div>
               ) : null}
               <div className="flex flex-col gap-[4px] px-[8px] pt-[8px] pb-[40px] empty:hidden max-sm:gap-0 max-sm:px-0 max-sm:pt-0">
-                {servers.length > 0 ||
-                accountList.length === 0 ||
-                narrowed ? null : (
-                  <div
-                    data-slot="mcp-none-in-geniro"
-                    className="flex min-w-0 flex-wrap items-center gap-x-[12px] gap-y-[8px] px-[12px] py-[8px] max-sm:px-[16px]">
-                    <p className="type-description min-w-0 flex-1 text-muted-foreground">
-                      {remote
-                        ? 'No MCP servers in Geniro itself yet. Add the first one on your Mac.'
-                        : 'No MCP servers in Geniro itself yet. Every agent can use what you add here.'}
-                    </p>
-                    {bringIn}
-                  </div>
-                )}
                 {current !== null && view !== null ? (
                   <>
                     {own.length === 0 &&
@@ -822,17 +721,6 @@ export function Mcp({
                       </ConnectionGroup>
                     ))}
                   </>
-                )}
-                {current !== null ||
-                noMatch ||
-                accounts.list === null ? null : (
-                  <AccountConnections
-                    list={accounts.list}
-                    accounts={shownAccounts}
-                    filtered={narrowed}
-                    set={setAccount}
-                    ask={accounts.ask}
-                  />
                 )}
                 {discovered === null || (remote && current !== null) ? null : (
                   <div className="px-[12px] pt-[12px] empty:hidden max-sm:px-[16px]">
@@ -948,6 +836,28 @@ function ConnectionGroup({
         <ul className="m-0 flex list-none flex-col p-0">{children}</ul>
       )}
     </section>
+  );
+}
+
+/** Rows of the list's own height while it is read. */
+function LoadingRows({
+  label,
+  widths,
+}: {
+  label: string;
+  widths: readonly string[];
+}): React.JSX.Element {
+  return (
+    <div role="status" aria-label={label} className="flex flex-col">
+      {widths.map((width) => (
+        <div
+          key={width}
+          className="flex h-[54px] items-center gap-[8px] pr-[10px] pl-[14px] max-sm:h-[60px] max-sm:px-[16px] @[760px]/connections:h-[40px] @[760px]/connections:pl-[34px]">
+          <Skeleton className="size-[20px] shrink-0" />
+          <Skeleton className={width} />
+        </div>
+      ))}
+    </div>
   );
 }
 

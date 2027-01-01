@@ -89,4 +89,4 @@ paths:
 
 ## Drawing many rows
 
-- A row far from the view is skipped at the height it was drawn with: never estimate one, the reader would drift. A box that scrolls transcript rows and can hold many calls `skipOffscreenRows` once. Each box read inside a skipped row or block lays it out, so where a row stands is read off `placedBoxOf`.
+- A row far from the view is skipped at the height it was drawn with: never estimate one, the reader would drift. Each skip ends a fling on the card docked beside the transcript on iOS, unless the transcript is a layer of its own (`will-change-transform`). A box that scrolls transcript rows and can hold many calls `skipOffscreenRows` once. Each box read inside a skipped row or block lays it out, so where a row stands is read off `placedBoxOf`.

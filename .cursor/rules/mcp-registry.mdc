@@ -43,7 +43,7 @@ alwaysApply: false
 
 ## What a CLI's account brings
 
-- Claude's connectors and ChatGPT's apps are kept out of every agent from the MCP servers page; no exceptions for one agent (user decision). Switching them writes no CLI config. That switch is stronger than any other switch or list, so a new path that starts a turn asks `McpGatewayDirectory` what is off. Never say that the connections of an app Geniro can neither read nor switch are off.
+- Claude's connectors and ChatGPT's apps are kept out of every agent from the windows that list them, an agent's and a chat's; no exceptions for one agent (user decision). Switching them writes no CLI config. That switch is stronger than any other switch or list, so a new path that starts a turn asks `McpGatewayDirectory` what is off. Never say that the connections of an app Geniro can neither read nor switch are off.
 - **Off means Geniro never starts it, for anything**: a turn, a cache warm-up, a listing, a health check and a plugin's look alike.
 - A reading older than the last switch that turned one on is never served as the answer.
 

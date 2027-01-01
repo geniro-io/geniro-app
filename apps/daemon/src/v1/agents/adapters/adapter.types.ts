@@ -2781,6 +2781,11 @@ export interface AgentMcpServer {
    * turns off. `AdapterConfig.mcp.turnToggleUnavailableReason` wins over it.
    */
   turnToggleUnavailableReason?: string | null;
+  /**
+   * The row stands only because the connection is off for every agent: nothing
+   * read of this account names it, so no list may put it under the account.
+   */
+  offOnly?: boolean;
 }
 
 /**
@@ -5655,7 +5660,9 @@ export interface AdapterConfig {
      * Geniro can keep out of every turn, or null when it has none or Geniro can
      * neither read nor stop them.
      *
-     * `account` is the account's name in the user's words. `single` is the one
+     * `account` is the account's name in the user's words. `connectors` is what
+     * the switch for every agent reaches, never more than it turns off.
+     * `single` is the one
      * server that carries them all, for a CLI that switches them only together;
      * null when each is a server of its own under
      * {@link accountConnectorPrefix} and {@link AgentTurnInput.accountConnectionsOff}
@@ -5663,6 +5670,7 @@ export interface AdapterConfig {
      */
     readonly accountConnections: {
       readonly account: string;
+      readonly connectors: string;
       readonly single: {
         readonly server: string;
         readonly label: string;

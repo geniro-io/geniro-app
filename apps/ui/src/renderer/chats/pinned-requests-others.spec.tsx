@@ -9,6 +9,7 @@ import {
   PinnedRequests,
   useDockSelection,
 } from './pinned-requests';
+import { useOneShotVerdict } from './use-one-shot-verdict';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -62,6 +63,7 @@ function Dock({
           elsewhere: open ? NOWHERE : elsewhere,
           open,
           onOpenChange: setOpen,
+          onYield: () => setOpen(false),
           shownId,
           onShow,
         }}
@@ -70,6 +72,15 @@ function Dock({
       />
       <textarea data-slot="composer-field" />
     </div>
+  );
+}
+
+function AnswerButton({ id }: { id: string }): React.JSX.Element {
+  const { respond } = useOneShotVerdict(null, false, async () => undefined);
+  return (
+    <button type="button" onClick={() => respond(true)}>
+      {id}
+    </button>
   );
 }
 
@@ -136,10 +147,11 @@ describe('PinnedRequests over the requests of other chats', () => {
             elsewhere: NOWHERE,
             open: true,
             onOpenChange: () => undefined,
+            onYield: () => undefined,
             shownId: ids[0],
             onShow: () => undefined,
           }}
-          renderCard={(card) => <button type="button">{card.id}</button>}
+          renderCard={(card) => <AnswerButton id={card.id} />}
           askerOf={() => null}
         />
         <textarea data-slot="composer-field" />
@@ -150,6 +162,7 @@ describe('PinnedRequests over the requests of other chats', () => {
       el.querySelector(`[data-dock-card="${id}"] button`)!;
 
     answerIn('a').focus();
+    await act(async () => answerIn('a').click());
     await dropByDisabling(answerIn('a'));
     redraw(dock(['b']));
     expect(document.activeElement).toBe(answerIn('b'));
@@ -161,7 +174,7 @@ describe('PinnedRequests over the requests of other chats', () => {
     );
   });
 
-  it('holds them on one line, and one that arrives opens nothing and leaves the message box alone', () => {
+  it('folded, holds them on one line that counts one that arrives, and leaves the message box alone', () => {
     const { el, redraw } = draw(<Dock own={[]} others={[asked('a')]} />);
     const field = el.querySelector<HTMLTextAreaElement>(
       '[data-slot="composer-field"]',
@@ -215,6 +228,25 @@ describe('PinnedRequests over the requests of other chats', () => {
     expect(openCard(el)).toBe('own');
     press(el, 'button[data-part="others"]:not([hidden])');
     expect(openCard(el)).toBe('a');
+  });
+
+  it('opens each card at its start, so a plan is never approved from its foot', () => {
+    const { el, redraw } = draw(
+      <Dock own={[]} others={[asked('a'), asked('b'), asked('c')]} />,
+    );
+    press(el, 'button[data-part="others"]');
+    const cards = el.querySelector('[data-slot="pinned-request-cards"]')!;
+    cards.scrollTop = 452;
+    redraw(<Dock own={[]} others={[asked('a'), asked('b')]} />);
+    expect(openCard(el)).toBe('b');
+    expect(cards.scrollTop).toBe(0);
+
+    cards.scrollTop = 150;
+    redraw(<Dock own={[]} others={[asked('a'), asked('b')]} />);
+    expect(cards.scrollTop).toBe(150);
+    press(el, '[aria-label="Previous request"]');
+    expect(openCard(el)).toBe('a');
+    expect(cards.scrollTop).toBe(0);
   });
 
   it('takes the keyboard from the line onto the card it opens, so Escape folds it again', () => {

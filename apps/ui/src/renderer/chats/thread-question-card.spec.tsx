@@ -377,6 +377,71 @@ describe('a thread question relayed into the manager chat', () => {
     ).toBeNull();
   });
 
+  const STUCK = 'in-data-[slot=pinned-request-cards]:sticky';
+  const RELAYED_KINDS: [string, object][] = [
+    ['a question', RELAYED_QUESTION],
+    ['a permission', RELAYED_PERMISSION],
+    [
+      'a plan',
+      {
+        ...RELAYED_PERMISSION,
+        toolName: 'propose_plan',
+        input: { title: 'Clear it', plan: '1. Stop the import' },
+      },
+    ],
+    [
+      'a team proposal',
+      {
+        ...RELAYED_PERMISSION,
+        toolName: 'propose_team',
+        input: {
+          name: 'Dev Team',
+          replaces: 'dev-team',
+          yaml: 'name: Dev Team',
+        },
+      },
+    ],
+  ];
+  it.each(
+    RELAYED_KINDS.flatMap(([kind, input]) =>
+      [true, false].map((phone) => [kind, phone ? 'phone' : 'desktop', input]),
+    ),
+  )(
+    'docked, only the line naming the thread holds the top as %s scrolls on a %s',
+    (_, client, input) => {
+      if (client === 'phone') {
+        stubPhoneViewport();
+        onTestFinished(() => {
+          vi.unstubAllGlobals();
+        });
+      }
+      act(() =>
+        root.render(
+          <PinnedRequests
+            requests={[{ id: 'relay-1', kind: 'request' as const }]}
+            renderCard={({ id }) => (
+              <ApprovalCard
+                toolName={THREAD_QUESTION_CARD}
+                input={input}
+                requestId={id}
+                verdict={null}
+                onRespond={vi.fn()}
+              />
+            )}
+            askerOf={() => null}
+          />,
+        ),
+      );
+      const stuck = [...container.querySelectorAll('[class]')].filter((el) =>
+        el.classList.contains(STUCK),
+      );
+      expect(stuck).toHaveLength(1);
+      expect(
+        stuck[0]!.querySelector('[data-slot="thread-question-title"]'),
+      ).not.toBeNull();
+    },
+  );
+
   it('docked, a relayed permission names the tool under the line naming its thread', () => {
     act(() =>
       root.render(

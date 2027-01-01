@@ -40,7 +40,13 @@ import { TRANSCRIPT_SCROLL_CLASS } from './transcript-row';
 import { useDockTyping } from './use-dock-typing';
 import { useDraftRoom } from './use-draft-room';
 import { useKeepFieldInView } from './use-keep-field-in-view';
+import { useOwnCardFirst } from './use-own-card-first';
 import { usePullToFold } from './use-pull-to-fold';
+import {
+  DockAnsweredContext,
+  FOLDED,
+  useUnaskedCard,
+} from './use-unasked-card';
 
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
   `pinned-requests:folded:${pinnedId}`;
@@ -151,18 +157,22 @@ function focusLost(): boolean {
 
 /**
  * Where focus goes once the docked card that held it has gone: the dock's
- * card now shown, else the chat's composer. On a touch screen with no
+ * card now shown, else the chat's composer. Only a card the user brought there
+ * takes it on a control: on any other, the next Enter would answer it. On a touch screen with no
  * hardware keyboard the composer is left alone, since focusing it raises the
  * keyboard nobody asked for.
  */
 function focusAfterCardLeft(
   dock: HTMLElement | null,
   around: HTMLElement | null,
+  asked: boolean,
 ): void {
   const shownCard = dock?.querySelector<HTMLElement>(
     '[data-slot="pinned-request-cards"]:not([hidden]) [data-dock-card]:not([hidden])',
   );
-  const next = shownCard?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+  const next = asked
+    ? shownCard?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
+    : shownCard;
   if (next !== null && next !== undefined) {
     next.focus({ preventScroll: true });
     return;
@@ -173,11 +183,14 @@ function focusAfterCardLeft(
 /**
  * Keeps the keyboard's place when an answered card leaves the dock, or the
  * dock goes with its last card: focus it held would otherwise fall to the
- * page, and the next Tab would start from the window's top.
+ * page, and the next Tab would start from the window's top. The same when a
+ * card that came by itself takes the control that held it.
  */
 function useFocusAfterCardLeaves(
   dockRef: React.RefObject<HTMLDivElement | null>,
   cards: string,
+  onScreen: string,
+  asked: () => boolean,
 ): {
   onFocus: () => void;
   onBlur: (event: React.FocusEvent) => void;
@@ -190,16 +203,21 @@ function useFocusAfterCardLeaves(
       const around = aroundRef.current;
       queueMicrotask(() => {
         if (held.current && focusLost()) {
-          focusAfterCardLeft(null, around);
+          focusAfterCardLeft(null, around, asked());
         }
       });
     };
   }, [dockRef]);
   useLayoutEffect(() => {
     if (held.current && focusLost()) {
-      focusAfterCardLeft(dockRef.current, aroundRef.current);
+      focusAfterCardLeft(dockRef.current, aroundRef.current, asked());
     }
-  }, [cards, dockRef]);
+  }, [cards, dockRef, asked]);
+  useLayoutEffect(() => {
+    if (onScreen !== FOLDED && !asked() && held.current && focusLost()) {
+      focusAfterCardLeft(dockRef.current, aroundRef.current, false);
+    }
+  }, [onScreen, dockRef, asked]);
   return {
     onFocus: () => {
       held.current = true;
@@ -433,6 +451,10 @@ export interface OthersInDock<T extends DockCard> {
   elsewhere: ReadonlySet<string>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** True while a press in the chat's own rows opens one of them. */
+  bringing?: React.RefObject<boolean>;
+  /** The Manager's own card takes their place, which folds none of them. */
+  onYield: () => void;
   shownId: string | undefined;
   onShow: (id: string) => void;
 }
@@ -451,10 +473,10 @@ const NOWHERE_ELSE: ReadonlySet<string> = new Set();
  * arrives later opens a folded dock, and then it is the one shown. On a phone a
  * pull down on a card that stands at its top folds it too.
  *
- * `others` are the requests of other chats the Manager's chat relays: they
- * stand folded to one line under its own card, and one that arrives never opens
- * them. Opened, they take the card's place and its own cards become the line,
- * so one card is on screen at a time.
+ * `others` are the requests of other chats the Manager's chat relays: one line
+ * under its own card, or, open, in that card's place while its own cards are the
+ * line, so one card is on screen at a time. Its own card that arrives takes the
+ * place from them (`useOwnCardFirst`).
  *
  * Under a phone's keyboard what is typed in keeps the room: an answer hides
  * the message box and the rows over the card; a message folds the cards to the
@@ -522,9 +544,11 @@ export function PinnedRequests<T extends DockCard>({
   const openPart = (next: DockPart): void => {
     enterCard.current =
       document.activeElement?.matches(`button[data-part="${next}"]`) === true;
-    others?.onOpenChange(next === 'others');
     if (next === 'own') {
+      others?.onYield();
       setOwnFolded(false);
+    } else {
+      others?.onOpenChange(true);
     }
   };
   const dockRef = useRef<HTMLDivElement>(null);
@@ -580,6 +604,27 @@ export function PinnedRequests<T extends DockCard>({
   const answering = typing === 'answer';
   const asLine = folded || typing === 'message';
   const lentRoom = useRef(false);
+  const cardsRef = useRef<HTMLDivElement>(null);
+  const onScreen = asLine ? FOLDED : (shownId ?? FOLDED);
+  const unasked = useUnaskedCard(cardsRef, {
+    onScreen,
+    waiting: [...requests, ...relayed].map(({ id }) => id),
+    revealed,
+    bringing: others?.bringing,
+  });
+  useOwnCardFirst(dockRef, {
+    own: ownFolded ? [] : requests.map(({ id }) => id),
+    others: othersOpen ? relayedHere.map(({ id }) => id) : null,
+    shownId,
+    onYield: () => others?.onYield(),
+  });
+  const atTop = useRef(shownId);
+  useLayoutEffect(() => {
+    if (!asLine && atTop.current !== shownId && cardsRef.current !== null) {
+      atTop.current = shownId;
+      cardsRef.current.scrollTop = 0;
+    }
+  }, [asLine, shownId]);
   useDraftRoom(
     dockRef,
     `${asLine}:${shownId}:${requests.length}:${relayed.length}:${part}`,
@@ -588,6 +633,8 @@ export function PinnedRequests<T extends DockCard>({
   const keepFocus = useFocusAfterCardLeaves(
     dockRef,
     [...requests, ...relayedHere].map((request) => request.id).join(' '),
+    onScreen,
+    unasked.asked,
   );
   useLayoutEffect(() => {
     const line = refocus.current;
@@ -601,11 +648,14 @@ export function PinnedRequests<T extends DockCard>({
     ) {
       return;
     }
-    const next = entering
-      ? '[data-dock-card]:not([hidden])'
-      : line === null
-        ? null
-        : `button[data-part="${line}"]:not([hidden])`;
+    const leftBehind =
+      dockRef.current?.contains(document.activeElement) === true;
+    const next =
+      line !== null
+        ? `button[data-part="${line}"]:not([hidden])`
+        : entering || leftBehind
+          ? '[data-dock-card]:not([hidden])'
+          : null;
     if (next !== null) {
       dockRef.current
         ?.querySelector<HTMLElement>(next)
@@ -614,7 +664,9 @@ export function PinnedRequests<T extends DockCard>({
   }, [asLine, part]);
   const keepFieldInView = useKeepFieldInView(answering);
   const phone = useNarrowViewport();
-  usePullToFold(dockRef, phone && !asLine && !answering, foldPart);
+  usePullToFold(dockRef, phone && !asLine && !answering, () =>
+    unasked.bring(foldPart),
+  );
   const named = part === 'others' && !othersOpen ? relayed : shownCards;
   const waiting = named.filter(waits);
   const names = dockNamesOf(shownCards, askerOf);
@@ -640,7 +692,7 @@ export function PinnedRequests<T extends DockCard>({
           cards={asideLine === 'own' ? requests : relayed}
           label={asideLine === 'own' ? ownLabel : undefined}
           part={asideLine}
-          onOpen={() => openPart(asideLine)}
+          onOpen={() => unasked.bring(() => openPart(asideLine))}
         />
       </div>
     );
@@ -664,6 +716,10 @@ export function PinnedRequests<T extends DockCard>({
       style={DOCK_COLUMN_GUTTER}
       onFocus={keepFocus.onFocus}
       onBlur={keepFocus.onBlur}
+      onPointerDownCapture={unasked.onPointerDownCapture}
+      onMouseDownCapture={unasked.onMouseDownCapture}
+      onClickCapture={unasked.onClickCapture}
+      onKeyDownCapture={unasked.onKeyDownCapture}
       onKeyDown={(event) => {
         if (
           event.key === 'Escape' &&
@@ -673,7 +729,7 @@ export function PinnedRequests<T extends DockCard>({
           !hasEscapeLayer()
         ) {
           event.preventDefault();
-          foldPart();
+          unasked.bring(foldPart);
         }
       }}
       data-request-open={!asLine && shownIsRequest ? '' : undefined}
@@ -701,11 +757,12 @@ export function PinnedRequests<T extends DockCard>({
             lentRoom.current = typing === 'message';
           }}
           onOpen={() => {
-            openPart(part);
+            unasked.bring(() => openPart(part));
             if (
               lentRoom.current &&
               document.activeElement instanceof HTMLElement
             ) {
+              unasked.bringAfterKeyboard();
               document.activeElement.blur();
             }
             lentRoom.current = false;
@@ -716,7 +773,11 @@ export function PinnedRequests<T extends DockCard>({
             data-slot="pinned-request-controls"
             className="absolute top-[6px] right-[6px] z-[3] flex h-[24px] items-center max-sm:right-[2px]">
             {shownCards.length > 1 ? (
-              <DockSteps names={names} shownId={shownId} onShow={show} />
+              <DockSteps
+                names={names}
+                shownId={shownId}
+                onShow={(id) => unasked.bring(() => show(id))}
+              />
             ) : null}
             <Button
               type="button"
@@ -730,12 +791,13 @@ export function PinnedRequests<T extends DockCard>({
               )}
               aria-label="Fold to one line"
               title="Fold to one line"
-              onClick={foldPart}>
+              onClick={() => unasked.bring(foldPart)}>
               <FoldChevron open className="size-[14px]" />
             </Button>
           </div>
         )}
         <div
+          ref={cardsRef}
           data-slot="pinned-request-cards"
           data-steps={shownCards.length > 1 ? '' : undefined}
           hidden={asLine}
@@ -747,33 +809,37 @@ export function PinnedRequests<T extends DockCard>({
               : '[--dock-controls:42px] max-sm:[--dock-controls:52px]',
           )}>
           <div data-slot="pinned-request-content">
-            <CardLayoutProvider value="docked">
-              {[...requests, ...relayedHere].map((request) => (
-                <div
-                  key={request.id}
-                  data-dock-card={request.id}
-                  tabIndex={-1}
-                  hidden={request.id !== shownId}
-                  role="group"
-                  aria-label={names.find(({ id }) => id === request.id)?.title}
-                  className="rounded-card focus-outline-inset">
-                  {request.kind === 'sign-ins' ? (
-                    <div
-                      className={cn(
-                        'flex h-[36px] items-center gap-[8px] px-[12px] text-[13px] font-medium text-attention',
-                        DOCKED_HEAD_CLASS,
-                      )}>
-                      <KeyRound
-                        aria-hidden="true"
-                        className="size-[14px] shrink-0"
-                      />
-                      {waitingOnYouLabel([request])}
-                    </div>
-                  ) : null}
-                  {renderCard(request)}
-                </div>
-              ))}
-            </CardLayoutProvider>
+            <DockAnsweredContext.Provider value={unasked.answered}>
+              <CardLayoutProvider value="docked">
+                {[...requests, ...relayedHere].map((request) => (
+                  <div
+                    key={request.id}
+                    data-dock-card={request.id}
+                    tabIndex={-1}
+                    hidden={request.id !== shownId}
+                    role="group"
+                    aria-label={
+                      names.find(({ id }) => id === request.id)?.title
+                    }
+                    className="rounded-card focus-outline-inset">
+                    {request.kind === 'sign-ins' ? (
+                      <div
+                        className={cn(
+                          'flex h-[36px] items-center gap-[8px] px-[12px] text-[13px] font-medium text-attention',
+                          DOCKED_HEAD_CLASS,
+                        )}>
+                        <KeyRound
+                          aria-hidden="true"
+                          className="size-[14px] shrink-0"
+                        />
+                        {waitingOnYouLabel([request])}
+                      </div>
+                    ) : null}
+                    {renderCard(request)}
+                  </div>
+                ))}
+              </CardLayoutProvider>
+            </DockAnsweredContext.Provider>
           </div>
         </div>
       </div>

@@ -13,6 +13,9 @@ import { Spinner } from './ui/spinner';
 import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
+/** How long a first read may take before its loader says it is a long one. */
+export const SLOW_LOAD_MS = 12_000;
+
 /**
  * What a pane draws before its first answer: the spinner and words naming what
  * loads. It is in the DOM at once but fades in late, so an answer that comes
@@ -21,8 +24,21 @@ import { cn } from './ui/utils';
 export function LoadingState({
   className,
   children,
+  slow,
   ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+}: React.ComponentProps<'div'> & {
+  /** The words that take over once the wait runs long, counted from when the loader was drawn. */
+  slow?: React.ReactNode;
+}): React.JSX.Element {
+  const [waitedLong, setWaitedLong] = React.useState(false);
+  const counts = slow !== undefined;
+  React.useEffect(() => {
+    if (!counts) {
+      return;
+    }
+    const timer = setTimeout(() => setWaitedLong(true), SLOW_LOAD_MS);
+    return () => clearTimeout(timer);
+  }, [counts]);
   return (
     <div
       role="status"
@@ -33,7 +49,7 @@ export function LoadingState({
       )}
       {...props}>
       <Spinner className="size-[14px]" />
-      <span>{children}</span>
+      <span>{waitedLong ? slow : children}</span>
     </div>
   );
 }

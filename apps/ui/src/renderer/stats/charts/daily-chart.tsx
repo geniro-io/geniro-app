@@ -7,6 +7,7 @@ import {
 } from '../../chats/agent-activity';
 import { FigureBlock } from '../../components/figure-block';
 import { HelpHint } from '../../components/help-hint';
+import { LoadingState } from '../../components/load-state';
 import { SegmentedControl } from '../../components/ui/segmented-control';
 import type { DayPoint } from '../chart-data';
 import {
@@ -26,6 +27,7 @@ import {
   LegendKey,
   NothingMeasured,
   Plot,
+  PlotWaiting,
   RunningTotal,
   TableButton,
   Tip,
@@ -64,12 +66,13 @@ const LINES_HINT =
  * nobody measured has no column, never a zero one.
  */
 export function DailyChartCard({
-  days,
+  days: readDays,
   metric,
   onMetric,
   linesMeasured,
 }: {
-  days: readonly DayPoint[];
+  /** Null while the first read is on its way. */
+  days: readonly DayPoint[] | null;
   metric: DailyMetricId;
   onMetric: (metric: DailyMetricId) => void;
   /** Whether the period measured any lines, which the pull requests' chart can then draw. */
@@ -79,6 +82,7 @@ export function DailyChartCard({
   const [view, setView] = useState<'chart' | 'table'>('chart');
   const [pickedMode, setMode] = useState<Mode>('day');
   const mode: Mode = spec.running ? pickedMode : 'day';
+  const days = readDays ?? [];
   const mirror = metric === 'lines';
   const max = mirror
     ? seriesMax(days, (day) =>
@@ -146,7 +150,15 @@ export function DailyChartCard({
       hint={spec.running || linesSwitch !== undefined ? undefined : spec.hint}
       control={control}
       className="min-h-[258px]">
-      {view === 'table' && !(total && ticks === null) ? (
+      {readDays === null ? (
+        <PlotWaiting>
+          <LoadingState
+            className="absolute inset-0"
+            slow="Still loading. A long history takes longer.">
+            Loading your usage…
+          </LoadingState>
+        </PlotWaiting>
+      ) : view === 'table' && !(total && ticks === null) ? (
         <DayTable
           days={days}
           columns={total ? RUNNING_TOTAL_TABLE : spec.table}

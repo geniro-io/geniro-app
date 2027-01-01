@@ -12218,6 +12218,12 @@ export const RunWireSchema = z.object({
     .describe(
       'Hash of the team this run runs now, its own copy; changes whenever that team is changed while it runs. Null for a chat',
     ),
+  leadMemberId: z
+    .string()
+    .nullable()
+    .describe(
+      'The member that leads this team run, read from its own copy of the team: the one the user writes to. Null for a chat and for a copy no lead can be read from',
+    ),
   cwd: z.string().nullable(),
   /**
    * The commit the folder had checked out when this chat was created, and

@@ -220,6 +220,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     chatTeamSize: null,
     departedMembers: [],
     teamHash: null,
+    leadMemberId: null,
     cwd: worktree,
     startSha: null,
     startDirty: null,

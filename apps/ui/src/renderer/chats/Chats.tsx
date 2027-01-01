@@ -78,6 +78,7 @@ import { runLabel } from './thread-row-parts';
 import { CardBackedRequestsContext } from './transcript-item';
 import { FileUploadContext } from './use-file-attach';
 import { MinuteContext } from './use-minute-clock';
+import { WaitingChat } from './waiting-conversation';
 
 export type { ChatCommand } from './screen/chats-shared';
 
@@ -620,6 +621,7 @@ export function Chats({
     threadStartReader,
     threadContext,
     narrowViewport,
+    phoneViewport,
     listPinned,
     listAutoHidden,
     listHiddenByUser,
@@ -685,7 +687,7 @@ export function Chats({
     threadPages;
   const { resolveSignIn, retryOffer, folderTrust } = signInParts;
   const { listWidth } = commands;
-  const { namesAround } = threadComposer;
+  const { namesAround, hostedChrome } = threadComposer;
 
   return (
     <SilentMachineContext.Provider
@@ -834,7 +836,21 @@ export function Chats({
                                   ? null
                                   : Date.parse(machineSilentSince)
                               }>
-                              {activeRunId === null && isHosted ? (
+                              {activeRunId === null &&
+                              isHosted &&
+                              phoneViewport &&
+                              hosted?.hideHeader !== true &&
+                              error === null ? (
+                                <section
+                                  data-slot="hosted-thread-opening"
+                                  className="flex min-h-0 flex-col">
+                                  <WaitingChat
+                                    title={hosted?.title}
+                                    onBack={hostedChrome.onBack}
+                                    waiting={hostedChrome.waiting}
+                                  />
+                                </section>
+                              ) : activeRunId === null && isHosted ? (
                                 <section
                                   data-slot="hosted-thread-opening"
                                   className="flex min-h-0 flex-col items-center justify-center gap-3 p-4 text-sm text-muted-foreground">

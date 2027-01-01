@@ -99,6 +99,7 @@ const run1: ChatRun = {
   chatTeamSize: null,
   departedMembers: [],
   teamHash: null,
+  leadMemberId: null,
   cwd: '/proj',
   startSha: null,
   startDirty: null,

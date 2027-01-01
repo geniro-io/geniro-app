@@ -347,6 +347,18 @@ describe('runToWire', () => {
     expect(runToWire(new Run()).teamHash).toBeNull();
   });
 
+  it('projects who leads a team run off its own copy, and nobody for a chat', () => {
+    const run = new Run();
+    run.teamId = 'dev-team';
+    run.teamSnapshot = JSON.stringify({
+      members: [{ id: 'dev' }, { id: 'manager' }],
+      triggers: [{ kind: 'first-message', member: 'manager' }],
+    });
+
+    expect(runToWire(run).leadMemberId).toBe('manager');
+    expect(runToWire(new Run()).leadMemberId).toBeNull();
+  });
+
   it("serves the address template of the run's own commit marking, null without one", () => {
     const run = new Run();
     run.commitIdentity = JSON.stringify({

@@ -140,7 +140,12 @@ interface ArchivedThread {
 
 export interface InboxHostProps extends Pick<
   ManagerPaneProps,
-  'slot' | 'active' | 'open' | 'managerMessage' | 'onManagerMessageTaken'
+  | 'slot'
+  | 'active'
+  | 'open'
+  | 'managerMessage'
+  | 'onManagerMessageTaken'
+  | 'onManagePrompts'
 > {
   apis: DaemonApis;
   handle: DaemonHandle;

@@ -71,6 +71,7 @@ export function ManagerDock({
   shelfRoster,
   onOpenThread,
   onOpenMemoryConflicts,
+  onManagePrompts,
   managerNotices,
   waitingItems,
   firstScreen,
@@ -103,6 +104,8 @@ export function ManagerDock({
   onOpenThread: (runId: string) => void;
   /** Open Settings → Memory → Clean up on its Conflicts tab. */
   onOpenMemoryConflicts?: () => void;
+  /** Open where saved prompts are edited, from the composer's +. */
+  onManagePrompts?: () => void;
   /** The manager chat's notices and Done dismissals, which the page counts on its chat button. */
   managerNotices?: ManagerNotices;
   /** What waits on the user's review, which the page's Inbox reads. */
@@ -144,8 +147,6 @@ export function ManagerDock({
       menuActions: MENU_ACTIONS,
       chrome,
       inboxOpening,
-      compact: true,
-      shelf: true,
       shelfRoster,
       queueScope: MANAGER_QUEUE_SCOPE,
       emptyText:
@@ -163,6 +164,7 @@ export function ManagerDock({
       commandCenterManager: true,
       onOpenThread,
       onOpenMemoryConflicts,
+      onManagePrompts,
       managerNotices,
       waitingItems,
       showMessage,
@@ -184,6 +186,7 @@ export function ManagerDock({
       working,
       onOpenThread,
       onOpenMemoryConflicts,
+      onManagePrompts,
       managerNotices,
       waitingItems,
       showMessage,

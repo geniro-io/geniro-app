@@ -192,12 +192,6 @@ const teamPane = (el: HTMLElement): HTMLElement =>
     el.querySelector<HTMLElement>('[data-slot="composer-panel-details"]') ?? el
   ).querySelector<HTMLElement>('[data-slot="team-preview"]')!;
 
-const hiddenBy = (el: HTMLElement, cls: string): string =>
-  [...chip(el).children]
-    .filter((node) => node.classList.contains(cls))
-    .map((node) => node.textContent ?? '')
-    .join(' ');
-
 describe('WhoChip', () => {
   it('names the CLI by its published name while its models load, never by its wire id', () => {
     const el = render({
@@ -213,19 +207,6 @@ describe('WhoChip', () => {
     expect(
       el.querySelector('[data-slot="select-chip"]')?.getAttribute('title'),
     ).toBe('Loading models for Cursor…');
-  });
-
-  it('in a one-line composer drops the model, and below sm the name too, keeping the glyph', () => {
-    const full = render({ defaultOpen: false });
-    expect(hiddenBy(full, 'hidden')).toBe('');
-    expect(hiddenBy(full, 'max-sm:hidden')).toBe('');
-    act(() => root?.unmount());
-    container?.remove();
-
-    const line = render({ defaultOpen: false, oneLine: true });
-    expect(hiddenBy(line, 'hidden')).toContain('Default model');
-    expect(hiddenBy(line, 'max-sm:hidden')).toContain('Claude');
-    expect(chip(line).querySelector('svg')).not.toBeNull();
   });
 
   it('shows the picked effort after the model, by its label from the list', () => {

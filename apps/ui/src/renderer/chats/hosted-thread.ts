@@ -68,14 +68,6 @@ export interface HostedThread {
   hideHeaderFolder?: boolean;
   /** Draw no header at all: the surface heads the conversation itself. */
   hideHeader?: boolean;
-  /**
-   * A small surface with one conversation in it: no composer shelf unless
-   * `shelf` asks for one, a one-line composer, and the side panel only when
-   * its header opens it.
-   */
-  compact?: boolean;
-  /** Draw the composer shelf in a `compact` surface too. */
-  shelf?: boolean;
   /** The surface's threads' readings, added to the shelf's own. */
   shelfRoster?: ShelfRoster;
   /**
@@ -101,6 +93,8 @@ export interface HostedThread {
   firstScreen?: ((put: (request: string) => void) => React.ReactNode) | null;
   composerLabel: string;
   composerPlaceholder: string;
+  /** Opens where saved prompts are edited; left out, the composer's + offers no way there. */
+  onManagePrompts?: () => void;
   /** Called as a turn's ending arrives, before a queued message goes out behind it. */
   onTurnSettled?: () => void | Promise<void>;
   onOpenThread?: (runId: string) => void;

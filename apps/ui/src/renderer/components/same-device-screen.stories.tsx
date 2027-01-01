@@ -35,14 +35,14 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The most it offers: three. */
+/** Several earlier phones: the one used last is asked about, the others wait behind a press. */
 export const Three: Story = {};
 
 /** The usual case: one earlier phone. */
 export const One: Story = { args: { devices: THREE.slice(0, 1) } };
 
 /** The answer is on its way; the others wait. */
-export const Picked: Story = { args: { picked: 'two' } };
+export const Picked: Story = { args: { picked: 'one' } };
 
 /** The Mac never got the answer: it can be given again. */
 export const NoAnswer: Story = {

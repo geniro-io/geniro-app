@@ -25,7 +25,6 @@ import {
   tool,
 } from '../__tests__/slack-world';
 import type { SlackSetupPhase } from '../slack.types';
-import { SlackApiClient } from './slack-api.client';
 import { SlackCliService } from './slack-cli.service';
 import { SIGN_OUT_EVERY_MS, SIGN_OUT_FOR_MS } from './slack-setup.service';
 

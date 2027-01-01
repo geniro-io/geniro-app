@@ -6,6 +6,7 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { parseJsonColumn } from '../../agents/utils/json-util';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { TeamStoreService } from '../../teams/services/team-store.service';
@@ -51,7 +52,7 @@ interface LedgerRow {
 @Injectable()
 export class RecommendationLedgerService implements OnModuleInit {
   private readonly logger = new Logger(RecommendationLedgerService.name);
-  private readonly queues = new Map<string, Promise<void>>();
+  private readonly queues = new KeyedChain();
 
   constructor(
     private readonly em: EntityManager,
@@ -82,8 +83,8 @@ export class RecommendationLedgerService implements OnModuleInit {
   }
 
   /** Resolves once every copy queued so far has been written or logged as failed. */
-  async settled(): Promise<void> {
-    await Promise.all([...this.queues.values()]);
+  settled(): Promise<void> {
+    return this.queues.settled();
   }
 
   /**
@@ -317,20 +318,15 @@ export class RecommendationLedgerService implements OnModuleInit {
   }
 
   private enqueue(runId: string, work: () => Promise<void>): Promise<void> {
-    const tail: Promise<void> = (this.queues.get(runId) ?? Promise.resolve())
-      .then(work)
-      .catch((err: unknown) => {
+    return this.queues.run(runId, async () => {
+      try {
+        await work();
+      } catch (err) {
         this.logger.warn(
           `could not copy chat ${runId}'s recommendations to the ledger: ${err instanceof Error ? err.message : String(err)}`,
         );
-      })
-      .then(() => {
-        if (this.queues.get(runId) === tail) {
-          this.queues.delete(runId);
-        }
-      });
-    this.queues.set(runId, tail);
-    return tail;
+      }
+    });
   }
 
   private async sweepQuietly(): Promise<void> {

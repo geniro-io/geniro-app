@@ -230,6 +230,11 @@ export const McpRegistryServerSchema = z
       ),
     detail: z.string().nullable(),
     checking: z.boolean().describe('A connection check of it is under way'),
+    retrying: z
+      .boolean()
+      .describe(
+        'It worked before, stopped answering, and Geniro is trying it again by itself: nothing for the user to do yet',
+      ),
     hash: z.string(),
     text: z.string().describe('The file as it stands, for the review dialog'),
     definition: McpServerDefinitionSchema.nullable().describe(
@@ -284,9 +289,6 @@ export const AccountConnectionsOffSchema = z
       ),
   })
   .meta({ id: 'AccountConnectionsOff' });
-export type AccountConnectionsOffEntry = z.infer<
-  typeof AccountConnectionsOffSchema
->;
 
 export const McpRegistryListSchema = z.object({
   servers: z.array(McpRegistryServerSchema),

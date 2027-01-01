@@ -103,12 +103,8 @@ describe('UserItemsService', () => {
     ]);
   });
 
-  it('answers an unknown item as not found, and deleting one twice is no error', async () => {
-    const item = await service.create({ text: 'First' });
-    await service.remove(item.id);
-
-    await expect(service.remove(item.id)).resolves.toBeUndefined();
-    await expect(service.update(item.id, { done: false })).rejects.toThrow(
+  it('answers an unknown item as not found', async () => {
+    await expect(service.update('nothing', { done: false })).rejects.toThrow(
       NotFoundException,
     );
     expect(await texts()).toEqual([]);
@@ -118,13 +114,12 @@ describe('UserItemsService', () => {
     const item = await service.create({ text: 'First' });
     await service.addForManager(ask());
     await service.update(item.id, { done: true });
-    await service.remove(item.id);
-    expect(changed).toHaveBeenCalledTimes(4);
+    expect(changed).toHaveBeenCalledTimes(3);
 
     await service.addForManager(ask());
     await service.closeForManager('nothing');
 
-    expect(changed).toHaveBeenCalledTimes(4);
+    expect(changed).toHaveBeenCalledTimes(3);
   });
 
   describe('what a manager adds', () => {

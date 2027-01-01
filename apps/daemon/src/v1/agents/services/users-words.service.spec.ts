@@ -86,12 +86,12 @@ describe('UsersWordsService', () => {
     expect(await asked('split it between three agents')).toBeNull();
   });
 
-  it.each(['yes', 'ok', '1', 'да, давай'])(
-    'takes a bare %s for no request',
+  it.each(['yes', 'да, давай'])(
+    'finds %s where the user typed it, and leaves what it means to the agent',
     async (answer) => {
       await typed(answer);
 
-      expect(await asked(answer)).toBeNull();
+      expect(await asked(answer)).toMatchObject({ rowId: 'item-1' });
     },
   );
 

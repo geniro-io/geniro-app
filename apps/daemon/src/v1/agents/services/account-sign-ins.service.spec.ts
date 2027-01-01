@@ -32,14 +32,11 @@ describe('AccountSignIns', () => {
     const signIns = new AccountSignIns();
     signIns.lapsedOn('claude', '/cfg/work');
 
-    expect(signIns.signedOut()).toEqual([
-      { agent: 'claude', configDir: '/cfg/work' },
-    ]);
     expect(signIns.isSignedOut('claude', '/cfg/work')).toBe(true);
     expect(signIns.isSignedOut('claude', null)).toBe(false);
 
     signIns.workedOn('claude', '/cfg/work');
-    expect(signIns.signedOut()).toEqual([]);
+    expect(signIns.isSignedOut('claude', '/cfg/work')).toBe(false);
   });
 
   it('reads one account under the spellings of one folder', () => {
@@ -59,7 +56,8 @@ describe('AccountSignIns', () => {
     signIns.signedIn('claude', null);
     signIns.signedIn('claude', '/c');
 
-    expect(signIns.signedOut()).toEqual([]);
+    expect(signIns.isSignedOut('claude', null)).toBe(false);
+    expect(signIns.isSignedOut('claude', '/c')).toBe(false);
     expect(heard).toHaveBeenCalledTimes(2);
   });
 
@@ -68,7 +66,8 @@ describe('AccountSignIns', () => {
     read(signIns, NOW, { '': 'signed-out', '/x': 'signed-out' });
     read(signIns, NOW + 1, { '/x': 'unknown' });
 
-    expect(signIns.signedOut()).toEqual([{ agent: 'claude', configDir: '/x' }]);
+    expect(signIns.isSignedOut('claude', null)).toBe(false);
+    expect(signIns.isSignedOut('claude', '/x')).toBe(true);
   });
 
   it('announces a change only when a reason, or what the queue may do, moved', () => {

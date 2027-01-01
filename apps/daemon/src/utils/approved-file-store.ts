@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@packages/common';
 
+import { KeyedChain } from '../v1/agents/utils/keyed-chain';
 import { backUpFile } from '../v1/teams/utils/team-backup';
 import { teamFileHash } from '../v1/teams/utils/team-hash';
 import { atomicWrite } from './atomic-file';
@@ -60,7 +61,7 @@ export interface ApprovedFileStoreOptions<V> {
  * back the old file up first (the newest {@link BACKUPS_KEPT} kept).
  */
 export class ApprovedFileStore<V> {
-  private readonly saving = new Map<string, Promise<unknown>>();
+  private readonly saving = new KeyedChain();
 
   constructor(private readonly options: ApprovedFileStoreOptions<V>) {}
 
@@ -131,7 +132,7 @@ export class ApprovedFileStore<V> {
       before?: () => Promise<void>;
     },
   ): Promise<StoredApprovedFile<V>> {
-    return this.serialized(key, async () => {
+    return this.saving.run(key, async () => {
       const path = this.pathOf(key);
       const existing = await this.readSource(path);
       this.assertBase(key, existing, options.baseHash);
@@ -158,7 +159,7 @@ export class ApprovedFileStore<V> {
 
   /** Approve the text the caller saw; refused `<CODE>_CHANGED` once the file moved on. */
   approve(key: string, hash: string): Promise<StoredApprovedFile<V>> {
-    return this.serialized(key, async () => {
+    return this.saving.run(key, async () => {
       const text = await this.readSource(this.pathOf(key));
       if (text === null) {
         throw this.notFound(key);
@@ -181,7 +182,7 @@ export class ApprovedFileStore<V> {
     baseHash: string | undefined,
     change: (text: string) => string,
   ): Promise<StoredApprovedFile<V>> {
-    return this.serialized(key, async () => {
+    return this.saving.run(key, async () => {
       const path = this.pathOf(key);
       const existing = await this.readSource(path);
       if (existing === null) {
@@ -204,7 +205,7 @@ export class ApprovedFileStore<V> {
 
   /** Remove a file and its approved copy after backing it up; false when there was none. */
   delete(key: string): Promise<boolean> {
-    return this.serialized(key, async () => {
+    return this.saving.run(key, async () => {
       const path = this.pathOf(key);
       const existing = await this.readSource(path);
       await rm(this.approvedPathOf(key), { force: true });
@@ -351,19 +352,5 @@ export class ApprovedFileStore<V> {
         `Cannot read the ${this.options.noun} file: ${(error as Error).message}`,
       );
     }
-  }
-
-  private serialized<T>(key: string, work: () => Promise<T>): Promise<T> {
-    const previous = this.saving.get(key) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(work);
-    this.saving.set(key, next);
-    void next
-      .finally(() => {
-        if (this.saving.get(key) === next) {
-          this.saving.delete(key);
-        }
-      })
-      .catch(() => undefined);
-    return next;
   }
 }

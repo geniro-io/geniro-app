@@ -104,7 +104,7 @@ import {
 } from '../../agents/dao/call-context.dao';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { NodeStateDao } from '../../agents/dao/node-state.dao';
-import type { RunDao } from '../../agents/dao/run.dao';
+import { RunDao } from '../../agents/dao/run.dao';
 import type { WallTurnDao } from '../../agents/dao/wall-turn.dao';
 import { FakeContextWindowStore } from '../../agents/services/__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from '../../agents/services/__tests__/fake-delegate-spend-store';
@@ -314,8 +314,10 @@ class FakeRunDao {
    */
   statusGate: { status: string; gate: Promise<void> } | null = null;
   private n = 0;
+  private readonly leaving = new Set<string>();
+  asGone = RunDao.prototype.asGone.bind(this as unknown as RunDao);
   async getById(id: string): Promise<Run | null> {
-    return this.runs.get(id) ?? null;
+    return this.leaving.has(id) ? null : (this.runs.get(id) ?? null);
   }
   async noteAttended(run: Run, attended: boolean): Promise<void> {
     run.attended = attended;
@@ -21654,7 +21656,7 @@ describe('TeamExecutorService — deleting a team run', () => {
     // The filter-disabling variant, never the plain `hardDelete` that hydrates
     // through `deletedAt: null` and would silently skip a soft-deleted row.
     expect(ctx.runDao.hardDeleted).toEqual([{ id: run.id }]);
-    expect(ctx.itemDao.hardDeleted).toEqual([{ runId: run.id }]);
+    expect(ctx.itemDao.hardDeleted.at(-1)).toEqual({ runId: run.id });
     expect(ctx.nodeDao.hardDeleted).toEqual([{ runId: run.id }]);
     expect(ctx.callContextDao.hardDeleted).toEqual([{ runId: run.id }]);
   });
@@ -21772,6 +21774,30 @@ describe('TeamExecutorService — deleting a team run', () => {
     expect(ctx.itemDao.items).toEqual([]);
     expect(ctx.runDao.runs.get(run.id)).toBeUndefined();
     expect(ctx.registry.has(run.id)).toBe(false);
+  });
+
+  it('refuses a second delete and a message while a team run is being deleted', async () => {
+    const ctx = setup();
+    const run = await finishedRun(ctx);
+    let releasePurge = (): void => {};
+    ctx.runDao.purgeGate = new Promise<void>((resolve) => {
+      releasePurge = resolve;
+    });
+    const deleting = ctx.service.deleteRun(run.id);
+    await drain();
+
+    for (const act of [
+      () => ctx.service.deleteRun(run.id),
+      () => ctx.service.sendMessage(run.id, 'still there?'),
+    ]) {
+      await expect(act(), String(act)).rejects.toMatchObject({
+        errorCode: 'RUN_NOT_FOUND',
+      });
+    }
+
+    expect(ctx.itemDao.items).toEqual([]);
+    releasePurge();
+    expect(await deleting).toEqual({ deleted: true });
   });
 
   it('refuses to delete a CHAT run through the team route', async () => {

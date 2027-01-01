@@ -17,6 +17,8 @@ import type {
   LessonPlaces,
   LessonView,
 } from '../components/lessons-card';
+import { recordOf } from './tool-result-text';
+import { filledText, oneOf } from './transcript-payload';
 
 /**
  * Readers over a reflection's rows: the `lessons` card a reflection writes
@@ -46,29 +48,9 @@ export interface LessonsCardData {
   check: LessonCheckRef | null;
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function text(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() !== '' ? value : null;
-}
-
 function count(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0
     ? value
-    : null;
-}
-
-function oneOf<T extends string>(
-  value: unknown,
-  allowed: readonly T[],
-): T | null {
-  return typeof value === 'string' &&
-    (allowed as readonly string[]).includes(value)
-    ? (value as T)
     : null;
 }
 
@@ -87,7 +69,7 @@ const OUTCOME_STATUSES: readonly LessonOutcomeStatus[] = [
 ];
 
 function readTarget(value: unknown): LessonTarget | null {
-  const row = record(value);
+  const row = recordOf(value);
   if (row === null) {
     return null;
   }
@@ -107,11 +89,11 @@ function readTarget(value: unknown): LessonTarget | null {
       if (row.memberId === undefined) {
         return { kind: row.kind };
       }
-      const memberId = text(row.memberId);
+      const memberId = filledText(row.memberId);
       return memberId === null ? null : { kind: row.kind, memberId };
     }
     case 'member_instructions': {
-      const memberId = text(row.memberId);
+      const memberId = filledText(row.memberId);
       return memberId === null
         ? null
         : { kind: 'member_instructions', memberId };
@@ -126,7 +108,7 @@ function readTarget(value: unknown): LessonTarget | null {
       }
       return {
         kind: 'knowledge',
-        handle: text(row.handle),
+        handle: filledText(row.handle),
         ...(row.place === undefined ? {} : { place: row.place }),
       };
     default:
@@ -135,17 +117,17 @@ function readTarget(value: unknown): LessonTarget | null {
 }
 
 function readProposal(value: unknown): LessonView | null {
-  const row = record(value);
-  const id = text(row?.id);
-  const title = text(row?.title);
-  const rule = text(row?.rule);
-  const why = text(row?.why);
+  const row = recordOf(value);
+  const id = filledText(row?.id);
+  const title = filledText(row?.title);
+  const rule = filledText(row?.rule);
+  const why = filledText(row?.why);
   const signalKind = oneOf<LessonSignalKind>(row?.signalKind, SIGNAL_KINDS);
-  const evidence = record(row?.evidence);
+  const evidence = recordOf(row?.evidence);
   const seq = count(evidence?.seq);
   const quote = typeof evidence?.quote === 'string' ? evidence.quote : null;
   const target = readTarget(row?.target);
-  const dedup = record(row?.dedup);
+  const dedup = recordOf(row?.dedup);
   const verdict = oneOf<LessonDedupVerdict>(dedup?.verdict, VERDICTS);
   if (
     id === null ||
@@ -170,7 +152,7 @@ function readProposal(value: unknown): LessonView | null {
     target,
     dedup: {
       verdict,
-      handle: text(dedup?.handle),
+      handle: filledText(dedup?.handle),
       ...(typeof dedup?.reviewReason === 'string'
         ? { reviewReason: dedup.reviewReason }
         : {}),
@@ -179,19 +161,19 @@ function readProposal(value: unknown): LessonView | null {
 }
 
 function readMember(value: unknown): LessonPlaceMember | null {
-  const row = record(value);
-  const id = text(row?.id);
-  const name = text(row?.name);
+  const row = recordOf(value);
+  const id = filledText(row?.id);
+  const name = filledText(row?.name);
   return id === null || name === null ? null : { id, name };
 }
 
 /** A row written before the lesson places existed has neither a project nor members. */
 function readPlaces(value: unknown): LessonPlaces {
-  const row = record(value);
+  const row = recordOf(value);
   return {
     project: typeof row?.project === 'boolean' ? row.project : true,
     team: typeof row?.team === 'boolean' ? row.team : true,
-    projectId: text(row?.projectId),
+    projectId: filledText(row?.projectId),
     ...(typeof row?.teamSlug === 'string' ? { teamSlug: row.teamSlug } : {}),
     ...(row?.overlay === true ? { overlay: true } : {}),
     members:
@@ -205,20 +187,20 @@ function readPlaces(value: unknown): LessonPlaces {
 
 /** Absent on a row written before the check existed: no check ran. */
 function readCheck(value: unknown): LessonCheckRef | null {
-  const row = record(value);
-  const runId = text(row?.runId);
+  const row = recordOf(value);
+  const runId = filledText(row?.runId);
   const agentKind = oneOf<AgentKind>(row?.agentKind, AGENT_KINDS);
   if (runId === null || agentKind === null) {
     return null;
   }
-  return { runId, agentKind, model: text(row?.model) };
+  return { runId, agentKind, model: filledText(row?.model) };
 }
 
 /** One `lessons` row, or null. Zero proposals is a valid reading: nothing passed the bar. */
 export function readLessons(item: ChatItem): LessonsCardData | null {
-  const row = record(item.payload);
-  const reflectionRunId = text(row?.reflectionRunId);
-  const segmentId = text(row?.segmentId);
+  const row = recordOf(item.payload);
+  const reflectionRunId = filledText(row?.reflectionRunId);
+  const segmentId = filledText(row?.segmentId);
   const agentKind = oneOf<AgentKind>(row?.agentKind, AGENT_KINDS);
   if (
     row === null ||
@@ -240,7 +222,7 @@ export function readLessons(item: ChatItem): LessonsCardData | null {
     reflectionRunId,
     segmentId,
     agentKind,
-    model: text(row.model),
+    model: filledText(row.model),
     proposals,
     places: readPlaces(row.places),
     check: readCheck(row.check),
@@ -249,10 +231,10 @@ export function readLessons(item: ChatItem): LessonsCardData | null {
 
 /** One `lesson_outcome` row, or null. A row without `by` was the user's own. */
 export function readLessonOutcome(item: ChatItem): LessonOutcomeView | null {
-  const row = record(item.payload);
-  const proposalId = text(row?.proposalId);
+  const row = recordOf(item.payload);
+  const proposalId = filledText(row?.proposalId);
   const status = oneOf(row?.status, OUTCOME_STATUSES);
-  const title = text(row?.title);
+  const title = filledText(row?.title);
   const target = readTarget(row?.target);
   if (
     proposalId === null ||
@@ -267,11 +249,11 @@ export function readLessonOutcome(item: ChatItem): LessonOutcomeView | null {
     status,
     by: oneOf(row?.by, ['user', 'auto'] as const) ?? 'user',
     title,
-    rule: text(row?.rule),
+    rule: filledText(row?.rule),
     target,
-    memoryHandle: text(row?.memoryHandle),
-    resultRef: text(row?.resultRef),
-    reason: text(row?.reason),
+    memoryHandle: filledText(row?.memoryHandle),
+    resultRef: filledText(row?.resultRef),
+    reason: filledText(row?.reason),
   };
 }
 

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -18,7 +19,7 @@ vi.mock('electron', () => ({
   session: { defaultSession: {} },
 }));
 
-import { measureWithDu, readAppStorage } from './app-storage';
+import { countWorktrees, measureWithDu, readAppStorage } from './app-storage';
 
 const write = (path: string, bytes: number): void => {
   mkdirSync(join(path, '..'), { recursive: true });
@@ -48,18 +49,18 @@ describe('measureWithDu', () => {
     expect(sizes.get('b')).toBeLessThan(100_000);
   });
 
-  it('answers 0 for a path that does not exist instead of failing the rest', async () => {
+  it('leaves out a path it has no size for instead of failing the rest or calling it empty', async () => {
     write(join(mocks.userData, 'here.bin'), 50_000);
 
     const sizes = await measureWithDu(mocks.userData, ['gone', 'here.bin']);
 
-    expect(sizes.get('gone')).toBe(0);
+    expect(sizes.has('gone')).toBe(false);
     expect(sizes.get('here.bin')).toBeGreaterThanOrEqual(50_000);
   });
 });
 
 describe('readAppStorage', () => {
-  it('sizes only the names it was handed, worktrees one by one with their cards', async () => {
+  it('sizes only the names it was handed and lists the worktrees with their cards, not waiting for their size', async () => {
     write(join(mocks.userData, 'Cache', 'data'), 30_000);
     write(join(mocks.userData, 'Cookies'), 10_000);
     write(join(mocks.userData, 'geniro.db'), 10_000);
@@ -92,19 +93,67 @@ describe('readAppStorage', () => {
     expect(usage.worktrees).toEqual([
       expect.objectContaining({
         name: 'loose.log',
+        bytes: null,
         kind: 'file',
         taskId: null,
         cardFinished: null,
       }),
       expect.objectContaining({
         name: 't1',
+        bytes: null,
         kind: 'folder',
         taskId: 't1',
         branch: 'geniro/task-t1',
         cardFinished: true,
       }),
     ]);
-    expect(usage.worktrees[1]!.bytes).toBeGreaterThanOrEqual(40_000);
+    const counted = await countWorktrees(mocks.userData, [
+      'loose.log',
+      't1',
+      'gone',
+    ]);
+    expect(Object.keys(counted).sort()).toEqual(['loose.log', 't1']);
+    expect(counted.t1).toBeGreaterThanOrEqual(40_000);
+  });
+
+  it('leaves out a worktree holding a folder it may not read, never calling it empty, and counts the rest', async () => {
+    const trees = join(mocks.userData, 'worktrees');
+    const closed = join(trees, 'denied', 'nested');
+    write(join(closed, 'big.bin'), 200_000);
+    write(join(trees, 'open', 'file'), 40_000);
+    chmodSync(closed, 0o000);
+
+    const counted = await countWorktrees(mocks.userData, [
+      'denied',
+      'open',
+      'gone',
+    ]).finally(() => chmodSync(closed, 0o700));
+
+    expect(Object.keys(counted)).toEqual(['open']);
+    expect(counted.open).toBeGreaterThanOrEqual(40_000);
+  });
+
+  it('stops a count still under way when another is asked for', async () => {
+    write(join(mocks.userData, 'worktrees', 'a', 'file'), 40_000);
+
+    const [stopped, latest] = await Promise.all([
+      countWorktrees(mocks.userData, ['a']),
+      countWorktrees(mocks.userData, ['a']),
+    ]);
+
+    expect(stopped).toEqual({});
+    expect(latest.a).toBeGreaterThanOrEqual(40_000);
+  });
+
+  it('counts a file hard-linked into two worktrees once', async () => {
+    const trees = join(mocks.userData, 'worktrees');
+    write(join(trees, 'a', 'big.bin'), 200_000);
+    mkdirSync(join(trees, 'b'));
+    linkSync(join(trees, 'a', 'big.bin'), join(trees, 'b', 'big.bin'));
+
+    const counted = await countWorktrees(mocks.userData, ['a', 'b']);
+
+    expect(counted.a! + counted.b!).toBeLessThan(300_000);
   });
 
   it('sizes the search model folder on its own, never among the window data', async () => {

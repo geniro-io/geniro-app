@@ -1,17 +1,7 @@
 [
   {
-    "name": "a setup label and a task label on one line",
-    "message": "Language: Russian. Work: screenshots for the presentation (no code change). Stand slot 3 is up, sign in with the synthetic account.",
-    "title": "Screenshots for the presentation (no code change)"
-  },
-  {
-    "name": "one setup line per line, then the task",
-    "message": "Language: Russian\nTicket: GEN-822\nBranch: fix/gen-822-call-titles\nWorktree: /Users/x/repo/.claude/worktrees/gen-822\nWork: take the screenshots for the presentation",
-    "title": "Take the screenshots for the presentation"
-  },
-  {
     "name": "a pull request, a commit and a path inside the task are kept whole",
-    "message": "Work: review PR #998 at a1d568451b9b0fb143a194f29a422df4c831c87c in apps/ui/src/renderer/chats",
+    "message": "review PR #998 at a1d568451b9b0fb143a194f29a422df4c831c87c in apps/ui/src/renderer/chats",
     "title": "Review PR #998 at a1d568451b9b0fb143a194f29a422df4c831c87c in…"
   },
   {
@@ -36,38 +26,8 @@
   },
   {
     "name": "a path inside the task is kept whole",
-    "message": "Work: fix the bug in apps/ui/src/renderer/chats/call-block.tsx and add a test",
+    "message": "fix the bug in apps/ui/src/renderer/chats/call-block.tsx and add a test",
     "title": "Fix the bug in apps/ui/src/renderer/chats/call-block.tsx and add a test"
-  },
-  {
-    "name": "every line is setup",
-    "message": "Language: Russian\nBranch: main",
-    "title": null
-  },
-  {
-    "name": "a ticket label alone",
-    "message": "Ticket: GEN-822",
-    "title": null
-  },
-  {
-    "name": "a brief written in Russian",
-    "message": "Язык: русский. Работа: почини заголовки вызовов.",
-    "title": "Почини заголовки вызовов"
-  },
-  {
-    "name": "Russian setup lines, one per line",
-    "message": "Язык: русский\nТикет: GEN-822\nВетка: fix/x\nПочини заголовки вызовов",
-    "title": "Почини заголовки вызовов"
-  },
-  {
-    "name": "a Russian task label",
-    "message": "Задача: убрать язык из заголовка",
-    "title": "Убрать язык из заголовка"
-  },
-  {
-    "name": "labels in bold",
-    "message": "**Language:** Russian\n**Work:** fix the header",
-    "title": "Fix the header"
   },
   {
     "name": "two pull requests keep their numbers",
@@ -81,18 +41,13 @@
   },
   {
     "name": "a pull request the task follows up keeps its number",
-    "message": "Work: follow-up on PR #999. Fix the two findings.",
+    "message": "follow-up on PR #999. Fix the two findings.",
     "title": "Follow-up on PR #999"
   },
   {
     "name": "a pull request as the object",
     "message": "Review PR #12",
     "title": "Review PR #12"
-  },
-  {
-    "name": "a ticket id in the task stays though a label names it",
-    "message": "Ticket: GEN-822\nWork: fix GEN-822 header bug",
-    "title": "Fix GEN-822 header bug"
   },
   {
     "name": "a ticket id nothing names stays",
@@ -130,16 +85,6 @@
     "title": "Explain UTF-8: how bytes map to characters"
   },
   {
-    "name": "the task after an Issue label is kept",
-    "message": "Issue: the modal does not close on Escape. Fix it.",
-    "title": "The modal does not close on Escape"
-  },
-  {
-    "name": "a Verification label that carries a task",
-    "message": "Verification: run the criteria on the stand. Language: Russian.",
-    "title": "Run the criteria on the stand"
-  },
-  {
     "name": "a code block is never the title",
     "message": "```ts\nconst a = 1;\n```\nFix the type error in the snippet",
     "title": "Fix the type error in the snippet"
@@ -163,11 +108,6 @@
     "name": "a line of paths alone is not the task",
     "message": "/Users/x/repo/.claude/worktrees/qa-1055\nhttps://github.com/geniro-io/geniro-app/pull/1055\nCheck the call rows on the phone",
     "title": "Check the call rows on the phone"
-  },
-  {
-    "name": "a bold task label, code marks and a path over several lines",
-    "message": "**Язык:** русский\n**Задача:** проверь `apps/ui/src/renderer/chats/call-block.tsx` на телефоне\n\n- Ветка: `fix/x`",
-    "title": "Проверь apps/ui/src/renderer/chats/call-block.tsx на телефоне"
   },
   {
     "name": "a link inside the task is kept",
@@ -198,5 +138,10 @@
     "name": "text with no spaces longer than a title is cut at its length",
     "message": "呼び出しのタイトルが壊れているのでカードとチームの活動と司令センターとスレッドと電話の全ての画面で同じ読みやすい見出しになるように直してくださいそしてテストも書いてください",
     "title": "呼び出しのタイトルが壊れているのでカードとチームの活動と司令センターとスレッドと電話の全ての画面で同じ読みやすい見出しになるように直してくださいそしてテストも…"
+  },
+  {
+    "name": "a label is words like any other, never read for what it means",
+    "message": "Language: Russian. Work: fix the login bug.",
+    "title": "Language: Russian"
   }
 ]

@@ -336,10 +336,6 @@ export class NotifyBroker
     }
   }
 
-  forgetRun(runId: string): void {
-    this.writes.forget(runId);
-  }
-
   private async raiseNow(
     runId: string,
     memberId: string,

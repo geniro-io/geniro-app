@@ -11,13 +11,11 @@ import { CodexAdapter } from '../adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../adapters/cursor-acp/cursor-acp.adapter';
 import { UnknownAgentVersion } from './__tests__/unknown-agent-version';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
-import {
-  ContextWindowsService,
-  type ContextWindowsServiceOptions,
-} from './context-windows.service';
+import { ContextWindowsService } from './context-windows.service';
+import type { ModelVocabularyServiceOptions } from './model-vocabulary.service';
 import { ProcessRegistry } from './process-registry';
 
-function service(options: ContextWindowsServiceOptions = {}): {
+function service(options: ModelVocabularyServiceOptions = {}): {
   windows: ContextWindowsService;
   claude: ClaudeAdapter;
   cursor: CursorAcpAdapter;

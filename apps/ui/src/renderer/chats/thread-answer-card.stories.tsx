@@ -75,7 +75,7 @@ export const Refused: Story = {
     pair: pairOf({
       status: 'refused',
       code: 'ASK_FIRST',
-      reason: 'This cannot be taken back, so the user confirms it first.',
+      reason: 'The same words already answered another question.',
     }),
   },
 };

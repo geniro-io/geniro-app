@@ -19,7 +19,7 @@ import {
   GoalStatusSchema,
   type RunGoal,
 } from '../chat.types';
-import { parseJsonColumn } from './json-util';
+import { readColumn } from './json-util';
 
 export function checkKind(check: {
   kind?: GoalCheckKind | null;
@@ -158,48 +158,23 @@ const StoredGoalChangeSchema = z.object({
 export type StoredGoalChange = z.infer<typeof StoredGoalChangeSchema>;
 
 export function readGoalChange(column: string | null): StoredGoalChange | null {
-  if (column === null) {
-    return null;
-  }
-  const parsed = StoredGoalChangeSchema.safeParse(parseJsonColumn(column));
-  return parsed.success ? parsed.data : null;
+  return readColumn(column, StoredGoalChangeSchema);
 }
 
 export function readAsker(column: string | null): GoalAsker | null {
-  if (column === null) {
-    return null;
-  }
-  const parsed = GoalAskerSchema.safeParse(parseJsonColumn(column));
-  return parsed.success ? parsed.data : null;
+  return readColumn(column, GoalAskerSchema);
 }
 
 export function readStamp(column: string | null): CodeStamp | null {
-  if (column === null) {
-    return null;
-  }
-  const parsed = CodeStampSchema.safeParse(parseJsonColumn(column));
-  return parsed.success ? parsed.data : null;
+  return readColumn(column, CodeStampSchema);
 }
 
 export function readShown(column: string | null): GoalShown | null {
-  if (column === null) {
-    return null;
-  }
-  const parsed = GoalShownSchema.safeParse(parseJsonColumn(column));
-  return parsed.success ? parsed.data : null;
+  return readColumn(column, GoalShownSchema);
 }
 
 export function readTouched(column: string | null): string[] {
-  if (column === null) {
-    return [];
-  }
-  const parsed = z.array(z.string()).safeParse(parseJsonColumn(column));
-  return parsed.success ? parsed.data : [];
-}
-
-/** Two stamps of one content: the commit and the branch may differ. */
-export function sameCode(a: CodeStamp, b: CodeStamp): boolean {
-  return a.root === b.root && a.tree === b.tree;
+  return readColumn(column, z.array(z.string())) ?? [];
 }
 
 type CheckIdentity = Pick<GoalCheckSpec, 'command' | 'folder'> & {

@@ -1,5 +1,6 @@
 import { BadRequestException } from '@packages/common';
 
+import { canonicalJson } from '../../../utils/yaml-merge';
 import type { SavedAgent } from '../../agent-library/agent-library.types';
 import {
   type OwnTeamDefinition,
@@ -34,23 +35,16 @@ const LIST_FIELDS = [
   'mcpByAccount',
 ] as const satisfies readonly (keyof SavedAgent & keyof TeamOverlayMember)[];
 
+/** Whether two values read the same, one left out and a null included. */
 export function sameJson(a: unknown, b: unknown): boolean {
-  return stable(a) === stable(b);
+  return canonicalJson(a ?? null) === canonicalJson(b ?? null);
 }
 
-function stable(value: unknown): string {
-  return JSON.stringify(value ?? null, (_key, inner: unknown) =>
-    inner !== null && typeof inner === 'object' && !Array.isArray(inner)
-      ? Object.fromEntries(
-          Object.entries(inner as Record<string, unknown>)
-            .filter(([, entry]) => entry !== undefined)
-            .sort(([a], [b]) => a.localeCompare(b)),
-        )
-      : inner,
-  );
-}
-
-function put<T extends object>(target: T, key: keyof T, value: unknown): void {
+export function put<T extends object>(
+  target: T,
+  key: keyof T,
+  value: unknown,
+): void {
   if (value === undefined) {
     delete target[key];
   } else {

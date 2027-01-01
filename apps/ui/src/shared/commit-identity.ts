@@ -22,11 +22,6 @@ export const COMMIT_TRAILER_MAX_LENGTH = 100;
 export const COAUTHOR_TRAILER_KEY = 'Co-authored-by';
 export const AGENT_TRAILER_KEY = 'Geniro-Agent';
 
-/** Not `GENIRO_`-prefixed: `buildChildEnv` strips those, and the guard's git wrapper reads it. */
-export const COMMIT_TRAILERS_ENV = '__GENIRO_COMMIT_TRAILERS';
-export const GIT_AUTHOR_NAME_ENV = 'GIT_AUTHOR_NAME';
-export const GIT_AUTHOR_EMAIL_ENV = 'GIT_AUTHOR_EMAIL';
-
 const LOCAL_PART_MAX_LENGTH = 64;
 const ELLIPSIS = '...';
 const UTF8 = new TextEncoder();
@@ -61,24 +56,6 @@ export interface CommitIdentity {
   address: string;
   trailers: string[];
   authorName: string | null;
-}
-
-/** The narrowest level that chose wins: the project, then the team, then the app. */
-export function resolveCommitAttributionMode(
-  app: CommitAttributionMode,
-  project: CommitAttributionMode | null,
-  team: CommitAttributionMode | null,
-): CommitAttributionMode {
-  return project ?? team ?? app;
-}
-
-export function isCommitAttributionMode(
-  value: unknown,
-): value is CommitAttributionMode {
-  return (
-    typeof value === 'string' &&
-    (COMMIT_ATTRIBUTION_MODES as readonly string[]).includes(value)
-  );
 }
 
 function cleanText(value: string): string {
@@ -279,27 +256,5 @@ export function commitIdentity(
     address,
     trailers,
     authorName: settings.mode === 'author' ? name : null,
-  };
-}
-
-/** The env a member's CLI and its shells get; empty when marking is off. */
-export function commitIdentityEnv(
-  settings: CommitAttributionSettings,
-  facts: CommitMemberFacts,
-): Record<string, string> {
-  const identity = commitIdentity(settings, facts);
-  if (identity === null) {
-    return {};
-  }
-  return {
-    ...(identity.trailers.length === 0
-      ? {}
-      : { [COMMIT_TRAILERS_ENV]: identity.trailers.join('\n') }),
-    ...(identity.authorName === null
-      ? {}
-      : {
-          [GIT_AUTHOR_NAME_ENV]: identity.authorName,
-          [GIT_AUTHOR_EMAIL_ENV]: identity.address,
-        }),
   };
 }

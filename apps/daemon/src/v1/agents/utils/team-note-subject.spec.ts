@@ -100,13 +100,10 @@ describe('subjectsNamedIn', () => {
     ]);
   });
 
-  it('takes no standard, colour, longer number or plain number for one', () => {
-    expect(
-      subjectsNamedIn(
-        'UTF-8, SHA-256, #971aaa, 971 lines, #9710, X-SHOP-4',
-        RUN,
-      ),
-    ).toEqual([]);
+  it('takes no colour, longer number or plain number for one', () => {
+    expect(subjectsNamedIn('#971aaa, 971 lines, #9710, X-SHOP-4', RUN)).toEqual(
+      [],
+    );
   });
 });
 
@@ -122,7 +119,15 @@ describe('taskSubjects', () => {
       taskSubjects('Open the Checkout-Fix stand for #971', notes, RUN),
     ).toEqual(['pr:acme/web#971', 'stand:checkout-fix']);
   });
+
+  it('takes a word shaped like a ticket for one only when a note was filed about it', () => {
+    const notes = [{ subject: 'ticket:SHOP-4' }, { subject: 'pr:971' }];
+    expect(
+      taskSubjects('Ship SHOP-4 on ARM-64, hashed with SHA-256', notes, RUN),
+    ).toEqual(['ticket:SHOP-4']);
+  });
 });
+
 describe('pullRequestOfSubject', () => {
   const web = { owner: 'Acme', repo: 'web', number: 12 };
   const api = { owner: 'acme', repo: 'api', number: 12 };

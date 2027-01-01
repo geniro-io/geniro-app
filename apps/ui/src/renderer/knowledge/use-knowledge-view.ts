@@ -1,6 +1,4 @@
-import { useState } from 'react';
-
-import { useLatestCallback } from '../components/use-latest-callback';
+import { useDeviceView } from '../components/use-device-view';
 
 const KEY = 'geniro:knowledge-view';
 
@@ -56,15 +54,11 @@ const isIn = <T extends string>(
   value: unknown,
 ): value is T => typeof value === 'string' && Object.hasOwn(names, value);
 
-function keptView(): KnowledgeView {
-  let kept: Partial<Record<keyof KnowledgeView, unknown>> = {};
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    kept = typeof parsed === 'object' && parsed !== null ? parsed : {};
-  } catch {
-    localStorage.removeItem(KEY);
-  }
-  const { grouping, ordering, hidden } = kept;
+function viewOf({
+  grouping,
+  ordering,
+  hidden,
+}: Partial<Record<keyof KnowledgeView, unknown>>): KnowledgeView {
   return {
     grouping: isIn(KNOWLEDGE_GROUPINGS, grouping)
       ? grouping
@@ -82,14 +76,5 @@ export function useKnowledgeView(): [
   KnowledgeView,
   (change: Partial<KnowledgeView>) => void,
 ] {
-  const [view, setView] = useState(keptView);
-  const change = useLatestCallback(
-    (next: Partial<KnowledgeView>): void => {
-      const changed = { ...view, ...next };
-      setView(changed);
-      localStorage.setItem(KEY, JSON.stringify(changed));
-    },
-    [view],
-  );
-  return [view, change];
+  return useDeviceView(KEY, viewOf);
 }

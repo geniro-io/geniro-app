@@ -1,10 +1,11 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import { environment } from '../../../environments';
+import { readSweptVersion } from '../../../utils/sweep-marker';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { HeldWorkService } from '../../agents/services/held-work.service';
 import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
@@ -68,7 +69,7 @@ export class HeldWorkSweepService {
    */
   async sweepAllQuietly(): Promise<void> {
     try {
-      if ((await this.sweptVersion()) === HELD_WORK_VERSION) {
+      if ((await readSweptVersion(this.markerPath)) === HELD_WORK_VERSION) {
         return;
       }
       const runIds = await this.itemDao.runIdsWithKinds(
@@ -101,18 +102,6 @@ export class HeldWorkSweepService {
       this.logger.warn(
         `card-held time sweep failed: ${err instanceof Error ? err.message : String(err)}`,
       );
-    }
-  }
-
-  private async sweptVersion(): Promise<number | null> {
-    try {
-      const version = Number.parseInt(
-        await readFile(this.markerPath, 'utf8'),
-        10,
-      );
-      return Number.isNaN(version) ? null : version;
-    } catch {
-      return null;
     }
   }
 }

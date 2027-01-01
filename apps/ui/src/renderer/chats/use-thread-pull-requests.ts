@@ -142,7 +142,10 @@ export function useThreadPullRequests(
   );
 
   const read = useLatestCallback(
-    async (wanted: PullRequestRef[]): Promise<void> => {
+    async (
+      wanted: PullRequestRef[],
+      { background }: { background: boolean } = { background: true },
+    ): Promise<void> => {
       if (wanted.length === 0) {
         unread.current = false;
         return;
@@ -158,7 +161,9 @@ export function useThreadPullRequests(
       const answers = await Promise.all(
         parts.map((part) =>
           Promise.resolve()
-            .then(() => window.geniro.getPullRequestsByRef(part))
+            .then(() =>
+              window.geniro.getPullRequestsByRef(part, { background }),
+            )
             .then(
               (results) => ({ results, failed: false }),
               () => ({
@@ -293,12 +298,12 @@ export function useThreadPullRequests(
 
   const refresh = useLatestCallback(() => {
     readAt.current = 0;
-    void read(refs);
+    void read(refs, { background: false });
   }, [refs, read]);
 
   const refreshIfStale = useLatestCallback(() => {
     if (Date.now() - readAt.current >= VISIBLE_REFRESH_TTL_MS) {
-      void read(refs);
+      void read(refs, { background: false });
     }
   }, [refs, read]);
 

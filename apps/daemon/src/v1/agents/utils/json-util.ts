@@ -1,3 +1,5 @@
+import type { z } from 'zod';
+
 /**
  * Tiny defensive accessors for parsing untrusted/version-volatile JSON from a
  * CLI's stream-json output. Each returns a typed value or a safe fallback
@@ -49,20 +51,21 @@ export function parseJsonColumn(raw: unknown): unknown {
   }
 }
 
-/**
- * Return the first string value among the given keys of a record. Used to read
- * a session id from CLIs that name the field differently across versions
- * (`session_id` vs `chatId` vs `chat_id`).
- */
-export function firstString(
-  record: Record<string, unknown>,
-  keys: readonly string[],
-): string | null {
-  for (const key of keys) {
-    const value = asString(record[key]);
-    if (value !== null && value.length > 0) {
-      return value;
-    }
+/** A JSON column read whole through its schema; null when it is empty, unreadable or another shape. */
+export function readColumn<T>(
+  column: string | null,
+  schema: z.ZodType<T>,
+): T | null {
+  if (column === null) {
+    return null;
   }
-  return null;
+  const parsed = schema.safeParse(parseJsonColumn(column));
+  return parsed.success ? parsed.data : null;
+}
+
+/** A JSON column holding a list of strings, entries of another type left out; empty when it holds no list. */
+export function readStringList(column: string | null): string[] {
+  return asArray(parseJsonColumn(column)).filter(
+    (entry): entry is string => typeof entry === 'string',
+  );
 }

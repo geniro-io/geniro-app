@@ -10,6 +10,7 @@ import { parsePairKeyHash } from '../shared/remote';
 import { renderLoadedApp } from './boot-app';
 import { ErrorBoundary } from './components/error-boundary';
 import { PairingScreen } from './components/pairing-screen';
+import { StartupPage } from './components/startup-screen';
 import { shrinkPageForKeyboard } from './keyboard-shrinks-page';
 import {
   installRemoteBridge,
@@ -105,6 +106,14 @@ export function startRenderer(): void {
     let pairingShown = false;
     let signedIn = false;
 
+    function showStartup(): void {
+      root.render(
+        <StrictMode>
+          <StartupPage since={Date.now()} />
+        </StrictMode>,
+      );
+    }
+
     function showPairing(): void {
       pairingShown = true;
       const key = scannedKey;
@@ -116,6 +125,7 @@ export function startRenderer(): void {
               key={key ?? 'number'}
               onPaired={() => {
                 signedIn = true;
+                showStartup();
                 renderApp();
               }}
               scannedKey={key}
@@ -189,6 +199,7 @@ export function startRenderer(): void {
           showPairing();
         }
       });
+      showStartup();
       void readPairing().then((pairing) => {
         if (pairing === 'unpaired') {
           showPairing();

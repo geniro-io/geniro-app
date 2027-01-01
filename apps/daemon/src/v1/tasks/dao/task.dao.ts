@@ -216,22 +216,6 @@ export class TaskDao extends BaseDao<Task> {
   }
 
   /**
-   * The tasks sitting in one project's intake column, oldest first — what the
-   * autopilot picks up, and the reason `status` carries its own index.
-   */
-  async listInStatus(
-    projectId: string,
-    status: TaskStatus,
-    txEm?: EntityManager,
-  ): Promise<Task[]> {
-    return this.getAll(
-      { projectId, status },
-      { orderBy: { position: 'asc' } },
-      txEm,
-    );
-  }
-
-  /**
    * Every card in review that a run is still attached to, across EVERY
    * project — the merge watcher's query, and the second one not scoped by
    * project.

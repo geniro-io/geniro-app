@@ -6,12 +6,10 @@ import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.regist
 import { yieldToEventLoop } from '../../agents/utils/event-loop-slices';
 import { UsageCounterDao } from '../dao/usage-counter.dao';
 import {
-  type OriginRecountRow,
-  type ScriptOrigin,
   USAGE_JOURNAL_PASSES,
   type UsageCounterBackfillState,
-  type UsageCounterRow,
 } from '../stats.types';
+import { journalCount } from '../utils/journal-count';
 import { journaledOrigin, toolCallOrigin } from '../utils/tool-call-origin';
 import { UsageCounterBackfillService } from './usage-counter-backfill.service';
 
@@ -125,7 +123,7 @@ export class UsageOriginRecountService implements OnModuleInit {
     const coveredFrom = rows[0]?.occurredAt ?? last.occurredAt;
     await em.transactional(async (tx) => {
       await this.dao.moveOrigin(
-        found.map(({ row, origin }) => movedCall(row, origin, projects)),
+        found.map(({ row, origin }) => journalCount(row, origin, projects)),
         tx,
       );
       for (const origin of ['script', 'cliScript'] as const) {
@@ -146,30 +144,4 @@ export class UsageOriginRecountService implements OnModuleInit {
     };
     return true;
   }
-}
-
-function movedCall(
-  row: OriginRecountRow,
-  origin: ScriptOrigin,
-  projects: ReadonlyMap<string, string>,
-): UsageCounterRow {
-  const timed = row.durationMs !== null;
-  return {
-    subjectKind: 'tool',
-    subject: row.tool,
-    source: row.mcpServer ?? '',
-    agentKind: row.agentKind ?? '',
-    origin,
-    projectId: projects.get(row.runId) ?? '',
-    calls: 1,
-    errors: row.ok ? 0 : 1,
-    refused: 0,
-    durationMsTotal: timed ? Math.max(0, row.durationMs ?? 0) : 0,
-    timedCalls: timed ? 1 : 0,
-    resultCharsTotal: 0,
-    sizedCalls: 0,
-    offeredSessions: 0,
-    firstAt: row.occurredAt,
-    lastAt: row.occurredAt,
-  };
 }

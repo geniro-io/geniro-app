@@ -470,13 +470,6 @@ describe('readClaudeUsage — cost is this turn, not the session so far', () => 
       ).costUsd,
     ).toBeNull();
   });
-
-  it('forgets a session, so a later turn on that id is billed whole', () => {
-    const ledger = new ClaudeSessionCostLedger();
-    readClaudeUsage(TURN_ONE, ledger);
-    ledger.forget('s-1');
-    expect(readClaudeUsage(TURN_TWO, ledger).costUsd).toBeCloseTo(0.138462, 9);
-  });
 });
 
 /**

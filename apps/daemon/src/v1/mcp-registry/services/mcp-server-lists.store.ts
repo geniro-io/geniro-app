@@ -76,6 +76,12 @@ export class McpServerListsStore {
     return entry.lists[kind] ?? null;
   }
 
+  /** Whether the server ever answered under this file, so its settings are not what fails. */
+  answered(id: string, definition: string): boolean {
+    const entry = this.load().get(id);
+    return entry?.definition === definition && entry.lists.tools !== undefined;
+  }
+
   /** How the last connection under this file went, or null. */
   knownOutcome(id: string, definition: string): McpKnownOutcome | null {
     const entry = this.load().get(id);

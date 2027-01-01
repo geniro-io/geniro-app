@@ -233,7 +233,6 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
   }
 
   forgetRun(runId: string): void {
-    this.writes.forget(runId);
     this.refused.delete(runId);
   }
 

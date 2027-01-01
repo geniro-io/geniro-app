@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LibraryPlacesService } from '../../agent-library/services/library-places.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { member, teamOf } from '../__tests__/team-builders';
-import type { TeamChangeLogService } from './team-change-log.service';
 import { TeamLibraryService } from './team-library.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamStoreService } from './team-store.service';
@@ -37,7 +36,6 @@ describe('TeamLibraryService', () => {
       places,
       projects,
       em,
-      {} as TeamChangeLogService,
     );
     service.onModuleInit();
     ({ slug } = await store.create(teamOf([member('lead')])));

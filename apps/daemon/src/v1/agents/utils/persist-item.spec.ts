@@ -347,6 +347,18 @@ describe('runToWire', () => {
     expect(runToWire(new Run()).teamHash).toBeNull();
   });
 
+  it('projects who leads a team run off its own copy, and nobody for a chat', () => {
+    const run = new Run();
+    run.teamId = 'dev-team';
+    run.teamSnapshot = JSON.stringify({
+      members: [{ id: 'dev' }, { id: 'manager' }],
+      triggers: [{ kind: 'first-message', member: 'manager' }],
+    });
+
+    expect(runToWire(run).leadMemberId).toBe('manager');
+    expect(runToWire(new Run()).leadMemberId).toBeNull();
+  });
+
   it("serves the address template of the run's own commit marking, null without one", () => {
     const run = new Run();
     run.commitIdentity = JSON.stringify({
@@ -513,8 +525,8 @@ describe('persistItemAndEmit', () => {
     const payload = {
       callId: 'call-1',
       calleeNodeId: 'reviewer',
-      title: 'Language: Russian',
-      message: 'Language: Russian\n\nПроверь PR #3005 на телефоне.',
+      title: '',
+      message: 'Проверь PR #3005 на телефоне.',
     };
 
     await persistItemAndEmit(deps, em, {
@@ -539,9 +551,7 @@ describe('persistItemAndEmit', () => {
     });
     expect(JSON.parse(created[0]!.payload as string)).toEqual(payload);
     expect(wires[0]!.payload).toEqual(stored.payload);
-    expect(wires[0]!.payload).toMatchObject({
-      title: 'Проверь PR #3005 на телефоне',
-    });
+    expect(wires[0]!.payload).toMatchObject({ title: null });
   });
 
   it("flattens a tool call's name and command into searchText", async () => {

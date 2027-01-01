@@ -265,7 +265,7 @@ export function ThreadTranscript({
               TRANSCRIPT_SCROLL_CLASS,
               'flex min-h-[40px] flex-1 flex-col gap-2.5 py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto',
               // Room for Latest, or it covers a field typed in at the foot.
-              'max-sm:scroll-pb-[56px]',
+              'max-sm:scroll-pb-[64px]',
               // A search typed over a phone's keyboard keeps the messages and the queue's chips, and the message box goes under it.
               'max-sm:has-[~[data-slot=composer-lines]_[data-slot=queue-pause]]:[--queue-chips:44px] max-sm:[[data-searching]>&]:min-h-[max(40px,calc(var(--visible-viewport-height,0px)-106px-var(--queue-chips,0px)))]',
               TRANSCRIPT_NO_ROOM_CLASS,

@@ -8,6 +8,7 @@ import type {
   HostWakeOwner,
   RunStatusEvent,
   ThreadListFilter,
+  ThreadPermission,
 } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
@@ -74,6 +75,7 @@ interface Row {
   reason: string | null;
   status: 'waiting' | 'delivered' | 'cancelled';
   deliveryId: string | null;
+  permissionEnded?: 'user' | 'time';
 }
 
 function runOf(extra: Partial<Run> = {}): Run {
@@ -160,6 +162,7 @@ function harness(
       messages.filter(
         (row) =>
           row.status === 'waiting' &&
+          row.permissionEnded === undefined &&
           (row.reason === null ||
             row.reason === 'running_turn' ||
             row.reason === 'question' ||
@@ -245,6 +248,12 @@ function harness(
             .map((row) => row.toRunId),
         ),
     ),
+    permissionEnded: vi.fn(async (): Promise<Row | null> => null),
+    listWaitingEnds: vi.fn(async () =>
+      messages.filter(
+        (row) => row.status === 'waiting' && row.permissionEnded !== undefined,
+      ),
+    ),
     wakesInLastHour: vi.fn(async () => opts.wakes ?? 0),
     joinsInLastHour: vi.fn(async () => opts.joins ?? 0),
   };
@@ -252,8 +261,17 @@ function harness(
     sendMessage: vi.fn(async () => ({})),
     awaitsCardAnswer: vi.fn(() => false),
   };
+  let answered: (
+    runId: string,
+    entry: { handedOver: Promise<void> },
+  ) => void = () => undefined;
   const approvals = {
     awaitingFor: vi.fn((): 'question' | 'approval' | null => null),
+    onAnswered: (
+      listener: (runId: string, entry: { handedOver: Promise<void> }) => void,
+    ) => {
+      answered = listener;
+    },
   };
   let turnEnded: (runId: string, caller: string) => void = () => undefined;
   const executor = {
@@ -354,6 +372,7 @@ function harness(
         setImmediate(resolve);
       });
     },
+    answerCard: (handedOver: Promise<void>) => answered(TARGET, { handedOver }),
     send: (text = 'hello') => service.send({ from, toRunId: TARGET, text }),
     storeQuiet: (id = 'quiet') => {
       const row: Row = {
@@ -382,6 +401,73 @@ function sentRow(): HostRowWire['threadMessageSent'] {
 
 beforeEach(() => {
   rows.written.length = 0;
+});
+
+describe('ThreadDeliveryService: a permission of the user', () => {
+  const permission: ThreadPermission = {
+    words: 'вливайте сами',
+    handle: 't1',
+    givenAt: '2026-12-31T21:19:00.000Z',
+    until: '2999-01-01T00:00:00.000Z',
+  };
+
+  const endNote = (h: ReturnType<typeof harness>) =>
+    Object.assign(h.storeQuiet(), { permissionEnded: 'user' as const });
+
+  it('once ended while the thread stands on a question reaches it right behind the answer', async () => {
+    const h = harness({ status: 'running' }, { running: true });
+    h.approvals.awaitingFor.mockReturnValue('question');
+    h.inbox.permissionEnded.mockImplementation(async () => endNote(h));
+    await h.service.tellPermissionEnded(from, TARGET, permission, 'user');
+    expect(h.chats.sendMessage).not.toHaveBeenCalled();
+
+    h.approvals.awaitingFor.mockReturnValue(null);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    h.answerCard(promise);
+    await h.settle('running');
+    expect(h.chats.sendMessage).not.toHaveBeenCalled();
+
+    resolve();
+    await vi.waitFor(() =>
+      expect(h.chats.sendMessage).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it('wakes a thread no message of an agent would: cold, large and over its wakes', async () => {
+    const h = harness(
+      {
+        contextTokens: 900_000,
+        contextWindowTokens: 1_000_000,
+        promptCacheExpiresAt: new Date(0),
+        promptCacheTtlMs: 300_000,
+      },
+      { wakes: 6 },
+    );
+    await expect(h.send()).resolves.toMatchObject({ outcome: 'waiting' });
+
+    await expect(
+      h.service.send({ from, toRunId: TARGET, text: 'go on', permission }),
+    ).resolves.toMatchObject({ outcome: 'woken' });
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    'once ended joins a running turn (%s) and opens none',
+    async (running, joined) => {
+      const h = harness(
+        { status: running ? 'running' : 'completed' },
+        { running },
+      );
+      h.inbox.permissionEnded.mockImplementation(async () => endNote(h));
+
+      await h.service.tellPermissionEnded(from, TARGET, permission, 'user');
+
+      expect(h.chats.sendMessage).toHaveBeenCalledTimes(joined);
+      expect(h.published).toEqual([]);
+    },
+  );
 });
 
 describe('ThreadDeliveryService: an idle chat', () => {

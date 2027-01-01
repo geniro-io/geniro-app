@@ -8414,6 +8414,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         isSlashCommand(text)
           ? []
           : ((await this.threadInbox?.takeForTurn(runId, em)) ?? []);
+      const permissionReminder =
+        options.resumeOnly === true ||
+        geniroCommand !== null ||
+        isSlashCommand(text)
+          ? null
+          : ((await this.threadInbox?.permissionReminder(
+              runId,
+              threadMessages,
+            )) ?? null);
       const pullRequestNews =
         options.resumeOnly === true ||
         geniroCommand !== null ||
@@ -8462,6 +8471,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                     ...(threadMessages.length === 0
                       ? []
                       : [threadMessagesPrompt(threadMessages)]),
+                    ...(permissionReminder === null
+                      ? []
+                      : [permissionReminder]),
                     ...(pullRequestNews === null
                       ? []
                       : [pullRequestNews.prompt]),

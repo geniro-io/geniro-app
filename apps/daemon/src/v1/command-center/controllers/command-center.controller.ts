@@ -23,6 +23,7 @@ import type {
   CommandCenterThreadStartState,
   SettingsNotice,
   SettingsNotices,
+  StandingPermissions,
   StartGroupWire,
 } from '../command-center.types';
 import {
@@ -35,9 +36,11 @@ import {
   CommandCenterStartsQueryDto,
   CommandCenterThreadStartStateDto,
   DismissThreadDoneDto,
+  EndPermissionDto,
   SettingsNoticeDto,
   SettingsNoticeReadingsDto,
   SettingsNoticesDto,
+  StandingPermissionsDto,
   StartCommandCenterChatDto,
   StartGroupDto,
   StartThreadRunDto,
@@ -47,6 +50,7 @@ import { CommandCenterChatService } from '../services/command-center-chat.servic
 import { CommandCenterNoticesService } from '../services/command-center-notices.service';
 import { CommandCenterStartGroupsService } from '../services/command-center-start-groups.service';
 import { CommandCenterStartsService } from '../services/command-center-starts.service';
+import { StandingPermissionsService } from '../services/standing-permissions.service';
 
 @Controller('v1/command-center')
 @ApiTags('command-center')
@@ -58,6 +62,7 @@ export class CommandCenterController {
     private readonly starts: CommandCenterStartsService,
     private readonly notices: CommandCenterNoticesService,
     private readonly groups: CommandCenterStartGroupsService,
+    private readonly permissions: StandingPermissionsService,
   ) {}
 
   /** Every active thread as a card, or just the named ones. */
@@ -144,6 +149,26 @@ export class CommandCenterController {
     @Query() _query: CommandCenterStartsQueryDto,
   ): Promise<{ starts: CommandCenterStart[] }> {
     return { starts: await this.starts.approvedStarts() };
+  }
+
+  /** What the user allowed threads ahead of time and stands now, oldest first. */
+  @Get('permissions')
+  @ApiOperation({ operationId: 'listStandingPermissions' })
+  @ZodResponse({ status: 200, type: StandingPermissionsDto })
+  async listPermissions(): Promise<StandingPermissions> {
+    return { permissions: await this.permissions.list() };
+  }
+
+  /** The user ended a permission, on any device: its threads are told. Answers what still stands. */
+  @Post('permissions/:permissionId/end')
+  @ApiOperation({ operationId: 'endStandingPermission' })
+  @ZodResponse({ status: 201, type: StandingPermissionsDto })
+  async endPermission(
+    @Param('permissionId') permissionId: string,
+    @Body() { runId }: EndPermissionDto,
+  ): Promise<StandingPermissions> {
+    await this.permissions.endGroup(permissionId, runId);
+    return { permissions: await this.permissions.list() };
   }
 
   /** The threads a chat asked to start in one turn, as they stand. */

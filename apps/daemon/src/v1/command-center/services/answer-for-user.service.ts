@@ -201,7 +201,7 @@ export class AnswerForUserService {
               ? answer
               : `${answer}\n(${images.length} ${images.length === 1 ? 'image' : 'images'} attached — see the next message)`,
           images,
-          userWords,
+          spoken: { userWords },
         },
         'manager',
       );

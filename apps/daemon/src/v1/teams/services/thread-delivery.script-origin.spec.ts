@@ -247,6 +247,7 @@ function harness(
   };
   const approvals = {
     awaitingFor: vi.fn((): 'question' | 'approval' | null => null),
+    onAnswered: () => undefined,
   };
   let turnEnded: (runId: string, caller: string) => void = () => undefined;
   const executor = {

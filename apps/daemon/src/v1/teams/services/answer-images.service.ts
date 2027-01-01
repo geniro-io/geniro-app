@@ -34,6 +34,7 @@ import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import {
   ApprovalRegistry,
   type PendingApproval,
+  type SpokenFor,
 } from '../../agents/services/approval-registry';
 import { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import { ChatService } from '../../agents/services/chat.service';
@@ -66,7 +67,7 @@ export interface AnswerWithImages {
   /** The answer as one message with its pictures reads, for when neither was sent. */
   unsentText?: string;
   /** What the user said to the manager that passes this answer on. */
-  userWords?: string;
+  spoken?: SpokenFor;
 }
 
 export interface CardVerdict {
@@ -118,7 +119,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
   answer(
     runId: string,
     requestId: string,
-    { text, images, unsentText, userWords }: AnswerWithImages,
+    { text, images, unsentText, spoken }: AnswerWithImages,
     via: VerdictVia,
   ): void {
     const key = `${runId}::${requestId}`;
@@ -138,7 +139,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       text,
       undefined,
       via,
-      userWords,
+      spoken,
     );
     if (asked.handedOver === undefined) {
       this.outbox.takePictures(asked.runId, asked.requestId);

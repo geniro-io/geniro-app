@@ -61,6 +61,7 @@ import {
   installChildKillGuard,
   KILL_GUARD_DIR_NAME,
 } from './v1/agents/utils/child-kill-guard';
+import { StandingPermissionsService } from './v1/command-center/services/standing-permissions.service';
 import {
   configureDebugSink,
   DEBUG_LOG_DIR_NAME,
@@ -182,6 +183,7 @@ let agentCalls: AgentCallsService | null = null;
 let agentStarts: AgentStartsService | null = null;
 let shares: ShareService | null = null;
 let threadDelivery: ThreadDeliveryService | null = null;
+let standingPermissions: StandingPermissionsService | null = null;
 let pullRequestFollows: PullRequestFollowService | null = null;
 let wallWork: WallWorkService | null = null;
 let heldWorkSweep: HeldWorkSweepService | null = null;
@@ -275,6 +277,7 @@ bootstrapper.addExtension(
         if (!environment.standMode) {
           void shares?.republishOwedWakes();
           void threadDelivery?.republishOwed();
+          void standingPermissions?.endRunOut();
         }
         // Off the boot path: pull requests a stop or an older build left without a record.
         void pullRequestFollows?.fillMissing().catch((err: unknown) => {
@@ -487,6 +490,7 @@ bootstrapper.addExtension(
       agentStarts = app.get(AgentStartsService);
       shares = app.get(ShareService);
       threadDelivery = app.get(ThreadDeliveryService);
+      standingPermissions = app.get(StandingPermissionsService);
       pullRequestFollows = app.get(PullRequestFollowService);
       wallWork = app.get(WallWorkService);
       heldWorkSweep = app.get(HeldWorkSweepService);

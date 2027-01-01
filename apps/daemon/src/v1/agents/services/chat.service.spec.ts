@@ -4762,7 +4762,7 @@ describe('ChatService', () => {
         'Postgres',
         undefined,
         'manager',
-        'take postgres',
+        { userWords: 'take postgres' },
       );
       await drain();
 
@@ -11807,6 +11807,7 @@ describe('ChatService', () => {
     ): ThreadInboxService =>
       ({
         takeForTurn: vi.fn(async () => []),
+        permissionReminder: vi.fn(async () => null),
         markDelivered: vi.fn(async () => undefined),
         returnDropped: vi.fn(async () => ({ deliveryIds: [], titles: [] })),
         cancelFor: vi.fn(async () => undefined),
@@ -11900,6 +11901,27 @@ describe('ChatService', () => {
         threadMessages: [entry],
       });
       expect(rows).toHaveLength(1);
+
+      claude.finish();
+      await drain();
+    });
+
+    it('opens every turn with what the user still allows the chat, in no row of its own', async () => {
+      const threadInbox = inboxOf({
+        permissionReminder: vi.fn(async () => 'the user let you go on'),
+      });
+      const { service, claude, itemDao } = setup({ threadInbox });
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+
+      await service.sendMessage(run.id, 'hello');
+      await drain();
+
+      expect(
+        (claude.start.mock.calls[0]?.[0] as AgentTurnInput).prompt,
+      ).toContain('the user let you go on');
+      expect(
+        (await itemDao.getByRun(run.id)).filter((row) => row.kind === 'system'),
+      ).toEqual([]);
 
       claude.finish();
       await drain();
@@ -25183,6 +25205,7 @@ describe('ChatService — the command center manager', () => {
 
   const TELL = { to: ['t1'], message: 'rebase on main', expect_reply: true };
   const inbox = {
+    permissionReminder: async () => null,
     takeForTurn: vi.fn(async () => []),
     markDelivered: vi.fn(async () => undefined),
     returnDropped: vi.fn(async () => ({ deliveryIds: [], titles: [] })),

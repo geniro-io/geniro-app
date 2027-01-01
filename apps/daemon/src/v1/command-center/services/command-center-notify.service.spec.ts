@@ -1989,15 +1989,9 @@ describe('CommandCenterNotifyService', () => {
     );
     await service.review(THREAD);
 
-    approvals.resolve(
-      THREAD,
-      REQUEST,
-      true,
-      'CSV',
-      undefined,
-      'manager',
-      'take csv',
-    );
+    approvals.resolve(THREAD, REQUEST, true, 'CSV', undefined, 'manager', {
+      userWords: 'take csv',
+    });
     await service.review(THREAD);
 
     await vi.waitFor(() =>

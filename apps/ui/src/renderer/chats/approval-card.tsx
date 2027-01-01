@@ -760,6 +760,7 @@ function QuestionCard({
   verdict,
   answer,
   userWords,
+  returned,
   expired,
   memoryKey,
   fold,
@@ -788,6 +789,7 @@ function QuestionCard({
   /** What the user answered, once the transcript recorded it. */
   answer: string | null;
   userWords: string | null;
+  returned: boolean;
   expired: boolean;
   asker: string | null;
   /** The message box's pictures its answer takes along; their note counts towards the limit. */
@@ -1187,6 +1189,14 @@ function QuestionCard({
   // keeps its own line breaks, so a folded card shows all of it.
   const questionLine = oneLine(plainMarkdownText(active.question));
   const answerText = answer === null ? '' : answer.trim();
+  const outcome = returned ? null : verdict;
+  const settledVerb = returned
+    ? 'Returned to the chat'
+    : userWords !== null
+      ? 'You, via Manager'
+      : verdict
+        ? 'You answered'
+        : 'You skipped';
   const summary =
     expired && verdict === null
       ? `⏱ expired · ${questionLine}`
@@ -1196,9 +1206,11 @@ function QuestionCard({
           ? questions.length > 1
             ? `${questions.length - unanswered.length} of ${questions.length} answered · ${questionLine}`
             : questionLine
-          : verdict
-            ? `✓ ${userWords === null ? 'answered' : `You, via Manager: “${userWords}”`}${answerText === '' ? '' : ` · ${answerText}`}`
-            : '✗ skipped';
+          : returned
+            ? `${settledVerb} · ${questionLine}`
+            : verdict
+              ? `✓ ${userWords === null ? 'answered' : `You, via Manager: “${userWords}”`}${answerText === '' ? '' : ` · ${answerText}`}`
+              : '✗ skipped';
   const firstQuestionLine = oneLine(plainMarkdownText(questions[0]!.question));
   const settledQuestion =
     questions.length > 1
@@ -1256,9 +1268,9 @@ function QuestionCard({
     : questionHeader(chevron);
   const headerRow = fold !== undefined || settledLine ? null : header;
   const settledAbout =
-    userWords !== null
+    userWords !== null && !returned
       ? `“${userWords}”`
-      : !verdict
+      : !verdict || returned
         ? settledQuestion
         : answerText !== ''
           ? oneLine(answerText)
@@ -1292,8 +1304,10 @@ function QuestionCard({
       {fold === undefined || !settled || !foldable ? null : (
         <RelayedReceipt
           relayed={fold}
-          outcome={verdict}
-          verb={verdict ? 'You answered' : 'You skipped'}
+          outcome={outcome}
+          verb={
+            returned ? settledVerb : verdict ? 'You answered' : 'You skipped'
+          }
           line={settledAbout}
           lineTitle={
             settledAbout === settledQuestion
@@ -1319,14 +1333,8 @@ function QuestionCard({
             attachmentCards !== null && 'px-[12px] pt-[6px] pb-[12px]',
           )}>
           <ReceiptRow
-            outcome={verdict === true ? 'yes' : 'no'}
-            verb={
-              userWords !== null
-                ? 'You, via Manager'
-                : verdict
-                  ? 'You answered'
-                  : 'You skipped'
-            }
+            outcome={returned ? 'closed' : verdict === true ? 'yes' : 'no'}
+            verb={settledVerb}
             detail={
               <span data-slot="question-card-summary">{settledAbout}</span>
             }
@@ -1649,22 +1657,18 @@ function QuestionCard({
                 </>
               ) : (
                 <CardVerdict
-                  outcome={verdict}
-                  verb={
-                    userWords !== null
-                      ? 'You, via Manager'
-                      : verdict
-                        ? 'You answered'
-                        : 'You skipped'
-                  }
+                  outcome={outcome}
+                  verb={settledVerb}
                   detail={
-                    userWords !== null
-                      ? `“${userWords}”`
-                      : verdict && questions.some((q) => q.secret)
-                        ? // The whole card, not the secret question: the daemon
-                          // records none of a card's answers once any one is secret.
-                          'answers are not saved when a question is secret'
-                        : null
+                    returned
+                      ? 'You let it go on without you'
+                      : userWords !== null
+                        ? `“${userWords}”`
+                        : verdict && questions.some((q) => q.secret)
+                          ? // The whole card, not the secret question: the daemon
+                            // records none of a card's answers once any one is secret.
+                            'answers are not saved when a question is secret'
+                          : null
                   }
                   time={verdictTime}
                   note={verdict ? answer : null}
@@ -2432,6 +2436,7 @@ function ApprovalCardBody({
   verdictOption = null,
   answer = null,
   userWords = null,
+  returned = false,
   outcome = null,
   expired = false,
   requestId,
@@ -2515,6 +2520,8 @@ function ApprovalCardBody({
   answer?: string | null;
   /** What the user said to the manager that passed the answer on; null for their own press. */
   userWords?: string | null;
+  /** The question went back to its agent with no answer. */
+  returned?: boolean;
   /**
    * What the card's owner did with an approval, read back from the same verdict
    * item — the team proposal card and a proposed change read it.
@@ -2576,6 +2583,7 @@ function ApprovalCardBody({
         verdict={verdict}
         verdictOption={verdictOption}
         answer={answer}
+        returned={returned}
         outcome={outcome}
         expired={expired}
         onRespond={onRespond}
@@ -2767,6 +2775,7 @@ function ApprovalCardBody({
       verdict={verdict}
       answer={answer}
       userWords={userWords}
+      returned={returned}
       expired={expired}
       memoryKey={questionMemoryKey(requestId)}
       fold={fold}
@@ -2875,6 +2884,7 @@ function RelayedRequestCard({
   verdict,
   verdictOption,
   answer,
+  returned,
   outcome,
   expired,
   onRespond,
@@ -2885,6 +2895,7 @@ function RelayedRequestCard({
   verdict: boolean | null;
   verdictOption: string | null;
   answer: string | null;
+  returned: boolean;
   outcome: unknown;
   expired: boolean;
   onRespond: React.ComponentProps<typeof ApprovalCard>['onRespond'];
@@ -2960,6 +2971,7 @@ function RelayedRequestCard({
           verdict={verdict}
           verdictOption={verdictOption}
           answer={answer}
+          returned={returned}
           fold={fold}
           // Open, the relay draws its pages above the thread's messages.
           attached={collapsed ? relay.attached : undefined}

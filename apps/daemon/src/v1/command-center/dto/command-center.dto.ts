@@ -9,9 +9,11 @@ import {
   CommandCenterStartsSchema,
   CommandCenterThreadStartStateSchema,
   DismissThreadDoneSchema,
+  EndPermissionSchema,
   SettingsNoticeReadingsSchema,
   SettingsNoticeSchema,
   SettingsNoticesSchema,
+  StandingPermissionsSchema,
   START_FAILURE_MAX_CHARS,
   StartCommandCenterChatSchema,
   StartGroupSchema,
@@ -107,3 +109,9 @@ export class SettingsNoticeReadingsDto extends createZodDto(
 export class DismissThreadDoneDto extends createZodDto(
   DismissThreadDoneSchema,
 ) {}
+
+export class StandingPermissionsDto extends createZodDto(
+  StandingPermissionsSchema,
+) {}
+
+export class EndPermissionDto extends createZodDto(EndPermissionSchema) {}

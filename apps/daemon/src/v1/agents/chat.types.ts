@@ -8280,6 +8280,20 @@ export const ReviewCommentCreateSchema = z.object({
 });
 export type ReviewCommentCreate = z.infer<typeof ReviewCommentCreateSchema>;
 
+/** What the review screen found around comments made before it was kept. */
+export const ReviewCommentContextsSchema = z.object({
+  contexts: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        context: ReviewCommentContextSchema,
+      }),
+    )
+    .min(1)
+    .max(REVIEW_MAX_COMMENTS),
+});
+export type ReviewCommentContexts = z.infer<typeof ReviewCommentContextsSchema>;
+
 export const ReviewCommentEditSchema = z
   .object({
     body: ReviewCommentTextSchema.pipe(z.string().trim().min(1)).optional(),

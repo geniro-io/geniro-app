@@ -79,6 +79,7 @@ import {
   reviewLineLabel,
 } from './review-comment-thread';
 import { commentsPhrase } from './review-comments-mark';
+import { parseFileDiff } from './review-diff-model';
 import {
   cardHeightOf,
   changeWords,
@@ -90,6 +91,7 @@ import {
 } from './review-file-card';
 import {
   commentAt,
+  contextOf,
   type LinePlace,
   PULL_REQUEST_PLACE,
 } from './review-line-place';
@@ -860,36 +862,86 @@ function ReviewScreen({
     (comment) => comment.status === 'draft',
   );
   const nextReview = drafts.slice(0, REVIEW_MAX_COMMENTS);
-  /** Where the comments of the next review stand now; one whose file could not be read is missing. */
-  const draftPlaces = async (): Promise<Map<string, LinePlace>> => {
+  /** Where `comments` stand now and in which text of their file; one whose file could not be read is missing. */
+  const placesOfComments = async (
+    comments: readonly ReviewComment[],
+  ): Promise<Map<string, LinePlace & { change?: GitChange }>> => {
     const places = await Promise.all(
-      nextReview.map(async (draft): Promise<[string, LinePlace][]> => {
-        const file = fileOfComment(draft);
-        if (draft.side === 'file') {
-          return [[draft.id, { standing: 'stands', start: null }]];
-        }
-        if (file === undefined) {
-          return listRead(draft)
-            ? [[draft.id, { standing: 'outdated', start: null }]]
-            : [];
-        }
-        const diff = unreadNow(file)
-          ? undefined
-          : await texts.textOf(file, outOfDate);
-        if (diff === undefined) {
-          return [];
-        }
-        const place = await placeNow(
-          draft,
-          { ...file, change: { ...file.change, diff } },
-          file.host === null ? readFileLines : undefined,
-        );
-        return [[draft.id, place]];
-      }),
+      comments.map(
+        async (
+          comment,
+        ): Promise<[string, LinePlace & { change?: GitChange }][]> => {
+          const file = fileOfComment(comment);
+          if (comment.side === 'file') {
+            return [[comment.id, { standing: 'stands', start: null }]];
+          }
+          if (file === undefined) {
+            return listRead(comment)
+              ? [[comment.id, { standing: 'outdated', start: null }]]
+              : [];
+          }
+          const diff = unreadNow(file)
+            ? undefined
+            : await texts.textOf(file, outOfDate);
+          if (diff === undefined) {
+            return [];
+          }
+          const change = { ...file.change, diff };
+          const place = await placeNow(
+            comment,
+            { ...file, change },
+            file.host === null ? readFileLines : undefined,
+          );
+          return [[comment.id, { ...place, change }]];
+        },
+      ),
     );
     return new Map(places.flat());
   };
+  const draftPlaces = () => placesOfComments(nextReview);
   const findPlaces = useLatestCallback(draftPlaces, []);
+  const contextsAsked = useRef(new Set<string>());
+  /** Keeps what stands around the comments an older version made, while they still stand at their own numbers. */
+  const keepContexts = useLatestCallback(async (): Promise<void> => {
+    const bare = review.comments.filter(
+      ({ id, context, side }) =>
+        context === null && side !== 'file' && !contextsAsked.current.has(id),
+    );
+    const places = await placesOfComments(bare);
+    const contexts = bare
+      .flatMap(({ id, side, quote }) => {
+        const place = places.get(id);
+        const diff = place?.change?.diff;
+        return side === 'file' ||
+          place?.standing !== 'stands' ||
+          place.start === null ||
+          typeof diff !== 'string' ||
+          contextsAsked.current.has(id)
+          ? []
+          : [
+              {
+                id,
+                context: contextOf(
+                  side,
+                  quote,
+                  place.start,
+                  diff,
+                  parseFileDiff(diff),
+                ),
+              },
+            ];
+      })
+      .slice(0, REVIEW_MAX_COMMENTS);
+    if (contexts.length > 0) {
+      contexts.forEach(({ id }) => contextsAsked.current.add(id));
+      await review.keepContexts(contexts);
+    }
+  }, []);
+  useEffect(() => {
+    if (open && !archived) {
+      void keepContexts();
+    }
+  }, [open, archived, files, review.comments, keepContexts]);
   const sendReview = async (anyway: boolean): Promise<void> => {
     const text = review.note.get().trim();
     setChecking(true);

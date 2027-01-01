@@ -47,6 +47,7 @@ function chatApi(overrides: Partial<NonNullable<Props['api']>> = {}) {
     editReviewComment: vi.fn(async () => ({ comments: [] })),
     deleteReviewComment: vi.fn(async () => ({ comments: [] })),
     sendChatReview: vi.fn(async () => ({ seq: 9, sent: 1 })),
+    keepReviewCommentContexts: vi.fn(async () => ({ comments: [] })),
     ...overrides,
   };
 }
@@ -363,6 +364,50 @@ describe('useReviewComments — sending the outdated drafts', () => {
     });
     expect(dtos[1]).not.toHaveProperty('outdated');
     expect(dtos[1]).not.toHaveProperty('moved');
+  });
+});
+
+describe('useReviewComments — comments made by an older version', () => {
+  it('fills them in quietly: a refusal shows the person no error', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const api = chatApi({
+      keepReviewCommentContexts: vi.fn(async () => {
+        throw refusal(409, { code: 'RUN_ARCHIVED', message: 'archived' });
+      }),
+    });
+    await render({
+      api,
+      teamApi: TEAMS,
+      client: EVENTS,
+      runId: 'run-1',
+      isTeam: false,
+      agentWorking: false,
+    });
+    const contexts = [
+      {
+        id: 'c1',
+        context: {
+          diff: 1,
+          blob: null,
+          above: [],
+          below: [],
+          base: { from: 1, to: 1 },
+          removed: 0,
+          copies: 'none' as const,
+        },
+      },
+    ];
+
+    await act(async () => {
+      await seen!.keepContexts(contexts);
+    });
+
+    expect(api.keepReviewCommentContexts).toHaveBeenCalledWith({
+      runId: 'run-1',
+      reviewCommentContextsDto: { contexts },
+    });
+    expect(seen!.error).toBeNull();
+    warn.mockRestore();
   });
 });
 

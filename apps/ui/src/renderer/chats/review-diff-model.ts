@@ -189,18 +189,6 @@ export function pairedWordSpans(hunk: DiffHunk): Map<number, WordSpan[]> {
   return spans;
 }
 
-export interface CommentAnchorInput {
-  side: 'new' | 'old' | 'file';
-  startLine: number | null;
-  endLine: number | null;
-  quote: string;
-}
-
-export type CommentAnchor =
-  | { kind: 'file' }
-  | { kind: 'line'; side: 'new' | 'old'; startLine: number; endLine: number }
-  | { kind: 'outdated' };
-
 interface SideRow {
   number: number;
   text: string;
@@ -247,26 +235,6 @@ export function quoteMatches(lines: readonly string[], quote: string): boolean {
       (line, index) => comparable(line) === comparable(wanted[index]!),
     )
   );
-}
-
-export function anchorComment(
-  comment: CommentAnchorInput,
-  hunks: readonly DiffHunk[],
-): CommentAnchor {
-  if (comment.side === 'file') {
-    return { kind: 'file' };
-  }
-  const starts = quoteStarts(comment.quote, comment.side, hunks);
-  if (starts.length === 0) {
-    return { kind: 'outdated' };
-  }
-  const chosen = nearestLine(starts, comment.startLine);
-  return {
-    kind: 'line',
-    side: comment.side,
-    startLine: chosen,
-    endLine: chosen + comment.quote.split('\n').length - 1,
-  };
 }
 
 /** The line numbers at which the lines of `quote` stand on `side`, in file order. */

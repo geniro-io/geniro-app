@@ -25278,6 +25278,38 @@ export interface ReviewCommentContextBase {
      */
     to: number;
 }
+/**
+ * 
+ * @export
+ * @interface ReviewCommentContextsDto
+ */
+export interface ReviewCommentContextsDto {
+    /**
+     * 
+     * @type {Array<ReviewCommentContextsDtoContextsInner>}
+     * @memberof ReviewCommentContextsDto
+     */
+    contexts: Array<ReviewCommentContextsDtoContextsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface ReviewCommentContextsDtoContextsInner
+ */
+export interface ReviewCommentContextsDtoContextsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReviewCommentContextsDtoContextsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {ReviewCommentContext}
+     * @memberof ReviewCommentContextsDtoContextsInner
+     */
+    context: ReviewCommentContext;
+}
 
 /**
  * 

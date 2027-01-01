@@ -59,6 +59,7 @@ import type {
   ResourceAlertsDto,
   RetriedDto,
   RetryChatDto,
+  ReviewCommentContextsDto,
   ReviewCommentsDto,
   ReviewSendDto,
   RunArtifactsDto,
@@ -192,6 +193,11 @@ export interface ChatsApiGetThreadAnalysisRequest {
 export interface ChatsApiKeepRecommendationsAsReportRequest {
     runId: string;
     keepRecommendationsDto: KeepRecommendationsDto;
+}
+
+export interface ChatsApiKeepReviewCommentContextsRequest {
+    runId: string;
+    reviewCommentContextsDto: ReviewCommentContextsDto;
 }
 
 export interface ChatsApiKillChatShellRequest {
@@ -1517,6 +1523,61 @@ export class ChatsApi extends runtime.BaseAPI {
      */
     async keepRecommendationsAsReport(requestParameters: ChatsApiKeepRecommendationsAsReportRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ItemDto> {
         const response = await this.keepRecommendationsAsReportRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async keepReviewCommentContextsRaw(requestParameters: ChatsApiKeepReviewCommentContextsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ReviewCommentsDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling keepReviewCommentContexts().'
+            );
+        }
+
+        if (requestParameters['reviewCommentContextsDto'] == null) {
+            throw new runtime.RequiredError(
+                'reviewCommentContextsDto',
+                'Required parameter "reviewCommentContextsDto" was null or undefined when calling keepReviewCommentContexts().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/review-comments`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PATCH',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['reviewCommentContextsDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async keepReviewCommentContexts(requestParameters: ChatsApiKeepReviewCommentContextsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ReviewCommentsDto> {
+        const response = await this.keepReviewCommentContextsRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

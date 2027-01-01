@@ -28,6 +28,7 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { highlightLines } from '../components/ui/highlight-lines';
 import { PHONE_TOUCH_REACH_LINE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { DIFF_ROW_LIMIT } from './diff-view';
 import { foldOnPress } from './fold-press';
 import { markHiddenChars } from './hidden-char-marks';
@@ -48,7 +49,6 @@ import {
   commentAt,
   contextOf,
   type LinePlace,
-  NO_CONTEXT,
   placeInDiff,
   type Standing,
 } from './review-line-place';
@@ -410,6 +410,11 @@ export function ReviewFileCard({
       to,
     ]);
   };
+  const replaceTarget = useLatestCallback(
+    (from: ReviewTarget, to: ReviewTarget): void =>
+      setTargets((was) => was.map((one) => (one === from ? to : one))),
+    [],
+  );
   const closeTarget = (target: ReviewTarget): void =>
     setTargets((was) => was.filter((one) => one !== target));
   const [anchor, setAnchor] = useState<{ side: Side; line: number } | null>(
@@ -553,6 +558,7 @@ export function ReviewFileCard({
           }
           openTarget={openTarget}
           widenTarget={widenTarget}
+          replaceTarget={replaceTarget}
           closeTarget={closeTarget}
           anchor={anchor}
           setAnchor={setAnchor}
@@ -623,6 +629,7 @@ function FileBody({
   autoFocusOn,
   openTarget,
   widenTarget,
+  replaceTarget,
   closeTarget,
   anchor,
   setAnchor,
@@ -643,6 +650,7 @@ function FileBody({
   autoFocusOn: (target: ReviewTarget) => boolean;
   openTarget: (target: ReviewTarget) => void;
   widenTarget: (from: LinesTarget, to: LinesTarget) => void;
+  replaceTarget: (from: ReviewTarget, to: ReviewTarget) => void;
   closeTarget: (target: ReviewTarget) => void;
   anchor: { side: Side; line: number } | null;
   setAnchor: (anchor: { side: Side; line: number } | null) => void;
@@ -669,6 +677,7 @@ function FileBody({
     new Map(),
   );
   const rootRef = useRef<HTMLDivElement>(null);
+  const diffHash = useMemo(() => hashText(change.diff ?? ''), [change.diff]);
   const inDiff = useMemo(
     () =>
       new Map(
@@ -685,7 +694,7 @@ function FileBody({
                       startLine: target.start,
                       endLine: target.end,
                       quote: target.quote,
-                      context: target.context ?? NO_CONTEXT,
+                      context: target.context ?? null,
                     },
                   },
                 ]
@@ -698,7 +707,6 @@ function FileBody({
       ),
     [comments, targets, fileKey, folder, change, parsed],
   );
-  const diffHash = useMemo(() => hashText(change.diff ?? ''), [change.diff]);
   const latestDiff = useRef(diffHash);
   useEffect(() => {
     latestDiff.current = diffHash;
@@ -912,7 +920,14 @@ function FileBody({
   };
 
   const around = (side: Side, start: number, quote: string) =>
-    contextOf(side, quote, start, change.diff ?? '', parsed);
+    contextOf(
+      side,
+      quote,
+      start,
+      change.diff ?? '',
+      parsed,
+      side === 'new' ? extra : undefined,
+    );
 
   const lines = (side: Side, start: number, end: number): LinesTarget => {
     const quote = quoteOf(side, start, end);
@@ -1071,6 +1086,22 @@ function FileBody({
   const drafts = targets.flatMap((target) =>
     target.kind === 'lines' ? [{ target, at: placeOfDraft(target) }] : [],
   );
+  useEffect(() => {
+    // A field an older version kept gets what stands around it while it is on its line.
+    for (const { target, at } of drafts) {
+      if (
+        target.context === undefined &&
+        at !== null &&
+        placeOf(draftKeyOf(fileKey, target)).standing === 'stands'
+      ) {
+        const { side, start, quote } = target;
+        replaceTarget(target, {
+          ...target,
+          context: around(side, start, quote),
+        });
+      }
+    }
+  });
   const wholeFile = targets.find((target) => target.kind === 'file');
 
   const pick = (side: Side, line: number, extend: boolean): void => {
@@ -1130,7 +1161,7 @@ function FileBody({
     const at = standing ?? target;
     return (
       <ReviewCommentEditor
-        key={`editor:${side}:${target.start}:${target.end}:${target.context?.diff}`}
+        key={draftKeyOf(fileKey, target)}
         heading={reviewLineLabel(side, at.start, at.end)}
         outdatedQuote={standing === null ? quote : undefined}
         draftKey={draftKeyOf(fileKey, target)}
@@ -1148,7 +1179,7 @@ function FileBody({
             quote,
             context:
               standing === null
-                ? (target.context ?? NO_CONTEXT)
+                ? (target.context ?? null)
                 : around(side, at.start, quote),
             body,
           });

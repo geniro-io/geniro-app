@@ -16,6 +16,7 @@ import type {
   PullRequestRef,
   ReadFileLinesRequest,
 } from '../../shared/contracts';
+import { hashText } from '../../shared/hash-text';
 import { pullRequestKey } from '../../shared/pull-request-ref';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
@@ -273,6 +274,7 @@ function review(over: Partial<ReviewController> = {}): ReviewController {
     sending: 'idle',
     note: createLiveValue(''),
     cancelWaiting: vi.fn(),
+    keepContexts: vi.fn(async () => undefined),
     ...over,
   };
 }
@@ -3892,6 +3894,97 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
       });
     });
 
+    it('made by an older version, is given what stands around it while it is on its line, and so never lands on a copy', async () => {
+      const body = ['{', ...numbered(7), '}'];
+      const rows = ['one', ...body, 'two', ...body];
+      const made = { ...(await addedOn(rows, 6)), context: null };
+      const keepContexts = vi.fn(
+        async (_contexts: Parameters<ReviewController['keepContexts']>[0]) =>
+          undefined,
+      );
+      const shown = (changes: GitChange[], one: ReviewComment): ScreenInput =>
+        screen({ changes, review: review({ comments: [one], keepContexts }) });
+
+      await mount(shown([fileOf(rows)], made));
+      await settle();
+      expect(rowOf(1)).toContain('disk4');
+      const contexts = keepContexts.mock.calls[0]![0];
+      expect(contexts).toMatchObject([
+        { id: 'c1', context: { copies: 'same' } },
+      ]);
+
+      await update(
+        shown([fileOf(['second', ...body])], { ...made, ...contexts[0] }),
+      );
+      expect(rowOf(1)).toBe('');
+      expect(text()).toContain('Outdated');
+      expect(keepContexts).toHaveBeenCalledOnce();
+    });
+
+    it('made by an older version, is given nothing in an archived thread, which takes no change', async () => {
+      const rows = ['one();', 'total();', 'two();'];
+      const ctl = review({
+        comments: [{ ...(await addedOn(rows, 2)), context: null }],
+      });
+
+      await mount(
+        screen({ changes: [fileOf(rows)], review: ctl, archived: true }),
+      );
+      await settle();
+
+      expect(rowOf(1)).toContain('total();');
+      expect(ctl.keepContexts).not.toHaveBeenCalled();
+    });
+
+    it('made by an older version, is Outdated and given nothing once its number holds another line', async () => {
+      const rows = ['one();', 'total();', 'two();', 'total();', 'three();'];
+      const ctl = review({
+        comments: [{ ...(await addedOn(rows, 2)), context: null }],
+      });
+
+      await mount(
+        screen({ changes: [fileOf(rows.toSpliced(1, 1))], review: ctl }),
+      );
+      await settle();
+
+      expect(rowOf(1)).toBe('');
+      expect(text()).toContain('Outdated');
+      expect(ctl.keepContexts).not.toHaveBeenCalled();
+    });
+
+    it('left half-written by an older version, stays on its line while the file is the same, and leaves it for no copy', async () => {
+      const body = ['{', ...numbered(7), '}'];
+      const rows = ['one', ...body, 'two', ...body];
+      await mount(screen({ changes: [fileOf(rows)] }));
+      await press(must('Comment on new line 6'));
+      await typeInto(editor(), 'Half written');
+      await unmount();
+      const [key] = Object.keys(localStorage).filter((one) =>
+        localStorage.getItem(one)!.includes('"copies"'),
+      );
+      const stored = localStorage
+        .getItem(key!)!
+        .replace(
+          /"context":\{.*?"diff":(\d+).*?"copies":"same"\}/,
+          '"diff":$1',
+        );
+      expect(stored).not.toContain('"context"');
+      localStorage.setItem(key!, stored);
+
+      await mount(screen({ changes: [fileOf(rows)] }));
+      expect(editor().value).toBe('Half written');
+      expect(text()).not.toContain('Outdated');
+      expect(text()).toContain('Line 6');
+      await unmount();
+
+      await mount(screen({ changes: [fileOf(['second', ...body])] }));
+      expect(editor().value).toBe('Half written');
+      expect(text()).toContain('Outdated');
+      await unmount();
+      await mount(screen({ changes: [fileOf(['x', ...rows, 'y'])] }));
+      expect(localStorage.getItem(key!)).toContain('"copies":"same"');
+    });
+
     it('is Outdated on the card, in the list and in the send alike when only another section’s copy is left', async () => {
       const body = ['{', ...numbered(7), '}'];
       const rows = ['one', ...body, 'two', ...body];
@@ -3915,6 +4008,33 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
         moved: [],
       });
     });
+  });
+
+  it('keeps the lines opened around a hunk beside a comment made on one of them', async () => {
+    const add = vi.fn(async () => undefined);
+    await mount(
+      screen({
+        review: review({ add }),
+        readFileLines: diskReader({ lines: numbered(60) }),
+        changes: [FILE_A],
+      }),
+    );
+    await settle();
+    await press(must('Show 20 more lines below'));
+    await settle();
+    await press(must('Comment on new line 30'));
+    await typeInto(editor(), 'About an opened line');
+    await press(must('Add to review'));
+
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        quote: 'disk30',
+        context: expect.objectContaining({
+          above: ['disk29', 'disk28', 'disk27'].map(hashText),
+          below: ['disk31', 'disk32', 'disk33'].map(hashText),
+        }),
+      }),
+    );
   });
 
   it('asks the file again when an edit is undone, so a comment outside the diff is Outdated no longer', async () => {

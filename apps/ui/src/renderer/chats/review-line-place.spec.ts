@@ -192,6 +192,222 @@ describe('a comment whose line moved while a copy took its old number', () => {
   });
 });
 
+describe('a comment in one of two functions alike, which are then swapped', () => {
+  const fn = (name: string, body: Rows): string[] => [
+    `export function ${name}() {`,
+    ...body,
+    '}',
+    '',
+  ];
+  const body = BODY.slice(0, 4);
+  const edited = ['  const a = 9;', ...body.slice(1)];
+  const log = fn('log', numbered(4, '  trace'));
+
+  it('is Outdated, not moved into the other one, though git kept its base line there', () => {
+    const picking = [...log, ...fn('checkout', edited), ...fn('refund', body)];
+
+    expect(
+      placed(
+        commented(
+          changeOf(
+            [...log, ...fn('checkout', body), ...fn('refund', body)],
+            picking,
+          ),
+          picking,
+          12,
+        ),
+        changeOf(
+          [...log, ...fn('checkout', body), ...fn('refund', body)],
+          [...fn('refund', body), ...fn('checkout', edited)],
+        ),
+      ),
+    ).toEqual(OUTDATED);
+  });
+});
+
+describe('a comment on a line opened around a hunk', () => {
+  const base = [
+    ...numbered(12, 'note'),
+    'function checkout() {',
+    ...BODY,
+    ...numbered(12, 'end'),
+    'version 1',
+  ];
+  const picking = [...base.slice(0, -1), 'version 2'];
+  const shown = changeOf(base, picking);
+  const comment: PlacedLines = {
+    ...commented(shown, picking, 17),
+    context: contextOf(
+      'new',
+      picking[16]!,
+      17,
+      shown.diff!,
+      parseFileDiff(shown.diff!),
+      new Map(picking.map((row, index) => [index + 1, row])),
+    ),
+  };
+
+  it('is Outdated when a copy of its function is put above it and its own is edited', () => {
+    const now = [
+      ...picking.slice(0, 12),
+      'function quote() {',
+      ...BODY,
+      '',
+      'function checkout() {',
+      ...BODY.with(4, '  const d = 40;'),
+      ...picking.slice(20),
+    ];
+
+    expect(placed(comment, changeOf(base, now))).toEqual(OUTDATED);
+  });
+
+  it('follows its line past edits above it', () => {
+    expect(placed(comment, changeOf(base, ['x', ...picking])).start).toBe(18);
+  });
+});
+
+describe('a comment once the base moved under the change', () => {
+  const base = numbered(30);
+  const mine = base.toSpliced(20, 0, 'added();').toSpliced(9, 1);
+  const header = ['// one', '// two', '// three'];
+  const shown = changeOf(base, mine);
+  const merged = changeOf([...header, ...base], [...header, ...mine]);
+
+  it.each([
+    ['an added line', mine, 20, 'new'],
+    ['an unchanged line', mine, 19, 'new'],
+    ['a removed line', base, 10, 'old'],
+  ] as const)('on %s goes with it', (_, rows, line, side) => {
+    expect(placed(commented(shown, rows, line, { side }), merged)).toEqual(
+      at(line + 3),
+    );
+    expect(
+      placed(
+        commented(fromHost(shown), rows, line, { side }),
+        fromHost(merged),
+      ),
+    ).toEqual(at(line + 3));
+  });
+
+  it('is Outdated when its section went and another with the same code is left', () => {
+    const two = [...TWO, 'tail'];
+    const picking = [...TWO, 'tail edited'];
+
+    expect(
+      placed(
+        commented(
+          changeOf(two, ['function one(x) {', ...picking.slice(1)]),
+          ['function one(x) {', ...picking.slice(1)],
+          4,
+        ),
+        changeOf(
+          [...header, ...two],
+          [...header, 'function second() {', ...BODY, '', 'tail edited'],
+        ),
+      ),
+    ).toEqual(OUTDATED);
+  });
+
+  it('goes with a line at the edge of what the change shows', () => {
+    const comment: PlacedLines = {
+      ...commented(shown, mine, 18),
+      context: contextOf(
+        'new',
+        mine[17]!,
+        18,
+        shown.diff!,
+        parseFileDiff(shown.diff!),
+        new Map(mine.map((row, index) => [index + 1, row])),
+      ),
+    };
+
+    expect(placed(comment, merged)).toEqual(at(21));
+  });
+
+  it('is Outdated when its added line went, though the base has one that now reads the same all around', () => {
+    const twin = [...base.slice(0, 5), ...BODY.slice(0, 6), ...base.slice(5)];
+    const picking = [...twin.slice(0, 30), ...BODY, ...twin.slice(30)];
+    const now = [
+      ...header,
+      ...twin.slice(0, 5),
+      'x',
+      ...BODY,
+      ...twin.slice(11),
+    ];
+
+    expect(
+      placed(
+        commented(changeOf(twin, picking), picking, 34),
+        changeOf([...header, ...twin], now),
+      ),
+    ).toEqual(OUTDATED);
+  });
+
+  it('is Outdated when its line went and its old number holds one that reads the same', () => {
+    const blocks = Array.from({ length: 6 }, (_, k) => [
+      `open(${k});`,
+      'run();',
+      'save();',
+      '}',
+      '',
+      '',
+    ]);
+    const rows = blocks.flat();
+    const picking = rows.with(19, 'rerun();');
+    const upstream = ['up();', 'run();', 'save();', '}', '', '', ...rows];
+
+    expect(
+      placed(
+        commented(changeOf(rows, picking), picking, 22),
+        changeOf(upstream, upstream.toSpliced(24, 6)),
+      ),
+    ).toEqual(OUTDATED);
+  });
+
+  it('is Outdated when its line, the first the change showed, went and one like it has other lines above', () => {
+    const rows = [
+      ...numbered(10),
+      'save();',
+      'a',
+      'b',
+      ...numbered(20, 'more'),
+    ];
+    const picking = rows.with(13, 'edited');
+    const now = [
+      ...header,
+      ...rows.slice(0, 5),
+      'save();',
+      'a',
+      'b',
+      'edited',
+      ...rows.slice(5, 10),
+      ...rows.slice(14),
+    ];
+
+    expect(
+      placed(
+        commented(changeOf(rows, picking), picking, 11),
+        changeOf([...header, ...rows], now),
+      ),
+    ).toEqual(OUTDATED);
+  });
+});
+
+describe('a comment on a range that runs from an added line into lines no hunk shows', () => {
+  it('goes with its first line, for the file to confirm the rest', () => {
+    const base = numbered(30);
+    const picking = [...base.slice(0, 10), 'added();', ...base.slice(10)];
+    const comment = commented(changeOf(base, picking), picking, 11, {
+      end: 17,
+    });
+
+    expect(placed(comment, changeOf(base, ['x', ...picking]))).toEqual({
+      standing: 'unchecked',
+      start: 12,
+    });
+  });
+});
+
 describe('a comment whose line is gone', () => {
   const base = numbered(50);
   const picking = [...base.slice(0, 9), ...BODY, ...base.slice(9)];
@@ -372,7 +588,7 @@ describe('a comment on a removed line', () => {
     expect(placed(comment, changeOf(base, now))).toEqual(OUTDATED);
   });
 
-  it('is Outdated where its host measures the file against another base with the same text at its number', () => {
+  it('goes with its line where its host measures the file against another base, never to the same text at its old number', () => {
     const grown = ['}', ...base];
     const now = [...grown.slice(0, 10), ...grown.slice(12)];
     const other = [...numbered(10, 'up'), '}', ...base];
@@ -381,7 +597,7 @@ describe('a comment on a removed line', () => {
       side: 'old',
     });
 
-    expect(placed(made, fromHost(changeOf(grown, now)))).toEqual(OUTDATED);
+    expect(placed(made, fromHost(changeOf(grown, now)))).toEqual(at(12));
     expect(placed(made, fromHost(changeOf(other, without)))).toEqual(OUTDATED);
   });
 
@@ -399,13 +615,39 @@ describe('a comment on a removed line', () => {
 });
 
 describe('a comment made before its surroundings were kept', () => {
-  it('takes the line nearest its old number that reads the same', () => {
-    const rows = ['a', 'total();', 'b', 'c', 'total();'];
-    const now = changeOf(null, rows);
-    const comment = { ...commented(now, rows, 5), context: null };
+  const rows = ['a', 'total();', 'b', 'c', 'total();', ...numbered(8)];
+  const old = (line: number, side: 'new' | 'old' = 'new'): PlacedLines => ({
+    ...commented(changeOf(null, rows), rows, line, { side }),
+    context: null,
+  });
 
-    expect(placed({ ...comment, startLine: 4, endLine: 4 }, now)).toEqual(
-      at(5),
+  it('stands at its own number, among copies too', () => {
+    expect(placed(old(2), changeOf(null, rows))).toEqual(at(2));
+    expect(placed(old(5), changeOf(null, rows))).toEqual(at(5));
+  });
+
+  it('is Outdated, not moved onto the only line that reads the same, once its number holds another', () => {
+    expect(placed(old(2), changeOf(null, rows.toSpliced(1, 1)))).toEqual(
+      OUTDATED,
+    );
+    expect(placed(old(2), changeOf(null, ['x', ...rows]))).toEqual(OUTDATED);
+  });
+
+  it('is left to the file where no hunk shows its number, and Outdated on a diff its host sent', () => {
+    const now = changeOf(rows, [...rows.slice(0, -1), 'edited']);
+
+    expect(placed(old(2), now)).toEqual({ standing: 'unchecked', start: 2 });
+    expect(
+      placed({ ...old(2), folder: 'pull-request:acme/web#1' }, now),
+    ).toEqual(OUTDATED);
+  });
+
+  it('on a removed line stands while that very line is removed', () => {
+    expect(placed(old(2, 'old'), changeOf(rows, rows.toSpliced(1, 1)))).toEqual(
+      at(2),
+    );
+    expect(placed(old(2, 'old'), changeOf(rows, rows.toSpliced(4, 1)))).toEqual(
+      OUTDATED,
     );
   });
 });

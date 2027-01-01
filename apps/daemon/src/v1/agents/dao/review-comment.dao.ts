@@ -18,6 +18,23 @@ export class ReviewCommentDao extends BaseDao<ReviewComment> {
     return this.getRepo(txEm).find({ runId }, { orderBy: { number: 'asc' } });
   }
 
+  /** A raw write: an entity update would stamp `updated_at`. */
+  async fillContext(
+    id: string,
+    context: string,
+    em: EntityManager,
+  ): Promise<void> {
+    await em
+      .getKysely<{
+        review_comments: { id: string; context: string | null };
+      }>({ convertValues: false })
+      .updateTable('review_comments')
+      .set({ context })
+      .where('id', '=', id)
+      .where('context', 'is', null)
+      .execute();
+  }
+
   /** The run's highest number, deleted comments included, so a number is never handed out twice. */
   async highestNumber(runId: string, txEm?: EntityManager): Promise<number> {
     const row = await (txEm ?? this.em.fork())

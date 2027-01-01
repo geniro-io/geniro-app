@@ -131,6 +131,7 @@ const REVIEW: ReviewController = {
   sending: 'idle',
   note: createLiveValue(''),
   cancelWaiting: () => undefined,
+  keepContexts: async () => undefined,
 };
 
 const PULL_REQUEST: DisplayedPullRequest = {

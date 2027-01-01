@@ -15,6 +15,7 @@ import type { ReviewCommentsWire, ReviewSendWire } from '../chat.types';
 import {
   CreateReviewCommentDto,
   EditReviewCommentDto,
+  ReviewCommentContextsDto,
   ReviewCommentsDto,
   ReviewSendDto,
   SendReviewDto,
@@ -56,6 +57,19 @@ export class ReviewCommentsController {
     @Body() body: CreateReviewCommentDto,
   ): Promise<ReviewCommentsWire> {
     return reviewCommentsOrThrow(await this.reviews.add(runId, body));
+  }
+
+  /** What stands around comments made before that was kept; one that has it keeps its own. */
+  @Patch()
+  @ApiOperation({ operationId: 'keepReviewCommentContexts' })
+  @ZodResponse({ status: 200, type: ReviewCommentsDto })
+  async keepContexts(
+    @Param('runId') runId: string,
+    @Body() body: ReviewCommentContextsDto,
+  ): Promise<ReviewCommentsWire> {
+    return reviewCommentsOrThrow(
+      await this.reviews.keepContexts(runId, body.contexts),
+    );
   }
 
   /** A draft's new wording, or a sent comment resolved or reopened. */

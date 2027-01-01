@@ -90,6 +90,44 @@ describe('ReviewCommentsService — the comments of a review', () => {
     ).toEqual([null, context]);
   });
 
+  it('fills what stands around a comment that has nothing, and changes no other field and no filled one', async () => {
+    const context = {
+      diff: 7,
+      blob: null,
+      above: [1],
+      below: [],
+      base: { from: 3, to: 3 },
+      removed: 0,
+      copies: 'none' as const,
+    };
+    ok(await db.service.add('run-1', DRAFT));
+    ok(await db.service.add('run-1', { ...DRAFT, context }));
+    ok(await db.service.add('run-1', { ...DRAFT, side: 'file' }));
+    await db.seedRun('run-2');
+    const other = ok(await db.service.add('run-2', DRAFT)).changed[0]!;
+    await db.em
+      .getConnection()
+      .execute('update review_comments set updated_at = 1000');
+    const before = (await db.service.list('run-1'))!;
+
+    const kept = ok(
+      await db.service.keepContexts(
+        'run-1',
+        [...before, other].map(({ id }) => ({
+          id,
+          context: { ...context, diff: 8 },
+        })),
+      ),
+    );
+
+    expect(kept.comments).toEqual([
+      { ...before[0]!, context: { ...context, diff: 8 } },
+      before[1],
+      before[2],
+    ]);
+    expect(await db.service.list('run-2')).toMatchObject([{ context: null }]);
+  });
+
   it('adds a draft under the next number, numbering each run on its own', async () => {
     const first = ok(await db.service.add('run-1', DRAFT));
     const second = ok(

@@ -50,6 +50,10 @@ export interface ReviewController {
   edit: (id: string, body: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
   setStatus: (id: string, status: 'resolved' | 'sent') => Promise<void>;
+  /** Fills in what stands around comments made before that was kept. */
+  keepContexts: (
+    contexts: { id: string; context: ReviewCommentContext }[],
+  ) => Promise<void>;
   send: (note: string | null, lines?: ReviewLines) => Promise<void>;
   sending: ReviewSending;
   /** The note typed for the whole review, the thread's own. */
@@ -63,6 +67,7 @@ type Api = Pick<
   | 'addReviewComment'
   | 'editReviewComment'
   | 'deleteReviewComment'
+  | 'keepReviewCommentContexts'
   | 'sendChatReview'
 >;
 type TeamApi = Pick<TeamsApi, 'sendTeamReview'>;
@@ -211,6 +216,26 @@ export function useReviewComments({
     [write],
   );
 
+  const keepContexts = useLatestCallback(
+    async (
+      contexts: { id: string; context: ReviewCommentContext }[],
+    ): Promise<void> => {
+      if (api === null || runId === null) {
+        return;
+      }
+      try {
+        await api.keepReviewCommentContexts({
+          runId,
+          reviewCommentContextsDto: { contexts },
+        });
+      } catch (err) {
+        // Nothing the person asked for failed: the next opening tries again.
+        console.warn('could not keep what stands around old comments', err);
+      }
+    },
+    [api, runId],
+  );
+
   const sendAll = useLatestCallback(
     async (
       note: string | null,
@@ -251,6 +276,7 @@ export function useReviewComments({
       edit,
       remove,
       setStatus,
+      keepContexts,
       send: sendAll,
       sending,
       note,
@@ -265,6 +291,7 @@ export function useReviewComments({
       edit,
       remove,
       setStatus,
+      keepContexts,
       sendAll,
       sending,
       note,

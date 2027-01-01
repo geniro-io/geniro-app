@@ -13,6 +13,7 @@ import {
   REVIEW_MAX_COMMENTS,
   type ReviewAgentStatus,
   type ReviewCommentContext,
+  type ReviewCommentContexts,
   type ReviewCommentDraft,
   type ReviewCommentRefusalCode,
   type ReviewCommentsOutcome,
@@ -144,6 +145,24 @@ export class ReviewCommentsService implements OnModuleInit {
       comment.body = text;
       await em.flush();
       return [comment];
+    });
+  }
+
+  /** Fills an empty context and touches nothing else of the row, `updatedAt` included. */
+  keepContexts(
+    runId: string,
+    contexts: ReviewCommentContexts['contexts'],
+  ): Promise<ReviewCommentsOutcome> {
+    return this.write(runId, async (comments, em) => {
+      const changed: ReviewComment[] = [];
+      for (const { id, context } of contexts) {
+        const comment = comments.find((each) => each.id === id);
+        if (comment?.context === null && comment.side !== 'file') {
+          await this.comments.fillContext(id, JSON.stringify(context), em);
+          changed.push(await em.refreshOrFail(comment));
+        }
+      }
+      return changed;
     });
   }
 

@@ -11,11 +11,15 @@ export interface FakeOpenAi {
   browser: (url: string) => Promise<void>;
   /** Every page the browser was sent to. */
   pages: URL[];
+  /** The last page this computer itself showed in the browser. */
+  told: string;
   /** Every form posted, by the last word of its address. */
   posted: { to: string; form: URLSearchParams }[];
   account: { subject: string; allowed: boolean; scope: string };
   /** What the renewal answers instead of new tokens. */
   refreshRefusal: { status: number; body: unknown } | null;
+  /** How many codes the exchange refuses from now on. */
+  codesRefused: number;
   /** What the sign-out answers. */
   revokeStatus: number;
   answer: (query: URLSearchParams) => void;
@@ -40,6 +44,7 @@ export function fakeOpenAi(): FakeOpenAi {
     issuer: ISSUER,
     api: API,
     pages: [],
+    told: '',
     posted: [],
     account: {
       subject: 'user-1',
@@ -48,6 +53,7 @@ export function fakeOpenAi(): FakeOpenAi {
         'chatgpt.tokens.use.direct email offline_access openid profile resource.invoke',
     },
     refreshRefusal: null,
+    codesRefused: 0,
     revokeStatus: 200,
     answer: () => undefined,
     fetch: async (input, init) => {
@@ -88,6 +94,10 @@ export function fakeOpenAi(): FakeOpenAi {
           : json(fake.refreshRefusal.body, fake.refreshRefusal.status);
       }
       const asked = nonces.get(form.get('code') ?? '');
+      if (fake.codesRefused > 0) {
+        fake.codesRefused -= 1;
+        return json({ error: 'invalid_grant' }, 400);
+      }
       if (asked === undefined || asked.clientId !== form.get('client_id')) {
         return json({ error: 'invalid_grant' }, 400);
       }
@@ -105,7 +115,13 @@ export function fakeOpenAi(): FakeOpenAi {
     },
     browser: async (url) => {
       const sent = await fetch(url, { redirect: 'manual' });
-      const page = new URL(sent.headers.get('location') ?? url);
+      const text = await sent.text();
+      const next = sent.headers.get('location');
+      if (next === null) {
+        fake.told = text;
+        return;
+      }
+      const page = new URL(next);
       fake.pages.push(page);
       const asked = page.searchParams;
       const known = asked.get('client_id')!;
@@ -121,7 +137,7 @@ export function fakeOpenAi(): FakeOpenAi {
         iss: ISSUER,
       }).toString();
       fake.answer(back.searchParams);
-      await (await fetch(back)).text();
+      await fake.browser(back.href);
     },
   };
   return fake;

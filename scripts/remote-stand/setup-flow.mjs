@@ -338,8 +338,11 @@ async function scenario(servers) {
   console.log(`    ${declined.note}`);
   rmSync(join(folder, 'claude-declines'));
 
-  step('two presses, and every agent signed in on the Mac works there');
+  step(
+    'two presses, a first ChatGPT code refused among them, and every agent signed in on the Mac works there',
+  );
   await app.press(one, 'claude', 'grant');
+  await vendor.played('refuse=1');
   await app.press(one, 'codex', 'grant');
   await app.stands(one, {
     agents: 'done',

@@ -40,13 +40,13 @@ export interface BrowserReturn {
 export async function awaitBrowserReturn({
   to,
   signal,
-  take = async () => undefined,
+  take = async () => null,
 }: {
   /** Where the page sends the browser back to, or null when it sends it nowhere. */
   to: ReturnAddress | null;
   signal: AbortSignal;
-  /** Has the answer used before the browser is told how it went. */
-  take?: (query: URLSearchParams) => Promise<void>;
+  /** Has the answer used before the browser is told how it went, or names one more page to send it to. */
+  take?: (query: URLSearchParams) => Promise<string | null>;
 }): Promise<BrowserReturn> {
   signal.throwIfAborted();
   const start = `/start/${randomBytes(16).toString('hex')}`;
@@ -62,12 +62,7 @@ export async function awaitBrowserReturn({
   let used = false;
   const answer = async (url: URL, response: ServerResponse): Promise<void> => {
     if (url.pathname === start && onward !== null) {
-      response.writeHead(302, {
-        location: onward,
-        'cache-control': 'no-store',
-        'referrer-policy': 'no-referrer',
-      });
-      response.end();
+      sendOn(response, onward);
       return;
     }
     if (
@@ -81,7 +76,13 @@ export async function awaitBrowserReturn({
     used = true;
     let failed = false;
     try {
-      await take(url.searchParams);
+      const next = await take(url.searchParams);
+      if (next !== null) {
+        onward = next;
+        used = false;
+        sendOn(response, next);
+        return;
+      }
       settle?.resolve(url.searchParams);
     } catch (error) {
       failed = true;
@@ -144,6 +145,15 @@ export async function awaitBrowserReturn({
     returned,
     close,
   };
+}
+
+function sendOn(response: ServerResponse, address: string): void {
+  response.writeHead(302, {
+    location: address,
+    'cache-control': 'no-store',
+    'referrer-policy': 'no-referrer',
+  });
+  response.end();
 }
 
 /** The port it listens on, or null where this computer has no such address. */

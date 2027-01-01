@@ -8,6 +8,7 @@
  *
  *   GET /played                     what it was asked so far, no token in it
  *   GET /played?allowed=false       from now on the account may not be used this way
+ *   GET /played?refuse=2            the next two codes are refused, as of a plan that may not
  *   GET /played?lifetime=30         tokens made from now on last that many seconds
  */
 import {
@@ -30,6 +31,7 @@ const access = new Map();
 const refresh = new Map();
 const played = {
   allowed: true,
+  refuse: 0,
   lifetime: 3600,
   pages: 0,
   registered: 0,
@@ -99,6 +101,10 @@ function exchange(form) {
   }
   const asked = codes.get(form.get('code'));
   codes.delete(form.get('code'));
+  if (played.refuse > 0) {
+    played.refuse -= 1;
+    return null;
+  }
   const challenge = createHash('sha256')
     .update(form.get('code_verifier') ?? '')
     .digest('base64url');
@@ -140,6 +146,9 @@ const server = createServer(async (req, res) => {
     case '/played':
       if (url.searchParams.has('allowed')) {
         played.allowed = url.searchParams.get('allowed') === 'true';
+      }
+      if (url.searchParams.has('refuse')) {
+        played.refuse = Number(url.searchParams.get('refuse'));
       }
       if (url.searchParams.has('lifetime')) {
         played.lifetime = Number(url.searchParams.get('lifetime'));

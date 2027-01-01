@@ -90,6 +90,57 @@ describe('CodexMachineLogin', () => {
     );
   });
 
+  it('goes on with the registration OpenAI issued when its first code is refused, in the same tab', async () => {
+    const mac = loginIn(folder(), false);
+    openAi.codesRefused = 1;
+    const grant = await mac.grant(machine('one'), ask());
+
+    expect(grant.clientId).toBe('oaiapp_issued');
+    expect(opened).toHaveLength(1);
+    const [first, second] = openAi.pages.map(
+      ({ searchParams }) => searchParams,
+    );
+    expect(second!.get('client_id')).toBe('oaiapp_issued');
+    expect(second!.has('agent_name_hint')).toBe(false);
+    expect(second!.get('ext_agent_host_id')).toBe(
+      first!.get('ext_agent_host_id'),
+    );
+    for (const fresh of ['state', 'nonce', 'code_challenge']) {
+      expect(second!.get(fresh)).not.toBe(first!.get(fresh));
+    }
+    expect(openAi.told).toContain('Signed in');
+  });
+
+  it('says what OpenAI answered and that the plan may be why, asks no third time, and can be tried again', async () => {
+    const mac = loginIn(folder(), false);
+    openAi.codesRefused = 3;
+    await expect(mac.grant(machine('one'), ask())).rejects.toThrow(
+      /refused this account twice.*plan/,
+    );
+    expect(openAi.pages).toHaveLength(2);
+    expect(openAi.told).toContain('Not signed in');
+    expect(await mac.offer()).toMatchObject({ kind: 'ask' });
+  });
+
+  it('ends the session of a sign-in given up while its code was exchanged', async () => {
+    const given = new AbortController();
+    const { fetch } = openAi;
+    openAi.fetch = async (input, init) => {
+      const answer = await fetch(input, init);
+      if (String(input).endsWith('/v1/models')) {
+        given.abort(new Error('given up'));
+      }
+      return answer;
+    };
+    await expect(
+      loginIn(folder(), false).grant(machine('one'), {
+        ...ask(),
+        signal: given.signal,
+      }),
+    ).rejects.toThrow('given up');
+    await vi.waitFor(() => expect(openAi.posted.at(-1)!.to).toBe('revoke'));
+  });
+
   it('says that OpenAI is out of reach, not that nobody signed in', async () => {
     openAi.fetch = async () => {
       throw new DOMException('timed out', 'TimeoutError');

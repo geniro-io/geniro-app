@@ -1090,6 +1090,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
             query: query.toString(),
           });
           await verdict.promise;
+          return null;
         },
       });
       back = mine;

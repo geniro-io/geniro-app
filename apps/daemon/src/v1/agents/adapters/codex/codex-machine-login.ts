@@ -23,9 +23,12 @@ import {
   type ChatGptEndpoints,
   type ChatGptTokens,
   endpointsSchema,
+  errorCode,
   hostIdOf,
+  inBrackets,
   isSpent,
   keysSchema,
+  type KnownClient,
   newAttempt,
   readIdToken,
   readReturn,
@@ -43,6 +46,10 @@ const REQUEST_TIMEOUT_MS = 20_000;
 const RENEW_AHEAD_MS = 10 * 60_000;
 const HELPER_EVERY_MS = 5 * 60_000;
 const HELPER_TIMEOUT_MS = 30_000;
+/** What OpenAI answers a good code of a registration that may not use the plan, or not yet. */
+const REFUSED_GRANT = 'invalid_grant';
+const REFUSED_TWICE =
+  'OpenAI refused this account twice. It may need a Plus or Pro plan.';
 const NOT_ALLOWED =
   'OpenAI does not let this ChatGPT account be used this way. Sign in to Codex on each server instead.';
 
@@ -127,69 +134,118 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
   async grant(machine: MachineRef, ask: SignInAsk): Promise<CodexGrant> {
     const account = await this.account();
     const endpoints = await this.endpoints();
-    const attempt = newAttempt();
+    const hostId = hostIdOf(machine.geniroId);
+    let known: KnownClient | null = account;
+    let attempt = newAttempt();
+    let redirectUri = '';
+    const page = (): string =>
+      authorizeUrl(endpoints.authorization_endpoint, {
+        known,
+        hostId,
+        redirectUri,
+        resource: this.api,
+        attempt,
+      });
+    const granted = Promise.withResolvers<CodexGrant>();
     const back = await awaitBrowserReturn({
       to: { host: '127.0.0.1', port: 0, path: CALLBACK_PATH },
       signal: ask.signal,
+      take: async (query) => {
+        const returned = readReturn(query, {
+          known,
+          state: attempt.state,
+          issuer: this.issuer,
+        });
+        if (!returned.ok) {
+          throw new Error(returned.problem);
+        }
+        const { clientId, code } = returned;
+        const answer = await this.post(endpoints.token_endpoint, {
+          grant_type: 'authorization_code',
+          client_id: clientId,
+          code,
+          code_verifier: attempt.verifier,
+          redirect_uri: redirectUri,
+          resource: this.api,
+        });
+        const said: unknown = await answer.json().catch(() => null);
+        if (!answer.ok) {
+          const why = errorCode(said);
+          if (why === REFUSED_GRANT && known === null) {
+            // OpenAI's guide: start afresh with the registration it issued. Its page then says what the account lacks.
+            known = { clientId };
+            attempt = newAttempt();
+            return page();
+          }
+          throw new Error(
+            why === REFUSED_GRANT && account === null
+              ? REFUSED_TWICE
+              : `OpenAI answered ${answer.status} to the sign-in${inBrackets(why)}`,
+          );
+        }
+        const grant = await this.accepted(tokensSchema.parse(said), {
+          account,
+          clientId,
+          nonce: attempt.nonce,
+          keysUrl: endpoints.jwks_uri,
+        });
+        if (ask.signal.aborted) {
+          await this.discard(grant);
+        }
+        granted.resolve(grant);
+        return null;
+      },
     });
     try {
-      const redirectUri = `http://127.0.0.1:${back.port}${CALLBACK_PATH}`;
-      await ask.open(
-        back.startAt(
-          authorizeUrl(endpoints.authorization_endpoint, {
-            account,
-            hostId: hostIdOf(machine.geniroId),
-            redirectUri,
-            resource: this.api,
-            attempt,
-          }),
-        ),
-      );
-      const returned = readReturn(await back.returned, {
-        account,
-        state: attempt.state,
-        issuer: this.issuer,
-      });
-      if (!returned.ok) {
-        throw new Error(returned.problem);
-      }
-      const { clientId, code } = returned;
-      const tokens = await this.tokens(endpoints, {
-        grant_type: 'authorization_code',
-        client_id: clientId,
-        code,
-        code_verifier: attempt.verifier,
-        redirect_uri: redirectUri,
-        resource: this.api,
-      });
-      const owner = readIdToken(tokens.id_token ?? '', {
-        keys: keysSchema.parse(await this.json(endpoints.jwks_uri)),
-        issuer: this.issuer,
-        clientId,
-        nonce: attempt.nonce,
-        now: this.now(),
-      });
-      if (account !== null && account.subject !== owner.subject) {
-        throw new Error('Another ChatGPT account answered in the browser.');
-      }
-      if (!allowsPlan(tokens)) {
-        throw new Error(
-          'ChatGPT was not allowed to share your plan with Geniro. Try again and leave that permission on.',
-        );
-      }
-      await this.requireAllowed(tokens.access_token);
-      await this.given.write(
-        this.id,
-        encoded({ clientId, ...owner, idToken: tokens.id_token }),
-      );
-      return this.grantOf(tokens, {
-        issuer: this.issuer,
-        api: this.api,
-        clientId,
-      });
+      redirectUri = `http://127.0.0.1:${back.port}${CALLBACK_PATH}`;
+      await ask.open(back.startAt(page()));
+      await back.returned;
+      return await granted.promise;
     } finally {
       back.close();
     }
+  }
+
+  /** What OpenAI gave, once it is proved to be of this account and to open its plan. */
+  private async accepted(
+    tokens: ChatGptTokens,
+    {
+      account,
+      clientId,
+      nonce,
+      keysUrl,
+    }: {
+      account: ChatGptAccount | null;
+      clientId: string;
+      nonce: string;
+      keysUrl: string;
+    },
+  ): Promise<CodexGrant> {
+    const owner = readIdToken(tokens.id_token ?? '', {
+      keys: keysSchema.parse(await this.json(keysUrl)),
+      issuer: this.issuer,
+      clientId,
+      nonce,
+      now: this.now(),
+    });
+    if (account !== null && account.subject !== owner.subject) {
+      throw new Error('Another ChatGPT account answered in the browser.');
+    }
+    if (!allowsPlan(tokens)) {
+      throw new Error(
+        'ChatGPT was not allowed to share your plan with Geniro. Try again and leave that permission on.',
+      );
+    }
+    await this.requireAllowed(tokens.access_token);
+    await this.given.write(
+      this.id,
+      encoded({ clientId, ...owner, idToken: tokens.id_token }),
+    );
+    return this.grantOf(tokens, {
+      issuer: this.issuer,
+      api: this.api,
+      clientId,
+    });
   }
 
   /** Each machine has a session of its own, so one that reached none is nobody's. */
@@ -343,17 +399,6 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
       throw new Error(`OpenAI answered ${answer.status}`);
     }
     return answer.json();
-  }
-
-  private async tokens(
-    endpoints: ChatGptEndpoints,
-    form: Record<string, string>,
-  ): Promise<ChatGptTokens> {
-    const answer = await this.post(endpoints.token_endpoint, form);
-    if (!answer.ok) {
-      throw new Error(`OpenAI answered ${answer.status} to the sign-in`);
-    }
-    return tokensSchema.parse(await answer.json());
   }
 
   private post(url: string, form: Record<string, string>): Promise<Response> {

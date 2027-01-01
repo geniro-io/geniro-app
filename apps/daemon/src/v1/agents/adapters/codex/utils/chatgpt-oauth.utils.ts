@@ -49,6 +49,10 @@ export interface ChatGptAccount {
   idToken: string;
 }
 
+/** What a page for a registration OpenAI already issued is asked with; the hints only once an account signed in by it. */
+export type KnownClient = Pick<ChatGptAccount, 'clientId'> &
+  Partial<Pick<ChatGptAccount, 'email' | 'idToken'>>;
+
 export interface Attempt {
   state: string;
   nonce: string;
@@ -72,24 +76,21 @@ export function hostIdOf(geniroId: string): string {
 export function authorizeUrl(
   endpoint: string,
   options: {
-    account: ChatGptAccount | null;
+    known: KnownClient | null;
     hostId: string;
     redirectUri: string;
     resource: string;
     attempt: Attempt;
   },
 ): string {
-  const { account, attempt } = options;
+  const { known, attempt } = options;
   const url = new URL(endpoint);
   url.search = new URLSearchParams({
     response_type: 'code',
-    client_id: account?.clientId ?? FIRST_TIME_CLIENT,
-    ...(account === null
-      ? { agent_name_hint: AGENT_NAME }
-      : {
-          id_token_hint: account.idToken,
-          ...(account.email === null ? {} : { login_hint: account.email }),
-        }),
+    client_id: known?.clientId ?? FIRST_TIME_CLIENT,
+    ...(known === null ? { agent_name_hint: AGENT_NAME } : {}),
+    ...(known?.idToken ? { id_token_hint: known.idToken } : {}),
+    ...(known?.email ? { login_hint: known.email } : {}),
     ext_agent_host_id: options.hostId,
     redirect_uri: options.redirectUri,
     scope: CHATGPT_SCOPES,
@@ -111,10 +112,10 @@ export type Returned =
 export function readReturn(
   query: URLSearchParams,
   {
-    account,
+    known,
     state,
     issuer,
-  }: { account: ChatGptAccount | null; state: string; issuer: string },
+  }: { known: KnownClient | null; state: string; issuer: string },
 ): Returned {
   const refuse = (problem: string): Returned => ({ ok: false, problem });
   if (query.get('state') !== state) {
@@ -128,17 +129,19 @@ export function readReturn(
   if (error !== null) {
     return error === 'access_denied'
       ? refuse('The sign-in was declined in the browser.')
-      : refuse('OpenAI refused the sign-in.');
+      : refuse(
+          `OpenAI refused the sign-in${inBrackets(errorCode({ error }))}.`,
+        );
   }
   const code = query.get('code');
   const issued = query.get('client_id');
   if (code === null) {
     return refuse('The answer had no code in it.');
   }
-  if (account !== null) {
-    return issued !== null && issued !== account.clientId
+  if (known !== null) {
+    return issued !== null && issued !== known.clientId
       ? refuse('OpenAI answered for another registration.')
-      : { ok: true, code, clientId: account.clientId };
+      : { ok: true, code, clientId: known.clientId };
   }
   return issued === null || issued === '' || issued === FIRST_TIME_CLIENT
     ? refuse('OpenAI did not finish registering Geniro.')
@@ -219,10 +222,21 @@ const SPENT = new Set([
 ]);
 
 export function isSpent(answer: unknown): boolean {
+  return SPENT.has(errorCode(answer) ?? '');
+}
+
+/** The word OpenAI names a refusal by, and nothing else of its answer: the rest may quote what was sent. */
+export function errorCode(answer: unknown): string | null {
   const { error, code } = (answer ?? {}) as { error?: unknown; code?: unknown };
   const named =
     typeof error === 'object' && error !== null
       ? (error as { code?: unknown }).code
       : (error ?? code);
-  return typeof named === 'string' && SPENT.has(named);
+  return typeof named === 'string' && /^[a-z][a-z0-9_]{0,60}$/.test(named)
+    ? named
+    : null;
+}
+
+export function inBrackets(word: string | null): string {
+  return word === null ? '' : ` (${word})`;
 }

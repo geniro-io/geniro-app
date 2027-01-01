@@ -9,6 +9,10 @@ import { BadRequestException } from '@packages/common';
 
 import { overLimit } from '../../../utils/over-limit';
 import {
+  madeByEarlierPress,
+  type RepeatedCreate,
+} from '../../../utils/repeated-create';
+import {
   anyWordMatchQuery,
   chatTextMatchQuery,
   matchEveryWordElseAny,
@@ -867,9 +871,12 @@ export class KnowledgeService implements OnModuleInit {
     };
   }
 
-  /** The user's own new document, filed where the user chose. */
+  /**
+   * The user's own new document, filed where the user chose. The press may be
+   * repeated: the document one of its presses already made is the answer, as it stands.
+   */
   create(
-    raw: KnowledgeCreateInput,
+    raw: KnowledgeCreateInput & RepeatedCreate,
     origin?: 'user',
   ): Promise<KnowledgeWriteOutcome>;
   create(
@@ -881,11 +888,21 @@ export class KnowledgeService implements OnModuleInit {
     origin: 'import',
   ): Promise<KnowledgeWriteOutcome>;
   create(
-    raw: KnowledgeCreateInput,
+    { id, earlierIds, ...raw }: KnowledgeCreateInput & RepeatedCreate,
     origin: 'user' | 'lesson' | 'import' = 'user',
   ): Promise<KnowledgeSaveOutcome> {
     return this.serialize(async () => {
       const em = this.em.fork();
+      const before = await madeByEarlierPress({ id, earlierIds }, (sent) =>
+        this.documents.getOne({ id: sent }, { filters: false }, em),
+      );
+      if (before.made !== null) {
+        return {
+          kind: 'applied',
+          document: await this.toDocument(before.made, em),
+          created: false,
+        };
+      }
       const input = {
         ...withoutHiddenCharacters(raw),
         place: await this.baseKeyOf(raw.place),
@@ -927,6 +944,8 @@ export class KnowledgeService implements OnModuleInit {
         handle ?? importedHandles([asked ?? input.title], taken)[0]!,
         null,
         em,
+        false,
+        before.id,
       );
     });
   }
@@ -2683,6 +2702,7 @@ export class KnowledgeService implements OnModuleInit {
     reason: string | null,
     em: EntityManager,
     approved = false,
+    id?: string,
   ): Promise<KnowledgeWriteOutcome> {
     const place = placeOfKey(placeKey) ?? { projectId: null, teamSlug: null };
     const review =
@@ -2690,6 +2710,7 @@ export class KnowledgeService implements OnModuleInit {
       (actor.kind === 'import' ||
         (actor.kind !== 'user' && this.config.agentWrites === 'review'));
     const row = new KnowledgeDocument();
+    row.id = id ?? row.id;
     row.handle = handle;
     row.placeKey = placeKey;
     row.projectId = place.projectId;

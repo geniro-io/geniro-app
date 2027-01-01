@@ -25,7 +25,7 @@ import {
 import { failureCause } from '../strip-failure';
 import { attachEach, fileNameOf, uploadRefusal } from './attach-files';
 import type { NewTaskAttachments } from './new-task-dialog';
-import { createTaskOnce, type RepeatedCreate } from './repeated-create';
+import { createTaskOnce, type RepeatedTaskCreate } from './repeated-create';
 import {
   readAsBase64,
   referencesStagedImage,
@@ -322,7 +322,7 @@ export interface BoardApi {
     dto: CreateTaskDto,
     staged?: NewTaskAttachments,
     onCreated?: () => void,
-    repeat?: RepeatedCreate,
+    repeat?: RepeatedTaskCreate,
   ) => Promise<TaskDto>;
   /**
    * The card as saved; null when the edit was refused, `'changed'` when it was
@@ -795,7 +795,7 @@ export function useBoard(
       dto: CreateTaskDto,
       staged: NewTaskAttachments = NOTHING_STAGED,
       onCreated?: () => void,
-      repeat: RepeatedCreate = { lost: [], choice: null },
+      repeat: RepeatedTaskCreate = { lost: [], choice: null },
     ): Promise<TaskDto> => {
       if (!apis) {
         throw new Error('not connected to the daemon');

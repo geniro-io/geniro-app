@@ -114,7 +114,7 @@ Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structu
 | A changelog fragment, a release note, a release | `changelog/unreleased/`, `scripts/release/` | `changelog.md` |
 | Packaging, signing, the DMG | `scripts/build-mac.mjs` | `packaging-config.md` |
 | A local stand, seeds, screenshots | `scripts/stand/boot.mjs` | `scripts/stand/README.md` |
-| A rule, a guide, the files generated from them | `scripts/sync-agent-rules.mjs` | `AGENTS.md` → Repository rules |
+| A rule or a guide, the rules' copies for Cursor | `scripts/sync-agent-rules.mjs` | `AGENTS.md` → Repository rules |
 | A redesigned screen's reference | `docs/redesign/README.md` | `renderer-design-system.md` |
 | The `geniro` command, the JavaScript package, the promise of the HTTP | `packages/client/src/client.ts`, `packages/client/src/cli/`, `packages/client/openapi.json` | `packages/client/README.md`; the promise is held by daemon `external-api/external-api.promise.spec.ts`, the three ways by `scripts/__tests__/server-flow.test.mjs`, the command over real SSH by `scripts/remote-stand/program-flow.mjs` |
 | Vendored packages | `packages/` | `vendored-packages.md` |

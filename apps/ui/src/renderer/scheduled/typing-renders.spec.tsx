@@ -95,6 +95,7 @@ describe('schedule editor — typing redraws the field, not the form', () => {
     submit();
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Night' }),
+      expect.anything(),
     );
   });
 
@@ -113,6 +114,7 @@ describe('schedule editor — typing redraws the field, not the form', () => {
     submit();
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ prompt: 'Run the checkab' }),
+      expect.anything(),
     );
   });
 });

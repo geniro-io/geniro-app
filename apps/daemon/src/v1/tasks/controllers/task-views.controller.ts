@@ -38,7 +38,7 @@ export class TaskViewsController {
   @ApiOperation({ operationId: 'createTaskView' })
   @ZodResponse({ status: 201, type: TaskViewDto })
   create(@Body() dto: CreateTaskViewDto): Promise<TaskViewWire> {
-    return this.views.create(dto);
+    return this.views.createOnce(dto);
   }
 
   @Patch(':viewId')

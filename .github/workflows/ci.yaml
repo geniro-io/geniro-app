@@ -43,9 +43,9 @@ jobs:
         env:
           HUSKY: 0
 
-      # .cursor/rules/ and .agents/skills/ are generated from .claude/rules/ and the nested AGENTS.md files, and
-      # committed; fail before the build if one is missing, stale or extra.
-      - name: Check .cursor/rules and .agents/skills are generated from their sources
+      # .cursor/rules/ is generated from .claude/rules/ and committed; fail before the build if a file is missing,
+      # stale or extra.
+      - name: Check .cursor/rules is generated from .claude/rules
         run: pnpm -s sync:agent-rules --check
 
       - name: Build packages

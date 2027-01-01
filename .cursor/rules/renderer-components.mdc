@@ -52,6 +52,7 @@ Never build a second one of these; a surface they do not fit generalises them.
 
 **Actions**
 
+- What becomes of a changed draft whose earlier press already made its record: `made-choice`, over `createOnce` of `renderer/repeated-create.ts`.
 - Asking before an action: `confirm-dialog` or `confirm-action-button`, never a second press on the same button; a question that changes while it is open asks anew, from Cancel, and `asks` names what is confirmed where the words can stay the same. One action with choices: `split-button`. Clipboard: `copy-button`.
 - Tooltip: a plain `title`, drawn by the one `TooltipLayer`, which opens none after a press until the pointer moves away. A page's own heading, its Back and a block that is one big press take none; a heading that is cut does (`use-text-cut.ts`). A tip with controls or a reading: `hover-popover`. A panel opened by hover: `use-pointer-grace`, never a close timer. A `title` that repeats words standing on the element in full draws no tip.
 - A press target on a phone: `ui/touch-reach.ts`.

@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
+import { REPEATED_CREATE_SHAPE } from '../../../utils/repeated-create';
 import { hasControlCharacters } from '../../agents/chat.types';
 import {
   TASK_VIEW_NAME_MAX,
@@ -24,6 +25,7 @@ export class ListTaskViewsQueryDto extends createZodDto(
 ) {}
 export class CreateTaskViewDto extends createZodDto(
   z.object({
+    id: REPEATED_CREATE_SHAPE.id,
     projectId: z.string().min(1),
     name: nameSchema,
     filter: TaskViewFilterSchema,

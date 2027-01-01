@@ -13,8 +13,11 @@ import {
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
+import { pastDoubleTap } from '../__tests__/changed-question';
+import { lostAnswer } from '../__tests__/lost-answer';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
+  type CreateScheduleDto,
   type Schedule,
   type ScheduleFire,
   ScheduleFireState,
@@ -1096,6 +1099,105 @@ describe('the editor', () => {
       scheduleId: 's1',
       updateScheduleDto: expect.objectContaining({ name: 'Renamed' }),
     });
+  });
+
+  describe('a Save pressed again after its answer was lost', () => {
+    const named = (words: string): HTMLButtonElement =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === words,
+      )!;
+    const sent = (call: number) =>
+      (
+        api.createSchedule.mock.calls[call]![0] as {
+          createScheduleDto: CreateScheduleDto;
+        }
+      ).createScheduleDto;
+    const write = (name: string): void => {
+      typeInto(
+        document.getElementById('schedule-name') as HTMLInputElement,
+        name,
+      );
+    };
+    const made = (over: Partial<Schedule> = {}): Schedule =>
+      aSchedule({
+        ...sent(0),
+        target: aSchedule().target,
+        id: sent(0).id,
+        ...over,
+      });
+    const open = async (): Promise<void> => {
+      api.listSchedules.mockResolvedValue({ schedules: [] });
+      api.createSchedule.mockRejectedValueOnce(lostAnswer());
+      await mount();
+      press(newScheduleButton());
+      write('Morning check');
+      typeInto(
+        document.getElementById('schedule-prompt') as HTMLTextAreaElement,
+        'Do it',
+      );
+      press(named('Save'));
+      await settle();
+    };
+
+    it('sends the same schedule under the same id', async () => {
+      await open();
+      api.createSchedule.mockImplementation(async () => made());
+
+      press(named('Save'));
+      await settle();
+
+      expect(sent(1)).toEqual(sent(0));
+      expect(document.getElementById('schedule-name')).toBeNull();
+    });
+
+    it.each([
+      ['Update it', { name: 'Evening check' }],
+      ['Create a new schedule', null],
+    ])(
+      'writes nothing of a changed draft until %s is pressed',
+      async (words, patch) => {
+        await open();
+        api.createSchedule.mockImplementationOnce(async () =>
+          made({ prompt: 'Reworded on the Mac' }),
+        );
+        write('Evening check');
+        press(named('Save'));
+        await settle();
+
+        expect(sent(1)).toMatchObject({ earlierIds: [sent(0).id] });
+        expect(document.body.textContent).toContain(
+          '“Morning check” was already created and has been edited since.',
+        );
+        expect(
+          document.querySelector<HTMLInputElement>('#schedule-name')!.value,
+        ).toBe('Evening check');
+        act(() => {
+          document
+            .querySelector<HTMLFormElement>('#schedule-form')!
+            .requestSubmit();
+        });
+        await settle();
+        expect(api.createSchedule).toHaveBeenCalledTimes(2);
+        expect(api.updateSchedule).not.toHaveBeenCalled();
+
+        await pastDoubleTap();
+        press(named(words));
+        await settle();
+
+        if (patch === null) {
+          expect(sent(2)).toMatchObject({ name: 'Evening check' });
+          expect(sent(2)).not.toHaveProperty('earlierIds');
+          expect(api.updateSchedule).not.toHaveBeenCalled();
+        } else {
+          expect(api.createSchedule).toHaveBeenCalledTimes(2);
+          expect(api.updateSchedule).toHaveBeenCalledWith({
+            scheduleId: sent(0).id,
+            updateScheduleDto: patch,
+          });
+        }
+        expect(document.getElementById('schedule-name')).toBeNull();
+      },
+    );
   });
 
   it('shows the daemon’s sentence when it refuses the schedule', async () => {

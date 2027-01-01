@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
+import { REPEATED_CREATE_SHAPE } from '../../../utils/repeated-create';
 import {
   AttachmentMediaTypeSchema,
   ChatApprovalModeSchema,
@@ -128,21 +129,7 @@ export const createTaskSchema = z.object({
   sourceRef: z.string().min(1).max(TASK_SOURCE_REF_MAX).optional(),
 });
 export class CreateTaskDto extends createZodDto(
-  createTaskSchema.extend({
-    id: z
-      .uuid()
-      .optional()
-      .describe(
-        'The id the card takes, chosen by the client; the same request sent again under it is answered with the card it made',
-      ),
-    earlierIds: z
-      .array(z.uuid())
-      .max(100)
-      .optional()
-      .describe(
-        'Ids the same draft was sent under before it was changed; while a card one of them made stands, that card is the answer and nothing is made or written',
-      ),
-  }),
+  createTaskSchema.extend(REPEATED_CREATE_SHAPE),
 ) {}
 
 /**

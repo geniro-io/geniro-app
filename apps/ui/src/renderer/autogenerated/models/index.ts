@@ -8869,6 +8869,18 @@ export interface CreateKnowledgeDto {
      * @memberof CreateKnowledgeDto
      */
     place: string;
+    /**
+     * The id the record takes, chosen by the client; the same request sent again under it is answered with the record it made
+     * @type {string}
+     * @memberof CreateKnowledgeDto
+     */
+    id?: string;
+    /**
+     * Ids the same draft was sent under before it was changed; while a record one of them made stands, that record is the answer and nothing is made or written
+     * @type {Array<string>}
+     * @memberof CreateKnowledgeDto
+     */
+    earlierIds?: Array<string>;
 }
 /**
  * 
@@ -9182,6 +9194,12 @@ export interface CreateRunGoalDtoRunGoalCheckInput {
  */
 export interface CreateRunGroupDto {
     /**
+     * The id the record takes, chosen by the client; the same request sent again under it is answered with the record it made
+     * @type {string}
+     * @memberof CreateRunGroupDto
+     */
+    id?: string;
+    /**
      * 
      * @type {string}
      * @memberof CreateRunGroupDto
@@ -9293,6 +9311,18 @@ export interface CreateScheduleDto {
      * @memberof CreateScheduleDto
      */
     enabled?: boolean;
+    /**
+     * The id the record takes, chosen by the client; the same request sent again under it is answered with the record it made
+     * @type {string}
+     * @memberof CreateScheduleDto
+     */
+    id?: string;
+    /**
+     * Ids the same draft was sent under before it was changed; while a record one of them made stands, that record is the answer and nothing is made or written
+     * @type {Array<string>}
+     * @memberof CreateScheduleDto
+     */
+    earlierIds?: Array<string>;
 }
 /**
  * Who runs it; anything left out falls back to the project. Approval defaults to auto
@@ -9551,13 +9581,13 @@ export interface CreateTaskDto {
      */
     sourceRef?: string;
     /**
-     * The id the card takes, chosen by the client; the same request sent again under it is answered with the card it made
+     * The id the record takes, chosen by the client; the same request sent again under it is answered with the record it made
      * @type {string}
      * @memberof CreateTaskDto
      */
     id?: string;
     /**
-     * Ids the same draft was sent under before it was changed; while a card one of them made stands, that card is the answer and nothing is made or written
+     * Ids the same draft was sent under before it was changed; while a record one of them made stands, that record is the answer and nothing is made or written
      * @type {Array<string>}
      * @memberof CreateTaskDto
      */
@@ -9571,6 +9601,12 @@ export interface CreateTaskDto {
  * @interface CreateTaskViewDto
  */
 export interface CreateTaskViewDto {
+    /**
+     * The id the record takes, chosen by the client; the same request sent again under it is answered with the record it made
+     * @type {string}
+     * @memberof CreateTaskViewDto
+     */
+    id?: string;
     /**
      * 
      * @type {string}

@@ -40,6 +40,10 @@ import { useProjects } from '../projects/use-projects';
 import { useRunConfigSources } from '../projects/use-run-config-sources';
 import { NewProjectDialog } from '../tasks/new-project-dialog';
 import { targetOf } from '../tasks/task-target';
+import {
+  createScheduleOnce,
+  type RepeatedScheduleCreate,
+} from './repeated-create';
 import { ScheduleDetail } from './schedule-detail';
 import { ScheduleEditor } from './schedule-editor';
 import type { ScheduleAction } from './schedule-menu';
@@ -324,13 +328,16 @@ export function Scheduled({
       ...(field === undefined ? {} : { field }),
     });
 
-  const save = async (draft: ScheduleDraft): Promise<void> => {
+  const save = async (
+    draft: ScheduleDraft,
+    repeat: RepeatedScheduleCreate,
+  ): Promise<void> => {
     if (apis === null || editing === null) {
       return;
     }
     const input = scheduleInput(draft);
     if (editing.scheduleId === null) {
-      await apis.schedules.createSchedule({ createScheduleDto: input });
+      await createScheduleOnce(apis.schedules, input, repeat);
     } else {
       await apis.schedules.updateSchedule({
         scheduleId: editing.scheduleId,

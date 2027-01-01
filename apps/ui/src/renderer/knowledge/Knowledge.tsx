@@ -38,6 +38,7 @@ import {
   useOwnLiveValue,
   useSettledLiveValue,
 } from '../components/live-value';
+import { MadeChoice, madeNotice } from '../components/made-choice';
 import { PAGE_BODY_SCROLL } from '../components/page-header';
 import { Button } from '../components/ui/button';
 import { DialogTakesBackContext } from '../components/ui/dialog';
@@ -51,11 +52,17 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import {
   createDaemonApis,
+  daemonAnswerLost,
   daemonErrorCode,
   daemonErrorStatus,
   describeDaemonError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import {
+  createFailureOf,
+  DraftAlreadyCreated,
+  type MadeChoiceAs,
+} from '../repeated-create';
 import { failureCause } from '../strip-failure';
 import { KnowledgeDisplay, KnowledgeFilter } from './knowledge-controls';
 import {
@@ -95,6 +102,10 @@ import {
   GLOBAL_PLACE,
   placeLabel,
 } from './knowledge-text';
+import {
+  createDocumentOnce,
+  type RepeatedDocumentCreate,
+} from './repeated-create';
 import {
   ALL_DOCUMENTS,
   type KnowledgeNarrowing,
@@ -182,6 +193,8 @@ export interface KnowledgeDraft {
   start: KnowledgeFormValue;
   stale: boolean;
   gone: boolean;
+  /** The new document's presses of Save that no answer came to. */
+  lost: RepeatedDocumentCreate['lost'];
 }
 
 export interface KnowledgeListPlace {
@@ -202,6 +215,8 @@ const LEAVING_WORDS = {
     busyLabel: 'Reloading…',
   },
 } as const satisfies Record<Leaving['to'], object>;
+
+const BANNER_CLASS = 'mx-[20px] mt-[16px] mb-[8px] flex-none max-sm:mx-[14px]';
 
 const EMPTY_FORM: KnowledgeFormValue = {
   title: '',
@@ -315,6 +330,16 @@ export function Knowledge({
   const [stale, setStale] = useState(resumed?.stale ?? false);
   const [gone, setGone] = useState(resumed?.gone ?? false);
   const [busy, setBusy] = useState(false);
+  const lostPresses = useRef<RepeatedDocumentCreate['lost']>(
+    resumed?.lost ?? [],
+  );
+  const [made, setMade] = useState<{
+    document: KnowledgeDocumentDetailDto;
+    sentTo: string;
+    rewritten: boolean;
+  } | null>(null);
+  const [choosing, setChoosing] = useState<MadeChoiceAs | null>(null);
+  const chosen = useRef<MadeChoiceAs | null>(null);
   const [error, setError] = useState<PaneError | null>(null);
   const [revisit, setRevisit] = useState(0);
   const [info, setInfo] = useState<string | null>(null);
@@ -530,6 +555,7 @@ export function Knowledge({
             start: startForm.current,
             stale,
             gone,
+            lost: mode === 'new' ? lostPresses.current : [],
           }
         : null;
   }, []);
@@ -564,6 +590,9 @@ export function Knowledge({
       setInfo(null);
       form.set(next);
       startForm.current = next;
+      setEditing(null);
+      lostPresses.current = [];
+      setMade(null);
       setFormRound((round) => round + 1);
       setMode('new');
     },
@@ -791,32 +820,61 @@ export function Knowledge({
   const done = (title: string, detail?: string, icon = <Check />): void =>
     inApp.show({ icon, title, detail });
 
-  const create = async (): Promise<void> => {
-    if (apis === null) {
+  const create = async (as: MadeChoiceAs | null): Promise<void> => {
+    if (apis === null || (made !== null && as === null)) {
       return;
     }
     const at = generation.current;
     setBusy(true);
+    setChoosing(as);
+    setError(null);
     try {
-      const value = form.get();
-      const made = await apis.knowledge.createKnowledge({
-        createKnowledgeDto: {
-          place: value.place,
-          title: value.title,
-          whenToRead: value.whenToRead,
-          body: value.body,
-        },
+      const saved = await createDocumentOnce(apis.knowledge, form.get(), {
+        lost: lostPresses.current,
+        choice:
+          as === null || made === null ? null : { made: made.document, as },
       });
       if (at === generation.current) {
         draft.current = null;
         closeDocument();
-        await openDocument(made.id);
+        await openDocument(saved.id);
       }
-      done(`Created ${made.title}`);
+      done(`${as === 'update' ? 'Updated' : 'Created'} ${saved.title}`);
     } catch (err: unknown) {
-      refuseSave(err, at);
+      if (err instanceof DraftAlreadyCreated) {
+        const asked = err as DraftAlreadyCreated<
+          KnowledgeFormValue,
+          KnowledgeDocumentDetailDto
+        >;
+        if (at === generation.current) {
+          setMade({
+            document: asked.made,
+            sentTo: asked.madeBy.place,
+            rewritten: asked.rewritten,
+          });
+        }
+      } else if (at !== generation.current) {
+        fail(err);
+      } else {
+        if (as === 'new') {
+          setMade(null);
+        }
+        if (daemonAnswerLost(err)) {
+          setError({
+            message: createFailureOf(
+              err,
+              'document',
+              as === 'update' ? 'it' : null,
+            ),
+            lost: connectionWasLost(err),
+          });
+        } else {
+          refuseField(err);
+        }
+      }
     } finally {
       setBusy(false);
+      setChoosing(null);
     }
   };
 
@@ -1169,7 +1227,7 @@ export function Knowledge({
     holdsBack && mode !== 'read',
     leaveForm,
     // Under an edited document's form its page takes the Back itself.
-    { passWhenClosed: openId === null },
+    { passWhenClosed: editing === null },
   );
   /** Closes the open document and its form, asking first about typed text. */
   const leaveDocument = (then?: () => void): void => {
@@ -1311,7 +1369,7 @@ export function Knowledge({
   const failure =
     error === null ? null : (
       <ErrorBanner
-        className="mx-[20px] mt-[16px] mb-[8px] flex-none max-sm:mx-[14px]"
+        className={BANNER_CLASS}
         message={error.message}
         onDismiss={() => setError(null)}
       />
@@ -1351,6 +1409,28 @@ export function Knowledge({
   let pane: React.ReactNode = null;
   if (mode !== 'read' && !loadingDoc) {
     const isNew = mode === 'new';
+    const madeWords =
+      isNew && made !== null
+        ? madeNotice(made.document.title, made.rewritten)
+        : null;
+    const choice =
+      made === null || madeWords === null ? null : (
+        <MadeChoice
+          key={`${made.document.id}:${made.document.rev}`}
+          label={madeWords}
+          update={formPlace === made.sentTo ? 'Update it' : null}
+          noun="document"
+          phone={phone}
+          busy={choosing}
+          onChoose={(as) => {
+            chosen.current = as;
+            (
+              window.document.getElementById(formId) as HTMLFormElement | null
+            )?.requestSubmit();
+            chosen.current = null;
+          }}
+        />
+      );
     pane = (
       <>
         <KnowledgeEditHead
@@ -1374,8 +1454,19 @@ export function Knowledge({
             }
           }}
           moveState={isNew ? undefined : moveState}
+          choice={choice}
         />
-        {failure}
+        {failure ??
+          (madeWords === null ? null : (
+            <ErrorBanner
+              className={BANNER_CLASS}
+              tone="warning"
+              message={madeWords}
+            />
+          ))}
+        {phone && choice !== null ? (
+          <div className="flex flex-none px-[14px] pb-[8px]">{choice}</div>
+        ) : null}
         <div className={PAGE_BODY_SCROLL}>
           <div
             className={cn(
@@ -1396,7 +1487,7 @@ export function Knowledge({
                   : formErrors
               }
               onEdit={() => setFormErrors(clearErrors)}
-              onSubmit={() => void (isNew ? create() : save())}
+              onSubmit={() => void (isNew ? create(chosen.current) : save())}
               move={
                 isNew || editing === null
                   ? undefined

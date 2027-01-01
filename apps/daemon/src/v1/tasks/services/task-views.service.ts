@@ -2,7 +2,9 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BadRequestException, NotFoundException } from '@packages/common';
 
+import { madeByEarlierPress } from '../../../utils/repeated-create';
 import { parseJsonColumn } from '../../agents/utils/json-util';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { TaskViewDao } from '../dao/task-view.dao';
@@ -14,9 +16,18 @@ import {
   type TaskViewWire,
 } from '../tasks.types';
 
+interface NewTaskView {
+  id?: string;
+  projectId: string;
+  name: string;
+  filter: TaskViewFilter;
+}
+
 /** The filters of a project's board its user saved; every client of this Mac sees the same ones. */
 @Injectable()
 export class TaskViewsService {
+  private readonly creates = new KeyedChain();
+
   constructor(
     private readonly em: EntityManager,
     private readonly dao: TaskViewDao,
@@ -29,11 +40,18 @@ export class TaskViewsService {
     return rows.map(toWire);
   }
 
-  async create(input: {
-    projectId: string;
-    name: string;
-    filter: TaskViewFilter;
-  }): Promise<TaskViewWire> {
+  /** {@link create} for a client's press, which may be repeated under the same `id`: the view it already made is the answer, as it stands. */
+  createOnce({ id, ...input }: NewTaskView): Promise<TaskViewWire> {
+    return this.creates.run('view', async () => {
+      const em = this.em.fork();
+      const { made, ...named } = await madeByEarlierPress({ id }, (sent) =>
+        this.dao.getOne({ id: sent }, { filters: false }, em),
+      );
+      return made === null ? this.create({ ...input, ...named }) : toWire(made);
+    });
+  }
+
+  async create(input: NewTaskView): Promise<TaskViewWire> {
     const em = this.em.fork();
     if ((await this.projectDao.getById(input.projectId, em)) === null) {
       throw new NotFoundException(
@@ -50,6 +68,7 @@ export class TaskViewsService {
     }
     const view = await this.dao.create(
       {
+        ...(input.id === undefined ? {} : { id: input.id }),
         projectId: input.projectId,
         name: input.name,
         filter: JSON.stringify(input.filter),

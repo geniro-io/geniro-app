@@ -11,6 +11,7 @@ import {
 } from '@packages/common';
 
 import { megabytes } from '../../agents/utils/artifact-image-policy';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
@@ -41,6 +42,8 @@ import { TasksService } from './tasks.service';
  */
 @Injectable()
 export class TaskFilesService {
+  private readonly uploading = new KeyedChain();
+
   constructor(
     private readonly em: EntityManager,
     private readonly taskDao: TaskDao,
@@ -60,8 +63,18 @@ export class TaskFilesService {
    * `TASK_UPLOAD_MAX_BYTES` a time. So the cap is checked BEFORE the write
    * (the ordinary refusal costs no disk at all), and a bind that fails anyway
    * — two uploads racing for the last slot — deletes what was stored.
+   *
+   * A file the card already stores under that name, byte for byte, is answered
+   * with the card as it stands, as {@link bind} answers a path it holds: an
+   * upload whose answer was lost is picked again.
    */
-  async upload(
+  upload(taskId: string, name: string, base64: string): Promise<TaskWire> {
+    return this.uploading.run(taskId, () =>
+      this.uploadOne(taskId, name, base64),
+    );
+  }
+
+  private async uploadOne(
     taskId: string,
     name: string,
     base64: string,
@@ -70,6 +83,11 @@ export class TaskFilesService {
     // The card must EXIST before anything is written, or a path could be
     // minted under any id a caller invented and nothing would ever collect it.
     const card = await this.tasks.get(taskId);
+    if (
+      (await store.sameUpload(taskId, name, base64, card.attachments)) !== null
+    ) {
+      return card;
+    }
     if (card.attachments.length >= TASK_FILES_MAX) {
       throw tooManyAttachments();
     }

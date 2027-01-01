@@ -82,6 +82,35 @@ function invoke(channel: string, args: unknown[] = []): Promise<unknown> {
   return callBridge(channel, args);
 }
 
+/** The last call asked on each channel `invokeInTurn` serves, settled either way. */
+const lastInTurn = new Map<string, Promise<unknown>>();
+/** The calls still waiting their turn, by channel and arguments. */
+const waitingTurn = new Map<string, Promise<unknown>>();
+
+/**
+ * A call the Mac answers by running other programs, which takes seconds on a
+ * busy one. The browser holds six connections to the gateway, so each such
+ * channel gets one of them at a time; a call that has not left yet answers
+ * everyone who asked the same.
+ */
+function invokeInTurn(channel: string, args: unknown[]): Promise<unknown> {
+  const asked = JSON.stringify([channel, args]);
+  const waiting = waitingTurn.get(asked);
+  if (waiting !== undefined) {
+    return waiting;
+  }
+  const call = (lastInTurn.get(channel) ?? Promise.resolve()).then(() => {
+    waitingTurn.delete(asked);
+    return invoke(channel, args);
+  });
+  waitingTurn.set(asked, call);
+  lastInTurn.set(
+    channel,
+    call.catch(() => undefined),
+  );
+  return call;
+}
+
 /**
  * The daemon coordinates a BROWSER must use: this page's own origin, and no
  * token.
@@ -437,7 +466,7 @@ export function installRemoteBridge(): void {
         GeniroApi['patchSettings']
       >,
     detectClis: (options) =>
-      invoke(
+      invokeInTurn(
         IPC.detectClis,
         options === undefined ? [] : [options],
       ) as ReturnType<GeniroApi['detectClis']>,
@@ -594,7 +623,7 @@ export function installRemoteBridge(): void {
         GeniroApi['editsSaved']
       >,
     getPullRequestsByRef: (refs) =>
-      invoke(IPC.getPullRequestsByRef, [refs]) as ReturnType<
+      invokeInTurn(IPC.getPullRequestsByRef, [refs]) as ReturnType<
         GeniroApi['getPullRequestsByRef']
       >,
     getPullRequestChanges: (refs) =>

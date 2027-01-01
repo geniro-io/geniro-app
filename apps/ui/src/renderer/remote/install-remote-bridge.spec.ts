@@ -130,6 +130,79 @@ describe('installRemoteBridge', () => {
     });
   });
 
+  // REPORTED as ten seconds of an empty chat on a phone: the browser holds six
+  // connections to the gateway, and checks of the installed agents, seconds
+  // each on a busy Mac, held all of them while the chat's own reads waited.
+  it('leaves the connections to the chat while the Mac checks its agents and pull requests', async () => {
+    const sent: {
+      channel: string;
+      args: unknown[];
+      answer: (value: unknown) => void;
+      lose: () => void;
+    }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((resolve, reject) => {
+            sent.push({
+              ...(JSON.parse(init.body as string) as {
+                channel: string;
+                args: unknown[];
+              }),
+              answer: (value) => resolve(jsonResponse(200, { value })),
+              lose: () => reject(new TypeError('Load failed')),
+            });
+          }),
+      ),
+    );
+    const settle = (): Promise<void> =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    const of = (channel: string): typeof sent =>
+      sent.filter((call) => call.channel === channel);
+    installRemoteBridge();
+    const pullRequest = (number: number) => ({
+      owner: 'o',
+      repo: 'r',
+      number,
+      url: `https://github.com/o/r/pull/${number}`,
+    });
+
+    const held = window.geniro.detectClis({ maxAgeMs: 60_000 });
+    const lost = held.catch(() => 'lost');
+    const fresh = window.geniro.detectClis();
+    const freshToo = window.geniro.detectClis();
+    void window.geniro.getPullRequestsByRef([pullRequest(1)]);
+    void window.geniro.getPullRequestsByRef([pullRequest(2)]);
+    void window.geniro.getSettings();
+    await settle();
+
+    expect(of(IPC.detectClis).map(({ args }) => args)).toEqual([
+      [{ maxAgeMs: 60_000 }],
+    ]);
+    expect(of(IPC.getPullRequestsByRef)).toHaveLength(1);
+    expect(of(IPC.getSettings)).toHaveLength(1);
+
+    of(IPC.detectClis)[0]!.lose();
+    expect(await lost).toBe('lost');
+    await settle();
+    expect(of(IPC.detectClis)).toHaveLength(2);
+    of(IPC.detectClis)[1]!.answer(['claude']);
+    expect(await Promise.all([fresh, freshToo])).toEqual([
+      ['claude'],
+      ['claude'],
+    ]);
+    expect(of(IPC.detectClis)).toHaveLength(2);
+
+    of(IPC.getPullRequestsByRef)[0]!.answer([]);
+    await settle();
+    expect(of(IPC.getPullRequestsByRef)).toHaveLength(2);
+    of(IPC.getPullRequestsByRef)[1]!.answer([]);
+    await settle();
+  });
+
   it('points the daemon a Retry brought up at the GATEWAY, never at the Mac’s loopback', async () => {
     // Main blanks the credential and address before the reply leaves the Mac;
     // used as it came, the phone would dial `:0` on itself.

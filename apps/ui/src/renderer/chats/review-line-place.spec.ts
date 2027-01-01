@@ -255,6 +255,78 @@ describe('a comment in a function that is copied', () => {
   });
 });
 
+describe('a comment on the last line a hunk shows', () => {
+  const steps = numbered(6, '  step');
+  const quote = ['function quote() {', ...steps, '}', ''];
+  const own = ['function checkout() {', ...steps, '}', ''];
+  const head = ['import a', 'import b', 'import c', ''];
+  const picking = [...head, ...own];
+
+  it.each([
+    ['the function’s declaration', 5],
+    ['an import over the function', 3],
+  ])(
+    'is Outdated once the function is copied and the line rewritten, where %s was edited',
+    (_, edited) => {
+      const base = picking.with(edited - 1, 'before');
+      const shown = changeOf(base, picking);
+      const line = edited + 3;
+      const rewritten = picking
+        .with(line - 1, '  rewritten')
+        .slice(head.length);
+
+      for (const now of [
+        [...quote, ...rewritten],
+        [...rewritten, ...quote],
+      ]) {
+        expect(
+          placed(
+            commented(shown, picking, line),
+            changeOf(base, [...head, ...now]),
+          ),
+        ).toEqual(OUTDATED);
+      }
+    },
+  );
+});
+
+describe('a comment in a function whose twin the change removed', () => {
+  it('is Outdated, not moved into an edited copy put above it later', () => {
+    const steps = numbered(6, '  step');
+    const fn = (name: string, body: Rows): string[] => [
+      `function ${name}() {`,
+      ...body,
+      '}',
+      '',
+    ];
+    const head = ['import a', 'import b', ''];
+    const base = [...head, ...fn('checkout', steps), ...fn('refund', steps)];
+    const picking = [...head, ...fn('checkout', steps)];
+    const shown = changeOf(base, picking);
+
+    for (const line of [5, 6, 7, 8, 9, 10]) {
+      const comment: PlacedLines = {
+        ...commented(shown, picking, line),
+        context: contextOf(
+          'new',
+          picking[line - 1]!,
+          line,
+          shown.diff!,
+          parseFileDiff(shown.diff!),
+          new Map(picking.map((row, index) => [index + 1, row])),
+        ),
+      };
+      const now = [
+        ...head,
+        ...fn('quote', ['  more', ...steps]),
+        ...fn('checkout', steps),
+      ];
+
+      expect(placed(comment, changeOf(base, now))).toEqual(OUTDATED);
+    }
+  });
+});
+
 describe('a comment whose line moved while a copy took its old number', () => {
   const base = numbered(40);
   const picking = [...base.slice(0, 19), 'total();', ...base.slice(19)];

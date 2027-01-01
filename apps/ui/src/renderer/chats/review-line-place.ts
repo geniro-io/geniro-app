@@ -149,9 +149,10 @@ function sameSide(kept: readonly number[], now: readonly number[]): boolean {
 
 /**
  * How many added lines read as the quote, or stand right under or over the kept
- * neighbours where `start` has them too: a copied line may have been edited
- * since, so its text alone does not tell. Null where another line reads as the
- * quote and has a neighbour of it too: nothing tells the two apart.
+ * neighbours where `start` has them too or has none of them: a copied line may
+ * have been edited since, so its text alone does not tell. Null where another
+ * line reads as the quote and has a neighbour of it too: nothing tells the two
+ * apart.
  */
 function copiesOf(
   lines: DiffLines,
@@ -168,20 +169,30 @@ function copiesOf(
   if (twin) {
     return null;
   }
-  const shares = (side: 'above' | 'below', from: number): boolean => {
+  const shares = (
+    side: 'above' | 'below',
+    from: number,
+    count = NEIGHBOUR_LINES,
+  ): boolean => {
     const now = neighboursOf(lines.atNew, from, side === 'above' ? -1 : 1);
-    return now.length > 0 && sameSide(context[side], now);
+    return (
+      now.length > 0 &&
+      sameSide(context[side].slice(0, count), now.slice(0, count))
+    );
   };
   // Lines no hunk shows did not change, so neither did their neighbours.
   const hidden = !lines.atNew.has(start);
   const above = hidden || shares('above', start - 1);
   const below = hidden || shares('below', start + height);
+  // Nothing vouches for `start` then, so a line with the nearest neighbour alone is likelier.
+  const lost = !above && !below;
+  const count = lost ? 1 : NEIGHBOUR_LINES;
   return [...lines.atNew].filter(
     ([at, row]) =>
       row.kind === 'added' &&
       (same.has(at) ||
-        (above && shares('above', at - 1)) ||
-        (below && shares('below', at + 1))),
+        ((above || lost) && shares('above', at - 1, count)) ||
+        ((below || lost) && shares('below', at + 1, count))),
   ).length;
 }
 
@@ -274,7 +285,7 @@ function mayBeACopy(
   return (
     copies === null ||
     copies !== context.copies ||
-    removedAlike(lines, quote.split('\n')[0]!) > context.removed
+    removedAlike(lines, quote.split('\n')[0]!) !== context.removed
   );
 }
 

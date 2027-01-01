@@ -172,10 +172,22 @@ export function isDefaultDisplay(
   );
 }
 
-const LAYOUT_KEY = 'geniro:board:layout:';
+/** One for every project and all of them; what follows its colon is the key each had of its own. */
+const LAYOUT_KEY = 'geniro:board:layout';
 const DISPLAY_KEY = 'geniro:board:display:';
 
-function readDisplay(projectId: string): BoardDisplay {
+/** With no view picked since there is one for all, cards picked anywhere before still count. */
+function readLayout(): BoardLayout {
+  const kept =
+    keptOnDevice(LAYOUT_KEY) ??
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith(`${LAYOUT_KEY}:`))
+      .map((key) => keptOnDevice(key))
+      .find((layout) => layout === 'board');
+  return kept === 'board' ? 'board' : 'list';
+}
+
+function readDisplay(projectId: string): Omit<BoardDisplay, 'layout'> {
   const all = projectId === '';
   const standard = all ? DEFAULT_ALL_DISPLAY : DEFAULT_DISPLAY;
   let kept: Partial<Record<keyof BoardDisplay, unknown>>;
@@ -196,8 +208,6 @@ function readDisplay(projectId: string): BoardDisplay {
       ? (value as T)
       : otherwise;
   return {
-    layout:
-      keptOnDevice(`${LAYOUT_KEY}${projectId}`) === 'board' ? 'board' : 'list',
     grouping: one(kept.grouping, GROUPINGS, standard.grouping),
     ordering: one(
       all && kept.ordering === 'manual' ? null : kept.ordering,
@@ -213,24 +223,33 @@ function readDisplay(projectId: string): BoardDisplay {
   };
 }
 
-/** How a project's tasks are drawn, kept for each project on this device, and for all of them (null) apart. */
+/**
+ * How a project's tasks are drawn on this device. List or Board is one choice
+ * for all; the rest is kept for each project, and for all of them (null) apart.
+ */
 export function useBoardDisplay(
   projectId: string | null,
 ): [BoardDisplay, (next: Partial<BoardDisplay>) => void] {
   const key = projectId ?? '';
-  const [picked, setPicked] = useState<Readonly<Record<string, BoardDisplay>>>(
-    {},
-  );
+  const [picked, setPicked] = useState<
+    Readonly<Record<string, Omit<BoardDisplay, 'layout'>>>
+  >({});
+  const [layout, setLayout] = useState(readLayout);
   const read = useMemo(() => readDisplay(key), [key]);
-  const display = picked[key] ?? read;
+  const display = useMemo(
+    () => ({ ...(picked[key] ?? read), layout }),
+    [picked, key, read, layout],
+  );
   return [
     display,
     (change) => {
-      const next = { ...display, ...change };
-      const { layout, ...rest } = next;
-      keepOnDevice(`${LAYOUT_KEY}${key}`, layout);
+      const { layout: next, ...rest } = { ...display, ...change };
+      if (change.layout !== undefined) {
+        keepOnDevice(LAYOUT_KEY, next);
+        setLayout(next);
+      }
       keepOnDevice(`${DISPLAY_KEY}${key}`, JSON.stringify(rest));
-      setPicked((current) => ({ ...current, [key]: next }));
+      setPicked((current) => ({ ...current, [key]: rest }));
     },
   ];
 }

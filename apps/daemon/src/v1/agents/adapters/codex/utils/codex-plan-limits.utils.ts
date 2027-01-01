@@ -1,5 +1,9 @@
 import { asNumber, asRecord, asString } from '../../../utils/json-util';
-import type { AgentPlanLimits, AgentPlanWindow } from '../../adapter.types';
+import {
+  type AgentPlanLimits,
+  type AgentPlanWindow,
+  NO_PLAN_LIMITS,
+} from '../../adapter.types';
 import { classifyMessage, encodeRequest } from '../../utils/json-rpc.utils';
 import { CODEX_METHODS } from '../codex.const';
 import type { CodexRateLimitWindow } from '../codex.types';
@@ -31,12 +35,28 @@ export function codexPlanLimitsRequestParams(): {
 export function readCodexPlanLimitsReply(
   obj: unknown,
   requestId: string,
-): AgentPlanLimits | null {
+): AgentPlanLimits | typeof NO_PLAN_LIMITS | null {
   const message = classifyMessage(obj);
+  if (message.kind === 'error' && message.id === requestId) {
+    return readCodexPlanLimitsRefusal(message.message);
+  }
   if (message.kind !== 'response' || message.id !== requestId) {
     return null;
   }
   return readCodexPlanLimits(message.result);
+}
+
+/**
+ * An account on an API key has no plan, and codex refuses the read instead of
+ * answering it empty (measured on 0.177.4: "chatgpt authentication required to
+ * read rate limits"). Any other refusal says nothing about the account.
+ */
+export function readCodexPlanLimitsRefusal(
+  message: string,
+): typeof NO_PLAN_LIMITS | null {
+  return message.startsWith('chatgpt authentication required')
+    ? NO_PLAN_LIMITS
+    : null;
 }
 
 const MINUTES_PER_HOUR = 60;
@@ -92,10 +112,11 @@ function toWindow(
 /**
  * An `account/rateLimits/read` result as the plan-limit windows the readout
  * draws — codex's primary (short, 5 hours on the plans measured) and secondary
- * (weekly) windows. Null when the answer holds neither, which is what a
- * signed-in API-key account with no plan reports.
+ * (weekly) windows. {@link NO_PLAN_LIMITS} when the answer holds neither.
  */
-export function readCodexPlanLimits(result: unknown): AgentPlanLimits | null {
+export function readCodexPlanLimits(
+  result: unknown,
+): AgentPlanLimits | typeof NO_PLAN_LIMITS | null {
   const limits = asRecord(asRecord(result)?.rateLimits);
   if (limits === null) {
     return null;
@@ -110,7 +131,7 @@ export function readCodexPlanLimits(result: unknown): AgentPlanLimits | null {
     windows.push(toWindow('secondary', secondary, 'Long-term limit'));
   }
   if (windows.length === 0) {
-    return null;
+    return NO_PLAN_LIMITS;
   }
   // `account/rateLimits/read` answers from the account, never from a fallback
   // the reply would have to admit to.

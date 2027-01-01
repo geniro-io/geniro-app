@@ -185,6 +185,14 @@ export function pickBetter(
  * Null for a run naming no agent, which has no account to share.
  */
 export function accountKeyOf(
+  agentKind: string,
+  configDir: string | null,
+): string;
+export function accountKeyOf(
+  agentKind: string | null,
+  configDir: string | null,
+): string | null;
+export function accountKeyOf(
   agentKind: string | null,
   configDir: string | null,
 ): string | null {
@@ -219,6 +227,19 @@ export function effectiveAccountDir(
 ): string | null {
   const dir = pinnedDir ?? configDir;
   return dir === null ? null : canonicalAccountDir(dir, cwd);
+}
+
+/**
+ * {@link effectiveAccountDir} spelled as its source has it, symlinks unread:
+ * what is kept of a run, so a saved profile is still known by its folder.
+ */
+export function spelledAccountDir(
+  configDir: string | null,
+  pinnedDir: string | null,
+  cwd: string,
+): string | null {
+  const dir = pinnedDir ?? configDir;
+  return dir === null ? null : resolve(cwd, dir);
 }
 
 /**

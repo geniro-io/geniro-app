@@ -4,6 +4,10 @@ import {
   parseJsonColumn,
 } from '../../agents/utils/json-util';
 import { keychainRefusal } from '../../agents/utils/keychain-refusal';
+import {
+  TURN_ACCOUNT_KEY,
+  type TurnAccount,
+} from '../../agents/utils/turn-account';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import type {
   CalleePoolAttempt,
@@ -429,6 +433,8 @@ export function nodePoolHandOffRow(input: {
   previousSessionId: string | null;
   message: string;
   pinnedByUser: boolean;
+  /** The account of a turn that ended by this move, which no other row records. */
+  ranOn: TurnAccount | null;
 }): Record<string, unknown> {
   return {
     severity: 'info',
@@ -436,6 +442,7 @@ export function nodePoolHandOffRow(input: {
     nodePoolHandOff: true,
     fromMember: input.fromMember,
     previousSessionId: input.previousSessionId,
+    [TURN_ACCOUNT_KEY]: input.ranOn,
     ...(input.pinnedByUser ? { pinnedByUser: true } : {}),
     message: input.message,
   };

@@ -61,7 +61,11 @@ import type {
   ToolCallMetric,
   TurnDriver,
 } from '../adapter.types';
-import { agentStepUnmeasured, PLAIN_ASK_TIMEOUT_MS } from '../adapter.types';
+import {
+  agentStepUnmeasured,
+  type NO_PLAN_LIMITS,
+  PLAIN_ASK_TIMEOUT_MS,
+} from '../adapter.types';
 import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
 import {
   MCP_CONFIG_MOVED_REASON,
@@ -170,6 +174,7 @@ import {
   codexPlanLimitsRequestLine,
   codexPlanLimitsRequestParams,
   readCodexPlanLimits,
+  readCodexPlanLimitsRefusal,
   readCodexPlanLimitsReply,
 } from './utils/codex-plan-limits.utils';
 import {
@@ -1758,7 +1763,7 @@ export class CodexAdapter extends AgentAdapter {
    */
   override readPlanLimits(
     input: AgentSessionReadInput,
-  ): Promise<AgentPlanLimits | null> {
+  ): Promise<AgentPlanLimits | typeof NO_PLAN_LIMITS | null> {
     if (!input.live) {
       return input.mayProbe
         ? this.probePlanLimits(input.configDir)
@@ -1774,16 +1779,21 @@ export class CodexAdapter extends AgentAdapter {
 
   private async probePlanLimits(
     configDir: string | null,
-  ): Promise<AgentPlanLimits | null> {
+  ): Promise<AgentPlanLimits | typeof NO_PLAN_LIMITS | null> {
     let cwd = '';
     try {
       cwd = this.makeProbeRoot('plan-limits');
-      const result = await this.oneshot(
+      const reply = await this.oneshotReply(
         CODEX_METHODS.rateLimitsRead,
         codexPlanLimitsRequestParams(),
         { cwd, configDir, timeoutMs: CODEX_PLAN_LIMITS_TIMEOUT_MS },
       );
-      return result === null ? null : readCodexPlanLimits(result);
+      if (reply === null) {
+        return null;
+      }
+      return reply.ok
+        ? readCodexPlanLimits(reply.result)
+        : readCodexPlanLimitsRefusal(reply.message);
     } catch {
       return null;
     } finally {

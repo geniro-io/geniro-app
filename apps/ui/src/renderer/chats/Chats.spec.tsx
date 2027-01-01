@@ -37946,12 +37946,7 @@ describe('Chats — one hosted conversation', () => {
   });
 
   it.each([
-    [
-      'the manager chat',
-      { commandCenterManager: true, compact: true },
-      true,
-      1,
-    ],
+    ['the manager chat', { commandCenterManager: true }, true, 1],
     ['a hidden manager chat', { commandCenterManager: true }, false, 0],
     ['a chat docked under a page', {}, true, 0],
   ])('asks as it should in %s', async (_, overrides, active, asks) => {
@@ -38479,23 +38474,45 @@ describe('Chats — one hosted conversation', () => {
     ).not.toBeNull();
   });
 
-  it('draws a compact card chat with no agents panel and no composer shelf', async () => {
+  it('gives a hosted conversation, the Manager included, the composer of a chat', async () => {
+    window.geniro.getSettings = vi.fn().mockResolvedValue({
+      onboardingComplete: true,
+      projectFolder: '/proj',
+      recentFolders: [],
+      lastChatTarget: null,
+      cliPaths: {},
+      checkForUpdates: true,
+      voiceInput: DEFAULT_VOICE_INPUT,
+      fastActions: [
+        { id: 'fa-1', name: 'Status', description: 'What is waiting on me?' },
+      ],
+    });
+    const onManagePrompts = vi.fn();
     const { client } = makeClient();
+    stubManagerEvents(client);
 
     const container = await mount(client, undefined, {
-      hosted: hostedThread({ compact: true }),
+      hosted: hostedThread({ commandCenterManager: true, onManagePrompts }),
     });
 
-    expect(
-      container.querySelector('[data-slot="thread-inspector"]'),
-    ).toBeNull();
-    expect(container.querySelector('[data-slot="composer-shelf"]')).toBeNull();
     expect(
       container
         .querySelector('[data-slot="composer-card"]')!
         .getAttribute('data-look'),
-    ).toBe('line');
-    expect(container.querySelector('textarea')!.rows).toBe(1);
+    ).toBe('thread');
+    await pickMenuRow(
+      container,
+      container.querySelector<HTMLButtonElement>('[data-slot="composer-add"]')!,
+      'Saved prompts',
+    );
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(rows.map((row) => row.textContent)).toContain(
+      'StatusWhat is waiting on me?',
+    );
+    await clickEl(
+      rows.find((row) => row.textContent === 'Edit saved prompts…')!,
+    );
+    expect(onManagePrompts).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the way to a running monitor on a phone while a question waits in the manager chat', async () => {
@@ -38520,8 +38537,6 @@ describe('Chats — one hosted conversation', () => {
       const container = await mount(client, undefined, {
         hosted: hostedThread({
           commandCenterManager: true,
-          compact: true,
-          shelf: true,
           shelfRoster: {
             ownName: 'Manager',
             monitors: [
@@ -38552,7 +38567,7 @@ describe('Chats — one hosted conversation', () => {
     expect(await shelfLeaves([watching])).toBe(false);
   });
 
-  it('draws the composer shelf in a compact chat whose surface asks for it, its threads’ monitors grouped after its own', async () => {
+  it('draws the composer shelf in a hosted chat, its threads’ monitors grouped after its own', async () => {
     const at = (offsetMs: number): string =>
       new Date(Date.now() + offsetMs).toISOString();
     const openMonitor = (id: string, description: string): OpenMonitor => ({
@@ -38573,8 +38588,6 @@ describe('Chats — one hosted conversation', () => {
     const refreshPullRequests = vi.fn();
     const container = await mount(makeClient().client, undefined, {
       hosted: hostedThread({
-        compact: true,
-        shelf: true,
         shelfRoster: {
           ownName: 'Manager',
           monitors: [
@@ -38611,7 +38624,6 @@ describe('Chats — one hosted conversation', () => {
     expect(
       container.querySelector('[data-slot="composer-shelf"]'),
     ).not.toBeNull();
-    expect(container.querySelector('textarea')!.rows).toBe(1);
     const chip = container.querySelector('[data-slot="running-monitors"]')!;
     expect(chip.textContent).toBe('Watching2');
 
@@ -38696,7 +38708,7 @@ describe('Chats — one hosted conversation', () => {
     api.sendChatReview.mockResolvedValue({ seq: 3, sent: 1 });
     onTestFinished(forgetReviewSends);
     const { client } = makeClient();
-    const hosted = hostedThread({ compact: true, shelf: true });
+    const hosted = hostedThread();
     const withStatus = (status: 'running' | 'completed'): HostedThread => ({
       ...hosted,
       shelfRoster: {
@@ -38765,10 +38777,10 @@ describe('Chats — one hosted conversation', () => {
     );
   });
 
-  it('opens the side panel of a compact chat beside its conversation when its header asks, and only then', async () => {
+  it('opens the side panel of a hosted chat beside its conversation when its header asks, and only then', async () => {
     const { client } = makeClient();
     const container = await mount(client, undefined, {
-      hosted: hostedThread({ compact: true }),
+      hosted: hostedThread(),
     });
     expect(
       container.querySelector('[data-slot="thread-inspector"]'),
@@ -38810,7 +38822,6 @@ describe('Chats — one hosted conversation', () => {
       const { client } = makeClient();
       const container = await mount(client, undefined, {
         hosted: hostedThread({
-          compact: true,
           open: vi.fn(async () => ({ ...HOSTED, id: 'h-phone' })),
         }),
       });
@@ -38840,7 +38851,7 @@ describe('Chats — one hosted conversation', () => {
     });
   });
 
-  it('keeps the agents panel and the composer shelf on a hosted conversation that is not compact', async () => {
+  it('keeps the agents panel and the composer shelf on a hosted conversation', async () => {
     const { client } = makeClient();
 
     const container = await mount(client, undefined, {
@@ -40307,7 +40318,6 @@ describe('Chats — a hosted thread that closes and reopens', () => {
     open: async () => run,
     queueScope: 'command-center-thread:h1',
     hideHeader: true,
-    compact: true,
     emptyText: 'Nothing has been said in this thread yet.',
     composerLabel: 'Message this thread',
     composerPlaceholder: 'Write to this thread…',
@@ -40815,7 +40825,6 @@ describe('Chats — the plugins above the composer', () => {
         emptyText: '',
         composerLabel: 'Message the manager',
         composerPlaceholder: '',
-        shelf: true,
         commandCenterManager: true,
         workingThreads: createLiveValue<readonly WorkingThread[]>([
           {
@@ -40862,7 +40871,6 @@ describe('Chats — the plugins above the composer', () => {
         emptyText: '',
         composerLabel: 'Message this thread',
         composerPlaceholder: '',
-        shelf: true,
       },
     });
 

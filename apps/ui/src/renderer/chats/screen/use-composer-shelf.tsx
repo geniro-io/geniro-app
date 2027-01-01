@@ -92,7 +92,7 @@ export function useComposerShelf({
   threadWork: ThreadWorkPart;
 }) {
   const { hosted, client } = screen;
-  const { drawShelf, chatApi, isHosted } = shell;
+  const { chatApi, isHosted } = shell;
   const { pausedQueues, postingIds, steerOutcomes, messageQueue } = unsentParts;
   const { activeRunId, streaming, parkedFactsOf } = openRun;
   const { activeRun, callPopup, activeTeamId, setCallPopup, openChatChanges } =
@@ -328,7 +328,7 @@ export function useComposerShelf({
       }
     />
   );
-  const composerShelf = !drawShelf ? null : (
+  const composerShelf = (
     <ComposerShelf
       pinned={
         activeRun?.teamId ? (

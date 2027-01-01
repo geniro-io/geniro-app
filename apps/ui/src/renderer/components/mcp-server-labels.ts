@@ -300,21 +300,29 @@ export const OFF_IN_PROJECT = 'Off in this project';
 /** The one state of an account's connection that no agent loads. */
 export const OFF_FOR_EVERY_AGENT = 'Off for every agent';
 
+/** Whether an agent app takes a server from its account rather than from a config file. */
+export function isOfAccount(
+  { prefix, single }: Pick<AccountConnectionsOff, 'prefix' | 'single'>,
+  name: string,
+): boolean {
+  return prefix === null ? name === single?.name : name.startsWith(prefix);
+}
+
 /**
  * Whether a connection of the agent app's account is off for every agent:
  * with every other one of the account, by itself, or not.
  */
 export function offForEveryAgent(
-  off: Pick<AccountConnectionsOff, 'names' | 'allPrefix'> | undefined,
+  account: AccountConnectionsOff | undefined,
   name: string,
 ): 'all' | 'one' | null {
-  if (off === undefined) {
+  if (account === undefined) {
     return null;
   }
-  if (off.allPrefix !== null && name.startsWith(off.allPrefix)) {
+  if (account.all && isOfAccount(account, name)) {
     return 'all';
   }
-  return off.names.includes(name) ? 'one' : null;
+  return account.names.includes(name) ? 'one' : null;
 }
 
 /**

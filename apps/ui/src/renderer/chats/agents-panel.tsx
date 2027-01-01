@@ -74,6 +74,7 @@ import { useSecondNow } from '../components/use-second-tick';
 import { describeDaemonError } from '../daemon-api';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { connectionsWords } from '../teams/member-words';
+import { useMemberProfileSources } from '../teams/use-member-profile-sources';
 import { AddAgentButton } from './add-agent-button';
 import {
   type AgentDisplay,
@@ -160,6 +161,7 @@ import {
 } from './run-status';
 import { RunWaterfallPopup } from './run-waterfall';
 import type { WaterfallPeople } from './run-waterfall-people';
+import { configDirName } from './settings-attention';
 import {
   isSettledPullRequest,
   SettledPullRequestsToggle,
@@ -2245,6 +2247,7 @@ export function AgentConnections({
   onOpenChange: (open: boolean) => void;
 }): React.JSX.Element | null {
   const identities = useContext(AgentIdentityContext);
+  const { configProfiles } = useMemberProfileSources(open);
   const kept = mcpMembers?.get(agent.id);
   const notifyOpen = useRef(onMcpOpenChange);
   notifyOpen.current = onMcpOpenChange;
@@ -2270,7 +2273,7 @@ export function AgentConnections({
   return (
     <McpDialogButton
       title="MCP servers"
-      whose={agent.name}
+      whose={`${agent.name} · ${member.configDir === null ? 'Default' : configDirName(member.configDir, configProfiles)}`}
       variant="none"
       open={open}
       onOpenChange={onOpenChange}

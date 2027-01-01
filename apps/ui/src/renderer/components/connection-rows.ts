@@ -228,12 +228,17 @@ export function connectionRowsOf(
   }
   const listed = rows.map(({ id, parts }): ConnectionRow => {
     const names = parts.map(({ server }) => server.name);
+    const single = parts
+      .map(({ profile }) => profile.accountConnections?.single)
+      .find((one) => one?.name === names[0]);
     return {
       id,
       // A connector's name was given to be read; a server's was typed for a config.
-      name: shownNameOf(
-        names.find((name) => shownNameOf(name) !== name) ?? names[0]!,
-      ),
+      name:
+        single?.label ??
+        shownNameOf(
+          names.find((name) => shownNameOf(name) !== name) ?? names[0]!,
+        ),
       parts,
       group: parts.every(neverSignedIn) ? 'unsigned' : 'profiles',
       joined:

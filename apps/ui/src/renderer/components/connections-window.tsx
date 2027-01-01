@@ -27,6 +27,11 @@ import {
   whereWords,
   type WordsPiece,
 } from './connection-rows';
+import {
+  AccountsUnreadable,
+  AllForEveryAgent,
+  switchedTogether,
+} from './every-agent-switch';
 import { GroupBar } from './group-bar';
 import {
   McpAddDialog,
@@ -488,10 +493,7 @@ export function ConnectionsWindow({
   configAccounts?: readonly McpChangeAccount[];
   /** One sentence under the list, or null. */
   warning?: string | null;
-} & Omit<
-  ConnectionActions,
-  'onRetry' | 'onOpenConnections' | 'onOpenServer'
->): React.JSX.Element {
+} & Omit<ConnectionActions, 'onRetry' | 'onOpenServer'>): React.JSX.Element {
   const phone = useNarrowViewport();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -642,7 +644,6 @@ export function ConnectionsWindow({
                 actions.onSame(said, same);
               }}
               onRetry={(keys) => onRefresh(keys)}
-              onOpenConnections={() => leaveFor('#/mcp')}
               onOpenServer={openServer}
             />
           ),
@@ -650,12 +651,13 @@ export function ConnectionsWindow({
       }),
   ];
 
-  function leaveFor(address: string): void {
-    onOpenChange(false);
-    window.location.hash = address;
-  }
   function openServer({ projectId, name }: McpRegistryServer): void {
-    leaveFor(formatRoute({ view: 'mcp', projectId, server: name }));
+    onOpenChange(false);
+    window.location.hash = formatRoute({
+      view: 'mcp',
+      projectId,
+      server: name,
+    });
   }
 
   const needle = query.trim().toLowerCase();
@@ -755,7 +757,10 @@ export function ConnectionsWindow({
     },
     {
       group: 'profiles',
-      label: profiles.length === 1 ? 'From its profile' : 'From the profiles',
+      label:
+        seen.length === 1
+          ? `From ${seen[0]!.app} · ${seen[0]!.name}`
+          : 'From the profiles',
       icon: <UserRound aria-hidden className="size-[15px] shrink-0" />,
       help: [
         'What the CLIs have on each account of theirs. A project’s own MCP servers join them in a chat that runs in its folder.',
@@ -778,13 +783,22 @@ export function ConnectionsWindow({
       help: 'Switched off for this agent earlier. They stay off if a profile gets them again.',
     },
   ];
+  const { onForEveryAgent } = actions;
+  const together =
+    onForEveryAgent === undefined
+      ? []
+      : switchedTogether(seen.map((profile) => profile.accountConnections));
   const listedGroups = groups
     .map((entry) => {
       const members = inList.filter(({ group }) => group === entry.group);
       return { ...entry, members, shown: members.filter(passes) };
     })
-    .filter(({ members, shown }) =>
-      narrowed ? shown.length > 0 : members.length > 0,
+    .filter(({ group, members, shown }) =>
+      narrowed
+        ? shown.length > 0
+        : members.length > 0 ||
+          // The way to turn all of them on again stays, though nothing names one.
+          (group === 'profiles' && together.some(({ all }) => all)),
     );
   const title = `MCP servers — ${whose}`;
   const busy = profiles.some(({ loading }) => loading);
@@ -919,8 +933,16 @@ export function ConnectionsWindow({
                   folded={folded}
                   onFold={(next) =>
                     setFolds((was) => new Map(was).set(group, next))
-                  }
-                />
+                  }>
+                  {group !== 'profiles' ||
+                  onForEveryAgent === undefined ||
+                  together.length === 0 ? null : (
+                    <AllForEveryAgent
+                      accounts={together}
+                      onSwitch={onForEveryAgent}
+                    />
+                  )}
+                </GroupBar>
                 {folded ? null : (
                   <ul className="m-0 flex list-none flex-col p-0">
                     {shown.map(({ id, draw }) => draw(id === marked))}
@@ -975,6 +997,9 @@ export function ConnectionsWindow({
                 }
               />
             )}
+            <AccountsUnreadable
+              accounts={seen.map((profile) => profile.accountConnections)}
+            />
             {unsaved}
           </div>
         </div>

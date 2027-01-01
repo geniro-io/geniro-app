@@ -541,8 +541,8 @@ export class PluginStepsService {
 
   /**
    * Where the account connectors among these are reached. The CLI lets one in by
-   * its address alone, so it is learnt from the CLI's own listing, the one the
-   * MCP servers page reads, and the look itself meets no other connector.
+   * its address alone, so it is learnt from the CLI's own listing, the one an
+   * agent's window reads, and the look itself meets no other connector.
    */
   private async connectorAddresses(
     servers: readonly string[],

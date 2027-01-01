@@ -49,8 +49,24 @@ describe('AccountConnections', () => {
     expect(restarted.isOff(AgentKind.Claude, 'claude.ai Slack')).toBe(false);
     expect(restarted.isOff(AgentKind.Codex, 'codex_apps')).toBe(true);
     expect(restarted.offByAgent()).toEqual([
-      { agent: 'claude', names: ['claude.ai Gmail'], allPrefix: null },
-      { agent: 'codex', names: ['codex_apps'], allPrefix: null },
+      {
+        agent: 'claude',
+        account: 'Claude',
+        prefix: 'claude.ai ',
+        single: null,
+        all: false,
+        names: ['claude.ai Gmail'],
+        unreadable: false,
+      },
+      {
+        agent: 'codex',
+        account: 'ChatGPT',
+        prefix: null,
+        single: { name: 'codex_apps', label: 'Apps in ChatGPT' },
+        all: false,
+        names: ['codex_apps'],
+        unreadable: false,
+      },
     ]);
     restarted.set(AgentKind.Claude, 'claude.ai Gmail', false);
     expect(
@@ -90,7 +106,10 @@ describe('AccountConnections', () => {
 
     const restarted = new AccountConnections(adapters, { file });
 
-    expect(restarted.unreadable()).toBe(true);
+    expect(restarted.offByAgent().map(({ unreadable }) => unreadable)).toEqual([
+      true,
+      true,
+    ]);
     expect(restarted.off(AgentKind.Claude).all).toBe(true);
     expect(restarted.isOff(AgentKind.Codex, 'codex_apps')).toBe(true);
     expect(restarted.isOff(AgentKind.Claude, 'codegraph')).toBe(false);

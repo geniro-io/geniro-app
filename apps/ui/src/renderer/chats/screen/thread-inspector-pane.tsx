@@ -430,6 +430,7 @@ export function ThreadInspectorPane({
             signIn: apis.mcpRegistry,
             state: mcpRegistryServers,
             profile: scope.configDir,
+            onTurnedOn: mcp.refresh,
           }),
         mcpLoading: mcp.loading,
         onRefreshMcp: mcp.refresh,

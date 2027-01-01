@@ -69,16 +69,9 @@ export type ConnectionState = 'needs' | 'on' | 'off';
 /** What the page is narrowed to within a place. */
 export interface ConnectionsNarrowing {
   state: ConnectionState | null;
-  /** `GENIRO`, or the agent app whose account brings them. */
-  from: string | null;
 }
 
-export const ALL_CONNECTIONS: ConnectionsNarrowing = {
-  state: null,
-  from: null,
-};
-
-export const GENIRO = 'geniro';
+export const ALL_CONNECTIONS: ConnectionsNarrowing = { state: null };
 
 /** Whether a server waits on the user in a place, and whether it is on there: everywhere, or for a project's chats. */
 export function statesIn(

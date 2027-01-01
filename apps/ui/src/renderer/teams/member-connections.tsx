@@ -36,6 +36,7 @@ import {
   type RegistryServers,
   registryWarningOf,
   serversHere,
+  turningOn,
 } from './node-mcp-switches';
 import type { MemberMcpSignIn } from './use-member-mcp-sign-in';
 import { useNodeMcps } from './use-node-mcp';
@@ -142,6 +143,7 @@ export function MemberConnections({
     }
   }, [signIn.settledToken, signIn.account, refresh]);
 
+  const { switchRefusal = null } = registryState;
   const offInProject = offInProjectOf(registryState);
   const profiles = accounts.map((account): ConnectionProfile => {
     const { listing, loading } = mcp.of(account);
@@ -319,7 +321,16 @@ export function MemberConnections({
           </>
         )
       }
-      unsaved={unsaved}
+      unsaved={
+        <>
+          {switchRefusal === null ? null : (
+            <ErrorText className="text-xs break-words">
+              {switchRefusal}
+            </ErrorText>
+          )}
+          {unsaved}
+        </>
+      }
       warning={
         warned === undefined
           ? null
@@ -354,6 +365,7 @@ export function MemberConnections({
           : keys.forEach((key) => refresh(accountOf(key)))
       }
       onSwitch={onSwitch}
+      onForEveryAgent={turningOn(registryState.switchForEveryAgent, mcp.reread)}
       onSignIn={({ profile, server }) =>
         signIn.start(profile.agent, server.name, profile.configDir)
       }

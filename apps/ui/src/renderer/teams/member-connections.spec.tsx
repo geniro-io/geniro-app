@@ -2,9 +2,10 @@
 import { act, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { aRegistryServer } from '../__fixtures__/mcp-registry';
+import { aRegistryServer, claudeAccount } from '../__fixtures__/mcp-registry';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
+  AccountConnectionsOff,
   AgentMcpListingDto as AgentMcpListing,
   AgentMcpServer,
   McpRegistryServer,
@@ -82,6 +83,7 @@ async function open(
     refuse,
     below,
     folder,
+    account,
   }: {
     servers?: readonly McpRegistryServer[];
     projectDisabled?: readonly string[];
@@ -89,6 +91,8 @@ async function open(
     refuse?: string;
     below?: (member: TeamMember) => ConnectionsBelow;
     folder?: string;
+    /** What of the Claude accounts is off for every agent, kept as the daemon keeps it. */
+    account?: Partial<AccountConnectionsOff>;
   } = {},
 ): Promise<{
   /** Every write to Geniro's own file of a connection, which all agents share. */
@@ -98,6 +102,8 @@ async function open(
   start: ReturnType<typeof vi.fn>;
   same: ReturnType<typeof vi.fn>;
   setInApp: ReturnType<typeof vi.fn>;
+  /** Every switch pressed for every agent. */
+  forAll: ReturnType<typeof vi.fn>;
   row: (name: string) => HTMLElement;
 }> {
   const start = vi.fn();
@@ -114,10 +120,12 @@ async function open(
   const startMcpLogin = vi.fn().mockRejectedValue(new Error(refuse));
   const apis = { cliAuth: { startMcpLogin } } as unknown as DaemonApis;
   let latest = member;
+  const forAll = vi.fn();
   function Page(): React.JSX.Element {
     const [held, setHeld] = useState(member);
     latest = held;
     const real = useMemberMcpSignIn(apis);
+    const [off, setOff] = useState(claudeAccount(account));
     return (
       <MemberConnections
         whose="Developer"
@@ -129,7 +137,30 @@ async function open(
         focus={focus}
         agentsApi={agentsApi}
         registryApi={undefined}
-        registryState={{ servers, projectDisabled, unavailableReason: null }}
+        registryState={{
+          servers,
+          projectDisabled,
+          unavailableReason: null,
+          ...(account === undefined
+            ? {}
+            : {
+                accountConnections: [off],
+                switchForEveryAgent: async (agent, name, on) => {
+                  forAll(agent, name, on);
+                  setOff((was) =>
+                    name === null
+                      ? { ...was, all: !on }
+                      : {
+                          ...was,
+                          names: [
+                            ...was.names.filter((other) => other !== name),
+                            ...(on ? [] : [name]),
+                          ],
+                        },
+                  );
+                },
+              }),
+        }}
         signIn={
           refuse !== undefined
             ? real
@@ -159,17 +190,21 @@ async function open(
   await act(async () => {
     openRoot().root.render(<Page />);
   });
+  const named = Object.values(lists).some(
+    (servers) => Object.keys(servers).length > 0,
+  );
   await vi.waitFor(() =>
     expect(
       document.querySelectorAll(
         '[data-slot="connection-row"]:not([data-server-id^="geniro:"])',
-      ).length,
-    ).toBeGreaterThan(0),
+      ).length > 0,
+    ).toBe(named),
   );
   await act(async () => {
     await Promise.resolve();
   });
   return {
+    forAll,
     member: () => latest,
     setCopy,
     asked: () =>
@@ -798,17 +833,126 @@ describe('MemberConnections', () => {
     expect(page.member().pool).toEqual(member.pool);
   });
 
-  it('names no profile for an agent without backups', async () => {
+  it('names the account once, over its servers, for an agent without backups', async () => {
     const { pool: _, ...alone } = MEMBER;
     const page = await open(alone, {
       [OWN]: { sentry: 'needs_auth', github: 'connected' },
     });
 
     expect(words(page.row('github'))).toBe('On');
-    expect(document.body.textContent).not.toContain('Work');
+    expect(
+      document.querySelector('[data-group="profiles"] [data-slot="group-bar"]')!
+        .textContent,
+    ).toContain('Claude · Work');
     await press(page.row('github'), 'github');
     expect(
       document.querySelector('[data-slot="connection-profile"]'),
     ).toBeNull();
+  });
+
+  describe('what its accounts bring', () => {
+    const GMAIL = 'claude.ai Gmail';
+    const SLACK = 'claude.ai Slack';
+    const { pool: _, ...onWork } = MEMBER;
+    const spare = { ...onWork, configDir: BACKUP } as TeamMember;
+    const everyAgent = (row: HTMLElement): HTMLButtonElement =>
+      row.querySelector('[data-slot="every-agent"] [role="switch"]')!;
+    const groupOf = (group: string): HTMLElement | null =>
+      document.querySelector(`[data-group="${group}"]`);
+
+    it('says which account an agent on a second profile takes them from, and keeps off what was off for every agent', async () => {
+      const page = await open(
+        spare,
+        { [BACKUP]: { [GMAIL]: 'connected', [SLACK]: 'unknown' } },
+        null,
+        null,
+        undefined,
+        { account: { names: [SLACK] } },
+      );
+
+      expect(
+        groupOf('profiles')!.querySelector('[data-slot="group-bar"]')!
+          .textContent,
+      ).toContain('Claude · Spare');
+      expect(isOn(page.row(GMAIL))).toBe('true');
+      expect(isOn(page.row(SLACK))).toBe('false');
+      expect(words(page.row(SLACK))).toBe('Off for every agent');
+      expect(page.forAll).not.toHaveBeenCalled();
+    });
+
+    it('keeps one out of every agent from its opened row, apart from this agent’s own switch', async () => {
+      const page = await open(
+        MEMBER,
+        {
+          [OWN]: { [GMAIL]: 'connected', github: 'connected' },
+          [BACKUP]: { [GMAIL]: 'connected' },
+        },
+        null,
+        null,
+        undefined,
+        { account: {} },
+      );
+      await press(page.row('github'), 'github');
+      expect(everyAgent(page.row('github'))).toBeNull();
+
+      await press(page.row(GMAIL), 'Gmail');
+      await act(async () => everyAgent(page.row(GMAIL)).click());
+
+      expect(page.forAll.mock.calls).toEqual([['claude', GMAIL, false]]);
+      expect(words(page.row(GMAIL))).toBe('Off for every agent');
+      expect(page.member()).toBe(MEMBER);
+    });
+
+    it('turns one on again for every agent only once the user says so, and reads the accounts after', async () => {
+      const page = await open(
+        onWork,
+        { [OWN]: { [GMAIL]: 'unknown' } },
+        null,
+        null,
+        undefined,
+        { account: { names: [GMAIL] } },
+      );
+      const asked = page.asked().length;
+
+      await flip(page.row(GMAIL));
+      expect(page.forAll).not.toHaveBeenCalled();
+      await press(document.body, 'Turn on');
+
+      expect(page.forAll.mock.calls).toEqual([['claude', GMAIL, true]]);
+      await vi.waitFor(() =>
+        expect(page.asked().length).toBeGreaterThan(asked),
+      );
+    });
+
+    it('turns all of them on again even where nothing names one', async () => {
+      const page = await open(onWork, { [OWN]: {} }, null, null, undefined, {
+        account: { all: true },
+      });
+      const turnOn = await vi.waitFor(() => {
+        const button = groupOf('profiles')?.querySelector<HTMLElement>(
+          '[data-slot="all-off"] button',
+        );
+        expect(button).toBeTruthy();
+        return button!;
+      });
+
+      await act(async () => turnOn.click());
+
+      expect(page.forAll.mock.calls).toEqual([['claude', null, true]]);
+    });
+
+    it('says why everything is off while what was switched off cannot be read', async () => {
+      await open(
+        onWork,
+        { [OWN]: { [GMAIL]: 'unknown' } },
+        null,
+        null,
+        undefined,
+        { account: { all: true, unreadable: true } },
+      );
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+        'can’t read what you switched off',
+      );
+    });
   });
 });

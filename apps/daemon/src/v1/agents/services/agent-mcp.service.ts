@@ -508,8 +508,7 @@ export class AgentMcpService {
   }
 
   /**
-   * The account connections this CLI's readings name, and whether they were
-   * read. Never dials.
+   * The account connections this CLI's readings name. Never dials.
    *
    * A connection belongs to the account, whatever folder it was read in, so
    * every reading of the last {@link ACCOUNT_READING_MAX_AGE_MS} counts, the
@@ -517,17 +516,12 @@ export class AgentMcpService {
    * older under its profile. What is off is in no newer reading at all, so what
    * was known when it was switched counts too, for as long as it is off.
    * `configDir` narrows it to one profile; absent, every profile answers.
-   *
-   * `read` is false while nothing can say the account has none: a turn that
-   * named none may have run without them, and so may a listing older than the
-   * last switch that turned one on. Only the default profile's listing counts,
-   * the one "Read now" asks for.
    */
   knownAccountConnections(
     agent: AgentKind,
     configDir?: string | null,
-  ): { connections: AgentMcpServer[]; read: boolean } {
-    const { byProfile, listedAt } = this.accountReadings(agent, configDir);
+  ): AgentMcpServer[] {
+    const byProfile = this.accountReadings(agent, configDir);
     const known = new Map<string, AgentMcpServer>();
     for (const server of [...byProfile.values()].flatMap((rows) => [
       ...rows.values(),
@@ -537,34 +531,23 @@ export class AgentMcpService {
         known.set(server.name, server);
       }
     }
-    return {
-      connections: [...known.values()],
-      read:
-        known.size > 0 ||
-        (listedAt.get(null) ?? -Infinity) >=
-          Math.max(
-            this.now() - ACCOUNT_READING_MAX_AGE_MS,
-            this.accounts?.lastSwitchedOn(agent) ?? 0,
-          ),
-    };
+    return [...known.values()];
   }
 
   /** {@link knownAccountConnections} by profile, to be remembered as a switch is pressed. */
   accountConnectionsByProfile(
     agent: AgentKind,
   ): { configDir: string | null; names: string[] }[] {
-    return [...this.accountReadings(agent).byProfile].map(
-      ([configDir, rows]) => ({ configDir, names: [...rows.keys()].sort() }),
-    );
+    return [...this.accountReadings(agent)].map(([configDir, rows]) => ({
+      configDir,
+      names: [...rows.keys()].sort(),
+    }));
   }
 
   private accountReadings(
     agent: AgentKind,
     configDir?: string | null,
-  ): {
-    byProfile: Map<string | null, Map<string, AgentMcpServer>>;
-    listedAt: ReadonlyMap<string | null, number>;
-  } {
+  ): Map<string | null, Map<string, AgentMcpServer>> {
     const oldest = this.now() - ACCOUNT_READING_MAX_AGE_MS;
     const listedAt = new Map<string | null, number>();
     const listings = [...this.cache].flatMap(([key, entry]) => {
@@ -616,7 +599,7 @@ export class AgentMcpService {
         }
       }
     }
-    return { byProfile, listedAt };
+    return byProfile;
   }
 
   /**
@@ -636,7 +619,7 @@ export class AgentMcpService {
     const known = new Map(
       [
         ...off.names.map(unreadServer),
-        ...this.knownAccountConnections(agent, configDir).connections,
+        ...this.knownAccountConnections(agent, configDir),
       ].map((row) => [row.name, row]),
     );
     return [

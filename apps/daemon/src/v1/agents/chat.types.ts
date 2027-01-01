@@ -13348,8 +13348,9 @@ export interface ThreadPermission {
   handle: string;
   givenAt: string;
   until: string;
-  /** It is over. */
+  /** It is over, and since when. */
   ended?: PermissionOver;
+  endedAt?: string;
 }
 
 const TellPermissionSchema = z.union([
@@ -13437,7 +13438,12 @@ export interface TellThreadsAnswer {
   watch?: boolean;
   /** What became of the call's `permission`; a refused one sent nothing. */
   permission?:
-    | { status: 'given'; until: string }
+    | {
+        status: 'given';
+        until: string;
+        /** How many earlier messages of the user the threads did not get, only that there were some. */
+        leftOut: number;
+      }
     | { status: 'ended' }
     | { status: 'refused'; code: PermissionRefusal; reason: string };
 }

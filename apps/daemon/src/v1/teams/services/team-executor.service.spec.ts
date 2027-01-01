@@ -28385,6 +28385,50 @@ describe('TeamExecutorService — work still out when a process ends', () => {
     expect(payloadOf(row!)).toMatchObject({ callId: 'call-1' });
   });
 
+  const ENDED = {
+    text: 'the user ended their permission',
+    row: {
+      severity: 'info' as const,
+      message: 'The user ended their permission.',
+      woke: false,
+    },
+  };
+
+  it('tells a member at work that the user’s permission is over while its lead has no turn', async () => {
+    const { service, claude, callBroker, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'bg',
+      team: CALL_TEAM,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'merge it',
+      agent: 'callee',
+      message: 'merge once the checks are green',
+      mode: 'async',
+    });
+    await drain();
+    const [lead, callee] = claude.starts;
+    completeTurn(lead!, 'The member merges it once the checks are green.');
+    await drain();
+
+    service.tellWorkingMembers(run.id, ENDED);
+    await drain();
+
+    expect(callee!.sendUserMessage).toHaveBeenCalledWith({
+      text: ENDED.text,
+      images: [],
+      deliveryId: expect.any(String),
+    });
+    expect(
+      rowsOf(itemDao, run.id)
+        .filter((i) => payloadOf(i).message === ENDED.row.message)
+        .map((i) => [i.kind, i.memberId, payloadOf(i).callId]),
+    ).toEqual([['system', 'callee', 'call-1']]);
+  });
+
   it('records a message_agent message undelivered, not as a user row, when the callee’s turn drops it', async () => {
     const { service, claude, callBroker, itemDao } = setup();
     const run = await service.startRun({

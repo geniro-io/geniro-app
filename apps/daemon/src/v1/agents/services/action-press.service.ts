@@ -143,6 +143,7 @@ export class ActionPressService {
         this.chats.sendMessage(runId, text, [], {
           clientMessageId: id,
           byPerson,
+          byGeniro: true,
         }),
     });
   }

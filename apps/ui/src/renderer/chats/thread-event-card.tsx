@@ -35,6 +35,7 @@ import {
 } from './agent-event-card';
 import { plainPreview } from './brief-text';
 import { ChatLink } from './browser/chat-link';
+import { ClaimedFinishesContext, isClaimed } from './claimed-finishes';
 import { formatClockTime, formatRelativeTime } from './relative-time';
 import {
   drawsDoneCard,
@@ -526,6 +527,7 @@ export function ThreadEventRow({
   const finishKeys = useContext(ThreadFinishKeysContext);
   const archived = useContext(ThreadArchivedContext);
   const board = useContext(ThreadBoardContext);
+  const claimed = useContext(ClaimedFinishesContext);
   switch (row.kind) {
     case 'received':
       return (
@@ -562,11 +564,17 @@ export function ThreadEventRow({
         />
       );
     case 'done': {
+      const finishes = row.done.filter(
+        ({ runId }) => !isClaimed(claimed, runId, seq),
+      );
+      if (finishes.length === 0) {
+        return null;
+      }
       if (board !== null && seq !== undefined) {
         if (!board.loaded) {
           return null;
         }
-        const read = row.done.map((done) => ({
+        const read = finishes.map((done) => ({
           done,
           chat: waitingOf(done, seq, board, newest),
         }));
@@ -590,7 +598,7 @@ export function ThreadEventRow({
           </ThreadEventStack>
         );
       }
-      const written = row.done.filter((done) => done.failed !== true);
+      const written = finishes.filter((done) => done.failed !== true);
       const shown = written.filter(
         (done) =>
           seq === undefined ||

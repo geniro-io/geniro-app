@@ -174,6 +174,76 @@ export function lookUp(
   return { kind: 'found', id };
 }
 
+export type NamedLookup =
+  | { kind: 'found'; id: string }
+  /** Nothing here goes by that name; `alike` is what comes close. */
+  | { kind: 'missing'; alike: LibraryEntry[] }
+  | { kind: 'elsewhere'; entry: LibraryEntry }
+  | { kind: 'several'; entries: LibraryEntry[] };
+
+const ALIKE_MAX = 5;
+
+function alikeOf(
+  entries: readonly LibraryEntry[],
+  wanted: string,
+): LibraryEntry[] {
+  const words = wanted.split(/[^\p{L}\p{N}]+/u).filter((word) => word !== '');
+  return entries
+    .filter(({ id, name }) => {
+      const known = `${id} ${name}`.toLowerCase();
+      return words.some((word) => known.includes(word));
+    })
+    .slice(0, ALIKE_MAX);
+}
+
+/**
+ * What the words `named` mean in `projectId`: a handle, else an exact name,
+ * whatever its case, and from there to the project's own entry in its place.
+ */
+export function lookUpNamed(
+  entries: readonly LibraryEntry[],
+  named: string,
+  projectId: string | null,
+  preferred: string | null,
+): NamedLookup {
+  const wanted = named.trim().toLowerCase();
+  const matching = (among: readonly LibraryEntry[]): LibraryEntry[] => {
+    const byId = among.filter(({ id }) => id.toLowerCase() === wanted);
+    return byId.length > 0
+      ? byId
+      : among.filter(({ name }) => name.toLowerCase() === wanted);
+  };
+  const here = entries.filter(
+    (entry) => entry.projectId === null || entry.projectId === projectId,
+  );
+  const reached = matching(here).map(({ id }) =>
+    lookUp(entries, id, projectId, preferred),
+  );
+  const several = reached.find((found) => found.kind === 'several');
+  if (several !== undefined) {
+    return several;
+  }
+  const ids = new Set(
+    reached.flatMap((found) => (found.kind === 'found' ? [found.id] : [])),
+  );
+  const [id] = ids;
+  if (id === undefined) {
+    const [entry] = matching(entries);
+    return entry === undefined
+      ? {
+          kind: 'missing',
+          alike: alikeOf(visibleIn(entries, projectId), wanted),
+        }
+      : { kind: 'elsewhere', entry };
+  }
+  return ids.size === 1
+    ? { kind: 'found', id }
+    : {
+        kind: 'several',
+        entries: entries.filter((entry) => ids.has(entry.id)),
+      };
+}
+
 /** What a list drawn in `projectId` offers: shared entries and its own, without a shared one its own stands in for. */
 export function visibleIn<T extends LibraryEntry>(
   entries: readonly T[],

@@ -108,6 +108,7 @@ export function joinHostWakes(wakes: readonly HostWake[]): {
   const threadWake = wakes.find((wake) => wake.row.threadWake !== undefined)
     ?.row.threadWake;
   const threadDone = wakes.flatMap((wake) => wake.row.threadDone ?? []);
+  const startGroups = wakes.flatMap((wake) => wake.row.startGroups ?? []);
   const shown = wakes.filter((wake) => wake.row.lateResult !== true);
   const lateResultTools = [
     ...new Set(wakes.flatMap((wake) => wake.row.lateResultTools ?? [])),
@@ -137,6 +138,7 @@ export function joinHostWakes(wakes: readonly HostWake[]): {
         ? { pullRequestWake: true as const }
         : {}),
       ...(threadDone.length === 0 ? {} : { threadDone }),
+      ...(startGroups.length === 0 ? {} : { startGroups }),
     },
   };
 }

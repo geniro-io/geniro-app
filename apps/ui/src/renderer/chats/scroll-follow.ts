@@ -285,6 +285,16 @@ export function frameGestureOf(value: unknown): FrameGesture | null {
   return FRAME_GESTURES.find((gesture) => gesture === value) ?? null;
 }
 
+/** Says a scroll up about to be made from `from` is the reader's own, so a transcript following its tail lets go. */
+export function announceScrollUp(from: Element): void {
+  from.dispatchEvent(
+    new CustomEvent<FrameGesture>(FRAME_GESTURE_EVENT, {
+      bubbles: true,
+      detail: 'wheel-up',
+    }),
+  );
+}
+
 export function applyFrameGesture(
   gesture: FrameGesture,
   touch: ReturnType<typeof createTouchScrollGuard>,

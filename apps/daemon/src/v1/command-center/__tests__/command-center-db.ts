@@ -17,6 +17,7 @@ import { Task } from '../../tasks/entity/task.entity';
 import { CommandCenterDoneDismissal } from '../entity/command-center-done-dismissal.entity';
 import { CommandCenterNotice } from '../entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
+import { CommandCenterStartGroup } from '../entity/command-center-start-group.entity';
 import { CommandCenterThreadStart } from '../entity/command-center-thread-start.entity';
 import { UserItem } from '../entity/user-item.entity';
 
@@ -34,6 +35,7 @@ export async function commandCenterDb() {
         ThreadMessage,
         UsageActivity,
         CommandCenterRosterEntry,
+        CommandCenterStartGroup,
         CommandCenterThreadStart,
         CommandCenterNotice,
         CommandCenterDoneDismissal,

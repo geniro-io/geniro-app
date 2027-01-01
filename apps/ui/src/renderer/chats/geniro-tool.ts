@@ -44,7 +44,6 @@ export type GeniroCardKind =
   | 'plugin'
   | 'plan'
   | 'team'
-  | 'thread-start'
   | 'thread-answer'
   | 'resource'
   | 'schedule'
@@ -141,6 +140,9 @@ export const BROWSER_HOST_CARD = 'browser_host';
  */
 export const THREAD_QUESTION_CARD = 'thread_question';
 
+/** The one card asking to start every chat a Manager turn asked for. TWIN: the daemon's `HOST_THREAD_STARTS_CARD` in `chat.types.ts`. */
+export const THREAD_STARTS_CARD = 'thread_starts';
+
 /** The permission card for commands an agent set as goal checks. TWIN: the daemon's `HOST_GOAL_CHECK_CARD` in `chat.types.ts`. */
 export const GOAL_CHECK_CARD = 'goal_check';
 
@@ -165,7 +167,8 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
   // Its card is built from the call and its result, so the pair is not hidden
   // the way the others' are (`transcript-groups.ts`).
   [BROWSER_SCREENSHOT]: 'screenshot',
-  [START_THREAD]: 'thread-start',
+  // Its rows are drawn from the group the call names, once the user answered.
+  [START_THREAD]: null,
   [ANSWER_QUESTION]: 'thread-answer',
   // Its card is built from the call and its result, as the screenshot's is, and
   // the calls the script made fold into it (`transcript-groups.ts`).
@@ -555,6 +558,7 @@ export function standsAcrossTurns(toolName: string | null): boolean {
     isTeamProposalTool(toolName) ||
     toolName === BROWSER_HOST_CARD ||
     toolName === THREAD_QUESTION_CARD ||
+    toolName === THREAD_STARTS_CARD ||
     toolName === PROPOSE_SCHEDULE ||
     toolName === GOAL_CHECK_CARD ||
     toolName === GOAL_CHANGE_CARD

@@ -6227,6 +6227,12 @@ export interface CommandCenterBoardDto {
      */
     managerAwaiting: RunAwaiting | null;
     /**
+     * Whether the user has ever written to the manager; false while there is none
+     * @type {boolean}
+     * @memberof CommandCenterBoardDto
+     */
+    managerAddressed: boolean;
+    /**
      * 
      * @type {CommandCenterCard}
      * @memberof CommandCenterBoardDto
@@ -6313,6 +6319,12 @@ export interface CommandCenterCard {
      * @memberof CommandCenterCard
      */
     later: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCard
+     */
+    said: string | null;
     /**
      * 
      * @type {string}
@@ -32361,6 +32373,163 @@ export type StartEpicRunDtoStartedByEnum = typeof StartEpicRunDtoStartedByEnum[k
 /**
  * 
  * @export
+ * @interface StartGroupDto
+ */
+export interface StartGroupDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupDto
+     */
+    id: string;
+    /**
+     * The chat that asked for these threads
+     * @type {string}
+     * @memberof StartGroupDto
+     */
+    chatRunId: string;
+    /**
+     * In the order asked for
+     * @type {Array<StartGroupWork>}
+     * @memberof StartGroupDto
+     */
+    works: Array<StartGroupWork>;
+}
+/**
+ * 
+ * @export
+ * @interface StartGroupWork
+ */
+export interface StartGroupWork {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    kind: StartGroupWorkKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    identifier: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    project: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    brief: string;
+    /**
+     * 
+     * @type {StartRunsAs}
+     * @memberof StartGroupWork
+     */
+    runsAs: StartRunsAs;
+    /**
+     * 
+     * @type {StartGroupWorkState}
+     * @memberof StartGroupWork
+     */
+    state: StartGroupWorkState;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    reason: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    startedAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    place: StartGroupWorkPlaceEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    returnedAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    report: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const StartGroupWorkKindEnum = {
+    Thread: 'thread',
+    Card: 'card'
+} as const;
+export type StartGroupWorkKindEnum = typeof StartGroupWorkKindEnum[keyof typeof StartGroupWorkKindEnum];
+
+/**
+ * @export
+ */
+export const StartGroupWorkPlaceEnum = {
+    Open: 'open',
+    Archived: 'archived',
+    Deleted: 'deleted'
+} as const;
+export type StartGroupWorkPlaceEnum = typeof StartGroupWorkPlaceEnum[keyof typeof StartGroupWorkPlaceEnum];
+
+
+/**
+ * 
+ * @export
+ */
+export const StartGroupWorkState = {
+    Waiting: 'waiting',
+    Starting: 'starting',
+    Started: 'started',
+    Declined: 'declined',
+    Failed: 'failed'
+} as const;
+export type StartGroupWorkState = typeof StartGroupWorkState[keyof typeof StartGroupWorkState];
+
+/**
+ * 
+ * @export
  * @interface StartProjectChatDto
  */
 export interface StartProjectChatDto {
@@ -32432,6 +32601,67 @@ export interface StartProjectChatDto {
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
 }
 
+
+/**
+ * 
+ * @export
+ * @interface StartRunsAs
+ */
+export interface StartRunsAs {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartRunsAs
+     */
+    kind: StartRunsAsKindEnum;
+    /**
+     * The saved agent's id, the team's slug or the CLI
+     * @type {string}
+     * @memberof StartRunsAs
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartRunsAs
+     */
+    name: string;
+    /**
+     * The project's own worker: the call named nobody
+     * @type {boolean}
+     * @memberof StartRunsAs
+     */
+    byDefault: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartRunsAs
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof StartRunsAs
+     */
+    members: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartRunsAs
+     */
+    approval: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const StartRunsAsKindEnum = {
+    Agent: 'agent',
+    Team: 'team',
+    Cli: 'cli'
+} as const;
+export type StartRunsAsKindEnum = typeof StartRunsAsKindEnum[keyof typeof StartRunsAsKindEnum];
 
 /**
  * 

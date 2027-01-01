@@ -1872,6 +1872,31 @@ describe('Every place on one page', () => {
     expect(shownPlace).toBeNull();
   });
 
+  it('leaves a server Geniro is reconnecting in its own group with nothing to press, and moves it to Needs you with Retry once the tries failed', async () => {
+    const silent = aServer({
+      id: 'global/ticktick',
+      name: 'ticktick',
+      status: 'failed',
+      detail: 'Timed out connecting',
+      toolCount: null,
+      retrying: true,
+    });
+    show([LINEAR, silent]);
+    await renderPage();
+
+    expect(groupOf('Needs you')).toBeNull();
+    expect(namesIn('Every project')).toEqual(['linear', 'ticktick']);
+    expect(tileOf('ticktick').textContent).toContain('Reconnecting…');
+    expect(buttonIn(tileOf('ticktick'), 'Retry')).toBeUndefined();
+
+    show([LINEAR, { ...silent, retrying: false }]);
+    await emit({ scope: 'global', reason: 'checked' });
+
+    expect(namesIn('Needs you')).toEqual(['ticktick']);
+    expect(cardOf('ticktick').textContent).toContain('No answer');
+    expect(buttonIn(cardOf('ticktick'), 'Retry')).toBeDefined();
+  });
+
   it('leaves a fixed server where the mouse is over the list, and takes it out of Needs you once the mouse leaves', async () => {
     show([LINEAR, STRIPE]);
     await renderPage();

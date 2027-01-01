@@ -31,6 +31,7 @@ import {
   type McpSignInStart,
   type McpSignInState,
 } from '../mcp-registry.types';
+import { connectionProblem, mayPass } from '../utils/connection-problem';
 import { maskOf, type TextMask } from '../utils/mask-server-secrets';
 import { mcpServerFileText } from '../utils/mcp-server-file';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
@@ -111,6 +112,8 @@ interface RefreshFailure {
   final: boolean;
   /** What the row says, in place of the usual words. */
   detail?: string;
+  /** The provider could not be reached, which may pass by itself. */
+  mayPass?: boolean;
 }
 
 /** What a finished callback tells the page and the caller. */
@@ -629,6 +632,11 @@ export class McpOAuthService {
     return renewal;
   }
 
+  /** Whether the last renewal failed in a way that may pass by itself. */
+  renewalMayPass(id: string): boolean {
+    return this.refreshFailures.get(id)?.mayPass === true;
+  }
+
   /** The server answered 401 to this token: renew it before the next use. */
   markRejected(id: string, accessToken: string): void {
     this.rejected.set(id, accessToken);
@@ -835,6 +843,7 @@ export class McpOAuthService {
         error: errorText(error, mask),
         final,
         at: Date.now(),
+        mayPass: !final && mayPass(connectionProblem(error), true),
       });
       this.events.publish({ scope: mcpServerScopeOf(id), reason: 'changed' });
       throw new BadRequestException(

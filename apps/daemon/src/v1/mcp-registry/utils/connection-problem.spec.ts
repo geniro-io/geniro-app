@@ -16,6 +16,7 @@ import {
   connectionProblem,
   gotNoAnswer,
   isWordedProblem,
+  mayPass,
   neverSent,
   NotSentError,
   RateLimitedError,
@@ -30,6 +31,39 @@ function systemError(message: string, fields: Record<string, unknown>): Error {
 function fetchFailed(cause: Error): TypeError {
   return new TypeError('fetch failed', { cause });
 }
+
+describe('mayPass', () => {
+  const sent = (code: string): string =>
+    connectionProblem(fetchFailed(systemError('failed', { code })));
+
+  it.each([
+    'UND_ERR_CONNECT_TIMEOUT',
+    'ETIMEDOUT',
+    'ENOTFOUND',
+    'ENETUNREACH',
+    'ECONNREFUSED',
+    'ECONNRESET',
+    'UND_ERR_SOCKET',
+  ])('takes a remote server lost to %s for one that may come back', (code) => {
+    expect(mayPass(sent(code), true)).toBe(true);
+  });
+
+  it.each([
+    null,
+    'Access refused (HTTP 403)',
+    'Not authorized (HTTP 401)',
+    sent('DEPTH_ZERO_SELF_SIGNED_CERT'),
+    'The server sent an answer Geniro could not read',
+  ])('leaves “%s” to the user', (reason) => {
+    expect(mayPass(reason, true)).toBe(false);
+  });
+
+  it('waits for a silent command, never for one that ended or is not there', () => {
+    expect(mayPass('No answer in 30 s — npx', false)).toBe(true);
+    expect(mayPass('Connection closed', false)).toBe(false);
+    expect(mayPass('Command not found — npx-gone', false)).toBe(false);
+  });
+});
 
 describe('neverSent', () => {
   it.each([

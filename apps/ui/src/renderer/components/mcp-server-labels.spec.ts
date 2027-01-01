@@ -32,6 +32,17 @@ describe('registryStatus', () => {
     ).toEqual({ tone: 'bad', word: 'Can’t connect' });
   });
 
+  it('says it is reconnecting, not failed, while Geniro tries a server again by itself', () => {
+    expect(
+      registryStatus({
+        status: 'failed',
+        toolCount: null,
+        detail: 'Timed out connecting',
+        retrying: true,
+      }),
+    ).toEqual({ tone: 'busy', word: 'Reconnecting…' });
+  });
+
   it('says a server did not accept its keys, and keeps the sign-in for a server that signs in', () => {
     const refused = {
       status: 'needs_sign_in' as const,

@@ -231,9 +231,10 @@ export function registryStatus(
         | 'secretNames'
         | 'approvedText'
         | 'detail'
+        | 'retrying'
       >
     >,
-): { tone: Exclude<McpTone, 'busy'>; word: string } {
+): { tone: McpTone; word: string } {
   switch (server.status) {
     case 'ready': {
       const tools = toolsLabel(server.toolCount);
@@ -279,7 +280,9 @@ export function registryStatus(
     case 'not_checked':
       return { tone: 'unknown', word: 'Not checked yet' };
     case 'failed':
-      return { tone: 'bad', word: failureOf(server.detail ?? null).word };
+      return server.retrying === true
+        ? { tone: 'busy', word: 'Reconnecting…' }
+        : { tone: 'bad', word: failureOf(server.detail ?? null).word };
   }
 }
 

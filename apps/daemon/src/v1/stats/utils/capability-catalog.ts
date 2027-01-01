@@ -23,7 +23,3 @@ export const CAPABILITY_CATALOG = [
 ] as const;
 
 export type CapabilityId = (typeof CAPABILITY_CATALOG)[number];
-
-export function isCapabilityId(value: string): value is CapabilityId {
-  return (CAPABILITY_CATALOG as readonly string[]).includes(value);
-}

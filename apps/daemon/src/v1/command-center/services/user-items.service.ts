@@ -102,11 +102,6 @@ export class UserItemsService {
     return wireOf(item);
   }
 
-  async remove(id: string): Promise<void> {
-    await this.items.hardDelete({ id }, this.em.fork());
-    this.events.publishItemsChanged();
-  }
-
   /**
    * Add an item for a manager, unless the same words about the same thread
    * stand open, or the user ticked them off within {@link USER_DONE_HOLDS_MS}.

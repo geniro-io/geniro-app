@@ -274,13 +274,6 @@ export class AccountSignIns implements OnApplicationBootstrap, OnModuleDestroy {
     }));
   }
 
-  /** Every account known signed out now, whatever the reason. */
-  signedOut(): CliAccount[] {
-    return [...this.held.values()]
-      .filter(({ login }) => isRefused(login))
-      .map(({ account }) => account);
-  }
-
   /** Whether this account is known signed out now, whatever the reason. */
   isSignedOut(agent: AgentKind, configDir: string | null): boolean {
     return isRefused(this.held.get(accountKey(agent, configDir))?.login);

@@ -103,11 +103,6 @@ export class ProjectChatService
     return this.create(await this.projects.get(projectId), input);
   }
 
-  /** **Destructive and irreversible**: throw the project's chat away so the next open starts afresh. */
-  discard(projectId: string): Promise<{ deleted: number }> {
-    return this.chats.deleteProjectChats(projectId);
-  }
-
   /**
    * An earlier chat about the project, briefed on the project as it stands
    * before the user comes back to it. 404 for a chat about another project.
@@ -205,7 +200,7 @@ export class ProjectChatService
       }
     }
     try {
-      await this.discard(projectId);
+      await this.chats.deleteProjectChats(projectId);
     } catch (error) {
       this.logger.warn(
         `project ${projectId}'s chat could not be deleted with it: ${messageOf(error)}`,

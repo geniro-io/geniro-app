@@ -6392,7 +6392,7 @@ export function withLiveText(
   for (const key of workingAgents) {
     // A callee working inside an open call block is NOT silent: the block says
     // `<callee> is thinking...` and wears a running mark. Calls still out are
-    // listed on the working-agents card (`openCallBlocks`), timed from
+    // listed on the working-agents card, timed from
     // their start — so the transcript draws no second row for them, not even
     // when the conversation has moved past the card.
     const workingNode = nodeIdOf(key);
@@ -6562,19 +6562,6 @@ const OPEN_CALL_STATUSES = new Set<CallBlockEntry['status']>([
   'pending',
   'running',
 ]);
-
-/**
- * Every call still running, in transcript order — what the composer shelf's
- * working-agents card lists. Nested calls included (a callee's own calls live inside
- * its card), since each is an agent the user is waiting on.
- */
-export function openCallBlocks(
-  entries: readonly TranscriptEntry[],
-): CallBlockEntry[] {
-  return collectCallBlocks(entries).filter((block) =>
-    OPEN_CALL_STATUSES.has(block.status),
-  );
-}
 
 /**
  * The call cards whose callee works: one carrying on by itself after its call

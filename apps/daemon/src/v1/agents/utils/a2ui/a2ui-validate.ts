@@ -565,11 +565,3 @@ export function readA2uiMessages(raw: unknown): A2uiMessagesReading {
 export function a2uiError(pointer: string, reason: string): A2uiError {
   return new A2uiError(pointer, reason);
 }
-
-export function isA2uiError(err: unknown): err is A2uiError {
-  return err instanceof A2uiError;
-}
-
-export function formatA2uiError(err: A2uiError): string {
-  return `${err.pointer}: ${err.message}`;
-}

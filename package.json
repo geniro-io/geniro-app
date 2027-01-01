@@ -53,8 +53,6 @@
     "@swc/cli": "^0.8.2",
     "@swc/core": "^1.16.32",
     "@types/node": "^26.6.12",
-    "@typescript-eslint/eslint-plugin": "^8.77.0",
-    "@typescript-eslint/parser": "^8.77.0",
     "commitizen": "5.0.1",
     "conventional-changelog-angular": "^9.4.3",
     "cz-conventional-changelog": "4.0.0",

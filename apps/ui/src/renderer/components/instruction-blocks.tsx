@@ -1,11 +1,10 @@
-import { FileText, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import { formatTokens } from '../chats/agent-activity';
 import { ConfirmActionButton } from './confirm-action-button';
 import { ErrorText } from './error-text';
 import { ExpandableTextarea } from './expandable-textarea';
-import { ReadOnlyText } from './read-only-text';
 import { SettingsList } from './settings-panel';
 import { Button } from './ui/button';
 import { FoldChevron } from './ui/fold-chevron';
@@ -357,59 +356,6 @@ export function InstructionBlockCard({
           </ConfirmActionButton>
         )}
       </div>
-    </li>
-  );
-}
-
-/**
- * One block shown as it stands, editable elsewhere: its title, a tag saying
- * where it lives, its size and the first lines of its text, the whole of it
- * in a read-only window. `children` sits under the title.
- */
-export function ReadOnlyInstructionBlockCard({
-  id,
-  title,
-  text,
-  tag,
-  size,
-  sizeTitle,
-  children,
-}: {
-  id: string;
-  title: string;
-  text: string;
-  tag?: React.ReactNode;
-  size?: InstructionBlockMeasure;
-  sizeTitle?: string;
-  children?: React.ReactNode;
-}): React.JSX.Element {
-  const name = title.trim() || 'Untitled block';
-  return (
-    <li
-      data-slot="block-card"
-      data-block-id={id}
-      data-read-only="true"
-      className="flex flex-col gap-[8px] px-[12px] py-[10px]">
-      <div className="flex min-w-0 items-center gap-[8px]">
-        <FileText
-          aria-hidden="true"
-          className="size-[16px] shrink-0 text-muted-foreground"
-        />
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
-          {name}
-        </span>
-        {size === undefined || size.chars === 0 ? null : (
-          <span
-            data-slot="block-tokens"
-            title={sizeTitle}
-            className="shrink-0 text-[12px] whitespace-nowrap text-hint tabular-nums">
-            ~{formatTokens(size.approxTokens)} tokens
-          </span>
-        )}
-        {tag}
-      </div>
-      {children}
-      <ReadOnlyText title={name} text={text} slot="block-text" />
     </li>
   );
 }

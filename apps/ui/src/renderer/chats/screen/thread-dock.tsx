@@ -122,8 +122,6 @@ export function ThreadDock({
     isHosted,
     phoneViewport,
     openComposerSettings,
-    narrowViewport,
-    compactComposer,
     composerSettingsRequest,
   } = shell;
   const { attachments, fileAttach, composerText, attachBusy, attachBusyTitle } =
@@ -187,6 +185,11 @@ export function ThreadDock({
   const ownAgent = ownAgentLeads
     ? wfNodes.agents.find((member) => member.id === lead?.id)?.agent
     : undefined;
+  const managePrompts =
+    hosted === null
+      ? onOpenSettings && (() => onOpenSettings('fast-actions'))
+      : hosted.onManagePrompts;
+  const working = streaming && !activeRunHeld;
   return (
     <div
       data-slot="composer-dock"
@@ -223,13 +226,9 @@ export function ThreadDock({
             add={
               <ComposerAddButton
                 onFiles={fileAttach.attach}
-                prompts={isHosted ? [] : fastActions}
+                prompts={fastActions}
                 onPrompt={insertFastAction}
-                onManagePrompts={
-                  !isHosted && onOpenSettings
-                    ? () => onOpenSettings('fast-actions')
-                    : undefined
-                }
+                onManagePrompts={managePrompts}
                 skills={skills}
                 onSkill={writeSkill}
                 onSetGoals={
@@ -257,17 +256,17 @@ export function ThreadDock({
               placeholder:
                 cardWaits && awaitingRequests.length > 0
                   ? questionWaitingPlaceholder(
-                      narrowViewport,
+                      phoneViewport,
                       awaitingKindOf(awaitingRequests) === 'approval',
                     )
-                  : hosted !== null && (!streaming || compactComposer)
+                  : hosted !== null && !working
                     ? hosted.composerPlaceholder
                     : followUpPlaceholder({
                         archived: false,
-                        working: streaming && !activeRunHeld,
+                        working,
                         team:
                           activeRun !== null && isSavedTeamThread(activeRun),
-                        narrow: narrowViewport,
+                        narrow: phoneViewport,
                       }),
               onKeyDown: (event) => {
                 if (handleSkillMenuKeys(event)) {
@@ -361,7 +360,6 @@ export function ThreadDock({
                   <ModelSlot tight={queueOffered}>
                     <WhoChip
                       openRequest={composerSettingsRequest}
-                      oneLine={compactComposer}
                       who={chatAgent?.name}
                       face={chatAgent?.face}
                       settings={{
@@ -442,7 +440,6 @@ export function ThreadDock({
                       memberId={lead.id}
                       offer={memberSettingsOffer}
                       openRequest={composerSettingsRequest}
-                      oneLine={compactComposer}
                       named={!ownAgentLeads}
                     />
                   </ModelSlot>
@@ -459,10 +456,11 @@ export function ThreadDock({
                 )}
                 {contextRing('mx-1.5 shrink-0 max-sm:ml-[24px]')}
               </>
+            ) : activeRun?.teamId ? (
+              contextRing('mx-1.5 shrink-0 max-sm:ml-[24px]')
             ) : null}
           </MessageComposer>
-          {!compactComposer &&
-          chatContext.tokens !== null &&
+          {chatContext.tokens !== null &&
           chatContext.window !== null &&
           chatContext.window > 0 ? (
             <AutoCompactHint

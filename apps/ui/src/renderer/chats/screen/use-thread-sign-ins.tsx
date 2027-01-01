@@ -74,7 +74,7 @@ export function useThreadSignIns({
   threadPages: ThreadPagesPart;
 }) {
   const { client, hosted } = screen;
-  const { apis, compactComposer, phoneViewport, chatApi, teamApi } = shell;
+  const { apis, phoneViewport, chatApi, teamApi } = shell;
   const { configProfiles } = choices;
   const { setError, startHostedTurn, refuseHostedTurn, activeRunIdRef } =
     openRun;
@@ -651,8 +651,7 @@ export function useThreadSignIns({
       : wfNodes.triggers[0] !== undefined &&
         memberSettingsOffer !== null &&
         memberSettingsOffer.targetOf(wfNodes.triggers[0].id) !== null);
-  const composerLook: ComposerLook =
-    compactComposer || phoneViewport ? 'line' : 'thread';
+  const composerLook: ComposerLook = phoneViewport ? 'line' : 'thread';
   const renderSignInsCard = (rows: readonly SignInRow[]): React.JSX.Element => (
     <>
       {signInSteps.length === 0 ? null : (

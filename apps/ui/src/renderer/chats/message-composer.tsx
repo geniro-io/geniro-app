@@ -49,9 +49,9 @@ type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
 /**
  * The composer's four shapes: the new-chat box and a thread's box share one
  * look, the phone's new-chat page docks one round line at the bottom, + and
- * Send on either side of its field, and a phone's thread and a small window
- * keep one line until something is typed (on a phone, or attached), when the
- * field takes the card's width and its controls a row under it.
+ * Send on either side of its field, and a phone's thread keeps one line until
+ * something is typed or attached, when the field takes the card's width and its
+ * controls a row under it.
  */
 export type ComposerLook = 'start' | 'thread' | 'dock' | 'line';
 

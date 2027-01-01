@@ -377,6 +377,7 @@ function element({
           onOpenThread={onOpenThread}
           onOpenManager={onOpenManager}
           onOpenMemoryConflicts={onOpenMemoryConflicts}
+          onManagePrompts={() => undefined}
           onOpenMemory={onOpenMemory}
           onOpenKnowledge={onOpenKnowledge}
           onBoardWaits={() => undefined}

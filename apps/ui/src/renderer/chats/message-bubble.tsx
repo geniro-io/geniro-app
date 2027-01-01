@@ -106,7 +106,7 @@ export function MessageBubble({
   children,
 }: {
   variant: BubbleVariant;
-  role?: string;
+  role?: React.ReactNode;
   className?: string;
   onClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
   children: React.ReactNode;

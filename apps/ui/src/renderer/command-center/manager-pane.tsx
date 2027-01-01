@@ -70,6 +70,8 @@ export interface ManagerPaneProps {
   waitingItems: WaitingItemsStore | null;
   onOpenThread: (runId: string) => void;
   onOpenMemoryConflicts: () => void;
+  /** Open where saved prompts are edited, from the manager's composer. */
+  onManagePrompts: () => void;
   /** A message of the manager's chat to bring on show, until it is taken. */
   managerMessage: ThreadMessage | null;
   onManagerMessageTaken: () => void;
@@ -192,6 +194,7 @@ function ManagerChat({
   waitingItems,
   onOpenThread,
   onOpenMemoryConflicts,
+  onManagePrompts,
   managerMessage,
   onManagerMessageTaken,
 }: ManagerPaneProps): React.JSX.Element | null {
@@ -348,6 +351,7 @@ function ManagerChat({
       shelfRoster={shelfRoster}
       onOpenThread={onOpenThread}
       onOpenMemoryConflicts={onOpenMemoryConflicts}
+      onManagePrompts={onManagePrompts}
       managerNotices={managerNotices}
       waitingItems={waitingItems}
       firstScreen={firstScreen}

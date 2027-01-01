@@ -103,7 +103,6 @@ export function WhoChip({
   defaultOpen = false,
   openRequest = 0,
   look = 'flat',
-  oneLine = false,
   trigger,
   note,
   failure = null,
@@ -143,8 +142,6 @@ export function WhoChip({
   openRequest?: number;
   /** The chip's sheet shape: the composer's flat chip, or a bordered one where it stands alone in a dialog. */
   look?: ChipLook;
-  /** In a one-line composer: who answers without the model, and below `sm` the glyph and chevron alone. */
-  oneLine?: boolean;
   /** Opens the same panel from an icon button named `label` instead of the chip. */
   trigger?: { icon: React.ReactNode; label: string; className?: string };
   /** One line under the settings, e.g. what changes at the agent's next turn; never wraps, so the panel keeps its height when it changes. */
@@ -492,13 +489,12 @@ export function WhoChip({
       <span
         className={cn(
           'min-w-0 truncate',
-          oneLine && 'max-sm:hidden',
           modelText !== null && 'max-w-[60%] shrink-0',
         )}>
         {whoText}
       </span>
       {modelText === null ? null : (
-        <span className={cn('contents', oneLine && 'hidden')}>
+        <>
           <span className="text-hint">·</span>
           <span
             className={cn(
@@ -517,7 +513,7 @@ export function WhoChip({
               </span>
             </>
           )}
-        </span>
+        </>
       )}
       {placeText === null ? null : (
         <>

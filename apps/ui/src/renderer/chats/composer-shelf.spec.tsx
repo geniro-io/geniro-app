@@ -10,6 +10,7 @@ import {
   pullRequestFixing,
   pullRequestResult,
 } from '../__fixtures__/pull-request-follows';
+import { inCapitals } from '../__tests__/in-capitals';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import {
@@ -378,6 +379,9 @@ describe('RunningMonitorChips', () => {
     expect(
       groups.map((group) => group.querySelector('p')!.textContent),
     ).toEqual(['Manager1 running', 'Fix the login redirect2 running']);
+    expect(
+      inCapitals(groups[1]!.querySelector('[data-slot="monitor-group-name"]')!),
+    ).toBe(false);
     await act(async () => {
       groups[1]!
         .querySelector<HTMLButtonElement>('[data-slot="monitor-stop"]')!
@@ -457,6 +461,12 @@ describe('ThreadPullRequestChips with groups', () => {
             .textContent,
       ),
     ).toEqual(['Fix the login redirect', 'Cache rebase']);
+    // A thread's title reads as written under a capitals heading.
+    expect(
+      inCapitals(
+        groups[0]!.querySelector('[data-slot="pull-request-group-name"]')!,
+      ),
+    ).toBe(false);
     expect(groups[0]!.textContent).toContain('1 open');
     const firstGroupLinks = [
       ...groups[0]!.querySelectorAll<HTMLElement>(

@@ -26,6 +26,7 @@ import {
   PHONE_TOUCH_REACH_TALL_CLASS,
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { WRITTEN_NAME_CLASS } from '../components/ui/written-name';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useTouchDevice } from '../components/use-touch-device';
 import { ArtifactDialog } from './artifact-dialog';
@@ -643,7 +644,9 @@ function FramedArtifactCard({
                 onClick={() => setOverride(!open)}
                 className="flex min-w-0 items-center gap-1">
                 <FoldChevron open={open} className="size-3" />
-                <span className="truncate" title={artifact.title}>
+                <span
+                  className={cn('truncate', WRITTEN_NAME_CLASS)}
+                  title={artifact.title}>
                   {artifact.title}
                 </span>
                 {artifact.version > 1 && (

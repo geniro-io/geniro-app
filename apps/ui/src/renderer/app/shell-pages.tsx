@@ -181,6 +181,8 @@ export function ShellPages({
     schedules,
     openThreadFromTitleBar,
     openMemoryConflicts,
+    openSettings,
+    openFastActions,
     mcpOverview,
     backgroundJobs,
   } = shellActions;
@@ -231,12 +233,7 @@ export function ShellPages({
                 // this component's. Handing it one callback is what lets the
                 // composer's "Manage fast actions" land ON the editor rather
                 // than on General with a hunt for it.
-                onOpenSettings={(section) => {
-                  noteJump('settings', section);
-                  setSettingsSection(section);
-                  setSettingsSectionOpen(true);
-                  setView('settings');
-                }}
+                onOpenSettings={openSettings}
                 onOpenManagerMessage={(message) => {
                   setManagerMessage(message);
                   openManager();
@@ -472,6 +469,7 @@ export function ShellPages({
               onOpenThread={openThreadFromTitleBar}
               onOpenManager={openManager}
               onOpenMemoryConflicts={openMemoryConflicts}
+              onManagePrompts={openFastActions}
               onOpenMemory={openMemory}
               onOpenKnowledge={openKnowledge}
               onBoardWaits={setBoardWaits}

@@ -7,6 +7,7 @@ import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
+import { WRITTEN_NAME_CLASS } from '../components/ui/written-name';
 import { useSecondClock } from '../components/use-second-tick';
 import type { DaemonClient } from '../daemon-client';
 import {
@@ -484,12 +485,21 @@ const LATEST_STEPS_LABEL = 'Latest steps';
 /** A message the user sent the callee, as its step reads. */
 export const SENT_STEP_LABEL = 'You';
 
-export function callRequestLabel(callee: string): string {
-  return `Providing instructions for ${callee}`;
+export function callRequestLabel(callee: string): React.ReactNode {
+  return (
+    <>
+      Providing instructions for{' '}
+      <span className={WRITTEN_NAME_CLASS}>{callee}</span>
+    </>
+  );
 }
 
-export function callResultLabel(callee: string): string {
-  return `Result from ${callee}`;
+export function callResultLabel(callee: string): React.ReactNode {
+  return (
+    <>
+      Result from <span className={WRITTEN_NAME_CLASS}>{callee}</span>
+    </>
+  );
 }
 
 /**

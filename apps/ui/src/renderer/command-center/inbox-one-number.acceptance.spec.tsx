@@ -386,6 +386,7 @@ describe('one number of what needs the user', () => {
             onOpenThread={() => undefined}
             onOpenManager={() => undefined}
             onOpenMemoryConflicts={() => undefined}
+            onManagePrompts={() => undefined}
             onOpenMemory={() => undefined}
             onOpenKnowledge={() => undefined}
             onBoardWaits={() => undefined}

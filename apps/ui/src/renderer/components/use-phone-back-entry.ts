@@ -43,12 +43,33 @@ let arrivedAt: string | null = null;
 let landedOnLayer: string | null = null;
 let arrivalsHeard = false;
 
+/**
+ * A Back the browser animated has already slid the page under it into sight,
+ * so what the app starts to animate for that Back is drawn at its end at once.
+ */
+function drawSettled(): void {
+  const since = Number(document.timeline.currentTime);
+  requestAnimationFrame(() => {
+    for (const animation of document.getAnimations()) {
+      if (
+        Number(animation.startTime ?? since) >= since &&
+        animation.effect?.getComputedTiming().endTime !== Infinity
+      ) {
+        animation.finish();
+      }
+    }
+  });
+}
+
 function hearArrivals(): void {
   if (arrivalsHeard) {
     return;
   }
   arrivalsHeard = true;
-  const arrive = (): void => {
+  const arrive = (event?: PopStateEvent): void => {
+    if (event?.hasUAVisualTransition) {
+      drawSettled();
+    }
     passSpares();
     arrivedAt = location.hash;
     landedOnLayer =

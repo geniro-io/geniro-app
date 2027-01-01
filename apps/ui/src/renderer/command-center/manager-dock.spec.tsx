@@ -220,11 +220,9 @@ async function startOver(): Promise<void> {
 }
 
 describe('ManagerDock', () => {
-  it('draws the composer shelf in the compact manager chat, with the board threads’ readings on it', async () => {
+  it('hands the manager chat the board threads’ readings for its composer shelf', async () => {
     await paint();
 
-    expect(drawn.hosted?.compact).toBe(true);
-    expect(drawn.hosted?.shelf).toBe(true);
     expect(drawn.hosted?.shelfRoster).toBe(ROSTER);
   });
 

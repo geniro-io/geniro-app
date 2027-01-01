@@ -81,8 +81,6 @@ export function useChatsShell({ screen }: { screen: ChatsScreen }) {
   useWrittenRef(hostedRef, hosted);
   const isHosted = hosted !== null;
   const readsGroups = !isHosted || hosted.commandCenterManager === true;
-  const compactComposer = hosted?.compact === true;
-  const drawShelf = !compactComposer || hosted?.shelf === true;
   const phoneViewport = useNarrowViewport();
   const narrowViewport = phoneViewport && !isHosted;
   const tabletMatch = useMediaQuery('(max-width: 1100px)');
@@ -126,14 +124,12 @@ export function useChatsShell({ screen }: { screen: ChatsScreen }) {
     setListAutoHidden,
     setListHiddenByUser,
     handoffApi,
-    compactComposer,
     renaming,
     renameTarget,
     renameTaken,
     setRenameTarget,
     renameSeqRef,
     openComposerSettings,
-    drawShelf,
     composerSettingsRequest,
     setRenaming,
     taskReader,

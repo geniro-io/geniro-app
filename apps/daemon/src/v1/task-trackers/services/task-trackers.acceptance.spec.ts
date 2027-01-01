@@ -44,7 +44,10 @@ import {
   mcpServerId,
   McpServerStoreService,
 } from '../../mcp-registry/services/mcp-server-store.service';
-import { McpTrackerReadsService } from '../../mcp-registry/services/mcp-tracker-reads.service';
+import {
+  McpTrackerReadsService,
+  type TrackerConnectionRef,
+} from '../../mcp-registry/services/mcp-tracker-reads.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import type { ProjectsService } from '../../projects/services/projects.service';
@@ -848,7 +851,7 @@ describe('issues of a tracker on the board', () => {
   });
 
   describe('what a press leaves on the connection’s sign-in', () => {
-    const marked = (ref = LINEAR) =>
+    const marked = (ref: TrackerConnectionRef = LINEAR) =>
       oauth.signInRefusal(mcpServerId(ref.projectId, ref.name));
     const refuse = (words = 'permission denied') => {
       const answers = linearOffers.answers!;

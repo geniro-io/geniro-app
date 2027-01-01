@@ -318,8 +318,18 @@ describe('Settings → Integrations, Linear and Jira', () => {
       'refused',
       'It refused access',
     ],
-    ['a press that was refused', { status: 'ready' }, 'refused', 'It refused access'],
-    ['a sign-in with no Jira site', { status: 'ready' }, 'no_site', 'Sees no Jira site'],
+    [
+      'a press that was refused',
+      { status: 'ready' },
+      'refused',
+      'It refused access',
+    ],
+    [
+      'a sign-in with no Jira site',
+      { status: 'ready' },
+      'no_site',
+      'Sees no Jira site',
+    ],
   ] as const)(
     'offers to sign in again after %s, and closes once it is done',
     async (_, state, signInRefused, said) => {

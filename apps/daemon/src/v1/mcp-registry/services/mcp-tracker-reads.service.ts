@@ -6,10 +6,7 @@ import { BadRequestException } from '@packages/common';
 
 import { allTools } from '../../mcp/utils/gateway-tool-names';
 import { ProjectsService } from '../../projects/services/projects.service';
-import type {
-  McpServerStatus,
-  McpSignInRefusal,
-} from '../mcp-registry.types';
+import type { McpServerStatus, McpSignInRefusal } from '../mcp-registry.types';
 import {
   ISSUE_TRACKER_KINDS,
   ISSUE_TRACKERS,

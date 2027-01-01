@@ -6,9 +6,9 @@ import {
   realpathSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
 
@@ -128,14 +128,7 @@ function harness(folders: Record<string, string> = {}): Harness {
   const listsDir = tempDir('mcp-lists-');
   const lists = tempListsStore(listsDir);
   const oauth = oauthOver(store, secrets, events);
-  const runtime = startRuntime(
-    store,
-    secrets,
-    projects,
-    events,
-    lists,
-    oauth,
-  );
+  const runtime = startRuntime(store, secrets, projects, events, lists, oauth);
   return {
     oauth,
     store,
@@ -749,9 +742,7 @@ describe('McpServerRuntime.stateOf — a sign-in that works no more', () => {
     const launch = await h.runtime.launch(null, 'wispr', homedir());
 
     await h.runtime
-      .use(launch, (client) =>
-        client.callTool({ name: 'echo', arguments: {} }),
-      )
+      .use(launch, (client) => client.callTool({ name: 'echo', arguments: {} }))
       .catch(() => undefined);
 
     expect(await stateOf(h, null, 'wispr')).toMatchObject({

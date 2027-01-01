@@ -1196,12 +1196,13 @@ const PARTS = [
 ] as const;
 
 const TOTAL_CARD_CLASS =
-  'flex flex-col gap-[12px] rounded-card bg-card px-[18px] py-[16px]';
+  '@container flex flex-col gap-[12px] rounded-card bg-card px-[18px] py-[16px]';
 
 const TOTAL_ROW_CLASS = 'flex flex-wrap items-center gap-x-[12px] gap-y-[6px]';
 
+// A narrow card wraps the longer words, so two lines are held whatever it says.
 const STATE_LINE_CLASS =
-  'min-w-0 flex-1 basis-[200px] text-[13px] leading-[1.4] text-muted-foreground';
+  'min-w-0 flex-1 basis-[200px] content-center text-[13px] leading-[1.4] text-muted-foreground @max-[640px]:min-h-[2lh]';
 
 function PartsLegend({
   parts,
@@ -1264,7 +1265,7 @@ function StorageWaiting(): React.JSX.Element {
       </div>
       <SettingsGroup title={STORAGE_SETTINGS.canBeFreed.label}>
         <SettingsPanel>
-          <StorageRowSkeleton name="w-[104px]" description="w-[72px]" />
+          <StorageRowSkeleton oneLine name="w-[104px]" description="w-[72px]" />
           <StorageRowSkeleton name="w-[168px]" description="w-[172px]" />
           <StorageRowSkeleton name="w-[64px]" />
         </SettingsPanel>

@@ -51,6 +51,7 @@ paths:
 
 - A window that grew is cut back by reading the newest page again, never by trimming rows on the client.
 - Every path that stands another window at the tail (a jump, Latest, reading on, a renewal) calls `standAtTail`, which gives it a cursor of its own.
+- The Latest pill floats over the rows, on a phone too, with no band or fill drawn behind it (user decision).
 - A value the transcript's rows read through a context keeps its identity while its content is unchanged (`keepUnchanged`): a new object redraws every card.
 - Rows read back together join through `ingestAll`, never `ingest` per row, which copies the list each time.
 

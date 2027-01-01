@@ -52,8 +52,7 @@ The pieces below carry a rule of their own; for anything else the file names in 
 **Content**
 
 - Images: `image-viewer` / `ZoomableImage`, never a second lightbox.
-- Long text in a row: `clamped-text`, never `line-clamp-*` beside a `display` utility. Text edited elsewhere: `read-only-text`, never a disabled editor.
-- Linear's or Jira's logo: `tracker-mark`, the vendor's own files for each theme, never recoloured, framed, faded or under 16px, and always beside a name or a key. What may hold one fades by `fade-but-logo-*`, never by `opacity-*`.
+- Long text in a row: `clamped-text`, never `line-clamp-*` beside a `display` utility.- Linear's or Jira's logo: `tracker-mark`, the vendor's own files for each theme, never recoloured, framed, faded or under 16px, and always beside a name or a key. What may hold one fades by `fade-but-logo-*`, never by `opacity-*`.
 
 **State**
 

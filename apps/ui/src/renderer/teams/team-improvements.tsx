@@ -198,15 +198,7 @@ function Tiles({
             IMPROVEMENT_WORDS[id];
           const caption = compact ? short : title;
           if (improvements === null) {
-            return (
-              <KpiTile
-                key={id}
-                layout="hero"
-                caption={caption}
-                value={null}
-                loading
-              />
-            );
+            return <KpiTile key={id} caption={caption} value={null} loading />;
           }
           const now = readingOf(improvements.now, id);
           const before =
@@ -217,7 +209,6 @@ function Tiles({
           return (
             <KpiTile
               key={id}
-              layout="hero"
               caption={caption}
               value={trustedText(now)}
               sub={

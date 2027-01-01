@@ -7,7 +7,6 @@ paths:
   - "apps/ui/src/renderer/components/avatar-*"
   - "apps/ui/src/renderer/projects/project-detail*"
   - "apps/ui/src/renderer/projects/project-page-slots*"
-  - "apps/ui/src/renderer/components/stage-graph*"
   - "apps/ui/src/renderer/chats/pool-slot-control*"
   - "apps/ui/src/renderer/projects/project-workers*"
   - "apps/ui/src/renderer/projects/project-worker-picker*"

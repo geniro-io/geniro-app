@@ -41,6 +41,7 @@ paths:
 ## Clean-up
 
 - Keep (`keptAt`) is the user's only protection (user decision): a batch forget spares a kept row and names it. `warnedExpression` and the renderer's `warningOf` are twins.
+- Whether an entry states a rule is what its writer said (`isRule`, stored as `statesRule`), never read off its words (user decision). One nobody said it of either way is warned like a rule, so the sweep never takes it.
 - Forget and restore writes leave `updated_at` alone, so the user's list keeps its order.
 - The check for duplicates and contradictions is one-shot questions on a press, never a chat analysis, and the user decides every pair (user decision). Leaving the page ends its queue as Stop does (user decision).
 - The automatic sweep is off by default and forget-only (user decision). It waits for the usage backfill, else every entry would look unread.

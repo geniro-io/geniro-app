@@ -97,7 +97,6 @@ export const LessonProposalStatusSchema = z
   .meta({ id: 'LessonProposalStatus' });
 
 export const LESSON_MEMORY_SCOPES = ['project', 'team', 'global'] as const;
-export type LessonMemoryScope = (typeof LESSON_MEMORY_SCOPES)[number];
 
 export const LessonMemoryTargetSchema = z
   .object({
@@ -106,7 +105,6 @@ export const LessonMemoryTargetSchema = z
     type: z.enum(MEMORY_TYPES),
   })
   .meta({ id: 'LessonMemoryTarget' });
-export type LessonMemoryTarget = z.infer<typeof LessonMemoryTargetSchema>;
 
 export const LessonProjectInstructionsTargetSchema = z
   .object({ kind: z.literal('project_instructions') })
@@ -272,7 +270,6 @@ export const LESSON_OUTCOME_STATUSES = [
   'skipped_duplicate',
   'dropped_by_check',
 ] as const;
-export type LessonOutcomeStatus = (typeof LESSON_OUTCOME_STATUSES)[number];
 
 export const LessonOutcomePayloadSchema = z.object({
   proposalId: z.string(),
@@ -710,7 +707,6 @@ export const LESSON_HISTORY_BUCKETS = {
     'failed',
   ],
 } as const satisfies Record<string, readonly LessonProposalStatus[]>;
-export type LessonHistoryBucket = keyof typeof LESSON_HISTORY_BUCKETS;
 
 export const LessonHistoryQuerySchema = z.object({
   limit: z.coerce
@@ -752,7 +748,6 @@ export const LessonHistoryCountsSchema = z
       ),
   })
   .meta({ id: 'LessonHistoryCounts' });
-export type LessonHistoryCounts = z.infer<typeof LessonHistoryCountsSchema>;
 
 export const LessonHistoryPageSchema = z.object({
   proposals: z

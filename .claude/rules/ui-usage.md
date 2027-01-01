@@ -3,7 +3,6 @@ description: Usage figures in the renderer — chart colours, line counts, dates
 paths:
   - "apps/ui/src/renderer/stats/**"
   - "apps/ui/src/main/line-measurement-flush*"
-  - "apps/ui/src/shared/line-totals*"
 ---
 # Usage
 

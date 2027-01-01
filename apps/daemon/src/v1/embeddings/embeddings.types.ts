@@ -80,7 +80,6 @@ export const EmbeddingSourcesSchema = z
     chats: z.boolean(),
   })
   .meta({ id: 'EmbeddingSources' });
-export type EmbeddingSources = z.infer<typeof EmbeddingSourcesSchema>;
 
 /**
  * What Electron main pushes: whether search by meaning is on, the model it
@@ -123,7 +122,6 @@ export const EMBEDDING_STATES = [
   'ready',
   'failed',
 ] as const;
-export type EmbeddingState = (typeof EMBEDDING_STATES)[number];
 
 const EmbeddingCountSchema = z.object({
   indexed: z.number().int().nonnegative(),
@@ -290,14 +288,6 @@ export type WorkerRequestOf<Op extends WorkerOp> = Extract<
 export type WorkerMessage =
   | { id: number; ok: true; result: unknown }
   | { id: number; ok: false; error: string };
-
-/** A deletion queued by the daemon while the child was down, drained on its next start. */
-export interface QueuedDeletion {
-  source: EmbeddingSource;
-  sourceId: string | null;
-  runId: string | null;
-  queuedAt: number;
-}
 
 /** `embeddings.db`, as the child's Kysely reads it. */
 export interface EmbeddingsDatabase {

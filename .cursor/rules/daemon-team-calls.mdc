@@ -12,6 +12,7 @@ Never wake a node in a fresh process with no session.
 
 - The call token never goes on argv and never into a file in the worktree.
 - Do not reintroduce a cursor trust probe, a `.cursor/mcp.json` merge or a `cursorCalls` capability.
+- A title made from a message is its first sentence, never told apart by a list of labels (user decision).
 - Every reader of a stored title goes through `callStartedTitle`, and a client draws the served `title`, never reading the brief for one. A stored title that is its message's first line is treated as derived, a caller's own included (user decision).
 - Install the process closer after `startTurn`; rebind the off-turn sink every turn.
 - Claude turns that can ask questions spawn in ask mode, with the daemon approving the plain permissions of an `auto` member: bypass mode strips AskUserQuestion.

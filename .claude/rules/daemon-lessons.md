@@ -16,6 +16,7 @@ paths:
 ## When a reflection runs
 
 - Nothing but archiving a thread closes its stretch for a reflection by itself (user decision).
+- A learning signal is read from rows and fields only, without a model: a correction is a `disagreement` the agent flagged, never read off a message's words.
 - Reflections have no spend limit (user decision).
 - A reflection never falls back to another CLI or account by itself.
 

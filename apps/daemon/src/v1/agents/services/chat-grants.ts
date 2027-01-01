@@ -207,10 +207,4 @@ export class ChatGrants {
 
   /** Runs whose grants are kept at once; the oldest goes first. */
   private static readonly LIMIT = 500;
-
-  forget(runId: string): void {
-    this.runs.delete(runId);
-    this.declined.delete(runId);
-    this.unasked.delete(runId);
-  }
 }

@@ -522,15 +522,6 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
-  /** Every run whose status is `running`, ids only. */
-  async runningIds(txEm?: EntityManager): Promise<string[]> {
-    const rows = await this.getRepo(txEm).find(
-      { status: 'running' },
-      { fields: ['id'], disableIdentityMap: true },
-    );
-    return rows.map((row) => row.id);
-  }
-
   /** The projects that have an own chat, archived ones included. */
   async projectChatProjectIds(txEm?: EntityManager): Promise<string[]> {
     const runs = await this.getRepo(txEm).find(
@@ -2040,20 +2031,6 @@ export class RunDao extends BaseDao<Run> {
       { fields: ['delegateSpend'], disableIdentityMap: true },
     );
     return row?.delegateSpend ?? null;
-  }
-
-  /** Every run with delegate figures — what the boot rehydration seeds from. */
-  async listRunsWithDelegateSpend(
-    txEm?: EntityManager,
-  ): Promise<Pick<Run, 'id' | 'delegateSpend'>[]> {
-    const rows = await this.getRepo(txEm).find(
-      { delegateSpend: { $ne: null } },
-      { fields: ['id', 'delegateSpend'], disableIdentityMap: true },
-    );
-    return rows.map((row) => ({
-      id: row.id,
-      delegateSpend: row.delegateSpend,
-    }));
   }
 
   /** Every run with spend outstanding — what the boot rehydration seeds from. */

@@ -54,38 +54,3 @@ export function StateGlyph({
     />
   );
 }
-
-/** A state as its glyph and its word on one line. */
-export function StateMark({
-  state,
-  label,
-  glyphOnly = false,
-  className,
-}: {
-  state: MarkState;
-  /** The word to show in place of the state's own. */
-  label?: string;
-  glyphOnly?: boolean;
-  className?: string;
-}): React.JSX.Element {
-  const { word } = STATE_GLYPH[state];
-  return (
-    <span
-      data-slot="state-mark"
-      data-state={state}
-      className={cn(
-        'inline-flex items-center gap-[5px] whitespace-nowrap text-[12.5px] leading-none',
-        className,
-      )}>
-      <StateGlyph state={state} />
-      {glyphOnly ? null : (
-        <span
-          className={
-            state === 'needs-you' ? 'text-attention' : 'text-muted-foreground'
-          }>
-          {label ?? word}
-        </span>
-      )}
-    </span>
-  );
-}

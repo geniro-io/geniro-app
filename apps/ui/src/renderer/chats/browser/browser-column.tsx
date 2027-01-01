@@ -15,10 +15,7 @@ import { Dialog } from '../../components/ui/dialog';
 import { cn } from '../../components/ui/utils';
 import { ThreadUiMemoryContext, useThreadFlag } from '../thread-ui-memory';
 import { BrowserPane } from './browser-pane';
-import {
-  BROWSER_PANE_OPEN_KEY,
-  clearAgentTabUnseen,
-} from './browser-pane-store';
+import { BROWSER_PANE_OPEN_KEY } from './browser-pane-store';
 
 /** Under this much room for the pane and the transcript together, the pane covers the transcript. */
 const OVERLAY_BELOW_PX = 520;
@@ -87,12 +84,6 @@ export function BrowserColumn({
       setFullScreen(false);
     }
   }, [open]);
-
-  useEffect(() => {
-    if (open && runId !== null) {
-      clearAgentTabUnseen(runId);
-    }
-  }, [open, runId]);
 
   useLayoutEffect(() => {
     const transcript = column?.previousElementSibling;

@@ -891,7 +891,6 @@ export const TOOL_VERDICTS = [
   'keep',
   'other',
 ] as const;
-export type ToolVerdict = (typeof TOOL_VERDICTS)[number];
 
 /** One subject's figures from the usage counters, as the system digest freezes them. */
 export const ToolUsageFiguresSchema = z
@@ -1124,7 +1123,6 @@ export const InstructionSourceSchema = z.object({
     .max(1200)
     .describe('The words there, copied exactly from view=instructions'),
 });
-export type InstructionSource = z.infer<typeof InstructionSourceSchema>;
 
 export const RecommendationOptionIdSchema = z.enum(['a', 'b', 'c', 'd']);
 
@@ -1325,7 +1323,6 @@ export const RecommendationHotspotSchema = z.object({
     .max(MAX_RECOMMENDATIONS)
     .describe('The ids of the items on this card that address it; [] for none'),
 });
-export type RecommendationHotspot = z.infer<typeof RecommendationHotspotSchema>;
 
 /** What an analysis advises for one member of a team, from its marks. */
 export const MEMBER_VERDICTS = [
@@ -1392,11 +1389,10 @@ export const InstructionReviewSchema = z.object({
       "Two or three sentences in the user's language: what you compared in the team's instruction text and what you found, or that nothing needs changing",
     ),
 });
-export type InstructionReview = z.infer<typeof InstructionReviewSchema>;
 
 export const MAX_TOOL_FAILURES_LEFT = 40;
 
-/** A failed tool call a thread analysis files no item for, and why that is right. */
+/** What a thread analysis did about a failed tool call, in its own word. */
 export const ToolFailureLeftSchema = z.object({
   tool: z
     .string()
@@ -1409,10 +1405,13 @@ export const ToolFailureLeftSchema = z.object({
     .min(0)
     .describe('The failed call, as view=failures names it'),
   why: z
-    .enum(['made_good', 'nothing_left', 'no_tool_project'])
+    .enum(['filed', 'made_good', 'nothing_left', 'no_tool_project'])
     .describe(
-      'made_good: a later call carried the part the retry left out (laterSeq); nothing_left: the call was never made again because nothing it asked for still needed doing — not for a retry that dropped input; no_tool_project: no local project holds the tool, so the fix is said in your reply',
+      'filed: an external item (X-) on this card fixes the tool (item); made_good: a later call carried the part the retry left out (laterSeq); nothing_left: the call was never made again because nothing it asked for still needed doing — not for a retry that dropped input; no_tool_project: no local project holds the tool, so the fix is said in your reply. One filed or no_tool_project entry answers for every failed call of its tool',
     ),
+  item: RecommendationIdSchema.optional().describe(
+    'filed: the id of that item',
+  ),
   laterSeq: z
     .number()
     .int()
@@ -1420,7 +1419,6 @@ export const ToolFailureLeftSchema = z.object({
     .optional()
     .describe('made_good: the later tool call that carried that part'),
 });
-export type ToolFailureLeft = z.infer<typeof ToolFailureLeftSchema>;
 
 /** The `report_recommendations` arguments. */
 export const RecommendationsReportSchema = z.object({
@@ -1451,7 +1449,7 @@ export const RecommendationsReportSchema = z.object({
     .max(MAX_TOOL_FAILURES_LEFT)
     .optional()
     .describe(
-      "A thread analysis: each failed call of geniro's own tools a refusal left undone that no external item (X-) names, and why",
+      "A thread analysis: each failed call of geniro's own tools a refusal left undone, and what became of it",
     ),
 });
 export type RecommendationsReport = z.infer<typeof RecommendationsReportSchema>;
@@ -2975,7 +2973,6 @@ export const SurfaceDraftsBodySchema = z.object({
   version: z.number().int().min(1),
   changes: z.record(z.string().max(512), z.unknown()),
 });
-export type SurfaceDraftsBody = z.infer<typeof SurfaceDraftsBodySchema>;
 
 export const SurfacePressBodySchema = z.object({
   sourceComponentId: z.string().min(1).max(200),
@@ -4454,7 +4451,6 @@ export const PlanAccountWireSchema = z
       ),
   })
   .meta({ id: 'PlanAccount' });
-export type PlanAccount = z.infer<typeof PlanAccountWireSchema>;
 
 /**
  * The last reading taken from a run's own agent, as it is stored on the run row
@@ -4570,7 +4566,6 @@ export const PausedSpanSchema = z
     endMs: z.number().nullable(),
   })
   .meta({ id: 'PausedSpan' });
-export type PausedSpan = z.infer<typeof PausedSpanSchema>;
 
 /**
  * The totals ALONE, for a caller that wants the spend and not the window.
@@ -5208,7 +5203,6 @@ export const SaveArtifactAnswersSchema = z.object({
     z.unknown(),
   ),
 });
-export type SaveArtifactAnswers = z.infer<typeof SaveArtifactAnswersSchema>;
 
 /** One page's kept answers, as the store lists them for the agent. */
 export interface KeptArtifactAnswers {
@@ -5289,7 +5283,6 @@ export const RunWaterfallHoldSchema = z
     durationMs: z.number(),
   })
   .meta({ id: 'RunWaterfallHold' });
-export type RunWaterfallHold = z.infer<typeof RunWaterfallHoldSchema>;
 
 export const RunWaterfallTurnSchema = z
   .object({
@@ -5582,9 +5575,6 @@ export const RunWaterfallCriticalSegmentSchema = z
     durationMs: z.number().int(),
   })
   .meta({ id: 'RunWaterfallCriticalSegment' });
-export type RunWaterfallCriticalSegment = z.infer<
-  typeof RunWaterfallCriticalSegmentSchema
->;
 
 export const RunWaterfallWireSchema = z.object({
   from: z.string().describe('first event of the run, ISO-8601'),
@@ -5696,7 +5686,6 @@ export const KeptSessionConfigSchema = z
       .describe('How many processes to keep at once; null for automatic'),
   })
   .meta({ id: 'KeptSessionConfig' });
-export type KeptSessionConfig = z.infer<typeof KeptSessionConfigSchema>;
 
 export const KeptSessionConfigStateSchema = z.object({
   idleMinutes: z.number().int(),
@@ -5852,7 +5841,6 @@ export const RunCommandProcessesSchema = z
       ),
   })
   .meta({ id: 'RunCommandProcesses' });
-export type RunCommandProcesses = z.infer<typeof RunCommandProcessesSchema>;
 
 export const DETACHED_ON_ARCHIVE = ['ended', 'kept', 'unread'] as const;
 
@@ -6079,7 +6067,6 @@ export const ResourceAlertCommandSchema = z
     rssBytes: z.number().int(),
   })
   .meta({ id: 'ResourceAlertCommand' });
-export type ResourceAlertCommand = z.infer<typeof ResourceAlertCommandSchema>;
 
 /**
  * A condition the resource watch found and still finds: a thread's processes
@@ -6639,7 +6626,6 @@ export const TEAM_NOTES_PER_RUN = 5_000;
 export const PullRequestEndingSchema = z
   .enum(['merged', 'closed'])
   .meta({ id: 'PullRequestEnding' });
-export type PullRequestEnding = z.infer<typeof PullRequestEndingSchema>;
 
 /**
  * Where a pull request stands, as Electron main read it through the user's own
@@ -6678,7 +6664,6 @@ export const PullRequestReadCheckSchema = z.object({
   required: z.boolean(),
   state: z.enum(PULL_REQUEST_CHECK_STATES),
 });
-export type PullRequestReadCheck = z.infer<typeof PullRequestReadCheckSchema>;
 
 /**
  * One reading of a followed pull request: its commit, every check of it, and
@@ -7384,7 +7369,6 @@ export const STAGE_STATUSES = [
 export const StageStatusSchema = z
   .enum(STAGE_STATUSES)
   .meta({ id: 'StageStatus' });
-export type StageStatus = z.infer<typeof StageStatusSchema>;
 
 export const StageProgressEntrySchema = z
   .object({
@@ -7607,7 +7591,7 @@ export type PullRequestLifecycleRead =
 export interface PullRequestDoneMark {
   seq: number;
   at: string;
-  source: 'record_outcome' | 'done_check' | 'delivery_report';
+  source: 'record_outcome';
   memberId: string | null;
 }
 
@@ -7730,7 +7714,6 @@ export const GoalCheckStampSchema = z
     dirty: z.boolean().describe('Uncommitted changes were part of the code'),
   })
   .meta({ id: 'GoalCheckStamp' });
-export type GoalCheckStamp = z.infer<typeof GoalCheckStampSchema>;
 
 /**
  * The code a check ran on, as Electron main reads it: `tree` names the content
@@ -7859,7 +7842,6 @@ export const GoalPendingChangeSchema = z
     reason: z.string().optional(),
   })
   .meta({ id: 'GoalPendingChange' });
-export type GoalPendingChange = z.infer<typeof GoalPendingChangeSchema>;
 
 /**
  * One goal of a run, as `run_goals` keeps it.
@@ -8004,7 +7986,6 @@ export const RunGoalCreateSchema = z.object({
   text: RunGoalTextSchema,
   check: RunGoalCheckInputSchema.optional(),
 });
-export type RunGoalCreate = z.infer<typeof RunGoalCreateSchema>;
 
 export const RunGoalEditSchema = z.object({
   text: RunGoalTextSchema.optional(),
@@ -8012,7 +7993,6 @@ export const RunGoalEditSchema = z.object({
     .optional()
     .describe('null takes the check off'),
 });
-export type RunGoalEdit = z.infer<typeof RunGoalEditSchema>;
 
 export const RunGoalCheckRunSchema = z.object({
   command: z
@@ -8020,7 +8000,6 @@ export const RunGoalCheckRunSchema = z.object({
     .describe('As the screen showed it; another one now is refused'),
   folder: z.string().describe('As the screen showed it'),
 });
-export type RunGoalCheckRun = z.infer<typeof RunGoalCheckRunSchema>;
 
 export const RunGoalCheckOutputSchema = z.object({
   output: z.string().describe('The end of what the last run printed'),
@@ -8056,7 +8035,6 @@ export const RunGoalCloseSchema = z.object({
     'Sent with achieved from a screen where only the user confirms the goal, and needed while that is so: anything else there now is refused',
   ),
 });
-export type RunGoalClose = z.infer<typeof RunGoalCloseSchema>;
 
 /** A goal as the tool or the user hands one over to be recorded. */
 export interface GoalDraft {
@@ -8347,7 +8325,6 @@ export const ReviewCommentCreateSchema = z.object({
   context: ReviewCommentContextSchema.nullable().optional(),
   body: ReviewCommentTextSchema.pipe(z.string().trim().min(1)),
 });
-export type ReviewCommentCreate = z.infer<typeof ReviewCommentCreateSchema>;
 
 /** What the review screen found around comments made before it was kept. */
 export const ReviewCommentContextsSchema = z.object({
@@ -8372,7 +8349,6 @@ export const ReviewCommentEditSchema = z
     (edit) => (edit.body === undefined) !== (edit.status === undefined),
     'send exactly one of body or status',
   );
-export type ReviewCommentEdit = z.infer<typeof ReviewCommentEditSchema>;
 
 export const ReviewSendSchema = z.object({
   clientMessageId: z.string().min(1).max(200),
@@ -8397,7 +8373,6 @@ export const ReviewSendSchema = z.object({
     .optional()
     .describe('The drafts whose lines stand at another number now'),
 });
-export type ReviewSend = z.infer<typeof ReviewSendSchema>;
 
 export const ReviewSendWireSchema = z.object({
   seq: z.number().int().describe('The transcript row the review was sent as'),
@@ -10279,7 +10254,6 @@ export const AgentMcpServerWireSchema = z
       ),
   })
   .meta({ id: 'AgentMcpServer' });
-export type AgentMcpServerWire = z.infer<typeof AgentMcpServerWireSchema>;
 
 /** One variable a plugin asks for before its server can be copied. Never a credential. */
 export const AgentMcpPluginVariableWireSchema = z
@@ -10335,7 +10309,6 @@ export const AgentMcpPluginWireSchema = z
     variables: z.array(AgentMcpPluginVariableWireSchema),
   })
   .meta({ id: 'AgentMcpPlugin' });
-export type AgentMcpPluginWire = z.infer<typeof AgentMcpPluginWireSchema>;
 
 /**
  * One agent's MCP listing for one folder.
@@ -10507,7 +10480,6 @@ export const AgentEffortWireSchema = z
     label: z.string(),
   })
   .meta({ id: 'AgentEffort' });
-export type AgentEffortWire = z.infer<typeof AgentEffortWireSchema>;
 
 /**
  * The effort levels available for ONE model, and why there are none.
@@ -10554,9 +10526,6 @@ export const AgentContextWindowWireSchema = z
     label: z.string(),
   })
   .meta({ id: 'AgentContextWindow' });
-export type AgentContextWindowWire = z.infer<
-  typeof AgentContextWindowWireSchema
->;
 
 /**
  * The window sizes available for ONE model, and why there are none.
@@ -10597,10 +10566,6 @@ export const AgentContextWindowListingWireSchema = z
   .meta({ id: 'AgentContextWindowListing' });
 export type AgentContextWindowListingWire = z.infer<
   typeof AgentContextWindowListingWireSchema
->;
-
-export type AgentEffortListingWire = z.infer<
-  typeof AgentEffortListingWireSchema
 >;
 
 /** One accepted value of an {@link AgentModelParameterWireSchema}. */
@@ -10652,9 +10617,6 @@ export const AgentModelParameterWireSchema = z
       ),
   })
   .meta({ id: 'AgentModelParameter' });
-export type AgentModelParameterWire = z.infer<
-  typeof AgentModelParameterWireSchema
->;
 
 /**
  * Every such parameter of ONE model.
@@ -12783,7 +12745,6 @@ export const AgentSessionWireSchema = z
   // `AgentMcpServer` above, and the note on the listing below for what the same
   // id on a ROOT would cost.
   .meta({ id: 'AgentSession' });
-export type AgentSessionWire = z.infer<typeof AgentSessionWireSchema>;
 
 /**
  * The sessions listing, with the two things an empty list could mean.
@@ -12968,8 +12929,6 @@ export interface CallStartedPayload {
   /** The call this one continues; absent for a fresh call. */
   thread?: string;
   title: string;
-  /** The title was written from `message` (`callTitleFromMessage`), so readers write it again under the rule they hold. */
-  titleFromMessage?: true;
   /**
    * The callee pool member the call STARTS on; absent without a pool. A
    * hand-on can move it — the `call_result` row's `member` is the final one.
@@ -13079,7 +13038,6 @@ export const GlobalChatSearchHitSchema = ChatSearchHitSchema.extend({
   archived: z.boolean(),
   score: z.number().describe('Relevance — higher is a better match'),
 }).meta({ id: 'GlobalChatSearchHit' });
-export type GlobalChatSearchHit = z.infer<typeof GlobalChatSearchHitSchema>;
 
 export const GlobalChatSearchResultSchema = z.object({
   hits: z.array(GlobalChatSearchHitSchema),
@@ -13120,7 +13078,6 @@ export const ChatSearchThreadSchema = RunWireSchema.pick({
       ),
   })
   .meta({ id: 'ChatSearchThread' });
-export type ChatSearchThread = z.infer<typeof ChatSearchThreadSchema>;
 
 /**
  * The search route's answer: the hits, and each thread they are in once. The

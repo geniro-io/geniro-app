@@ -20,6 +20,7 @@ paths:
 ## When a model is asked
 
 - An answer is shown from `SUGGESTED_REPLY_MIN_CHANCE` on (user decision, due for the user's review of the figures on 10 January 2027).
+- What a good suggestion says is the prompt's to ask for, never a list of words in the code (user decision).
 
 ## What is kept
 

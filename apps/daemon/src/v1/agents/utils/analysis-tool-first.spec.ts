@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { namesTool, undoneFailuresOf } from './analysis-tool-first';
+import { undoneFailuresOf } from './analysis-tool-first';
 import type { FailureGroup } from './failure-groups';
 
 const group = (
@@ -17,18 +17,6 @@ const group = (
   examples,
   error: 'refused',
   ...extra,
-});
-
-describe('namesTool', () => {
-  it('matches the bare name as a word, never inside another name', () => {
-    expect(
-      namesTool('record_outcome should list its keys', 'record_outcome'),
-    ).toBe(true);
-    expect(namesTool('mcp__geniro__record_outcome', 'record_outcome')).toBe(
-      true,
-    );
-    expect(namesTool('record_outcomes', 'record_outcome')).toBe(false);
-  });
 });
 
 describe('undoneFailuresOf', () => {

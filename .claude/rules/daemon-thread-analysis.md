@@ -49,7 +49,8 @@ paths:
 ## The card (`report_recommendations`)
 
 - Every proposal goes on the card (user decision), an unsure one with a low `confidence`. A skipped item may come back only while the user's note does not rule it out.
-- A thread analysis must address each failed call of geniro's own tools it did not make good, or say why nothing is left (user decision: refuse, with escape hatches, rather than warn).
+- A thread analysis must address each failed call of geniro's own tools it did not make good, or say why nothing is left (user decision: refuse, with escape hatches, rather than warn). It answers in `toolFailuresLeft`; an item's text is never searched for the tool's name.
+- When a pull request was done is the first outcome the run recorded for it, never a heading in a message: a team's own words for "done" are not the app's (user decision).
 - **Where a fix belongs** (user decision) is written once in `agents/utils/instruction-policy.ts` and carried by every guide that recommends changes: name the cause first; a tool mistake is fixed at the tool, never by a rule in a role, project, memory or lesson; a judgement becomes one portable principle for the smallest audience.
 - Member assessments are filed teardown-exempt, with the judge. Never drop or reuse the old `user_verdict*` columns in a migration.
 - **External items**: no repository is named in code (user decision). The analysis never edits the repository of an external item itself.
@@ -72,3 +73,4 @@ paths:
 
 - Created only from Settings → System analysis, on the Mac or a paired device (user decision).
 - New digest fields are optional on the wire so an older frozen digest still reads. The digest holds aggregate counts and bounded examples only, no private text copied in.
+- What the user disagreed with is what agents flagged, never read from a tool row or a message.

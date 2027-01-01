@@ -39,7 +39,7 @@ paths:
   - "apps/ui/src/renderer/chats/use-one-shot-verdict*"
   - "apps/ui/src/renderer/chats/task-list*"
   - "apps/ui/src/renderer/chats/folder-trust*"
-  - "apps/ui/src/renderer/components/stage-graph*"
+  - "apps/ui/src/renderer/components/stage-status*"
   - "apps/ui/src/renderer/components/use-near-read*"
   - "apps/ui/src/renderer/components/when-seen*"
   - "apps/ui/src/renderer/components/use-retried-read*"
@@ -79,7 +79,6 @@ paths:
 ## Proposal cards
 
 - A `run_team` Start card names an account other than the chat's and leaving plan mode, and a queue never holds its Start.
-- A replacement in a `propose_team` card draws only what changes (user decision), an unknown field under its own name and never dropped, a cut value shown as cut; a member's private instructions never whole. `stage-graph-flow.tsx` stays `lazy()` behind `StageGraph`, the only chat-reachable importer of `@xyflow/react` and `elkjs`.
-- `pluginCardOf` is the twin of the daemon's `pluginCardInput`: change both.
+- A replacement in a `propose_team` card draws only what changes (user decision), an unknown field under its own name and never dropped, a cut value shown as cut; a member's private instructions never whole.- `pluginCardOf` is the twin of the daemon's `pluginCardInput`: change both.
 - A plugin's message and its Start card are drawn from a row that holds only ids: the words are read when the card is, never folded into the transcript, a copy or a search.
 - `WORKED_KINDS` (`chats/folder-trust.ts`) is a twin of the daemon's: change both.

@@ -3202,18 +3202,28 @@ describe('MemoryService', () => {
       });
     });
 
-    it('a save marks whether the text states a limit and which paths it names', async () => {
+    it('a save keeps its writer’s word on whether it is a rule, whatever the text says, and marks the paths it names', async () => {
       await db.service.save(
         AGENT,
         {
           title: 'Build rule',
-          body: 'Never run npm. See apps/daemon/src/main.ts and docs/a.md:12.',
+          body: 'Only pnpm. See apps/daemon/src/main.ts and docs/a.md:12.',
+          isRule: true,
         },
         NONE,
       );
       await db.service.save(
         AGENT,
-        { title: 'Colima restarts', body: 'Daemon shares colima.' },
+        {
+          title: 'Colima restarts',
+          body: 'The shared one never stops.',
+          isRule: false,
+        },
+        NONE,
+      );
+      await db.service.save(
+        AGENT,
+        { title: 'Loopback binding', body: 'Никогда не меняется.' },
         NONE,
       );
 
@@ -3230,6 +3240,34 @@ describe('MemoryService', () => {
       ).toEqual([
         [true, ['apps/daemon/src/main.ts', 'docs/a.md']],
         [false, null],
+        [null, null],
+      ]);
+    });
+
+    it('an update that says nothing of a rule keeps the entry’s own mark', async () => {
+      const rule = created(
+        await db.service.save(
+          AGENT,
+          { title: 'Build rule', body: 'Only pnpm.', isRule: true },
+          NONE,
+        ),
+      );
+
+      await db.service.save(
+        AGENT,
+        {
+          handle: rule.handle,
+          rev: rule.rev,
+          title: 'Build rule',
+          body: 'Only pnpm, in every workspace.',
+        },
+        NONE,
+      );
+
+      const row = await db.em.fork().findOneOrFail(Memory, { id: rule.id });
+      expect([row.body, row.statesRule]).toEqual([
+        'Only pnpm, in every workspace.',
+        true,
       ]);
     });
   });
@@ -3488,7 +3526,11 @@ describe('MemoryService', () => {
     ) {
       return at(daysAgo(60), async () =>
         created(
-          await db.service.save(AGENT, { title, body: 'x', type }, place),
+          await db.service.save(
+            AGENT,
+            { title, body: 'x', type, isRule: false },
+            place,
+          ),
         ),
       );
     }
@@ -4176,6 +4218,21 @@ describe('MemoryService.applyLesson', () => {
         body: 'Boot the built daemon on a throwaway profile and drive it over REST.',
       },
     });
+  });
+
+  it('keeps a fact a lesson rewrote into a rule out of the automatic clean-up', async () => {
+    const note = created(
+      await db.service.save(
+        AGENT,
+        { title: 'Loopback binding', body: '127.0.0.1 alone.', isRule: false },
+        NONE,
+      ),
+    );
+
+    await db.service.applyLesson(LESSON, note.handle, REFINE, NONE);
+
+    const row = await db.em.fork().findOneOrFail(Memory, { id: note.id });
+    expect([row.title, row.statesRule]).toEqual([REFINE.title, true]);
   });
 
   it.each(['index', 'refine'] as const)(

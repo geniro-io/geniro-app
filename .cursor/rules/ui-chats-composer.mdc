@@ -10,7 +10,6 @@ alwaysApply: false
 
 - The model and its axes are one two-level control (`chats/model-settings-select.tsx`), never a row of separate chips. Surfaces outside the composer reach it through `ChoiceModelSettings`.
 - Who runs is one list everywhere (`target-select`, `target-list.tsx`).
-- `BranchSelect` switches the checkout; `BranchValueSelect` only records a name.
 - Context windows and model parameters come from the CLI per (CLI, model), never from a table here. Choosing a model clears both everywhere they are stored. Edit a parameter with `withModelParameter`; an inline spread writes `{id: undefined}`.
 - The auto-compact bounds in `shared/contracts.ts` are a twin of the daemon's.
 

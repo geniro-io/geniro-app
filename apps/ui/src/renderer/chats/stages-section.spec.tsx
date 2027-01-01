@@ -86,6 +86,7 @@ function mount(over: Partial<RunStages> = {}): HTMLElement {
       />,
     );
   });
+  act(() => buttonNamed(document.body, 'All stages')!.click());
   return document.body;
 }
 
@@ -155,7 +156,9 @@ describe('StagesSection', () => {
     expect(el.querySelector('[data-slot="stage-goal"]')?.textContent).toBe(
       'Goal Every finding is answered.',
     );
-    expect(el.querySelectorAll('section button')).toHaveLength(0);
+    expect(
+      [...el.querySelectorAll('section button')].map((b) => b.textContent),
+    ).toEqual(['All stages']);
   });
 
   it('opens the move on the revision on screen, and draws the answer at once', async () => {

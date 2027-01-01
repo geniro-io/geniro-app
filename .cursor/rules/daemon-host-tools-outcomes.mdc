@@ -37,6 +37,7 @@ These tools write or read only the run's own records, so they are auto-approved 
 ## Team notes
 
 - A `pointer` replaces the same MEMBER's standing pointer about its subject; the daemon replaces nothing else (user decision).
+- A word shaped like a ticket key is a ticket only when a note was filed under it, so no list of standards (`SHA-256`) is kept.
 - The unread figure and the sheet of pointers never ride the system prompt.
 
 ## `flag_issue` and automatic flags

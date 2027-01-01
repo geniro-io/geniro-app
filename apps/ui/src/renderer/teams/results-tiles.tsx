@@ -180,7 +180,6 @@ export function ResultsTiles({
           return tile === undefined ? (
             <KpiTile
               key={id}
-              layout="hero"
               caption={caption}
               qualifier={short?.qualifier}
               value={null}
@@ -189,7 +188,6 @@ export function ResultsTiles({
           ) : (
             <KpiTile
               key={id}
-              layout="hero"
               caption={caption}
               qualifier={short?.qualifier}
               value={tile.value}

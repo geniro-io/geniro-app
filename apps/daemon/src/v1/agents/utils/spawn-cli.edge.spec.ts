@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { FakeChild, fakeSpawn } from '../__tests__/fake-child';
+import { runHeadlessCli } from '../__tests__/run-headless-cli';
 import type { AgentEvent, AgentUsage } from '../adapters/adapter.types';
 import { MAX_BUFFERED_LINE_CHARS } from './ndjson-buffer';
-import { runCliSession, runHeadlessCli } from './spawn-cli';
+import { runCliSession } from './spawn-cli';
 
 const noopMapper = (): AgentEvent[] => [];
 

@@ -528,5 +528,3 @@ export function useTeamSheet({
 
   return { sheet };
 }
-
-export type TeamSheetPart = ReturnType<typeof useTeamSheet>;

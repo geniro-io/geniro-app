@@ -1,13 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  Param,
-  Patch,
-  Post,
-} from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
@@ -49,12 +40,5 @@ export class AttentionItemsController {
     @Body() dto: UpdateUserItemDto,
   ): Promise<UserItemWire> {
     return this.items.update(itemId, dto);
-  }
-
-  @Delete(':itemId')
-  @HttpCode(204)
-  @ApiOperation({ operationId: 'deleteUserItem' })
-  remove(@Param('itemId') itemId: string): Promise<void> {
-    return this.items.remove(itemId);
   }
 }

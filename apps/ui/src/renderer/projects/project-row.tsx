@@ -13,7 +13,7 @@ import {
   autopilotPauseSentence,
   autopilotTakes,
   autopilotWords,
-} from '../components/autopilot-mark';
+} from '../components/autopilot-state';
 import { MemberAvatar } from '../components/member-avatar';
 import { NavListItem } from '../components/nav-list-item';
 import { SegmentBar } from '../components/segment-breakdown';

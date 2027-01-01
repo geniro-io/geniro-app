@@ -20,7 +20,7 @@ import {
   type Thread,
 } from './stand-manager-starts-roster';
 import { writeManagerWorld } from './stand-manager-starts-world';
-import { fixtureId, type SeedItem, writeChat } from './ui-fixtures.seeder';
+import { type SeedItem, writeChat } from './ui-fixtures.seeder';
 
 function writeManagerChat(
   em: EntityManager,

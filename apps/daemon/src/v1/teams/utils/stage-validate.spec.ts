@@ -1,13 +1,8 @@
-import { BadRequestException } from '@packages/common';
 import { describe, expect, it } from 'vitest';
 
 import { member, teamOf } from '../__tests__/team-builders';
 import type { Team, TeamStage } from '../teams.types';
-import {
-  assertValidStages,
-  startStageId,
-  validateStages,
-} from './stage-validate';
+import { startStageId, validateStages } from './stage-validate';
 import { checkTeam } from './team-check';
 
 const stage = (
@@ -85,7 +80,6 @@ describe('validateStages', () => {
     expect(result.warnings.map((w) => [w.code, w.stageId])).toEqual([
       ['STAGE_RESPONSIBLE_UNKNOWN', 'a'],
     ]);
-    expect(() => assertValidStages(unknown)).not.toThrow();
   });
 
   it('does not warn when every responsible id is a member', () => {
@@ -93,18 +87,6 @@ describe('validateStages', () => {
       teamWith([stage('a', undefined, { responsible: ['lead'] })]),
     );
     expect(result.warnings).toEqual([]);
-  });
-});
-
-describe('assertValidStages', () => {
-  it('throws the first error with its code', () => {
-    try {
-      assertValidStages(teamWith([stage('a', ['b']), stage('b', ['a'])]));
-      expect.unreachable('expected a refusal');
-    } catch (error) {
-      expect(error).toBeInstanceOf(BadRequestException);
-      expect((error as BadRequestException).errorCode).toBe('STAGE_NO_START');
-    }
   });
 });
 

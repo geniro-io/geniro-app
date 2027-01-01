@@ -12,6 +12,6 @@ describe('cn', () => {
     expect(cn('text-title', 'text-foreground')).toBe(
       'text-title text-foreground',
     );
-    expect(cn('text-kpi', 'text-[12px]')).toBe('text-[12px]');
+    expect(cn('text-title', 'text-[12px]')).toBe('text-[12px]');
   });
 });

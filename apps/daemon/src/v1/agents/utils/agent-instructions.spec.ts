@@ -723,6 +723,8 @@ describe('the closing block on marking the answer, by where the reply goes', () 
       : '';
   const RECIPE = 'on EVERY turn that gives the user what they asked for';
   const OUTCOME_LINE = '`record_outcome`: once, at the very end';
+  /** An analysis counts what happened to a pull request from its first record on. */
+  const RECORD_WHEN_DONE = 'the first time as soon as you call it done';
   const POINTS_AT_RECIPE = 'It also marks your answer';
 
   it.each(['classic', 'code'] as const)(
@@ -735,6 +737,7 @@ describe('the closing block on marking the answer, by where the reply goes', () 
       expect(preamble).not.toContain('({answer: "final"})');
       expect(preamble).not.toContain(POINTS_AT_RECIPE);
       expect(preamble).toContain(OUTCOME_LINE);
+      expect(preamble).toContain(RECORD_WHEN_DONE);
     },
   );
 

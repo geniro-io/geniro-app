@@ -53,14 +53,3 @@ export function PriorityGlyph({
     </span>
   );
 }
-
-/** The priority on a row: only one that asks to be taken first is worth a mark there. */
-export function LoudPriority({
-  priority,
-}: {
-  priority: TaskPriority;
-}): React.JSX.Element | null {
-  return priority === TaskPriority.Urgent || priority === TaskPriority.High ? (
-    <PriorityGlyph priority={priority} />
-  ) : null;
-}

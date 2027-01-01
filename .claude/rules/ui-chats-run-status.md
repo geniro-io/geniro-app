@@ -64,6 +64,6 @@ paths:
 
 ## Money
 
-- `formatUsd` (columns), `formatExactUsd` (standalone), `formatShortUsd` (phone lines), `formatUsdRate` (per million tokens), `formatUsdAxis` (chart ticks): never add another format. A figure nothing measured is a dash or omitted, never `$0.00` or `0`.
+- `formatUsd` (columns), `formatExactUsd` (standalone), `formatUsdRate` (per million tokens), `formatUsdAxis` (chart ticks): never add another format. A figure nothing measured is a dash or omitted, never `$0.00` or `0`.
 - A live running cost joins a recorded total only through `useSettlingCost` / `useSettlingLiveText`, or money is missing or counted twice while it moves onto its row.
 - A model's list price is drawn by `components/model-price.tsx` alone.

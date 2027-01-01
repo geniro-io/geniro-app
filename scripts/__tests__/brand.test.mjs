@@ -152,7 +152,7 @@ describe('renderPlan', () => {
 });
 
 describe('the health mocks', () => {
-  const [teamHealth, memberHealth] = ALWAYS_MOCKED;
+  const [teamHealth] = ALWAYS_MOCKED;
   const problem = {
     level: 'warning',
     code: 'mcp-needs-auth',
@@ -171,14 +171,11 @@ describe('the health mocks', () => {
     mcpCheckedAt: null,
   });
 
-  it('answer every team and member health route, and nothing else', () => {
+  it('answer the team health route, and nothing else', () => {
     const matches = (mock, path) => new RegExp(mock.url).test(path);
     assert.ok(matches(teamHealth, '/v1/teams/dev-team/health'));
     assert.ok(matches(teamHealth, '/v1/teams/dev-team/health?fresh=1'));
-    assert.ok(matches(memberHealth, '/v1/teams/dev-team/members/ada/health'));
     assert.ok(!matches(teamHealth, '/v1/teams/dev-team'));
-    assert.ok(!matches(teamHealth, '/v1/teams/dev-team/members/ada/health'));
-    assert.ok(!matches(memberHealth, '/v1/teams/dev-team/health'));
   });
 
   it("leave none of this Mac's logins or MCP servers in a team's answer", () => {
@@ -203,12 +200,6 @@ describe('the health mocks', () => {
         ['linus', 'ok', false, []],
       ],
     );
-    assert.doesNotMatch(JSON.stringify(answer), /n8n|claude-work/);
-  });
-
-  it("leave none of them in a member's answer", () => {
-    const answer = memberHealth.body(member('ada'));
-    assert.equal(answer.status, 'ok');
     assert.doesNotMatch(JSON.stringify(answer), /n8n|claude-work/);
   });
 });

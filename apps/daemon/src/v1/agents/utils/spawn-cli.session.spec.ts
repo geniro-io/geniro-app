@@ -235,7 +235,7 @@ function openSession(
 ) {
   const { spawn, child: c, captured } = fakeSpawn(child);
   const session = runCliSession({
-    command: 'claude',
+    command: '/opt/pinned/claude',
     args: [],
     cwd: '/proj',
     stdinLifetime: 'session',
@@ -467,7 +467,7 @@ describe('a run-scoped session outlives its turns', () => {
     expect(second).not.toBeNull();
     expect(child.stdin.written).toBe('FIRST\nSECOND\n');
     // One spawn for two turns — asserted through the seam, not inferred.
-    expect(captured.command).toBe('claude');
+    expect(captured.command).toBe('/opt/pinned/claude');
     line(child, { done: true });
     await second?.done;
     expect(child.kills).toBe(0);
@@ -2091,6 +2091,26 @@ describe('cancelling a session turn', () => {
     await handle?.done;
     await session.closed;
     expect(session.alive).toBe(false);
+  });
+
+  it('says why a process that died by itself failed, though its session was closed before the exit was read', async () => {
+    const events: AgentEvent[] = [];
+    const { session, child } = openSession();
+    const handle = session.startTurn({ onEvent: (e) => events.push(e) });
+    child.stderr.emit('data', Buffer.from('could not start'));
+
+    child.emit('exit', 1, null);
+    session.close();
+    child.emit('close', 1, null);
+    await handle?.done;
+
+    expect(events).toEqual([
+      {
+        type: 'error',
+        message: 'claude exited with code 1: could not start',
+        detail: { exitCode: 1 },
+      },
+    ]);
   });
 
   it.each([

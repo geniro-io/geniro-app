@@ -127,7 +127,23 @@ export const createTaskSchema = z.object({
   source: TaskSourceSchema.optional(),
   sourceRef: z.string().min(1).max(TASK_SOURCE_REF_MAX).optional(),
 });
-export class CreateTaskDto extends createZodDto(createTaskSchema) {}
+export class CreateTaskDto extends createZodDto(
+  createTaskSchema.extend({
+    id: z
+      .uuid()
+      .optional()
+      .describe(
+        'The id the card takes, chosen by the client; the same request sent again under it is answered with the card it made',
+      ),
+    earlierIds: z
+      .array(z.uuid())
+      .max(100)
+      .optional()
+      .describe(
+        'Ids the same draft was sent under before it was changed; while a card one of them made stands, that card is the answer and nothing is made or written',
+      ),
+  }),
+) {}
 
 /**
  * What a client may change about a card — its OWN fields, and nothing of the

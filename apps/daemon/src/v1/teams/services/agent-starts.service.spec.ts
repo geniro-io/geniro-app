@@ -77,6 +77,7 @@ describe('AgentStartsService', () => {
   const proposals = {
     proposeRunTeam: vi.fn(),
     closePassedSuggestion: vi.fn(),
+    closeReplacedStart: vi.fn(),
   };
   const cards = {
     deliverOwnedCardVerdict: vi.fn(),
@@ -246,6 +247,7 @@ describe('AgentStartsService', () => {
       ],
       expect.objectContaining({ words: ASKS }),
     );
+    expect(proposals.closeReplacedStart).toHaveBeenCalledWith(RUN);
   });
 
   it.each([
@@ -320,8 +322,7 @@ describe('AgentStartsService', () => {
     expect(calls.acceptStarts).toHaveBeenCalledTimes(1);
     expect(calls.acceptStarts.mock.calls[0]![1]).toHaveLength(2);
     expect(calls.acceptStarts.mock.calls[0]![2]).toMatchObject({
-      leadNote: 'The user pressed Start and wrote: be brief',
-      remark: true,
+      userNote: 'be brief',
       patch: { pendingTeamProposal: null },
     });
     expect(await suggest()).not.toMatchObject({ status: 'starting' });
@@ -536,6 +537,21 @@ describe('AgentStartsService', () => {
       expect(await suggest()).toMatchObject({ code: 'DECLINED_HERE' });
       await says(ASKS);
       expect(await start()).toMatchObject({ status: 'starting' });
+    });
+
+    it('keeps no call let past its card once the chat’s work ended', async () => {
+      await chat();
+      const passes = () =>
+        grants.allows(RUN, 'mcp__geniro__call_agent', { agent: 'grace' });
+      grants.declineNewAgents(RUN, new Set());
+      expect(passes()).toBe(true);
+
+      bus.publishRunStatus({ runId: RUN, status: 'running' });
+      expect(grants.takeUnasked(RUN, 'grace')).toBe(true);
+      expect(passes()).toBe(true);
+      bus.publishRunStatus({ runId: RUN, status: 'completed' });
+
+      expect(grants.takeUnasked(RUN, 'grace')).toBe(false);
     });
 
     it('is no such refusal on a card the user had asked for', async () => {

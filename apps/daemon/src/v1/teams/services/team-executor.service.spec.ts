@@ -7287,13 +7287,14 @@ function settlementOf(work: Promise<unknown>): {
 }
 
 describe('TeamExecutorService — Retry in a chat an agent leads', () => {
-  const chatOf = async () => {
+  const chatOf = async (typedAt?: string) => {
     const ctx = setup();
     const run = await ctx.service.startRun({
       slug: 'team',
       team: teamOf([member('a')]),
       cwd: dir,
       prompt: 'ship it',
+      ...(typedAt === undefined ? {} : { typedAt }),
     });
     Object.assign(ctx.runDao.runs.get(run.id)!, {
       teamId: 'agent:a',
@@ -7327,6 +7328,24 @@ describe('TeamExecutorService — Retry in a chat an agent leads', () => {
       errorCode: 'RETRY_STALE',
     });
     expect(claude.starts).toHaveLength(2);
+  });
+
+  it('keeps the message the user’s own typed words when it is sent again', async () => {
+    const typedAt = '2026-12-31T10:00:00.000Z';
+    const { service, run, fail, errors, itemDao } = await chatOf(typedAt);
+    await fail(0);
+
+    await service.retryLead(run.id, errors()[0]!);
+    await drain();
+
+    expect(
+      itemDao.items
+        .filter((row) => row.runId === run.id && row.role === 'user')
+        .map(
+          ({ payload }) =>
+            (JSON.parse(payload) as { typedAt?: string }).typedAt,
+        ),
+    ).toEqual([typedAt, typedAt]);
   });
 
   it('never sends a message from before the chat became a team, when the failed turn answered a called agent', async () => {
@@ -32294,6 +32313,36 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       expect(JSON.parse(row.teamBaseSnapshot!)).toEqual(asking);
       expect(JSON.parse(row.teamOverlaySnapshot!)).toMatchObject({ overlay });
       completeTurn(lead, 'done');
+      await drain();
+    });
+
+    it('answers a permission by itself for a saved agent that asks, when a board card runs it', async () => {
+      const { library, service: overlays } = await overlaysFor({});
+      const { id } = await library.agents.create({
+        agent: { name: 'Grace', agent: 'claude', approval: 'ask' },
+      });
+      const { service, claude, approvals } = setup(4870, { overlays, library });
+
+      const run = await service.startAgentRun(id, {
+        cwd: dir,
+        prompt: 'go',
+        membersInAuto: true,
+      });
+      await vi.waitFor(() => expect(claude.starts).toHaveLength(1));
+      const turn = claude.starts[0]!;
+      turn.emit({
+        type: 'approval_request',
+        id: 'p-1',
+        toolName: 'Bash',
+        input: { command: 'ls' },
+      });
+      await vi.waitFor(() =>
+        expect(turn.respondApproval).toHaveBeenCalledWith('p-1', true, {
+          command: 'ls',
+        }),
+      );
+      expect(approvals.listByRun(run.id)).toEqual([]);
+      completeTurn(turn, 'done');
       await drain();
     });
 

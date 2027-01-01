@@ -1,4 +1,4 @@
-import { Check, X } from 'lucide-react';
+import { Check, CircleSlash, type LucideIcon, X } from 'lucide-react';
 import type * as React from 'react';
 import { createContext, useContext, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -39,7 +39,7 @@ export function TranscriptCard({
         'group/card relative min-w-0 rounded-card bg-card text-[13px] text-foreground',
         // Clipped without becoming a scroller, so its footer can stick to the dock's foot.
         layout === 'docked' ? 'overflow-clip' : 'overflow-hidden',
-        barAbove && 'bg-transparent',
+        (barAbove || layout === 'row') && 'bg-transparent',
         docked && 'shadow-[0_0_0_1px_var(--border)]',
         className,
       )}
@@ -259,11 +259,11 @@ export function TranscriptCardBody({
   );
 }
 
-export type CardLayout = 'chat' | 'gallery' | 'docked';
+export type CardLayout = 'chat' | 'gallery' | 'docked' | 'row';
 
 const CardLayoutContext = createContext<CardLayout>('chat');
 
-/** The layout the cards below it take: the Needs you gallery draws its own title row and a footer bar with the age; the manager chat keeps its look; a card docked above the composer leaves its fold to the dock's header row. */
+/** The layout the cards below it take: the Needs you gallery draws its own title row and a footer bar with the age; the manager chat keeps its look; a card docked above the composer leaves its fold to the dock's header row; one in the row of the chat that asked draws only what is asked and how to answer, on the row's own ground. */
 export const CardLayoutProvider = CardLayoutContext.Provider;
 
 export function useCardLayout(): CardLayout {
@@ -463,6 +463,29 @@ export function eventRowPeekWordsClass(wraps: boolean): string {
   );
 }
 
+/** What came of a card, for its glyph: let through, refused, or closed with no answer. */
+export type ReceiptOutcome = 'yes' | 'no' | 'closed';
+
+export const RECEIPT_LOOK: Record<
+  ReceiptOutcome,
+  { icon: LucideIcon; className: string }
+> = {
+  yes: { icon: Check, className: 'text-success' },
+  no: { icon: X, className: 'text-destructive' },
+  closed: { icon: CircleSlash, className: 'text-hint' },
+};
+
+/** The outcome of a verdict; null where the card closed with no answer. */
+export function receiptOutcome(verdict: boolean | null): ReceiptOutcome {
+  return verdict === null ? 'closed' : verdict ? 'yes' : 'no';
+}
+
+/** The user's note as an answered card's one line quotes it; null when there is none. */
+export function noteLine(note: string | null | undefined): string | null {
+  const words = note?.replace(/\s+/g, ' ').trim() ?? '';
+  return words === '' ? null : `You wrote: “${words}”`;
+}
+
 /**
  * One line saying what the user answered — "You approved · pnpm db:migrate ·
  * 15:31" — with a glyph in the outcome's colour: the verdict at an answered
@@ -483,8 +506,9 @@ export function ReceiptRow({
   slot,
   title,
   toggleRef,
+  note = null,
 }: {
-  outcome: 'yes' | 'no';
+  outcome: ReceiptOutcome;
   /** "You approved", "You answered", "You declined". */
   verb: string;
   detail?: React.ReactNode;
@@ -500,21 +524,18 @@ export function ReceiptRow({
   slot?: string;
   title?: string;
   toggleRef?: React.Ref<HTMLButtonElement>;
+  /** What the user wrote beside the answer: a line of its own, part of the press. */
+  note?: string | null;
 }): React.JSX.Element {
   const pressed = onToggle !== undefined;
+  const wrote = noteLine(note);
+  const { icon: Glyph, className: tint } = RECEIPT_LOOK[outcome];
   const line = (
     <>
       <span
         data-slot="receipt-glyph"
-        className={cn(
-          'flex shrink-0 items-center [&_svg]:size-[14px]',
-          outcome === 'yes' ? 'text-success' : 'text-destructive',
-        )}>
-        {outcome === 'yes' ? (
-          <Check aria-hidden="true" />
-        ) : (
-          <X aria-hidden="true" />
-        )}
+        className={cn('flex shrink-0 items-center [&_svg]:size-[14px]', tint)}>
+        <Glyph aria-hidden="true" />
       </span>
       <span
         data-slot="receipt-verb"
@@ -569,9 +590,25 @@ export function ReceiptRow({
           onClick={onToggle}
           className={cn(
             'flex min-h-[24px] w-full min-w-0 cursor-pointer items-center gap-[8px] rounded-md text-left text-[12.5px] text-muted-foreground transition-colors is-hover:text-foreground focus-outline-inset max-sm:text-[13px]',
+            wrote !== null &&
+              'flex-col items-stretch justify-center gap-0 max-sm:py-[4px]',
             PHONE_TOUCH_ROW_CLASS,
           )}>
-          {line}
+          {wrote === null ? (
+            line
+          ) : (
+            <>
+              <span className="flex min-h-[24px] min-w-0 items-center gap-[8px]">
+                {line}
+              </span>
+              <span
+                data-slot="receipt-note"
+                title={wrote}
+                className="truncate pl-[22px] text-[12px] leading-[16px] max-sm:text-[13px] max-sm:leading-[18px]">
+                {wrote}
+              </span>
+            </>
+          )}
         </button>
       )}
       {open === true && children !== undefined ? (

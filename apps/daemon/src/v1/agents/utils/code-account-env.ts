@@ -46,6 +46,7 @@ export function codeAccountEnv(
   return {
     [CODE_ACCOUNT_FOLDER_ENV]: account.folder,
     GH_CONFIG_DIR: account.folder,
+    GH_PATH: join(account.folder, GH_FILE),
     // Set and empty, which `gh` reads as unset.
     GH_TOKEN: '',
     GITHUB_TOKEN: '',
@@ -69,7 +70,7 @@ export function codeAccountShellLines(): string[] {
   const count = '__geniro_count';
   return [
     `if [ -n "${'$'}{${CODE_ACCOUNT_FOLDER_ENV}:-}" ]; then`,
-    `  export GH_CONFIG_DIR="${folder}" GH_TOKEN= GITHUB_TOKEN=`,
+    `  export GH_CONFIG_DIR="${folder}" GH_PATH="${folder}/${GH_FILE}" GH_TOKEN= GITHUB_TOKEN=`,
     `  case "$PATH" in "${folder}/${CODE_ACCOUNT_BIN}":*) ;; *) PATH="${folder}/${CODE_ACCOUNT_BIN}:$PATH" ;; esac`,
     `  ${count}="${'$'}{GIT_CONFIG_COUNT:-0}"`,
     `  case "$${count}" in ''|*[!0-9]*) ${count}=0 ;; esac`,
@@ -109,26 +110,45 @@ function shellWord(value: string): string {
  * token; the token itself is thrown away. Looking never renews it, which the call
  * itself does when it has to; only a `gh` that knows no such flag is asked
  * without. So this step may be killed: `gh` killed while it renews a login loses it.
+ *
+ * An extension asks the `gh` in GH_PATH for a token and names no account, which
+ * `gh` answers with the active one's. `gh auth setup-git` writes GH_PATH into the
+ * user's own git config, so git outside the account's processes has to get the
+ * user's `gh` here.
  */
 function ghScript(
   { login, folder }: Pick<CodeAccount, 'login' | 'folder'>,
   { gh, keychainWaitMs }: Pick<CheckedGh, 'gh' | 'keychainWaitMs'>,
 ): string {
   const ask = `GH_CONFIG_DIR=${shellWord(join(dirname(folder), NO_ACCOUNT_FOLDER))} ${shellWord(gh ?? '')} auth token --hostname github.com --user ${shellWord(login)}`;
+  const run = `exec ${shellWord(gh ?? '')} "$@"`;
   const refuse = (why: string): string =>
     `printf '%s\\n' ${shellWord(`geniro: ${why}`)} >&2; exit 1`;
   return [
     '#!/bin/sh',
+    'unset GH_PATH',
     ...(gh === null
       ? [refuse('gh is not installed')]
       : [
+          `if [ "$1 $2" = 'auth git-credential' ] && [ -z "${'$'}{${CODE_ACCOUNT_FOLDER_ENV}:-}" ]; then ${run}; fi`,
           `export GH_CONFIG_DIR=${shellWord(folder)} GH_TOKEN= GITHUB_TOKEN=`,
           '__geniro_asked=$(date +%s)',
           `__geniro_said=$(${ask} --no-refresh 2>&1 >/dev/null) || case "$__geniro_said" in *'unknown flag'*) __geniro_said=$(${ask} 2>&1 >/dev/null) ;; *) false ;; esac || {`,
           `  case "$__geniro_said" in *'no oauth token found'*) if [ $(($(date +%s) - __geniro_asked)) -lt ${keychainWaitMs / 1000} ]; then ${refuse(`the GitHub account ${login} is signed out, so gh was not run`)}; fi ;; esac`,
           `  ${refuse(`gh did not say whether the GitHub account ${login} is signed in, so it was not run`)}`,
           '}',
-          `exec ${shellWord(gh)} "$@"`,
+          'case "$1 $2" in',
+          "  'auth token')",
+          '    case " $* " in',
+          "      *' --hostname github.com '*|*' --hostname=github.com '*|*' -h github.com '*) __geniro_host=github.com ;;",
+          "      *' --hostname'*|*' -h'*) __geniro_host= ;;",
+          '      *) __geniro_host="${GH_HOST:-github.com}" ;;',
+          '    esac',
+          `    if [ "$__geniro_host" = github.com ]; then shift 2; set -- auth token --user ${shellWord(login)} "$@"; fi ;;`,
+          "  'auth '*) ;;",
+          `  *) export GH_PATH=${shellWord(join(folder, GH_FILE))} ;;`,
+          'esac',
+          run,
         ]),
     '',
   ].join('\n');

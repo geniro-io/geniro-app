@@ -6,6 +6,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { describe, expect, it, vi } from 'vitest';
 
 import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
+import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
@@ -92,7 +93,10 @@ function build(
     { missingClis: vi.fn(async () => missing) } as unknown as TeamHealthService,
     {
       for: () => ({
-        getConfig: () => ({ configDir: { unavailableReason: profileReason } }),
+        getConfig: () => ({
+          identity: { shortName: 'Claude' },
+          configDir: { unavailableReason: profileReason },
+        }),
       }),
     } as unknown as AgentAdapterRegistry,
     profiles,
@@ -444,6 +448,24 @@ describe('RunMemberSettingsService auto-compact', () => {
       expect(await build(run, chat).service.teamOfRun('run-1')).toMatchObject({
         leadTakesApproval: true,
       });
+    });
+
+    it('goes by its CLI’s name for every client once a chat leads other agents', async () => {
+      const [lead, dev] = chat.members;
+      const { service } = build(
+        { teamId: 'chat:run-1', teamOrigin: 'chat' },
+        {
+          ...chat,
+          members: [
+            { ...lead!, id: SINGLE_AGENT_NODE, name: 'This chat' },
+            dev!,
+          ],
+        },
+      );
+
+      const { team: shown } = await service.teamOfRun('run-1');
+
+      expect(shown.members.map(({ name }) => name)).toEqual(['Claude', 'Dev']);
     });
 
     it('refuses a saved team and any agent but the lead', async () => {

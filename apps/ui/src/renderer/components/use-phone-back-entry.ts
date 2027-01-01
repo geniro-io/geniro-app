@@ -9,6 +9,8 @@ const UNDER = 'geniroPhoneUnder';
 /** The page tokens of the entries a stack of pages pushed, bottom first. */
 const STACK = 'geniroPhoneStack';
 const UNDER_ADDRESSES = 'geniroPhoneUnderAddresses';
+/** How many spare entries of held dialogs lie between an entry and the page's own. */
+const SPARES_UNDER = 'geniroPhoneSparesUnder';
 
 /** The kinds a tab press closes as overlays rather than as pages. */
 export const BOTTOM_SHEET_BACK_OWNER = 'bottom-sheet';
@@ -47,6 +49,7 @@ function hearArrivals(): void {
   }
   arrivalsHeard = true;
   const arrive = (): void => {
+    passSpares();
     arrivedAt = location.hash;
     landedOnLayer =
       marksOf(entryState()).find(
@@ -62,6 +65,36 @@ function hearArrivals(): void {
   window.addEventListener('keydown', press, true);
 }
 
+function sparesUnder(state: EntryState): number {
+  const spares = state?.[SPARES_UNDER];
+  return typeof spares === 'number' ? spares : 0;
+}
+
+/** {@link sparesUnder} of the entry the app last landed on or pushed. */
+let sparesStoodOver = 0;
+/** The pop being heard landed on a spare left behind, and the step past it has been asked for. */
+let passingSpares = false;
+
+/**
+ * An answer that moves the app leaves its hold's spares behind, copies of the
+ * page's entry. A Back from one onto the next would change nothing, so it goes
+ * on to the entry under the page; from another address it goes to the page's own.
+ */
+function passSpares(): void {
+  const spares = sparesUnder(entryState());
+  passingSpares =
+    holding === null &&
+    settling === null &&
+    spares > 0 &&
+    spares < sparesStoodOver;
+  sparesStoodOver = spares;
+  if (passingSpares) {
+    const popped = poppedHref();
+    const moved = typeof popped === 'string' && popped !== location.href;
+    goBack(moved ? spares : spares + 1);
+  }
+}
+
 function underAddressesOf(state: EntryState): unknown[] {
   const addresses = state?.[UNDER_ADDRESSES];
   return Array.isArray(addresses) ? (addresses as unknown[]) : [];
@@ -73,6 +106,7 @@ function stateAbove(current: EntryState, token: string): EntryState {
   const own: Record<string, unknown> = { ...current };
   // The copied entry may have been under a page since closed; this one is not.
   Reflect.deleteProperty(own, UNDER);
+  Reflect.deleteProperty(own, SPARES_UNDER);
   return {
     ...own,
     [PAGE]: token,
@@ -434,9 +468,14 @@ export function usePhoneBackHold(active: boolean): void {
       holding = token;
       hrefRef.current = location.href;
       history.replaceState({ ...current, [HELD_UNDER]: token }, '');
+      const under = sparesUnder(current);
       for (let place = 1; place <= HELD_SPARES; place++) {
-        history.pushState({ ...current, [HELD]: token, place }, '');
+        history.pushState(
+          { ...current, [HELD]: token, place, [SPARES_UNDER]: under + place },
+          '',
+        );
       }
+      sparesStoodOver = under + HELD_SPARES;
       const navigation = navigationApi();
       topSpare = navigation?.currentEntry?.key ?? null;
       window.addEventListener('popstate', returnToTopSpare);
@@ -685,8 +724,9 @@ export function usePhoneBackEntry(
      * step further, so that Back closes the page under it instead of doing
      * nothing. Popping it at the close would race whatever the pick opens. A
      * close that came with an address change (a tab press, a link) is a
-     * navigation, not a pick: checked a task later, once the shell has written
-     * the address, it leaves the Back to land where it lands.
+     * navigation, not a pick, and leaves the Back to land where it lands:
+     * checked as the entry is popped where the browser lists its entries, else
+     * a task after the close, once the shell has written the address.
      */
     passWhenClosed?: boolean;
     /**
@@ -862,7 +902,7 @@ export function usePhoneBackEntry(
           href,
           withinView: page !== undefined && pickedByAddress.has(page),
         };
-        if (stillOn(location.href, step)) {
+        if (navigationApi() !== undefined || stillOn(location.href, step)) {
           passing.set(token, step);
         }
       }, 0);
@@ -910,6 +950,9 @@ export function usePhoneBackEntry(
 
   useEffect(() => {
     const onPopState = (): void => {
+      if (passingSpares) {
+        return;
+      }
       if (settling !== null && settling.token !== tokenRef.current) {
         return;
       }
@@ -1032,12 +1075,8 @@ export function usePhoneBackEntry(
       pushedRef.current = false;
       poppingRef.current = true;
       const top = entryState();
-      const spares =
-        top?.[HELD] === holding && typeof top?.place === 'number'
-          ? top.place
-          : 0;
-      const depth = (index < 0 ? 1 : stack.length - index) + spares;
-      if (spares > 0) {
+      const depth = (index < 0 ? 1 : stack.length - index) + sparesUnder(top);
+      if (top?.[HELD] === holding) {
         // This step leaves the spares too: the hold's own step back must not follow it.
         holding = null;
       }

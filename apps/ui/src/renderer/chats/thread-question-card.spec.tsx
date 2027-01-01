@@ -588,6 +588,24 @@ describe('a thread question relayed into the manager chat', () => {
     ).toBeTruthy();
   });
 
+  it('settled, keeps the note the user typed beside the button in sight, folded', () => {
+    renderCard(
+      {
+        ...RELAYED_QUESTION,
+        toolName: 'propose_plan',
+        questions: [],
+        input: {
+          title: 'Clear the cache',
+          steps: [{ title: 'Drop the keys' }],
+        },
+      },
+      { verdict: false, answer: 'keep the sessions' },
+    );
+
+    expect(slotText('receipt-verb')).toBe('You declined');
+    expect(slotText('receipt-note')).toContain('keep the sessions');
+  });
+
   it('draws no way into the thread and no messages where the view can neither open the thread nor read it', () => {
     renderCard(RELAYED_QUESTION);
     expect(

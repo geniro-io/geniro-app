@@ -27,6 +27,7 @@ import { managerFolderPath } from '../utils/manager-folder';
 import type { CommandCenterService } from './command-center.service';
 import { CommandCenterChatService } from './command-center-chat.service';
 import type { CommandCenterEventBus } from './command-center-events.bus';
+import type { CommandCenterStartGroupsService } from './command-center-start-groups.service';
 import { UserItemsService } from './user-items.service';
 
 const MANAGER = 'manager-1';
@@ -125,6 +126,9 @@ describe('CommandCenterChatService', () => {
           },
         ],
       } as unknown as MachineLinks,
+      {
+        turnNote: async () => null,
+      } as unknown as CommandCenterStartGroupsService,
     );
   });
 
@@ -151,6 +155,7 @@ describe('CommandCenterChatService', () => {
       runs: [run],
     });
     Object.assign(board, {
+      managerRunId: async () => MANAGER,
       cardsOf: async () => [
         {
           run: {

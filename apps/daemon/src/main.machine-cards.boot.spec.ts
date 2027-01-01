@@ -338,7 +338,9 @@ describe('a card of an agent on the server about what this Mac keeps', () => {
     });
     expect(asked.card.input).toMatchObject({ projectName: 'Shelf' });
     expect((await press(mac, asked)).status).toBe(204);
-    expect(await told(asked.runId)).toContain('it was created');
+    await vi.waitFor(async () =>
+      expect(await told(asked.runId)).toContain('it was created'),
+    );
     const schedules = async (of: BootedDaemon) =>
       JSON.stringify((await ask(of, 'GET', '/v1/schedules')).body);
     expect(await schedules(mac)).toContain('Weigh parcels');

@@ -91,14 +91,18 @@ describe('ChatRowAgents', () => {
 
   it('never reads a failed or stopped agent as done', async () => {
     await draw([
-      agent({ id: 'a', status: 'failed', line: 'No Codex on this Mac' }),
+      agent({
+        id: 'a',
+        status: 'failed',
+        line: 'CALLEE_FAILED[crashed]: claude exited with code 1',
+      }),
       agent({ id: 'b', status: 'cancelled' }),
       agent({ id: 'c', status: 'cancelled', callId: null }),
       agent({ id: 'd', status: 'completed' }),
     ]);
 
     expect(texts()).toEqual([
-      'aFailed · No Codex on this Mac',
+      'aFailed · CLI exited with code 1',
       'bStopped',
       'cNot started',
       'dDone, no report',

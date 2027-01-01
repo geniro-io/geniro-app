@@ -17,8 +17,10 @@ import { TaskListCard } from './task-list';
 import { TeamNotesRun } from './team-note-row';
 import { ThreadAnswerCard } from './thread-answer-card';
 import { ThreadStartCard } from './thread-start-card';
+import { StartGroupsLayoutContext } from './thread-starts-payload';
 import type { CardEntry } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-payload';
+import { StartedWorks } from './work-rows';
 import { WorkflowCard } from './workflow-block';
 
 /**
@@ -51,8 +53,9 @@ export const EntryCard = memo(function EntryCard({
   entry: CardEntry;
   /** Team member names, for the members a script card's elements name. */
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const docked = useContext(DockedCardsContext);
+  const starts = useContext(StartGroupsLayoutContext);
   if (
     (entry.type === 'recommendations' || entry.type === 'lessons') &&
     docked.has(entry.id)
@@ -89,12 +92,19 @@ export const EntryCard = memo(function EntryCard({
           memoryKey={`browser-screenshot:${entry.id}`}
         />
       );
-    case 'thread-start':
-      return <ThreadStartCard pair={entry.pair} closed={entry.closed} />;
+    case 'thread-start': {
+      const groupId = starts.blocks.get(entry.pair.call.id);
+      if (groupId !== undefined) {
+        return <StartedWorks groupId={groupId} />;
+      }
+      return starts.members.has(entry.pair.call.id) ? null : (
+        <ThreadStartCard pair={entry.pair} closed={entry.closed} />
+      );
+    }
     case 'thread-answer':
       return <ThreadAnswerCard pair={entry.pair} closed={entry.closed} />;
-    case 'script':
-      return (
+    case 'script': {
+      const script = (
         <ScriptBlock
           pair={entry.pair}
           closed={entry.closed}
@@ -103,6 +113,20 @@ export const EntryCard = memo(function EntryCard({
           renderCard={(card) => <EntryCard entry={card} nodes={nodes} />}
         />
       );
+      const groupIds = (entry.pair.scriptCalls ?? []).flatMap(
+        ({ call }) => starts.blocks.get(call.id) ?? [],
+      );
+      return groupIds.length === 0 ? (
+        script
+      ) : (
+        <div className="flex min-w-0 flex-col gap-[10px]">
+          {script}
+          {groupIds.map((groupId) => (
+            <StartedWorks key={groupId} groupId={groupId} />
+          ))}
+        </div>
+      );
+    }
     case 'artifact':
       return (
         <ArtifactCard

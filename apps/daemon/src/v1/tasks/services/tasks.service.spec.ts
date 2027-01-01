@@ -35,7 +35,9 @@ import { Project } from '../../projects/entity/project.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { linkedToLinear } from '../__tests__/linked-card';
+import { TasksController } from '../controllers/tasks.controller';
 import { TaskDao } from '../dao/task.dao';
+import { CreateTaskDto } from '../dto/task.dto';
 import { Task } from '../entity/task.entity';
 import type { TaskChangedEvent } from '../tasks.types';
 import { taskRunFolder, taskWorktreesRoot } from '../utils/task-worktree';
@@ -144,6 +146,72 @@ describe('TasksService (in-memory sqlite)', () => {
       folder: '/tmp/geniro-tasks-spec',
     });
     projectId = project.id;
+  });
+
+  describe('a Create pressed again after its answer was lost', () => {
+    const id = '0b5c9a52-6f0e-4d0b-9c39-0f8f6b1f7a10';
+    const press = (body: Record<string, unknown>) =>
+      (Reflect.construct(TasksController, [service]) as TasksController).create(
+        CreateTaskDto.schema.parse({ projectId, title: 'Once', id, ...body }),
+      );
+
+    it('answers with the card the first press made, while it is still being made or after', async () => {
+      const together = await Promise.all([press({}), press({})]);
+      const again = await press({});
+
+      expect([...together, again].map((card) => card.id)).toEqual([id, id, id]);
+      expect(await service.listForProject(projectId)).toHaveLength(1);
+      expect(changes).toHaveLength(1);
+    });
+
+    it('leaves what the card has become since as it is', async () => {
+      const { id: cardId } = await press({ status: 'todo' });
+      await service.moveStatus(cardId, { from: 'todo', to: 'in_progress' });
+      await service.update(cardId, { title: 'Renamed on the Mac' });
+
+      expect(await press({ status: 'todo' })).toMatchObject({
+        id: cardId,
+        status: 'in_progress',
+        title: 'Renamed on the Mac',
+      });
+    });
+
+    it('answers a changed draft with the card its first press made, and writes nothing', async () => {
+      const first = await press({});
+      const other = '5a0c1f0e-6f43-4b64-9a2c-3d1a3b0f7c22';
+
+      const changed = await press({
+        id: other,
+        earlierIds: [id],
+        title: 'Another task',
+      });
+
+      expect(changed).toEqual(first);
+      expect(await press({ id: other, title: 'Another task' })).toMatchObject({
+        id: other,
+        title: 'Another task',
+      });
+      expect(await service.listForProject(projectId)).toHaveLength(2);
+    });
+
+    it('makes a changed draft whose earlier press never arrived', async () => {
+      expect(
+        await press({
+          earlierIds: ['5a0c1f0e-6f43-4b64-9a2c-3d1a3b0f7c22'],
+        }),
+      ).toMatchObject({ id, title: 'Once' });
+    });
+
+    it('makes the task again when its first card was deleted meanwhile', async () => {
+      const { id: cardId } = await press({});
+      await taskDao.deleteById(cardId, em);
+
+      const again = await press({});
+
+      expect(
+        (await service.listForProject(projectId)).map((c) => c.id),
+      ).toEqual([again.id]);
+    });
   });
 
   it('refuses a move whose `from` is stale — the second of two boards loses', async () => {

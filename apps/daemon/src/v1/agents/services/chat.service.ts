@@ -63,6 +63,7 @@ import {
   type AttachmentDataWire,
   type BrowserHostCardInput,
   BUILDER_CHAT_ANALYSED_RUNS,
+  CARD_VERDICT_ROW,
   type CardClose,
   type CardCloser,
   type ChangeChatSummary,
@@ -70,6 +71,7 @@ import {
   type ChatApprovalMode,
   type ChatListScope,
   type CommandCenterSource,
+  type CommandCenterTurn,
   type DeferredCard,
   type DeferredCardResponder,
   type FollowUpBackgroundWork,
@@ -169,6 +171,7 @@ import {
   withCompactionTurnMark,
 } from '../utils/carried-compaction-rows';
 import { withCarriedContext } from '../utils/carried-context';
+import { readAgentStarts } from '../utils/chat-team';
 import { codeAccountEnv } from '../utils/code-account-env';
 import { quotedCommand } from '../utils/command-text';
 import { CompactionRows } from '../utils/compaction-rows';
@@ -209,6 +212,7 @@ import {
   isCommandCenterChat,
   isHostCommandCenterCall,
   speaksForUser,
+  startGroupsOf,
 } from '../utils/host-command-center';
 import { isHostComparisonCall } from '../utils/host-comparison';
 import { hostEndpointPath } from '../utils/host-endpoint';
@@ -364,7 +368,7 @@ import {
   threadMessagesRow,
 } from '../utils/thread-message-text';
 import { toolActivityLabel } from '../utils/tool-activity-label';
-import { isGeniroWritten } from '../utils/typed-words';
+import { isGeniroWritten, newestTyped, retypedAt } from '../utils/typed-words';
 import {
   ANSWERABILITY_KINDS,
   unanswerablePayload,
@@ -580,8 +584,12 @@ interface CardReply {
   text: string;
   /** The cards it answers; none for an owned card's verdict. */
   answers: readonly string[];
+  /** The owned cards whose verdicts it tells. */
+  verdicts?: readonly string[];
   /** Several replies in one message, which no single card shows. */
   joined?: true;
+  /** When the user typed it on the card: a note that goes out as their own message. */
+  typedAt?: string;
   /** Called once the agent has it, or nothing will send it any more. */
   settled?: () => void;
 }
@@ -591,10 +599,13 @@ function joinReplies(replies: readonly CardReply[]): CardReply {
   if (only !== undefined && replies.length === 1) {
     return only;
   }
+  const typedAt = replies.find((reply) => reply.typedAt !== undefined)?.typedAt;
   return {
     text: replies.map((reply) => reply.text).join('\n\n'),
     answers: replies.flatMap((reply) => reply.answers),
+    verdicts: replies.flatMap((reply) => reply.verdicts ?? []),
     joined: true,
+    ...(typedAt === undefined ? {} : { typedAt }),
     settled: () => {
       for (const reply of replies) {
         reply.settled?.();
@@ -808,6 +819,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * on this, or the rows it destroys get rewritten a moment later.
    */
   private readonly finalizing = new Map<string, Promise<void>>();
+  /** Until the ending of a run's latest turn stands on its row, which is well before {@link finalizing} is over. */
+  private readonly endings = new Map<string, Promise<void>>();
 
   /**
    * Runs whose current turn is a geniro command (`/compact`), each mapped to a
@@ -1371,6 +1384,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             ),
             standingProposalCardId(run.pendingTeamProposal ?? null),
             ...((await this.goals?.standingCardIds(run.id)) ?? []),
+            ...(speaksForUser(run)
+              ? ((await this.commandCenterSource?.standingCardIds(run.id)) ??
+                [])
+              : []),
           ].filter((id): id is string => typeof id === 'string'),
         );
         for (const request of unansweredRequests(
@@ -2193,12 +2210,45 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       ...(answer === undefined ? {} : { answer }),
       ...(outcome === undefined ? {} : { outcome }),
     });
-    const reply: CardReply = { text: message, answers: [] };
+    await this.replyWhenFree(runId, {
+      text: message,
+      answers: [],
+      verdicts: [requestId],
+    });
+  }
+
+  /**
+   * Record the user's verdict on an owned card, then send the note they typed
+   * on it as a message of theirs: nothing of Geniro's stands beside it, and it
+   * proves what they said as any message does.
+   */
+  async deliverOwnedCardNote(
+    runId: string,
+    requestId: string,
+    allow: boolean,
+    note: string,
+  ): Promise<void> {
+    await this.recordOwnedCardVerdict(runId, requestId, allow, {
+      answer: note,
+    });
+    await this.replyWhenFree(runId, {
+      text: note,
+      answers: [],
+      typedAt: new Date().toISOString(),
+    });
+  }
+
+  private async replyWhenFree(runId: string, reply: CardReply): Promise<void> {
     if (this.mustHoldVerdict(runId)) {
       this.holdReply(runId, reply);
       return;
     }
     await this.sendCardReply(runId, reply);
+  }
+
+  /** Whether a turn of this chat runs now. */
+  hasTurn(runId: string): boolean {
+    return this.registry.has(runId);
   }
 
   /**
@@ -2472,23 +2522,30 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.giveUpReplies(runId, held);
       return;
     }
-    const kept = stopped
-      ? held.filter((reply) => reply.answers.length === 0)
-      : held;
-    if (kept.length < held.length) {
-      this.giveUpReplies(
-        runId,
-        held.filter((reply) => !kept.includes(reply)),
-      );
+    const answers = held.filter((reply) => reply.answers.length > 0);
+    if (stopped && answers.length > 0) {
+      this.giveUpReplies(runId, answers);
     }
+    const kept = stopped
+      ? held.filter((reply) => !answers.includes(reply))
+      : held;
     if (kept.length > 0 && this.mustHoldVerdict(runId)) {
       this.heldReplies.set(runId, kept);
       return;
     }
     this.heldReplies.delete(runId);
-    if (kept.length > 0) {
-      void this.sendCardReply(runId, joinReplies(kept));
+    if (kept.length === 0) {
+      return;
     }
+    // Answers and typed notes are the user's messages, a verdict a note of Geniro's: each kind opens a turn of its own.
+    const notes = kept.filter((reply) => reply.typedAt !== undefined);
+    const next =
+      [stopped ? [] : answers, notes].find(({ length }) => length > 0) ?? kept;
+    const rest = kept.filter((reply) => !next.includes(reply));
+    if (rest.length > 0) {
+      this.heldReplies.set(runId, rest);
+    }
+    void this.sendCardReply(runId, joinReplies(next));
   }
 
   /**
@@ -2515,8 +2572,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /** Take this chat's turn slot without starting a turn, so none begins until {@link releaseTurn}; false while one runs. */
-  claimTurn(runId: string): boolean {
+  async claimTurn(runId: string): Promise<boolean> {
+    await this.lastEndingWritten(runId);
     return this.registry.tryClaim(runId);
+  }
+
+  /** A turn frees the chat's slot before its ending is written: whoever takes the slot next waits for that, or the old ending lands on the new work. */
+  private async lastEndingWritten(runId: string): Promise<void> {
+    if (!this.registry.has(runId)) {
+      await this.endings.get(runId);
+    }
   }
 
   releaseTurn(runId: string): void {
@@ -2647,9 +2712,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ...(answersCard === undefined || reply.joined === true
           ? {}
           : { answersCard }),
-        ...(reply.answers.length === 0
-          ? { byGeniro: true }
-          : { cardIds: reply.answers }),
+        ...(reply.answers.length > 0
+          ? { cardIds: reply.answers }
+          : reply.typedAt === undefined
+            ? { hostRow: { ...CARD_VERDICT_ROW, verdictsOf: reply.verdicts } }
+            : { typedAt: reply.typedAt }),
       });
     } catch (err) {
       if (err instanceof ConflictException && err.errorCode === 'RUN_BUSY') {
@@ -2666,12 +2733,57 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         `run ${runId} could not deliver a card's answer: ${reason}`,
       );
       this.giveUpReplies(runId, [reply], reason);
+      if (reply.answers.length === 0) {
+        await this.noteReplyNotTold(runId, reply, reason);
+      }
+      if (!this.registry.has(runId) && !this.finalizing.has(runId)) {
+        this.releaseHeldReplies(runId);
+      }
       return;
     } finally {
       this.leavingReplies.delete(reply);
     }
     await this.answerOutbox?.handedOver(runId, reply.answers);
     reply.settled?.();
+  }
+
+  private async noteReplyNotTold(
+    runId: string,
+    { text, typedAt }: CardReply,
+    reason: string,
+  ): Promise<void> {
+    if (this.deleting.has(runId) || (await this.isArchived(runId))) {
+      return;
+    }
+    await this.persist(
+      this.em.fork(),
+      runId,
+      await this.seqs.reserve(runId),
+      'system',
+      null,
+      {
+        severity: 'warning',
+        message:
+          typedAt === undefined
+            ? `The agent was not told your answer on the card: ${reason}. Send it a message to go on.`
+            : `The agent did not get your note: ${reason}.${(await this.standsInThread(runId, typedAt)) ? '' : ` You wrote: “${text}”`}`,
+      },
+    ).catch((err: unknown) => {
+      this.logger.error(
+        `run ${runId} could not say that a card's reply was not told: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+  }
+
+  /** Whether the message typed at `typedAt` was written before its turn failed to start. */
+  private async standsInThread(
+    runId: string,
+    typedAt: string,
+  ): Promise<boolean> {
+    const newest = newestTyped(
+      await this.itemDao.newestUserMessages(runId, 1, this.em.fork()),
+    );
+    return newest?.typedAt === Date.parse(typedAt);
   }
 
   /**
@@ -4591,12 +4703,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /** The manager's per-turn status table, or null when there is none to give. */
-  private async commandCenterSuffix(runId: string): Promise<string | null> {
+  private async commandCenterSuffix(
+    runId: string,
+    turn: CommandCenterTurn,
+  ): Promise<string | null> {
     if (this.commandCenterSource === null) {
       return null;
     }
     try {
-      return await this.commandCenterSource.statusSuffix(runId);
+      return await this.commandCenterSource.statusSuffix(runId, turn);
     } catch (err) {
       this.logger.warn(
         `command center ${runId} turn has no status table: ${err instanceof Error ? err.message : String(err)}`,
@@ -7497,11 +7612,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /** What the failed turn was sent, or null when nothing of it is held. */
-  private retriedMessage(
+  private async retriedMessage(
     runId: string,
     failed: FailedTurn,
-  ):
-    (SentWords & { images: SendMessageImage[]; hostRow?: HostRowWire }) | null {
+    em: EntityManager,
+  ): Promise<
+    (SentWords & { images: SendMessageImage[]; hostRow?: HostRowWire }) | null
+  > {
     const added = resendContent(this.attachments, runId, failed.asked);
     if (failed.hostSeq === null) {
       return added;
@@ -7510,6 +7627,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (prompt === undefined) {
       return null;
     }
+    const startGroups = startGroupsOf(
+      await this.itemDao.rowAtSeq(runId, failed.hostSeq, em),
+    );
     return {
       text: [prompt, ...(added?.text ? [added.text] : [])].join('\n\n'),
       images: added?.images ?? [],
@@ -7517,6 +7637,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         severity: 'info',
         message: 'Running the failed turn again.',
         woke: true,
+        ...(startGroups.length === 0 ? {} : { startGroups }),
       },
     };
   }
@@ -7588,7 +7709,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       assertNothingWithheld(failed.asked);
     }
     const retryOf = failed === null ? {} : { retryOf: failed.errorSeq };
-    const resend = failed === null ? null : this.retriedMessage(runId, failed);
+    const resend =
+      failed === null ? null : await this.retriedMessage(runId, failed, em);
     if (resend !== null) {
       this.sessions.close(runId, 'its turn was retried');
       await this.sendMessage(runId, resend.text, resend.images, {
@@ -7597,7 +7719,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ownTurn: true,
         byPerson: true,
         ...(resend.hostRow === undefined ? {} : { hostRow: resend.hostRow }),
+        retriedOpener: failed?.hostSeq ?? failed?.asked[0]?.seq,
         storedText: resend.storedText,
+        typedAt: retypedAt(
+          failed?.asked ?? [],
+          readAgentStarts(run.agentStarts).spent,
+        ),
         byGeniro: failed?.asked.some(isGeniroWritten),
       });
       return { retried: true };
@@ -7706,14 +7833,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       answersCard?: string;
       /** Every card this message answers, kept on the user's row: what a "not sent" answer left by a stop is known by ({@link untakenMessage}). */
       cardIds?: readonly string[];
-      /** Geniro's own words for what the user pressed: they prove nothing the user said. */
-      byGeniro?: boolean;
       /** {@link AgentTurnInput.messageId} of a message a host turn gives again; else the row this writes. */
       messageId?: string;
       /** {@link AgentTurnInput.trustedFolder}, for the turn this starts. */
       trustedFolder?: string;
       /** The error row a retry answers, stamped on its opening row so it runs once. */
       retryOf?: number;
+      /** The seq of the row that opened the turn a retry runs again. */
+      retriedOpener?: number;
     } & SendExtras = {},
   ): Promise<ItemWire> {
     const em = this.em.fork();
@@ -7818,10 +7945,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       review?: ReviewPayload;
       answersCard?: string;
       cardIds?: readonly string[];
-      byGeniro?: boolean;
       messageId?: string;
       trustedFolder?: string;
       retryOf?: number;
+      retriedOpener?: number;
     } & SendExtras,
   ): Promise<ItemWire> {
     const runId = run.id;
@@ -7831,6 +7958,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       !this.registry.has(runId)
         ? await this.signIns?.holdOf(run.agentKind, run.configDir ?? null)
         : null;
+    await this.lastEndingWritten(runId);
     if (
       options.waitForAnswer === true &&
       (this.awaitsCardAnswer(runId) ||
@@ -7961,6 +8089,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (options.joinOnly === true) {
       this.registry.release(runId);
       throw new ConflictException('RUN_NOT_RUNNING', 'no turn is running');
+    }
+    // It may have started agents since its row was read, and leads them now.
+    const claimed = await this.runDao.getById(runId, this.em.fork());
+    if (claimed !== null && claimed.teamId !== null) {
+      this.registry.release(runId);
+      assertChatRun(claimed, runId);
     }
     // The claim is ours, so a turn is about to start — and a turn supersedes a
     // standing question card. AFTER the claim rather than before it: the check
@@ -8394,9 +8528,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * left waiting follows the text.
        */
       const commandCenterSuffix =
-        options.resumeOnly === true || !isCommandCenterChat(run)
+        options.resumeOnly === true ||
+        geniroCommand !== null ||
+        !speaksForUser(run)
           ? null
-          : await this.commandCenterSuffix(runId);
+          : await this.commandCenterSuffix(runId, {
+              openedBy: sentWire.seq,
+              retryOf: options.retriedOpener ?? null,
+            });
       const promptText =
         commandCenterSuffix === null
           ? text
@@ -10759,9 +10898,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           });
         }
       };
+      let endingWritten = (): void => undefined;
+      const written = new Promise<void>((resolve) => {
+        endingWritten = resolve;
+      });
       const finalized = handle.done
         .then(async () => {
           await chain; // drain pending persists before finalizing
+          if (sawTerminal && !eventHandlingFailed) {
+            endingWritten();
+          }
           // The turn that could put a question on screen is over: take the
           // asker down FIRST, so a call arriving during the rest of this
           // finalizer is refused outright rather than parked on a card the
@@ -10954,9 +11100,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // still the tracked one — a fast follow-up turn must not have its
       // finalizer cleared by its predecessor's.
       this.finalizing.set(runId, finalized);
+      const ending = Promise.race([written, finalized]);
+      this.endings.set(runId, ending);
       void finalized.finally(() => {
         if (this.finalizing.get(runId) === finalized) {
           this.finalizing.delete(runId);
+        }
+        if (this.endings.get(runId) === ending) {
+          this.endings.delete(runId);
         }
       });
       // On the TURN's end for a compaction done in place, so a later turn's
@@ -11293,6 +11444,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       resends,
       beforeHandOff,
       typedAt,
+      byGeniro,
     }: SendExtras & { withheld?: boolean } = {},
   ): Promise<ItemWire> {
     const busy = new ConflictException(
@@ -11373,6 +11525,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       ...(attachments.length > 0 ? { images: attachments } : {}),
       ...withheldMark(storedText ?? text, withheld),
       ...(typedAt === undefined ? {} : { typedAt }),
+      ...(byGeniro === true ? { byGeniro: true } : {}),
       ...(resends === undefined ? {} : { resends }),
       deliveryId,
       readReported: true,

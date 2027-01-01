@@ -9,6 +9,7 @@ import {
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { isAnalysisRun } from '../../agents/utils/analysed-runs';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { isCommandCenterChat } from '../../agents/utils/host-command-center';
@@ -579,6 +580,16 @@ export function chatLeadOf(run: Run): TeamMember {
     ...(run.configDir === null ? {} : { configDir: run.configDir }),
     approval: memberApprovalOf(run.approval),
   };
+}
+
+/** What a person reads for the lead of a chat: its CLI's name, as before other agents joined it. */
+export function shownNameOf(
+  { id, name, agent }: Pick<TeamMember, 'id' | 'name' | 'agent'>,
+  adapters: Pick<AgentAdapterRegistry, 'for'>,
+): string {
+  return id === SINGLE_AGENT_NODE && name === CHAT_LEAD_NAME
+    ? adapters.for(agent).getConfig().identity.shortName
+    : name;
 }
 
 /** Whether an edit picks the CLI or account an agent runs on, which only a card may decide. */

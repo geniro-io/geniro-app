@@ -88,6 +88,11 @@ export class ChatGrants {
     this.declined.delete(runId);
   }
 
+  /** The chat's work has ended: a call let past its card and never made is not coming any more. */
+  forgetUnasked(runId: string): void {
+    this.unasked.delete(runId);
+  }
+
   /** Whether this call came past the card only because it was to be refused; asked once per call. */
   takeUnasked(runId: string, agent: string): boolean {
     return this.unasked.get(runId)?.delete(agent.trim().toLowerCase()) ?? false;

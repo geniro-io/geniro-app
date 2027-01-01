@@ -425,7 +425,8 @@ export function ThreadQuestionCard({
   children: React.ReactNode;
 }): React.JSX.Element {
   const state = stateOf(verdict, expired);
-  const docked = useCardLayout() === 'docked';
+  const layout = useCardLayout();
+  const docked = layout === 'docked';
   const root = {
     'data-slot': 'thread-question-card',
     'data-state': state,
@@ -437,6 +438,24 @@ export function ThreadQuestionCard({
       {fold.context}
     </div>
   );
+  if (layout === 'row') {
+    return (
+      <TranscriptCard {...root} className="flex w-full min-w-0 flex-col">
+        {context}
+        {state === 'closed' ? (
+          <div className="flex min-w-0 flex-col gap-[10px] px-[12px] pb-[12px]">
+            {asked.whole}
+            {closed(CLOSED_NOTE)}
+          </div>
+        ) : (
+          children
+        )}
+        {fold.note === null ? null : (
+          <div className="px-[12px] pb-[12px]">{fold.note}</div>
+        )}
+      </TranscriptCard>
+    );
+  }
   if (docked) {
     return (
       <TranscriptCard

@@ -42,6 +42,8 @@ import {
 
 import {
   LIVE_SCENARIO,
+  MANAGER_STARTS_SCENARIOS,
+  MANAGER_STARTS_TURNS,
   STAND_BACKGROUND_SUBAGENT_PROMPT,
   STAND_AGENTS_OFF_DIR,
   STAND_RENDERER_SETTLE,
@@ -95,11 +97,13 @@ const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [opti
   --slot k          port slot 0-9 (default: the lowest free one no other boot has claimed)
   --profile <dir>   scratch userData (default: ${STANDS_ROOT}/<worktree>-slot<k>)
   --fresh           wipe the default profile first
-  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, epics, chat-cards, command-center, rich-thread, relay-thread, unsent-answers, crowded-threads, pool-big-figures, saved-agents, team-results (not in all), readme (not in all), working-threads, working-terminals, working-subagents, working-team, all, or fixtures
+  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, epics, chat-cards, command-center, rich-thread, relay-thread, unsent-answers, crowded-threads, pool-big-figures, saved-agents, team-results (not in all), manager-starts (not in all), manager-starts-asking (not in all), manager-empty (not in all), readme (not in all), working-threads, working-terminals, working-subagents, working-team, all, or fixtures
                     (working-threads starts two live threads on the agent's light model once the stand is up;
                     working-terminals starts one thread of the command-center stub claude with three background commands;
                     working-subagents starts two threads of that stub that play sub-agents;
-                    working-team starts a team run of that stub whose builder and reviewer work until release)
+                    working-team starts a team run of that stub whose builder and reviewer work until release;
+                    manager-starts, manager-starts-asking (also a standing Start card) and manager-empty are
+                    command center worlds seeded alone; the first two also start three stub turns)
   --working-agent <cli>  the CLI for working-threads: claude (default), codex or cursor-agent
   --timeout <s>     how long to wait for the stand (default 300)
   --no-build        skip the build: the daemon, and the app with --built
@@ -470,6 +474,53 @@ async function startStubChat(daemonUrl, token, dir, title, text) {
     { text },
   );
   return run.id;
+}
+
+/**
+ * Sends the `manager-starts` chats their live turns and waits for each to leave
+ * its state: a command still running, or a permission asked.
+ */
+async function startManagerTurns(
+  daemonUrl,
+  token,
+  profile,
+  deadline,
+  parentPid,
+  log,
+) {
+  assertStubClaude(profile, MANAGER_STARTS_SCENARIOS[0]);
+  const stopFile = join(profile, LIVE_SCENARIO, 'release');
+  mkdirSync(join(profile, LIVE_SCENARIO), { recursive: true });
+  rmSync(stopFile, { force: true });
+  for (const { chat, prompt } of MANAGER_STARTS_TURNS) {
+    await daemonRequest(
+      daemonUrl,
+      token,
+      'POST',
+      `/v1/chats/${chat}/messages`,
+      { text: prompt },
+    );
+  }
+  await waitFor(
+    'the manager-starts chats to leave their live states',
+    deadline,
+    async () => {
+      const left = await Promise.all(
+        MANAGER_STARTS_TURNS.map(async ({ chat, leaves }) => {
+          const items = await threadItems(daemonUrl, token, chat);
+          const error = items.find((item) => item.kind === 'error');
+          if (error) {
+            fail(`${chat} failed: ${error.payload?.message}`);
+          }
+          return items.some((item) => item.kind === leaves);
+        }),
+      );
+      return left.every(Boolean) ? true : null;
+    },
+    parentPid,
+    log,
+  );
+  return { chats: MANAGER_STARTS_TURNS.map(({ chat }) => chat), stopFile };
 }
 
 /**
@@ -1060,6 +1111,17 @@ async function main() {
         )
       : null;
 
+    const managerTurns = seed.managerTurns
+      ? await startManagerTurns(
+          daemonUrl,
+          daemon.token,
+          profile,
+          deadline,
+          parentPid,
+          log,
+        )
+      : null;
+
     const stand = {
       launchId,
       launchRecord,
@@ -1094,6 +1156,7 @@ async function main() {
       terminalsThread,
       subagentsThreads,
       teamThread,
+      managerTurns,
       drive: `node scripts/stand/cdp.mjs ${launchId}`,
       startedAt: new Date().toISOString(),
     };

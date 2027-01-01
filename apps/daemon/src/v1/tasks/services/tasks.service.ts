@@ -823,6 +823,32 @@ export class TasksService implements OnModuleInit {
     return this.wireOf(created, em);
   }
 
+  /**
+   * {@link create} for a client's press, which may be repeated under the same
+   * `id`, or changed and sent under another with `earlierIds`. The card one of
+   * them already made is the answer, as it stands: nothing is made or written.
+   */
+  createOnce({
+    earlierIds = [],
+    ...input
+  }: NewTask & { earlierIds?: string[] }): Promise<TaskWire> {
+    const { id, ...named } = input;
+    if (id === undefined) {
+      return this.create(named);
+    }
+    return this.serialized(input.projectId, async () => {
+      const em = this.em.fork();
+      for (const sent of [id, ...earlierIds]) {
+        const made = await this.taskDao.getById(sent, em);
+        if (made !== null) {
+          return this.wireOf(made, em);
+        }
+      }
+      const deleted = await this.taskDao.getByIdIncludingDeleted(id, em);
+      return this.create(deleted === null ? input : named);
+    });
+  }
+
   /** File a card for the issue its `sourceRef` names, unless a live card of the project already stands for it. */
   createForRef(input: NewTask & { sourceRef: string }): Promise<TaskWire> {
     return this.serialized(input.projectId, async () => {

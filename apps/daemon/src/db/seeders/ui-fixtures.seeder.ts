@@ -417,7 +417,7 @@ export interface TeamRunSpec {
 export interface TeamRunMemberSpec {
   id: string;
   agentKind: AgentKind;
-  status?: 'pending' | 'completed';
+  status?: 'pending' | 'running' | 'completed';
   context?: { tokens: number; windowTokens: number; estimated: boolean };
   promptCacheWarmups?: number;
   promptCacheWarmupCostUsd?: number;

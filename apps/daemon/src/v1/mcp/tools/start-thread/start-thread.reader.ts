@@ -17,13 +17,11 @@ export function startThreadResultText(answer: StartThreadAnswer): string {
   if (answer.status === 'refused') {
     return `${answer.code}: ${answer.reason}`;
   }
-  if ('startId' in answer) {
-    return answer.status === 'starting'
-      ? `${JSON.stringify(answer)}\nThe thread is starting now in its project's folder, with no board card. You are told when it has started; end your turn rather than wait.`
-      : `${JSON.stringify(answer)}\nA Start card is on screen for the user; no board card was filed. You are told when they answer and when the thread starts; end your turn rather than wait.`;
-  }
-  const card = answer.identifier ?? answer.taskId;
+  const filed =
+    'startId' in answer
+      ? 'No board card was filed.'
+      : `Card ${answer.identifier ?? answer.taskId} is filed.`;
   return answer.status === 'starting'
-    ? `${JSON.stringify(answer)}\nCard ${card} is starting now. You are told when the thread has started; end your turn rather than wait.`
-    : `${JSON.stringify(answer)}\nCard ${card} is filed and a Start card is on screen for the user. You are told when they answer and when the thread starts; end your turn rather than wait.`;
+    ? `${JSON.stringify(answer)}\nThe thread is starting now. ${filed} The user sees it work in a row of this chat; end your turn rather than wait.`
+    : `${JSON.stringify(answer)}\nThe user sees one Start card for every thread you ask for in this turn, once your turn has ended. ${filed} Ask for the others now if there are any, then end your turn; what they answered is at the end of your next message.`;
 }

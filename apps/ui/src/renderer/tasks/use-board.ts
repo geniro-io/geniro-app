@@ -25,6 +25,7 @@ import {
 import { failureCause } from '../strip-failure';
 import { attachEach, fileNameOf, uploadRefusal } from './attach-files';
 import type { NewTaskAttachments } from './new-task-dialog';
+import { createTaskOnce, type RepeatedCreate } from './repeated-create';
 import {
   readAsBase64,
   referencesStagedImage,
@@ -313,13 +314,15 @@ export interface BoardApi {
   /**
    * Create a card, then write what the New task dialog STAGED for it — the
    * pictures pasted into its description and the files picked for it. Rejects
-   * when no card was made; `onCreated` runs as soon as one was, before the
-   * staged things are written.
+   * when no card was made, and with `DraftAlreadyCreated` when an earlier press
+   * of a draft changed since made one; `onCreated` runs as soon as one was,
+   * before the staged things are written.
    */
   createTask: (
     dto: CreateTaskDto,
     staged?: NewTaskAttachments,
     onCreated?: () => void,
+    repeat?: RepeatedCreate,
   ) => Promise<TaskDto>;
   /**
    * The card as saved; null when the edit was refused, `'changed'` when it was
@@ -792,18 +795,18 @@ export function useBoard(
       dto: CreateTaskDto,
       staged: NewTaskAttachments = NOTHING_STAGED,
       onCreated?: () => void,
+      repeat: RepeatedCreate = { lost: [], choice: null },
     ): Promise<TaskDto> => {
       if (!apis) {
         throw new Error('not connected to the daemon');
       }
       const { description: typed = '', ...fields } = dto;
       const bare = stripStagedImages(typed).trim();
-      let task = await apis.tasks.createTask({
-        createTaskDto: {
-          ...fields,
-          ...(bare === '' ? {} : { description: bare }),
-        },
-      });
+      let task = await createTaskOnce(
+        apis.tasks,
+        { ...fields, ...(bare === '' ? {} : { description: bare }) },
+        repeat,
+      );
       const created = task;
       const keep = (answered: TaskDto): void => {
         task = answered;
@@ -815,7 +818,12 @@ export function useBoard(
           ),
         );
       };
-      setTasks((current) => [...current, created]);
+      setTasks((current) =>
+        current.some((row) => row.id === created.id)
+          ? current
+          : [...current, created],
+      );
+      keep(created);
       onCreated?.();
       // Pinned from the create: every call below answers with the whole card,
       // and none of them may be aimed by whatever the previous one answered.
@@ -850,7 +858,7 @@ export function useBoard(
               taskId,
               updateTaskDto: {
                 description,
-                expectedDescription: created.description,
+                expectedDescription: bare,
               },
             }),
           );

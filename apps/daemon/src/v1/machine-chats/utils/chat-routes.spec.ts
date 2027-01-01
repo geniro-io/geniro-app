@@ -38,7 +38,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
     'readNeeded reportAccountReadings checkSavedLogin logout startLogin startMcpLogin getLogin submitCode returned cancel',
   AttentionItemsController: 'list remove',
   CommandCenterController:
-    'read open setInstructions discard listNotices reportNoticeReadings dismissNotice listStarts readStart',
+    'read open setInstructions discard listNotices reportNoticeReadings dismissNotice listStarts readStart readStartGroup declineStart',
   DiagnosticsController:
     'readLog setChannels recordUiLog recordUiFreeze buildReport',
   CodeAccountsController:

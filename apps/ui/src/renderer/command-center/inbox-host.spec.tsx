@@ -210,6 +210,7 @@ function boardOf(
     managerAwaiting: null,
     managerFailed: null,
     pendingStarts: 0,
+    managerAddressed: true,
     generatedAt: null,
     error: null,
     reloading: false,

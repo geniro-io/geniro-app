@@ -7,6 +7,7 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { Row, RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { formatExactUsd, formatTokens } from './agent-activity';
 import { ClampedMarkdown } from './clamped-markdown';
@@ -263,12 +264,18 @@ export function WorkRow({
   notice,
   fold,
   oneLine = false,
+  topped = false,
+  lone = false,
   children,
   className,
   ...props
 }: {
   /** One line at every width: nothing wraps under the title on a phone. */
   oneLine?: boolean;
+  /** The leading face and the state stand on the title's line however many lines follow it. */
+  topped?: boolean;
+  /** A `topped` row whose title is all it says: from the roomy width it is still a 44px row with one press over it. */
+  lone?: boolean;
   leading?: React.ReactNode;
   title: React.ReactNode;
   /** One muted line under the title. */
@@ -300,14 +307,28 @@ export function WorkRow({
   const content = (
     <>
       {fold === undefined ? null : (
-        <FoldChevron open={open} className="-mr-[4px] size-[14px] text-hint" />
+        <FoldChevron
+          open={open}
+          className={cn(
+            '-mr-[4px] size-[14px] text-hint',
+            topped && 'mt-[3px] self-start max-sm:mt-[4px]',
+          )}
+        />
       )}
       {leading === undefined || leading === null ? null : (
-        <span className="flex shrink-0 items-center gap-[4px] text-hint">
+        <span
+          className={cn(
+            'flex shrink-0 items-center gap-[4px] text-hint',
+            topped && 'h-[1lh] self-start',
+          )}>
           {leading}
         </span>
       )}
-      <span className="flex min-w-0 flex-1 flex-col gap-[2px] roomy:gap-[5px]">
+      <span
+        className={cn(
+          'flex min-w-0 flex-1 flex-col gap-[2px]',
+          !topped && 'roomy:gap-[5px]',
+        )}>
         <RowText className="text-foreground">{title}</RowText>
         {detail === undefined || detail === null ? null : (
           <RowText className="text-[12px] text-muted-foreground">
@@ -383,7 +404,7 @@ export function WorkRow({
         data-slot="work-row-state"
         className={cn(
           'flex h-[1lh] shrink-0 items-center compact:order-1',
-          !oneLine && 'self-start',
+          (topped || !oneLine) && 'self-start',
           figuresUnderState && 'roomy:col-start-2 roomy:row-start-1',
         )}>
         {state}
@@ -400,9 +421,15 @@ export function WorkRow({
         onClick={openFromHeader}
         className={cn(
           'flex min-h-[36px] min-w-0 items-center gap-[12px] px-[12px] py-[8px] text-[13px]',
+          // 11px holds the row's 44px presses inside a card that cuts what stands past it.
+          topped && 'max-sm:pt-[11px] max-sm:text-[15px]',
+          lone && 'roomy:py-[12px]',
           !oneLine && 'compact:flex-wrap compact:gap-y-[4px]',
           fold !== undefined &&
             'cursor-pointer transition-colors duration-fast hover:bg-accent max-sm:min-h-touch',
+          // Its words go on under it, and the two are one press.
+          topped &&
+            '[@media(hover:hover)]:[&:has(+[data-slot=work-under]:hover)]:bg-accent',
         )}>
         {fold === undefined ? (
           <span className={contentClass}>{content}</span>
@@ -416,6 +443,12 @@ export function WorkRow({
             className={cn(
               contentClass,
               'rounded-md text-left text-[13px] font-normal focus-outline',
+              topped &&
+                cn(
+                  'self-start max-sm:text-[15px]',
+                  PHONE_TOUCH_REACH_TALL_CLASS,
+                ),
+              lone && 'roomy:-my-[12px] roomy:py-[12px]',
             )}>
             {content}
           </button>

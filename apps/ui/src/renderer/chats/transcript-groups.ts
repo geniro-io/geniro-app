@@ -88,6 +88,7 @@ import {
   readTaskAnnouncement,
 } from './task-payload';
 import { readTeamNotePayload, savedTeamNoteSeq } from './team-note-payload';
+import { readThreadStart } from './thread-start-payload';
 import { isAgentToolName, toolKindOf, toolOperationOf } from './tool-kind';
 import {
   formatToolName,
@@ -470,8 +471,8 @@ export interface CallBlockEntry {
     waitsFor: readonly NamedWait[];
   };
   lastOutputAt?: string;
-  /** How the LATEST call ended in one line, as the daemon words it for the chat list too. */
-  resultLine?: string;
+  /** How the LATEST call ended in one line, as the daemon words it for the chat list too; null when it was done with no report. */
+  resultLine?: string | null;
   /**
    * The callee was woken inside this open call — by its monitors or the calls
    * it waited for — and has said nothing since, so its words from before the
@@ -3841,18 +3842,23 @@ export function groupTranscript(
   const heldBackCalls = heldBackCallsOf(items);
   // A `team_note` or `record_outcome` call is hidden because its row tells the
   // story — but a REFUSED one writes no row, so its call and the refusal stay
-  // on screen.
+  // on screen, as a start's do.
   const refusedCallIds = new Set<string>();
+  const resultOf = new Map<string, ChatItem>();
   for (const item of items) {
     const id = payloadString(item.payload, 'id');
-    if (
-      item.kind === 'tool_result' &&
-      id !== null &&
-      (item.payload as { isError?: unknown } | null)?.isError === true
-    ) {
+    if (item.kind !== 'tool_result' || id === null) {
+      continue;
+    }
+    resultOf.set(id, item);
+    if ((item.payload as { isError?: unknown } | null)?.isError === true) {
       refusedCallIds.add(id);
     }
   }
+  // Its refusal is an answer the agent corrects, which not every CLI marks as an error.
+  const startRefused = (call: ChatItem, callId: string): boolean =>
+    readThreadStart({ call, result: resultOf.get(callId) ?? null }).answer ===
+    'refused';
 
   // Pass 3 — the main fold over everything not claimed into a block.
   const entries: TranscriptEntry[] = [];
@@ -3970,7 +3976,11 @@ export function groupTranscript(
       const callId = payloadString(item.payload, 'id');
       const tool = geniroToolOf(name, item.runId);
       const pairCard = tool === null ? undefined : PAIR_CARD_OF.get(tool);
-      if (pairCard !== undefined) {
+      const refused =
+        callId !== null &&
+        (refusedCallIds.has(callId) ||
+          (tool === START_THREAD && startRefused(item, callId)));
+      if (pairCard !== undefined && !(tool === START_THREAD && refused)) {
         // The card is drawn from this pair, so the result must find it: the
         // call is hidden from the tool group, never from the pairing.
         const pair: ToolPair = { call: item, result: null };
@@ -4001,9 +4011,9 @@ export function groupTranscript(
         continue;
       }
       const refusedNote =
-        callId !== null &&
-        refusedCallIds.has(callId) &&
+        refused &&
         (tool === 'team_note' ||
+          tool === START_THREAD ||
           tool === 'record_outcome' ||
           tool === 'milestone' ||
           tool === 'notify_user' ||

@@ -955,8 +955,39 @@ export function splitSeedList(list) {
     terminals: names.includes(TERMINALS_SCENARIO),
     subagents: names.includes(SUBAGENTS_SCENARIO),
     team: names.includes(TEAM_SCENARIO),
+    managerTurns: MANAGER_STARTS_SCENARIOS.some((name) => names.includes(name)),
   };
 }
+
+/** The scenarios whose chats boot also gives a live turn (rows the seeder writes too). */
+export const MANAGER_STARTS_SCENARIOS = [
+  'manager-starts',
+  'manager-starts-asking',
+];
+
+/**
+ * The states no row can be seeded in, each a stub turn sent to a seeded chat:
+ * two threads left with a command running and one waiting on a permission.
+ * Twins of the chat keys in `stand-manager-starts-*.ts` and of
+ * `STAND_STUB_PROMPTS`.
+ */
+export const MANAGER_STARTS_TURNS = [
+  {
+    chat: 'seed-fixture-stand-mstarts-thumbnails',
+    prompt: 'stand:left-command-team-member',
+    leaves: 'shell_open',
+  },
+  {
+    chat: 'seed-fixture-stand-mstarts-staging-watch',
+    prompt: 'stand:left-command-team-member',
+    leaves: 'shell_open',
+  },
+  {
+    chat: 'seed-fixture-stand-mstarts-webhooks',
+    prompt: 'stand:ask-permission',
+    leaves: 'approval_request',
+  },
+];
 
 export const LIVE_SCENARIO = 'working-threads';
 

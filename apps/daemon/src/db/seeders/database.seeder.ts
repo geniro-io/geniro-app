@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 
 import { environment } from '../../environments';
 import {
+  MANAGER_SCENARIOS,
   STAND_SCENARIOS_ENV,
   standScenariosFrom,
   StandScenariosSeeder,
@@ -36,7 +37,9 @@ export class DatabaseSeeder extends Seeder {
     assertDisposableDatabase();
     const scenarios = standScenariosFrom(process.env[STAND_SCENARIOS_ENV]);
     await this.call(em, [UiFixturesSeeder], {
-      clearOnly: scenarios.includes('readme'),
+      clearOnly: [...MANAGER_SCENARIOS, 'readme' as const].some((name) =>
+        scenarios.includes(name),
+      ),
     });
     // Always, with none named too: it is what clears the scenarios' own
     // projects and cards, which no other seeder removes.

@@ -1168,6 +1168,8 @@ export function Knowledge({
     'knowledge-form',
     holdsBack && mode !== 'read',
     leaveForm,
+    // Under an edited document's form its page takes the Back itself.
+    { passWhenClosed: openId === null },
   );
   /** Closes the open document and its form, asking first about typed text. */
   const leaveDocument = (then?: () => void): void => {

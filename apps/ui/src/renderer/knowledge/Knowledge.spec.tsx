@@ -3778,7 +3778,8 @@ describe('Knowledge — narrower windows', () => {
       document.querySelector('[role="dialog"]') !== null;
 
     beforeEach(() => {
-      history.replaceState(null, '');
+      history.replaceState({ screen: 'before' }, '');
+      history.pushState({ screen: 'list' }, '');
       stubWidth('phone');
     });
 
@@ -3885,9 +3886,38 @@ describe('Knowledge — narrower windows', () => {
       await type(formBody(el)!, 'My text');
       await press(pane(el), 'Save');
       expect(formBody(el)).toBeNull();
+      const steps = vi.spyOn(history, 'back');
 
       await systemBack();
       await comes(() => expect(onList(el)).toBe(true));
+      // The press itself, and one step past the entry the form left.
+      expect(steps).toHaveBeenCalledTimes(2);
+      steps.mockRestore();
+    });
+
+    it('leaves the list with one Back after a new document was saved and closed', async () => {
+      knowledgeApi.createKnowledge.mockResolvedValue(
+        aKnowledgeDocument({ id: 'new1' }),
+      );
+      const el = await mount();
+      await press(el, 'New document');
+      await type(
+        pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')!,
+        'My Guide',
+      );
+      await type(
+        pane(el).querySelector<HTMLTextAreaElement>('textarea[id$="-when"]')!,
+        'When writing guides.',
+      );
+      await type(formBody(el)!, '# Guide');
+      await press(pane(el), 'Save');
+      await systemBack();
+      await comes(() => expect(onList(el)).toBe(true));
+
+      await systemBack();
+      await comes(() =>
+        expect(history.state).toHaveProperty('screen', 'before'),
+      );
     });
   });
 });

@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 
 import {
   GALLERY_ACTION_CLASS,
+  receiptOutcome,
   ReceiptRow,
   TranscriptCardFooter,
   useCardLayout,
@@ -199,8 +200,8 @@ export function CardVerdict({
   note = null,
   children,
 }: {
-  /** Whether it went through: the glyph and its colour. */
-  outcome: boolean;
+  /** Whether it went through, null when the card closed with no answer: the glyph and its colour. */
+  outcome: boolean | null;
   /** "You allowed", "You skipped", "You answered", "You pressed". */
   verb: string;
   /** What came of it: "Saved as …", "Not saved — …", the option picked. */
@@ -214,11 +215,11 @@ export function CardVerdict({
   return (
     <div
       data-slot="card-verdict"
-      data-outcome={outcome ? 'yes' : 'no'}
+      data-outcome={receiptOutcome(outcome)}
       aria-live="polite"
       className="flex w-full min-w-0 flex-col gap-[6px] border-t border-border/60 pt-[10px]">
       <ReceiptRow
-        outcome={outcome ? 'yes' : 'no'}
+        outcome={receiptOutcome(outcome)}
         verb={verb}
         detail={
           detail === null ? undefined : <span title={detail}>{detail}</span>
@@ -258,7 +259,7 @@ export function AnsweredReceipt({
   const open = pressed ?? false;
   return (
     <ReceiptRow
-      outcome={outcome ? 'yes' : 'no'}
+      outcome={receiptOutcome(outcome)}
       verb={verb}
       detail={detail}
       time={time ? formatClockTime(time) : undefined}

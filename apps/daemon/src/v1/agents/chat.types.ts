@@ -7,7 +7,7 @@ import type { ProjectInstructionBlock } from '../projects/projects.types';
 import type { Item } from '../runs/entity/item.entity';
 import type { Run } from '../runs/entity/run.entity';
 import {
-  type AgentKind,
+  AgentKind,
   AgentKindSchema,
   ANALYSIS_PURPOSES,
   type AnalysisPurpose,
@@ -4769,6 +4769,8 @@ export interface SendExtras {
    * the row: only a row that has it proves what the user asked for.
    */
   typedAt?: string;
+  /** Geniro's or an agent's words for what the user pressed, on the row: they prove nothing the user said. */
+  byGeniro?: boolean;
 }
 
 /** The refusal of a send its sender took back before the agent had it. */
@@ -6357,7 +6359,7 @@ export const RunCallStateSchema = z
       .string()
       .nullable()
       .describe(
-        'how it ended in one plain line: its result, or why it failed; null while it is out, when it was stopped, and when it said nothing',
+        'how it ended: its result in one plain line, or, for a failed one, its error with its code, which the client words; null while it is out, when it was stopped, and when it said nothing',
       ),
     queued: z
       .boolean()
@@ -6423,7 +6425,10 @@ export const RunAgentRowSchema = z
     }).nullable(),
     awaiting: z.enum(['answer', 'approval']).nullable(),
     hold: AgentStartHoldSchema.nullable(),
-    line: z.string().nullable(),
+    line: z
+      .string()
+      .nullable()
+      .describe('as on `RunCallState`, or why a start never began'),
     startedAt: z.string().nullable(),
   })
   .meta({ id: 'RunAgentRow' });
@@ -8686,6 +8691,8 @@ export interface HostRowWire {
   pullRequestChecks?: PullRequestChecksRow[];
   /** The user merged one of the thread's pull requests from geniro. */
   pullRequestMerged?: PullRequestMergedRow;
+  /** The cards whose verdicts the turn tells: a note typed on one is the user's own words. */
+  verdictsOf?: readonly string[];
   callId?: string;
   /** The callee conversation the monitor belongs to — what a restart's note is owed to. */
   conversationId?: string;
@@ -8741,6 +8748,14 @@ export interface HostRowWire {
    * `apps/ui/src/renderer/chats/start-failures.ts`.
    */
   startFailed?: StartFailedRow;
+  /**
+   * The turn this row opens reports on these groups of started threads
+   * (`command_center_start_groups`): every thread of each is back.
+   *
+   * TWIN PARSER: read by `startGroupsOf` in
+   * `apps/ui/src/renderer/chats/thread-starts-payload.ts`.
+   */
+  startGroups?: string[];
   /** What happened to the run's goals: a check's result, or an agent's change of one. */
   goalEvent?: GoalEventRow;
   /**
@@ -8759,6 +8774,13 @@ export interface HostRowWire {
    */
   pluginStart?: { messageId: string; number: number };
 }
+
+/** The row of a turn that tells the agent a card's verdict: the card itself says what the user chose and wrote. */
+export const CARD_VERDICT_ROW: HostRowWire = {
+  severity: 'info',
+  message: 'Told the agent your answer on the card',
+  woke: true,
+};
 
 /** `reason` is the sentence on its first line, the text behind it on the rest. */
 export interface StartFailedRow {
@@ -13178,6 +13200,53 @@ export const HOST_CLOSE_TODO_TOOL = 'close_todo';
 export const HOST_ANSWER_QUESTION_TOOL = 'answer_question';
 export const HOST_PLUGIN_ITEM_TOOL = 'plugin_item';
 
+/**
+ * The one card for every thread a chat asked to start in one turn.
+ *
+ * TWIN PARSER: `readThreadStartsCard` in
+ * `apps/ui/src/renderer/chats/thread-starts-payload.ts`.
+ */
+export const HOST_THREAD_STARTS_CARD = 'thread_starts';
+
+/** Who works a thread `start_thread` starts, settled before the user is asked. */
+export const StartRunsAsSchema = z
+  .object({
+    kind: z.enum(['agent', 'team', 'cli']),
+    id: z.string().describe("The saved agent's id, the team's slug or the CLI"),
+    name: z.string(),
+    byDefault: z
+      .boolean()
+      .describe("The project's own worker: the call named nobody"),
+    model: z.string().nullable(),
+    members: z.number().int().nullable().describe("A team's size"),
+    approval: z
+      .string()
+      .nullable()
+      .describe(
+        'Its approval mode; null when it is not known before the start (a CLI alone, a team whose members differ)',
+      ),
+  })
+  .meta({ id: 'StartRunsAs' });
+export type StartRunsAs = z.infer<typeof StartRunsAsSchema>;
+
+/** One thread as its Start card asks for it. */
+export interface ThreadStartsCardWork {
+  workId: string;
+  title: string;
+  project: string;
+  brief: string;
+  runsAs: StartRunsAs;
+  /** The number of its board card; absent for a thread with none. */
+  identifier?: string;
+  /** The machine it works on, `machine:<id>`; absent for this Mac. */
+  location?: string;
+}
+
+export interface ThreadStartsCardInput {
+  groupId: string;
+  works: ThreadStartsCardWork[];
+}
+
 export const USER_ITEM_ACTIONS = ['check', 'merge'] as const;
 export type UserItemAction = (typeof USER_ITEM_ACTIONS)[number];
 export const USER_ITEM_TEXT_MAX_CHARS = 500;
@@ -13363,7 +13432,7 @@ export const StartThreadSchema = z.object({
     .string()
     .optional()
     .describe(
-      "A CLI to run it on (claude, codex, cursor); the project's default otherwise.",
+      `A CLI to run it on alone (${Object.values(AgentKind).join(', ')}); the project's default otherwise. Never together with \`team\` or \`saved_agent\`.`,
     ),
   team: z
     .string()
@@ -13373,7 +13442,7 @@ export const StartThreadSchema = z.object({
     .string()
     .optional()
     .describe(
-      'A saved agent’s handle to run it as (list_agents), with its own model, account and instructions.',
+      'A saved agent to run it as, by its handle or exact name (list_agents), with its own model, account and instructions.',
     ),
   runs_on: z
     .string()
@@ -13392,7 +13461,7 @@ export const StartThreadSchema = z.object({
     .boolean()
     .default(false)
     .describe(
-      'True only when the user asked you to watch the new thread or tell them when it finishes: its first finish then wakes you once, and that wake ends the watch. Otherwise leave it off; a finished thread then only gets a Done card in your chat, with no turn of yours.',
+      'True only when the user asked you to watch the new thread or tell them when it finishes: its first finish then wakes you once, and that wake ends the watch. Otherwise leave it off: the user sees how the thread ends in its own row.',
     ),
   card: z
     .boolean()
@@ -13403,13 +13472,24 @@ export const StartThreadSchema = z.object({
 });
 export type StartThreadInput = z.infer<typeof StartThreadSchema>;
 
+/**
+ * `asked`: one card for every thread this turn asks for is put to the user once
+ * the turn has ended. Rows stored before it say `card_shown`.
+ */
 export type StartThreadAnswer =
   | {
-      status: 'card_shown' | 'starting';
+      status: 'asked' | 'starting';
       taskId: string;
       identifier: string | null;
+      groupId: string;
+      runsAs: StartRunsAs;
     }
-  | { status: 'card_shown' | 'starting'; startId: string }
+  | {
+      status: 'asked' | 'starting';
+      startId: string;
+      groupId: string;
+      runsAs: StartRunsAs;
+    }
   | {
       status: 'refused';
       code: string;
@@ -13712,8 +13792,25 @@ export type RosterThreadResolution =
 export interface CommandCenterSource {
   /** The manager's standing brief: the roster, rewritten only when it changes. */
   brief(managerRunId: string): Promise<string>;
-  /** The per-turn status table appended to the manager's prompt, or null. */
-  statusSuffix(managerRunId: string): Promise<string | null>;
+  /**
+   * What is appended to the prompt of a turn of the manager's, or of a project's
+   * own chat: the status table, and what became of the threads it asked to
+   * start, which is settled by this call.
+   */
+  statusSuffix(
+    managerRunId: string,
+    turn: CommandCenterTurn,
+  ): Promise<string | null>;
+  /** The cards of the chat that a restart puts back, so none is closed with its turn. */
+  standingCardIds(managerRunId: string): Promise<string[]>;
+}
+
+/** The turn a `statusSuffix` is asked for. */
+export interface CommandCenterTurn {
+  /** The seq of the row that opened it. */
+  openedBy: number;
+  /** The seq of the row that opened the failed turn this one runs again. */
+  retryOf: number | null;
 }
 
 /** The first line of every history tool result, ahead of its JSON. */

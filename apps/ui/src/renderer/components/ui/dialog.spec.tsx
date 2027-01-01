@@ -637,6 +637,38 @@ describe('Dialog — full screen', () => {
   });
 });
 
+describe('Dialog — a full-screen window its own Save closed', () => {
+  it('leaves the next platform Back to the page under it', async () => {
+    const leavePage = vi.fn();
+    function Page({ open }: { open: boolean }): React.JSX.Element {
+      usePhoneBackEntry('board', true, leavePage);
+      return (
+        <Dialog open={open} onClose={vi.fn()} fullScreen title="New task">
+          body
+        </Dialog>
+      );
+    }
+    for (const open of [false, true, false]) {
+      await act(async () => {
+        root.render(<Page open={open} />);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+    }
+
+    await afterPopstate(() => history.back(), 'the platform back');
+    await act(async () => {
+      for (let turn = 0; turn < 20; turn++) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      }
+    });
+    expect(leavePage).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Dialog — the phone tab bar', () => {
   const overlayOf = (): HTMLElement =>
     document.body.querySelector<HTMLElement>(

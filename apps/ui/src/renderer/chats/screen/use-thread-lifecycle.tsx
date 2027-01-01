@@ -26,7 +26,7 @@ import {
   SESSION_SEARCH_CONCURRENCY,
 } from '../session-search';
 import { forgetThreadReply, storedReplyRunIds } from '../thread-reply';
-import { runLabel } from '../thread-row-parts';
+import { isSavedTeamThread, runLabel } from '../thread-row-parts';
 import { forgetThread } from '../thread-ui-memory';
 import type { ChatsLater } from './chats-later';
 import type { ChatsScreen } from './chats-screen';
@@ -599,7 +599,8 @@ export function useThreadLifecycle({
         id: run.id,
         label: runLabel(run, teamNames, identities),
         work: archiveWorkOf(run),
-        isTeam: run.teamId !== null && run.teamId !== undefined,
+        isTeam: isSavedTeamThread(run),
+        leadsAgents: Boolean(run.teamId),
         taskId: run.taskId,
         taskIdentifier: run.taskIdentifier,
       });

@@ -8,18 +8,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import {
   HOST_START_THREAD_TOOL,
+  HOST_THREAD_STARTS_CARD,
+  type StartRunsAs,
   type StartThreadAnswer,
   type StartThreadInput,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
 import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import type { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import { UsersWordsService } from '../../agents/services/users-words.service';
 import { MachineLinks } from '../../machines/services/machine-links.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -39,6 +43,7 @@ import {
   START_FAILURE_MAX_CHARS,
 } from '../command-center.types';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
+import { CommandCenterStartGroupDao } from '../dao/command-center-start-group.dao';
 import { CommandCenterThreadStartDao } from '../dao/command-center-thread-start.dao';
 import { CommandCenterThreadStart } from '../entity/command-center-thread-start.entity';
 import { CommandCenterService } from './command-center.service';
@@ -47,7 +52,9 @@ import type {
   RosterThread,
 } from './command-center-chat.service';
 import type { CommandCenterEventBus } from './command-center-events.bus';
+import { CommandCenterStartGroupsService } from './command-center-start-groups.service';
 import { CommandCenterStartsService } from './command-center-starts.service';
+import type { StartWorkerService } from './start-worker.service';
 
 const MANAGER = 'manager-1';
 const AUTO_MANAGER = 'manager-auto';
@@ -69,6 +76,16 @@ function taskIdOf(answer: StartThreadAnswer): string {
   return answer.taskId;
 }
 
+const GRACE: StartRunsAs = {
+  kind: 'agent',
+  id: 'grace',
+  name: 'Grace · Reviewer',
+  byDefault: false,
+  model: 'opus',
+  members: null,
+  approval: 'ask',
+};
+
 function input(over: Partial<StartThreadInput> = {}): StartThreadInput {
   return {
     project: 'Geniro',
@@ -85,6 +102,7 @@ describe('CommandCenterStartsService', () => {
   let taskDao: TaskDao;
   let service: CommandCenterStartsService;
   let createdIds: string[];
+  let seq = 0;
   let project: Project;
 
   let startProjectRun: ReturnType<
@@ -104,17 +122,19 @@ describe('CommandCenterStartsService', () => {
       ) => Promise<void>
     >
   >;
-  let deliverOwnedCardVerdict: ReturnType<
-    typeof vi.fn<
-      (
-        runId: string,
-        requestId: string,
-        allow: boolean,
-        message: string,
-        answer?: string,
-      ) => Promise<void>
-    >
+  let recordOwnedCardVerdict: ReturnType<
+    typeof vi.fn<ChatService['recordOwnedCardVerdict']>
   >;
+  let deliverOwnedCardNote: ReturnType<
+    typeof vi.fn<ChatService['deliverOwnedCardNote']>
+  >;
+  let retireOwnedCard: ReturnType<typeof vi.fn<ChatService['retireOwnedCard']>>;
+  let findWorker: ReturnType<typeof vi.fn<StartWorkerService['find']>>;
+  let groups: CommandCenterStartGroupsService;
+  let approvals: ApprovalRegistry;
+  /** The chats a turn runs in now. */
+  let turning: Set<string>;
+  let turnSettled: (runId: string) => void;
   let trackOwnedCard: ReturnType<
     typeof vi.fn<
       (
@@ -145,10 +165,43 @@ describe('CommandCenterStartsService', () => {
   >;
   let taskEvents: TaskEventBus;
   let placeFor: ReturnType<typeof vi.fn<TaskRunsService['placeFor']>>;
-  let links: MachineLinks;
   let announceInPlace: ReturnType<
     typeof vi.fn<(task: Pick<Task, 'id' | 'projectId' | 'status'>) => void>
   >;
+
+  type RaisedCard = {
+    groupId: string;
+    works: { workId: string; title: string }[];
+  };
+
+  function raised(at = 0): {
+    cardId: string;
+    card: RaisedCard;
+    respond: Responder;
+  } {
+    const [, cardId, card, respond] = raiseOwnedCard.mock.calls[at]!;
+    return { cardId, card: card.input as RaisedCard, respond };
+  }
+
+  async function inTurn(
+    runId: string,
+    work: () => Promise<void>,
+    opener: { kind: 'message' | 'system'; payload: unknown } = {
+      kind: 'message',
+      payload: { text: 'Do both', typedAt: new Date().toISOString() },
+    },
+  ): Promise<void> {
+    seq += 2;
+    await db.seedItem(runId, seq, new Date(), opener.kind, opener.payload, {
+      role: opener.kind === 'message' ? 'user' : null,
+    });
+    turning.add(runId);
+    await work();
+    turning.delete(runId);
+    await db.seedItem(runId, seq + 1, new Date(), 'turn_complete');
+    turnSettled(runId);
+    await groups.inLine(runId, () => Promise.resolve());
+  }
 
   function announcedIds(): string[] {
     return announceInPlace.mock.calls.map(([task]) => task.id);
@@ -209,7 +262,19 @@ describe('CommandCenterStartsService', () => {
     });
 
     raiseOwnedCard = vi.fn(() => Promise.resolve());
-    deliverOwnedCardVerdict = vi.fn(() => Promise.resolve());
+    recordOwnedCardVerdict = vi.fn(() => Promise.resolve());
+    deliverOwnedCardNote = vi.fn(() => Promise.resolve());
+    retireOwnedCard = vi.fn(() => Promise.resolve());
+    findWorker = vi.fn(() =>
+      Promise.resolve({
+        status: 'found' as const,
+        target: { agentKind: null, teamSlug: null, agentId: 'grace' },
+        runsAs: GRACE,
+      }),
+    );
+    approvals = new ApprovalRegistry();
+    turning = new Set();
+    turnSettled = () => undefined;
     trackOwnedCard =
       vi.fn<
         (
@@ -249,17 +314,70 @@ describe('CommandCenterStartsService', () => {
     profiles?: ProfileIdentityService,
     worktreesRoot = '/nowhere/worktrees',
   ): CommandCenterStartsService {
+    const chats = {
+      raiseOwnedCard,
+      recordOwnedCardVerdict,
+      deliverOwnedCardNote,
+      retireOwnedCard,
+      trackOwnedCard,
+      hasTurn: (runId: string) => turning.has(runId),
+      onTurnSettled: (listener: (runId: string) => void) => {
+        turnSettled = listener;
+        return () => undefined;
+      },
+      listChats: () => Promise.resolve([]),
+    } as unknown as ChatService;
+    const board = new CommandCenterService(
+      db.em,
+      new RunDao(db.em),
+      new ItemDao(db.em),
+      new ThreadAnswerService(db.em, new ItemDao(db.em)),
+      {} as ChatService,
+      {} as TeamExecutorService,
+      {} as ThreadInboxService,
+      taskDao,
+      new CommandCenterRosterDao(db.em),
+      new CommandCenterThreadStartDao(db.em),
+      profiles,
+    );
+    const wakes = { publish: wakePublish } as unknown as HostWakeBus;
+    const events = { publishChanged } as unknown as CommandCenterEventBus;
+    const workplaces = new TaskWorkplaceService(
+      db.em,
+      taskDao,
+      {} as ProjectDao,
+      new RunDao(db.em),
+      fakeLiveWork().liveWork,
+      { locationOf: async () => null } as unknown as TeamOverlayService,
+      worktreesRoot,
+    );
+    groups = new CommandCenterStartGroupsService(
+      db.em,
+      new CommandCenterStartGroupDao(db.em),
+      new CommandCenterThreadStartDao(db.em),
+      new RunDao(db.em),
+      new ItemDao(db.em),
+      taskDao,
+      { listAll } as unknown as ProjectDao,
+      chats,
+      {
+        listRuns: () => Promise.resolve([]),
+      } as unknown as TeamExecutorService,
+      new ThreadAnswerService(db.em, new ItemDao(db.em)),
+      board,
+      wakes,
+      events,
+      agentEvents,
+      { startProjectRun, placeFor } as unknown as TaskRunsService,
+      workplaces,
+    );
     return new CommandCenterStartsService(
       db.em,
       new RunDao(db.em),
       new ItemDao(db.em),
-      {
-        raiseOwnedCard,
-        deliverOwnedCardVerdict,
-        trackOwnedCard,
-      } as unknown as ChatService,
-      { publish: wakePublish } as unknown as HostWakeBus,
-      { listAll, getById: async () => project } as unknown as ProjectDao,
+      chats,
+      wakes,
+      { listAll } as unknown as ProjectDao,
       taskDao,
       { create: createTask, announceInPlace } as unknown as TasksService,
       taskEvents,
@@ -267,31 +385,15 @@ describe('CommandCenterStartsService', () => {
       new CommandCenterThreadStartDao(db.em),
       { startProjectRun, placeFor } as unknown as TaskRunsService,
       agentEvents,
-      { publishChanged } as unknown as CommandCenterEventBus,
-      new CommandCenterService(
-        db.em,
-        new RunDao(db.em),
-        new ItemDao(db.em),
-        new ThreadAnswerService(db.em, new ItemDao(db.em)),
-        {} as ChatService,
-        {} as TeamExecutorService,
-        {} as ThreadInboxService,
-        taskDao,
-        new CommandCenterRosterDao(db.em),
-        new CommandCenterThreadStartDao(db.em),
-        profiles,
-      ),
+      events,
+      board,
       { info: noticeInfo } as unknown as RunNoticeWriter,
-      new TaskWorkplaceService(
-        db.em,
-        taskDao,
-        {} as ProjectDao,
-        new RunDao(db.em),
-        fakeLiveWork().liveWork,
-        { locationOf: async () => null } as unknown as TeamOverlayService,
-        worktreesRoot,
-      ),
-      (links = devServer()),
+      workplaces,
+      devServer(),
+      groups,
+      { find: findWorker } as unknown as StartWorkerService,
+      new UsersWordsService(db.em, new ItemDao(db.em)),
+      approvals,
     );
   }
 
@@ -333,7 +435,7 @@ describe('CommandCenterStartsService', () => {
         watch: true,
       });
 
-      expect(answer).toMatchObject({ status: 'card_shown' });
+      expect(answer).toMatchObject({ status: 'asked' });
       expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
       const [row] = await new CommandCenterThreadStartDao(db.em).listWaiting();
       expect(row).toMatchObject({
@@ -398,6 +500,40 @@ describe('CommandCenterStartsService', () => {
       );
     });
 
+    it('says it for each thread on the one Start card, and in the rows once started', async () => {
+      placeFor.mockImplementation((named) =>
+        Promise.resolve(named.location === 'mac' ? null : 'machine:dev-server'),
+      );
+      await inTurn(MANAGER, async () => {
+        await service.start(MANAGER, input({ runs_on: 'Dev server' }));
+        await service.start(MANAGER, input({ card: false }));
+        await service.start(
+          MANAGER,
+          input({ card: false, runs_on: 'this mac' }),
+        );
+      });
+
+      const { card, respond } = raised();
+      const asked = [
+        expect.objectContaining({ location: 'machine:dev-server' }),
+        expect.objectContaining({ location: 'machine:dev-server' }),
+        expect.not.objectContaining({ location: expect.anything() }),
+      ];
+      expect(card.works).toEqual(asked);
+      respond(true);
+      await vi.waitFor(async () =>
+        expect(
+          (await groups.wireOf(card.groupId)).works.map(
+            ({ state, location }) => [state, location],
+          ),
+        ).toEqual([
+          ['starting', 'machine:dev-server'],
+          ['starting', 'machine:dev-server'],
+          ['starting', null],
+        ]),
+      );
+    });
+
     it('files nothing for a place nothing is called', async () => {
       const answer = await service.start(
         MANAGER,
@@ -418,10 +554,11 @@ describe('CommandCenterStartsService', () => {
       const answer = await service.start(AUTO_MANAGER, input());
       const taskId = taskIdOf(answer);
 
-      expect(answer).toEqual({
+      expect(answer).toMatchObject({
         status: 'starting',
         taskId,
         identifier: 'GEN-7',
+        runsAs: GRACE,
       });
       expect(raiseOwnedCard).not.toHaveBeenCalled();
       const task = await taskOf(taskId);
@@ -479,29 +616,62 @@ describe('CommandCenterStartsService', () => {
       const answer = await service.start(MANAGER, input());
       const taskId = taskIdOf(answer);
 
-      expect(answer).toEqual({
-        status: 'card_shown',
-        taskId,
-        identifier: 'GEN-7',
-      });
-      expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
-      const [runId, cardId, card] = raiseOwnedCard.mock.calls[0]!;
-      expect(runId).toBe(MANAGER);
-      expect(cardId).toContain(`command-center-start:${taskId}:`);
-      expect(card).toEqual({
-        toolName: HOST_START_THREAD_TOOL,
-        input: {
-          taskId,
-          title: 'Billing cache',
-          project: 'Geniro',
-          brief: 'Clear the cache',
+      expect(answer).toMatchObject({ status: 'asked', identifier: 'GEN-7' });
+      expect(raiseOwnedCard).toHaveBeenCalledExactlyOnceWith(
+        MANAGER,
+        expect.any(String),
+        {
+          toolName: HOST_THREAD_STARTS_CARD,
+          input: {
+            groupId: expect.any(String),
+            works: [
+              {
+                workId: taskId,
+                title: 'Billing cache',
+                project: 'Geniro',
+                brief: 'Clear the cache',
+                runsAs: GRACE,
+                identifier: 'GEN-7',
+              },
+            ],
+          },
         },
-      });
+        expect.any(Function),
+      );
       const task = await taskOf(taskId);
       expect(task.startApprovedAt).toBeNull();
       expect(task.startRequestedByRunId).toBe(MANAGER);
+      expect(task.agentId).toBe('grace');
       expect(task.status).toBe('backlog');
-      expect(announcedIds()).toEqual([taskId]);
+    });
+
+    it('leaves a card that names nobody to its project’s own worker', async () => {
+      findWorker.mockResolvedValueOnce({
+        status: 'found',
+        target: { agentKind: null, teamSlug: null, agentId: 'grace' },
+        runsAs: { ...GRACE, byDefault: true },
+      });
+
+      const taskId = taskIdOf(await service.start(MANAGER, input()));
+
+      expect((await taskOf(taskId)).agentId).toBeNull();
+    });
+
+    it('refuses a worker nobody answers to with its reason, writing and showing nothing', async () => {
+      const refusal = {
+        status: 'refused' as const,
+        code: 'UNKNOWN_AGENT',
+        reason: 'there is no saved agent',
+      };
+      findWorker.mockResolvedValueOnce(refusal);
+
+      expect(
+        await service.start(MANAGER, input({ saved_agent: 'Nobody' })),
+      ).toEqual(refusal);
+
+      expect(createTask).not.toHaveBeenCalled();
+      expect(raiseOwnedCard).not.toHaveBeenCalled();
+      expect(await groups.listOf(MANAGER)).toEqual([]);
     });
 
     it('treats an autoReview manager as attended: it puts the Start card to the user', async () => {
@@ -513,7 +683,7 @@ describe('CommandCenterStartsService', () => {
       const answer = await service.start('manager-review', input());
       const taskId = taskIdOf(answer);
 
-      expect(answer).toMatchObject({ status: 'card_shown', taskId });
+      expect(answer).toMatchObject({ status: 'asked', taskId });
       expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
       expect((await taskOf(taskId)).startApprovedAt).toBeNull();
     });
@@ -523,17 +693,15 @@ describe('CommandCenterStartsService', () => {
 
       const answer = await service.start(MANAGER, input());
 
-      expect(answer).toEqual({
+      expect(answer).toMatchObject({
         status: 'refused',
         code: 'CARD_NOT_SHOWN',
-        reason: expect.stringContaining('GEN-7'),
         failure: 'internal',
       });
       const task = await taskOf(createdIds[0]!);
       expect(task.startRequestedAt).toBeNull();
       expect(task.startRequestedByRunId).toBeNull();
       expect(task.status).toBe('backlog');
-      expect(announcedIds()).toEqual([task.id, task.id]);
     });
 
     it('refuses a run that is not the command center manager, and files no card', async () => {
@@ -580,47 +748,59 @@ describe('CommandCenterStartsService', () => {
   });
 
   describe("the user's verdict on the Start card", () => {
-    it('approves the start and tells the manager when allowed, with the note', async () => {
+    it('approves the start and starts no turn, since the next one is told', async () => {
       const taskId = taskIdOf(await service.start(MANAGER, input()));
-      const cardId = raiseOwnedCard.mock.calls[0]![1];
 
-      raiseOwnedCard.mock.calls[0]![3](true, 'go ahead');
+      raised().respond(true);
 
       await vi.waitFor(() =>
-        expect(deliverOwnedCardVerdict).toHaveBeenCalledWith(
+        expect(recordOwnedCardVerdict).toHaveBeenCalledWith(
           MANAGER,
-          cardId,
+          raised().cardId,
           true,
-          expect.stringContaining('approved starting "Billing cache"'),
+          {},
+        ),
+      );
+      expect((await taskOf(taskId)).startApprovedAt).not.toBeNull();
+      expect(deliverOwnedCardNote).not.toHaveBeenCalled();
+      expect(wakePublish).not.toHaveBeenCalled();
+      expect(
+        await groups.turnNote(MANAGER, { openedBy: 90, retryOf: null }),
+      ).toContain('approved, starting now');
+      expect(
+        await groups.turnNote(MANAGER, { openedBy: 91, retryOf: null }),
+      ).toBeNull();
+    });
+
+    it('sends a note typed on the card as the user’s own words alone', async () => {
+      await service.start(MANAGER, input());
+
+      raised().respond(true, ' go ahead ');
+
+      await vi.waitFor(() =>
+        expect(deliverOwnedCardNote).toHaveBeenCalledExactlyOnceWith(
+          MANAGER,
+          raised().cardId,
+          true,
           'go ahead',
         ),
       );
-      expect(deliverOwnedCardVerdict).toHaveBeenCalledWith(
-        MANAGER,
-        cardId,
-        true,
-        expect.stringContaining("The user's note: go ahead"),
-        'go ahead',
-      );
-      expect((await taskOf(taskId)).startApprovedAt).not.toBeNull();
-      expect(announcedIds()).toEqual([taskId, taskId]);
+      expect(recordOwnedCardVerdict).not.toHaveBeenCalled();
     });
 
     it('clears the request, its watch and the requester, and leaves the card in backlog, when declined', async () => {
       const taskId = taskIdOf(
         await service.start(MANAGER, input({ watch: true })),
       );
-      const cardId = raiseOwnedCard.mock.calls[0]![1];
 
-      raiseOwnedCard.mock.calls[0]![3](false);
+      raised().respond(false);
 
       await vi.waitFor(() =>
-        expect(deliverOwnedCardVerdict).toHaveBeenCalledWith(
+        expect(recordOwnedCardVerdict).toHaveBeenCalledWith(
           MANAGER,
-          cardId,
+          raised().cardId,
           false,
-          expect.stringContaining('declined to start "Billing cache"'),
-          undefined,
+          {},
         ),
       );
       const task = await taskOf(taskId);
@@ -629,27 +809,229 @@ describe('CommandCenterStartsService', () => {
       expect(task.startApprovedAt).toBeNull();
       expect(task.startRequestWatch).toBe(false);
       expect(task.status).toBe('backlog');
-      expect(announcedIds()).toEqual([taskId, taskId]);
+      expect(
+        await groups.turnNote(MANAGER, { openedBy: 90, retryOf: null }),
+      ).toContain('the user chose not to start it');
     });
   });
 
+  describe('several starts of one turn', () => {
+    async function askThree(): Promise<string[]> {
+      await inTurn(MANAGER, async () => {
+        await Promise.all(
+          ['One', 'Two', 'Three'].map((title, at) =>
+            service.start(MANAGER, input({ title, card: at === 2 })),
+          ),
+        );
+        expect(raiseOwnedCard).not.toHaveBeenCalled();
+      });
+      return raised().card.works.map(({ workId }) => workId);
+    }
+
+    async function statesOf(groupId: string): Promise<string[]> {
+      return (await groups.wireOf(groupId)).works.map(({ state }) => state);
+    }
+
+    it('puts one card for all of them, once the turn has ended', async () => {
+      await askThree();
+
+      expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
+      expect(
+        raised()
+          .card.works.map(({ title }) => title)
+          .sort(),
+      ).toEqual(['One', 'Three', 'Two']);
+    });
+
+    it('starts all but the one taken off the card', async () => {
+      const [first] = await askThree();
+      const { groupId } = raised().card;
+
+      await service.declineOne(groupId, first!);
+      raised().respond(true);
+
+      await vi.waitFor(async () =>
+        expect(await statesOf(groupId)).toEqual([
+          'declined',
+          'starting',
+          'starting',
+        ]),
+      );
+      expect(await service.approvedStarts()).toHaveLength(2);
+    });
+
+    it('leaves a thread either started or not when Start and its cross are pressed at once', async () => {
+      const [first] = await askThree();
+      const { groupId } = raised().card;
+
+      raised().respond(true);
+      await expect(service.declineOne(groupId, first!)).rejects.toMatchObject({
+        errorCode: 'START_ANSWERED',
+      });
+
+      expect(await statesOf(groupId)).toEqual([
+        'starting',
+        'starting',
+        'starting',
+      ]);
+    });
+
+    it('closes the card as Not now when the last thread is taken off it', async () => {
+      const works = await askThree();
+      const { groupId } = raised().card;
+      approvals.track({
+        runId: MANAGER,
+        memberId: 'main',
+        requestId: raised().cardId,
+        toolName: HOST_THREAD_STARTS_CARD,
+        input: {},
+        question: false,
+        origin: 'geniro',
+        respond: (allow, answer) => {
+          raised().respond(allow, answer);
+          return true;
+        },
+      });
+
+      for (const workId of works) {
+        await service.declineOne(groupId, workId);
+      }
+
+      expect(await statesOf(groupId)).toEqual([
+        'declined',
+        'declined',
+        'declined',
+      ]);
+      await vi.waitFor(() =>
+        expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
+          MANAGER,
+          raised().cardId,
+          false,
+          {},
+        ),
+      );
+    });
+
+    it('asks even in auto when the turn reports on finished threads, so no report starts the next', async () => {
+      await inTurn(
+        AUTO_MANAGER,
+        async () => {
+          expect(
+            await service.start(AUTO_MANAGER, input({ card: false })),
+          ).toMatchObject({ status: 'asked' });
+        },
+        {
+          kind: 'system',
+          payload: { woke: true, startGroups: ['earlier'] },
+        },
+      );
+
+      expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
+      expect(await service.approvedStarts()).toEqual([]);
+    });
+
+    it.each([
+      {
+        opener: { kind: 'system' as const, payload: { woke: true } },
+        status: 'asked',
+      },
+      {
+        opener: {
+          kind: 'message' as const,
+          payload: { text: 'Go on', typedAt: new Date().toISOString() },
+        },
+        status: 'starting',
+      },
+    ])(
+      'answers $status in auto when a $opener.kind row opened the turn the reports went to',
+      async ({ opener, status }) => {
+        const earlier = await groups.create({
+          managerRunId: AUTO_MANAGER,
+          turnKey: null,
+          askedByUser: true,
+          works: [],
+        });
+        await inTurn(
+          AUTO_MANAGER,
+          async () => {
+            await groups.save(earlier, { toldSeq: seq });
+            expect(
+              await service.start(AUTO_MANAGER, input({ card: false })),
+            ).toMatchObject({ status });
+          },
+          opener,
+        );
+      },
+    );
+  });
+
   describe('the boot re-read of waiting Start cards', () => {
-    it('clears and announces a request whose Start card was answered before the restart', async () => {
+    it('puts one card for the waiting starts of a build that had one for each, then takes those down', async () => {
       const requestedAt = new Date(1_700_000_000_000);
       const task = await seedTask({
         startRequestedAt: requestedAt,
         startRequestedByRunId: MANAGER,
       });
-      await db.seedItem(MANAGER, 1, new Date(), 'approval_verdict', {
-        id: `command-center-start:${task.id}:${requestedAt.getTime()}`,
+      const row = await new CommandCenterThreadStartDao(db.em).create({
+        managerRunId: MANAGER,
+        projectId: PROJECT_ID,
+        title: 'Alone',
+        brief: 'Do it',
+        agentKind: null,
+        agentId: null,
+        teamSlug: null,
+        note: null,
+        watch: false,
+        requestedAt: new Date(),
+        approvedAt: null,
       });
 
       service.onApplicationBootstrap();
 
-      await vi.waitFor(() => expect(announcedIds()).toEqual([task.id]));
-      const after = await taskOf(task.id);
-      expect(after.startRequestedAt).toBeNull();
-      expect(after.startRequestedByRunId).toBeNull();
+      await vi.waitFor(() => expect(retireOwnedCard).toHaveBeenCalledTimes(2));
+      expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
+      expect(
+        raised()
+          .card.works.map(({ workId }) => workId)
+          .sort(),
+      ).toEqual([task.id, row.id].sort());
+      expect(raiseOwnedCard.mock.invocationCallOrder[0]).toBeLessThan(
+        retireOwnedCard.mock.invocationCallOrder[0]!,
+      );
+      expect(retireOwnedCard).toHaveBeenCalledWith(
+        MANAGER,
+        `command-center-start:${task.id}:${requestedAt.getTime()}`,
+        HOST_START_THREAD_TOOL,
+      );
+    });
+
+    it('answers a card that stood through the restart, and names it to the sweep that closes the stopped turn’s cards', async () => {
+      await service.start(MANAGER, input({ card: false }));
+      const { cardId, card } = raised();
+      await db.seedItem(
+        MANAGER,
+        1,
+        new Date(),
+        'approval_request',
+        {
+          id: cardId,
+        },
+        { payloadId: cardId },
+      );
+      expect(await groups.standingCardIds(MANAGER)).toEqual([cardId]);
+
+      const next = makeStarts();
+      next.onApplicationBootstrap();
+
+      await vi.waitFor(() => expect(trackOwnedCard).toHaveBeenCalledTimes(1));
+      expect(trackOwnedCard.mock.calls[0]![1]).toBe(cardId);
+      trackOwnedCard.mock.calls[0]![3](true);
+      await vi.waitFor(async () =>
+        expect((await groups.wireOf(card.groupId)).works[0]!.state).toBe(
+          'starting',
+        ),
+      );
+      expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -775,63 +1157,57 @@ describe('CommandCenterStartsService', () => {
   });
 
   describe('failed', () => {
-    it('clears the request and tells the manager once, with the reason cut to the limit', async () => {
-      const task = await seedTask({
-        startRequestedAt: new Date(),
-        startRequestedByRunId: MANAGER,
-        startApprovedAt: new Date(),
-      });
+    it('clears the request, keeps the reason cut to the limit, and leaves the manager asleep', async () => {
+      const taskId = taskIdOf(await service.start(AUTO_MANAGER, input()));
       const reason = 'x'.repeat(START_FAILURE_MAX_CHARS + 50);
 
-      await service.failed(task.id, reason);
+      await service.failed(taskId, reason);
 
-      expect(wakePublish).toHaveBeenCalledTimes(1);
-      expect(wakePublish).toHaveBeenCalledWith(
-        expect.objectContaining({
-          key: `command-center:start-failed:${task.id}`,
-          owner: expect.objectContaining({ runId: MANAGER }),
-          prompt: expect.stringContaining(
-            `could not be started: ${'x'.repeat(START_FAILURE_MAX_CHARS)}. The card stays`,
-          ),
-        }),
-      );
-      expect(wakePublish).not.toHaveBeenCalledWith(
-        expect.objectContaining({
-          prompt: expect.stringContaining(
-            'x'.repeat(START_FAILURE_MAX_CHARS + 1),
-          ),
-        }),
-      );
-      const after = await taskOf(task.id);
+      expect(wakePublish).not.toHaveBeenCalled();
+      const [group] = await groups.listOf(AUTO_MANAGER);
+      expect((await groups.wireOf(group!.id)).works).toMatchObject([
+        { state: 'failed', reason: 'x'.repeat(START_FAILURE_MAX_CHARS) },
+      ]);
+      const after = await taskOf(taskId);
       expect(after.startRequestedAt).toBeNull();
       expect(after.startRequestedByRunId).toBeNull();
-      expect(announcedIds()).toEqual([task.id]);
     });
 
-    it('writes why into the manager chat for the card to show, before the manager is woken', async () => {
+    it('wakes a project’s own chat, which has no row to read it in its next turn', async () => {
+      await db.seedRun('project-chat', {
+        editsProjectId: PROJECT_ID,
+        approval: 'auto',
+      });
+      const taskId = taskIdOf(await service.start('project-chat', input()));
+
+      await service.failed(taskId, 'no such folder');
+
+      expect(wakePublish).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          owner: expect.objectContaining({ runId: 'project-chat' }),
+          prompt: expect.stringContaining('no such folder'),
+        }),
+      );
+    });
+
+    it('writes why into the manager chat for a start of a build before groups', async () => {
       const task = await seedTask({
         startRequestedAt: new Date(),
         startRequestedByRunId: MANAGER,
         startApprovedAt: new Date(),
       });
-      const reason =
-        'Project “Web”: team “Dev” settings can’t be read.\n~/overlays/dev/p1.overlay.yaml\nYAML parse error: x';
+      const reason = 'Project “Web” can’t be read.\nYAML parse error: x';
 
       await service.failed(task.id, reason);
 
       expect(noticeInfo).toHaveBeenCalledExactlyOnceWith(
         MANAGER,
-        'Could not start "Billing cache": Project “Web”: team “Dev” settings can’t be read.',
+        'Could not start "Billing cache": Project “Web” can’t be read.',
         {
           startFailed: { taskId: task.id, title: 'Billing cache', reason },
         },
       );
-      expect(noticeInfo.mock.invocationCallOrder[0]).toBeLessThan(
-        wakePublish.mock.invocationCallOrder[0]!,
-      );
-      expect(wakePublish.mock.calls[0]?.[0].row.message).toBe(
-        'Could not start "Billing cache"',
-      );
+      expect((await taskOf(task.id)).startRequestedAt).toBeNull();
     });
 
     it('tells no one about a card that no manager is waiting on', async () => {
@@ -991,10 +1367,6 @@ describe('CommandCenterStartsService', () => {
 
     const threads = () => new CommandCenterThreadStartDao(db.em);
 
-    function cardId(startId: string): string {
-      return `command-center-start:thread:${startId}`;
-    }
-
     function requestOf(over: Partial<ThreadRequest> = {}): ThreadRequest {
       return {
         managerRunId: MANAGER,
@@ -1017,33 +1389,20 @@ describe('CommandCenterStartsService', () => {
     }
 
     describe('start', () => {
-      it('writes the request and raises its Start card in ask mode, filing no task', async () => {
+      it('writes the request with the worker found, and files no task', async () => {
         const answer = await service.start(MANAGER, input({ card: false }));
         const [row] = await threads().listWaiting(MANAGER);
 
-        expect(answer).toEqual({ status: 'card_shown', startId: row!.id });
+        expect(answer).toMatchObject({ status: 'asked', startId: row!.id });
         expect(row).toMatchObject({
           title: 'Billing cache',
           brief: 'Clear the cache',
           projectId: PROJECT_ID,
+          agentId: 'grace',
           approvedAt: null,
         });
         expect(createTask).not.toHaveBeenCalled();
-        expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
-        expect(raiseOwnedCard).toHaveBeenCalledWith(
-          MANAGER,
-          cardId(row!.id),
-          {
-            toolName: HOST_START_THREAD_TOOL,
-            input: {
-              startId: row!.id,
-              title: 'Billing cache',
-              project: 'Geniro',
-              brief: 'Clear the cache',
-            },
-          },
-          expect.any(Function),
-        );
+        expect(raised().card.works).toMatchObject([{ workId: row!.id }]);
       });
 
       it('approves the request at once in auto mode, with no Start card', async () => {
@@ -1053,7 +1412,7 @@ describe('CommandCenterStartsService', () => {
         );
         const [row] = await threads().listApproved();
 
-        expect(answer).toEqual({ status: 'starting', startId: row!.id });
+        expect(answer).toMatchObject({ status: 'starting', startId: row!.id });
         expect(row).toMatchObject({
           managerRunId: AUTO_MANAGER,
           approvedAt: expect.any(Date),
@@ -1079,84 +1438,9 @@ describe('CommandCenterStartsService', () => {
         expect(row).toMatchObject({
           runId: null,
           failedAt: expect.any(Date),
-          failure: 'its Start card could not be shown',
+          failure: expect.stringContaining('could not be shown'),
         });
         expect(createTask).not.toHaveBeenCalled();
-      });
-    });
-
-    describe("the user's verdict on it", () => {
-      it('approves the request and tells the manager, carrying the note', async () => {
-        await service.start(MANAGER, input({ card: false }));
-        const [row] = await threads().listWaiting(MANAGER);
-
-        raiseOwnedCard.mock.calls[0]![3](true, 'go ahead');
-
-        await vi.waitFor(() =>
-          expect(deliverOwnedCardVerdict).toHaveBeenCalledWith(
-            MANAGER,
-            cardId(row!.id),
-            true,
-            expect.stringMatching(
-              /approved starting "Billing cache".*The user's note: go ahead/s,
-            ),
-            'go ahead',
-          ),
-        );
-        expect(await threads().read(row!.id)).toMatchObject({
-          approvedAt: expect.any(Date),
-          declinedAt: null,
-        });
-      });
-
-      it('declines the request and tells the manager that nothing started', async () => {
-        await service.start(MANAGER, input({ card: false }));
-        const [row] = await threads().listWaiting(MANAGER);
-
-        raiseOwnedCard.mock.calls[0]![3](false);
-
-        await vi.waitFor(() =>
-          expect(deliverOwnedCardVerdict).toHaveBeenCalledWith(
-            MANAGER,
-            cardId(row!.id),
-            false,
-            expect.stringContaining(
-              'The user declined to start "Billing cache". Nothing was started.',
-            ),
-            undefined,
-          ),
-        );
-        expect(await threads().read(row!.id)).toMatchObject({
-          approvedAt: null,
-          declinedAt: expect.any(Date),
-        });
-      });
-
-      it('answers a second Start card with no change, carrying nothing', async () => {
-        await service.start(MANAGER, input({ card: false }));
-        const [row] = await threads().listWaiting(MANAGER);
-        const respond = raiseOwnedCard.mock.calls[0]![3];
-
-        respond(true);
-        await vi.waitFor(() =>
-          expect(deliverOwnedCardVerdict).toHaveBeenCalledTimes(1),
-        );
-        respond(false, 'changed my mind');
-
-        await vi.waitFor(() =>
-          expect(deliverOwnedCardVerdict).toHaveBeenCalledTimes(2),
-        );
-        expect(deliverOwnedCardVerdict).toHaveBeenLastCalledWith(
-          MANAGER,
-          cardId(row!.id),
-          false,
-          expect.stringContaining('no longer asks to start'),
-          'changed my mind',
-        );
-        expect(await threads().read(row!.id)).toMatchObject({
-          approvedAt: expect.any(Date),
-          declinedAt: null,
-        });
       });
     });
 
@@ -1265,7 +1549,6 @@ describe('CommandCenterStartsService', () => {
           state: 'started',
           runId: THREAD,
           failure: null,
-          waiting: null,
         });
         expect(addToRoster).toHaveBeenCalledWith(
           MANAGER,
@@ -1310,28 +1593,17 @@ describe('CommandCenterStartsService', () => {
     });
 
     describe('failed', () => {
-      it('fails the request with its reason cut to the limit, and wakes the manager once', async () => {
+      it('fails the request with its reason cut to the limit', async () => {
         const row = await seedRequest({ approvedAt: new Date() });
-        const reason = 'x'.repeat(START_FAILURE_MAX_CHARS + 50);
 
-        await service.failed(row.id, reason);
+        await service.failed(row.id, 'x'.repeat(START_FAILURE_MAX_CHARS + 50));
 
-        expect(wakePublish).toHaveBeenCalledTimes(1);
-        expect(wakePublish).toHaveBeenCalledWith(
-          expect.objectContaining({
-            key: `command-center:start-failed:${row.id}`,
-            owner: expect.objectContaining({ runId: MANAGER }),
-            prompt: expect.stringContaining(
-              `could not be started: ${'x'.repeat(START_FAILURE_MAX_CHARS)}. Nothing was started`,
-            ),
-          }),
-        );
+        expect(wakePublish).not.toHaveBeenCalled();
         expect(await service.threadStartState(row.id)).toEqual({
           startId: row.id,
           state: 'failed',
           runId: null,
           failure: 'x'.repeat(START_FAILURE_MAX_CHARS),
-          waiting: null,
         });
       });
 
@@ -1350,39 +1622,6 @@ describe('CommandCenterStartsService', () => {
     });
 
     describe('threadStartState', () => {
-      it('says what an approved start waits for, a cardless one and a card’s', async () => {
-        links.set({
-          machines: [
-            {
-              id: 'dev-server',
-              name: 'Dev server',
-              geniroId: 'geniro-dev-server',
-              state: 'no-answer',
-              silentSince: null,
-              port: null,
-              session: null,
-            },
-          ],
-        });
-        const row = await seedRequest({ approvedAt: new Date() });
-        placeFor.mockResolvedValue('machine:dev-server');
-        const card = await seedTask({
-          location: 'machine:dev-server',
-          agentKind: 'claude',
-          startRequestedAt: new Date(),
-          startApprovedAt: new Date(),
-        });
-
-        await expect(service.threadStartState(row.id)).resolves.toMatchObject({
-          state: 'approved',
-          waiting: 'Dev server does not answer',
-        });
-        await expect(service.threadStartState(card.id)).resolves.toMatchObject({
-          state: 'approved',
-          waiting: 'Dev server does not answer',
-        });
-      });
-
       it('answers where each request stands, and refuses an unknown one', async () => {
         const waiting = await seedRequest({ title: 'Waiting' });
         const approved = await seedRequest({
@@ -1419,59 +1658,54 @@ describe('CommandCenterStartsService', () => {
     });
 
     describe('the boot re-read', () => {
-      it('tracks a waiting Start card again under its own id', async () => {
-        const row = await seedRequest();
-
-        service.onApplicationBootstrap();
-
-        await vi.waitFor(() =>
-          expect(trackOwnedCard).toHaveBeenCalledWith(
-            MANAGER,
-            cardId(row.id),
-            {
-              toolName: HOST_START_THREAD_TOOL,
-              input: {
-                startId: row.id,
-                title: 'Billing cache',
-                project: 'Geniro',
-                brief: 'Clear the cache',
-              },
-            },
-            expect.any(Function),
-          ),
+      it('fails a waiting request whose Start card was closed with no answer', async () => {
+        await service.start(MANAGER, input({ card: false }));
+        const [row] = await threads().listWaiting(MANAGER);
+        await db.seedItem(
+          MANAGER,
+          1,
+          new Date(),
+          'approval_request',
+          {
+            id: raised().cardId,
+          },
+          { payloadId: raised().cardId },
         );
-      });
+        await db.seedItem(
+          MANAGER,
+          2,
+          new Date(),
+          'unanswerable',
+          {
+            id: raised().cardId,
+          },
+          { payloadId: raised().cardId },
+        );
 
-      it('fails a waiting request whose Start card already holds a verdict', async () => {
-        const row = await seedRequest();
-        await db.seedItem(MANAGER, 1, new Date(), 'approval_verdict', {
-          id: cardId(row.id),
-        });
-
-        service.onApplicationBootstrap();
+        makeStarts().onApplicationBootstrap();
 
         await vi.waitFor(async () =>
-          expect((await service.threadStartState(row.id)).state).toBe('failed'),
+          expect((await service.threadStartState(row!.id)).state).toBe(
+            'failed',
+          ),
         );
-        expect(await service.threadStartState(row.id)).toMatchObject({
-          failure: 'its Start card was closed before it was answered',
-        });
         expect(trackOwnedCard).not.toHaveBeenCalled();
       });
 
-      it('fails a request a drain claimed but never started, and wakes the manager', async () => {
-        const row = await seedRequest({ approvedAt: new Date() });
-        await threads().claim(row.id, new Date());
+      it('fails a request a drain claimed but never started, and starts no turn at launch for it', async () => {
+        await service.start(AUTO_MANAGER, input({ card: false }));
+        const [row] = await threads().listApproved();
+        await threads().claim(row!.id, new Date());
 
         service.onApplicationBootstrap();
 
         await vi.waitFor(async () =>
-          expect(await service.threadStartState(row.id)).toMatchObject({
+          expect(await service.threadStartState(row!.id)).toMatchObject({
             state: 'failed',
             failure: 'the app stopped while it was being started',
           }),
         );
-        expect(wakePublish).toHaveBeenCalledTimes(1);
+        expect(wakePublish).not.toHaveBeenCalled();
       });
 
       it('leaves a claimed request that recorded its run alone', async () => {

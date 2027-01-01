@@ -333,6 +333,8 @@ export interface ThreadLabelsView {
   /** The agent's short name, or the team's name for a team run. */
   agentLabel: string | null;
   isTeam: boolean;
+  /** A chat with agents of its own, which `agentLabel` counts. */
+  leadsAgents?: boolean;
   boardCard: ThreadCardBoardCard | null;
   project: string | null;
   projectColor: ProfileColor | null;
@@ -374,10 +376,12 @@ export function ThreadLabelsRow({
       {view.agentLabel === null ? null : (
         <ThreadLabelChip
           slot={`${slot}-agent`}
-          icon={view.isTeam ? Users : Bot}
+          icon={view.isTeam || view.leadsAgents === true ? Users : Bot}
           text={view.agentLabel}
           title={
-            view.isTeam ? `Team ${view.agentLabel}` : `Agent ${view.agentLabel}`
+            view.leadsAgents === true
+              ? `Leads ${view.agentLabel}`
+              : `${view.isTeam ? 'Team' : 'Agent'} ${view.agentLabel}`
           }
           yields={false}
           besideFlag={view.status?.flag === 'beside'}

@@ -8,6 +8,7 @@ import {
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { randomId } from '../random-id';
 import { readReviewMemory, writeReviewMemory } from './review-memory';
+import { sendReviewToRun } from './run-route';
 import { isSettledRunStatus } from './run-status';
 import type { ReplyTo } from './use-answered-requests';
 import { ACTION_RETRY_MS } from './use-chat-actions';
@@ -50,7 +51,7 @@ export interface ReviewSend {
 export interface ReviewRoutes {
   api: Pick<ChatsApi, 'sendChatReview'>;
   teamApi: Pick<TeamsApi, 'sendTeamReview'>;
-  client: Pick<DaemonClient, 'onRunStatus' | 'onReconnect'>;
+  client: Pick<DaemonClient, 'onRunStatus' | 'onRunsChanged' | 'onReconnect'>;
 }
 
 const IDLE: ReviewSendState = { sending: 'idle', error: null };
@@ -145,9 +146,11 @@ async function deliver(runId: string, send: ReviewSend): Promise<void> {
     ...(pending.outdated.length > 0 ? { outdated: [...pending.outdated] } : {}),
   };
   try {
-    await (pending.isTeam
-      ? route.teamApi.sendTeamReview({ runId, sendReviewDto })
-      : route.api.sendChatReview({ runId, sendReviewDto }));
+    await sendReviewToRun(
+      { chats: route.api, teams: route.teamApi },
+      pending.isTeam,
+      { runId, sendReviewDto },
+    );
     reply?.hide();
     send.pending = null;
     send.note.set((typed) =>
@@ -249,11 +252,23 @@ export function connectReviewSends(route: ReviewRoutes): () => void {
       noteReviewWorking(event.runId, working);
     }
   });
+  // A chat that started agents takes a review once its own agent is free, not once they are done.
+  const offRuns = route.client.onRunsChanged((runs) => {
+    for (const { id, teamId, rootsWorking } of runs) {
+      const send = sends.get(id);
+      if (teamId !== null && send?.pending?.isTeam === false) {
+        send.pending.isTeam = true;
+        send.working = rootsWorking > 0;
+        schedule(id, send);
+      }
+    }
+  });
   const offReconnect = route.client.onReconnect(offerWaiting);
   offerWaiting();
   return () => {
     routes.splice(routes.indexOf(route), 1);
     offStatus();
+    offRuns();
     offReconnect();
   };
 }

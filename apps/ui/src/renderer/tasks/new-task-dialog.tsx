@@ -1,10 +1,11 @@
 import { Folder, Zap } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import {
   type CreateTaskDto,
   type ProjectDto,
   type TaskBlocker,
+  type TaskDto,
   type TaskFile,
   type TaskParent,
   TaskPriority,
@@ -20,9 +21,11 @@ import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { isTypedText } from '../components/typed-text';
 import { Button } from '../components/ui/button';
-import { Dialog } from '../components/ui/dialog';
+import { Dialog, swallowFollowingTap } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { Select } from '../components/ui/select';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { describeDaemonError } from '../daemon-api';
@@ -30,6 +33,8 @@ import {
   DICTATING_TITLE,
   useDictatingInto,
 } from '../dictation/field-dictation';
+import { failureCause } from '../strip-failure';
+import { DraftAlreadyCreated, type RepeatedCreate } from './repeated-create';
 import { TaskAttachments } from './task-attachments';
 import type {
   TaskFieldsContext,
@@ -54,7 +59,10 @@ import {
 } from './use-description-paste';
 
 /** Everything the create route takes except the board it lands on. */
-export type NewTaskInput = Omit<CreateTaskDto, 'projectId'>;
+export type NewTaskInput = Omit<
+  CreateTaskDto,
+  'projectId' | 'id' | 'earlierIds'
+>;
 
 /**
  * What a draft holds that the create route cannot take, written once the card
@@ -146,6 +154,45 @@ const UPLOAD_ID_PREFIX = 'upload:';
 
 const nobody = (): null => null;
 
+/** `updated` names the card the press was to change; null for one that was to make a card. */
+function createFailureOf(
+  err: unknown,
+  noun: string,
+  updated: string | null,
+): string {
+  const { kind } = failureCause(err);
+  const why =
+    kind === 'timeout'
+      ? "Geniro didn't answer in time"
+      : kind === 'unreachable'
+        ? 'The connection to Geniro was lost'
+        : null;
+  if (why === null) {
+    return describeDaemonError(err);
+  }
+  return updated === null
+    ? `${why}, so the ${noun} may have been created. Press again; it won't be created twice.`
+    : `${why}, so ${updated} may have been updated. Press again to be sure.`;
+}
+
+const TITLE_IN_NOTICE = 60;
+
+/** The card an earlier press of this draft made. */
+interface MadeCard {
+  card: TaskDto;
+  rewritten: boolean;
+  /** What that press was for. */
+  plan: boolean;
+}
+
+function madeNotice({ card, rewritten }: MadeCard, name: string): string {
+  const title =
+    card.title.length > TITLE_IN_NOTICE
+      ? `${card.title.slice(0, TITLE_IN_NOTICE).trimEnd()}…`
+      : card.title;
+  return `${name} “${title}” was already created${rewritten ? ' and has been edited since' : ''}.`;
+}
+
 /**
  * The name of the project deleted under the open dialog, until the user picks
  * the one the card goes to instead (`settle`).
@@ -197,6 +244,7 @@ export function NewTaskDialog({
   context,
   projectChoice,
   goneProject = null,
+  cardName = nobody,
 }: {
   open: boolean;
   onClose: () => void;
@@ -208,6 +256,7 @@ export function NewTaskDialog({
     input: NewTaskInput,
     attachments: NewTaskAttachments,
     plan: boolean,
+    repeat: RepeatedCreate,
   ) => Promise<unknown> | void;
   /** The column the + was pressed in — where this card starts. */
   status?: string;
@@ -242,6 +291,8 @@ export function NewTaskDialog({
    * picked, since `projectChoice` then names a project the user never chose.
    */
   goneProject?: string | null;
+  /** A card's key as the board writes it, for one an earlier press made. */
+  cardName?: (card: TaskDto) => string | null;
 }): React.JSX.Element {
   const title = useOwnLiveValue('');
   const description = useOwnLiveValue('');
@@ -270,7 +321,9 @@ export function NewTaskDialog({
   /** Files pasted into the description: the card's only while its text still names them. */
   const [pastedPaths, setPastedPaths] = useState<readonly string[]>([]);
   const [uploads, setUploads] = useState<File[]>([]);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<'create' | 'update' | 'new' | null>(
+    null,
+  );
   const [failure, setFailure] = useState<string | null>(null);
   const addFiles = useLatestCallback((paths: readonly string[]): void => {
     setFiles((current) => [...new Set([...current, ...paths])]);
@@ -278,6 +331,9 @@ export function NewTaskDialog({
   const addPasted = useLatestCallback((paths: readonly string[]): void => {
     setPastedPaths((current) => [...current, ...paths]);
   }, []);
+  const [made, setMade] = useState<MadeCard | null>(null);
+  const choiceRef = useRef<HTMLSpanElement>(null);
+  const lostPresses = useRef<RepeatedCreate['lost']>([]);
   const paste = useStagedDescriptionPaste(addPasted);
   const { reset: resetPaste } = paste;
   // Every opening is a card of its own: words said for the last one never land in this one.
@@ -319,8 +375,10 @@ export function NewTaskDialog({
       // Every staged list, the phone's too: one this reset missed was handed
       // to the NEXT card's create, uploading the previous task's files again.
       setUploads([]);
-      setCreating(false);
+      setCreating(null);
       setFailure(null);
+      setMade(null);
+      lostPresses.current = [];
       setOpening((count) => count + 1);
       resetPaste();
     }
@@ -336,7 +394,22 @@ export function NewTaskDialog({
     }
   }, [goneProject]);
 
-  const submit = async (plan: boolean): Promise<void> => {
+  // The rest of a double click or a double Enter that raised the choice never makes it.
+  useLayoutEffect(() => {
+    const choice = choiceRef.current;
+    if (made === null || choice === null) {
+      return;
+    }
+    if (focusOnNothing(document.activeElement)) {
+      choice.focus({ preventScroll: true });
+    }
+    return swallowFollowingTap(choice.getBoundingClientRect());
+  }, [made]);
+
+  const submit = async (
+    plan: boolean,
+    as: 'update' | 'new' | null = null,
+  ): Promise<void> => {
     const {
       folder,
       agentKind,
@@ -380,7 +453,7 @@ export function NewTaskDialog({
       ...(location === null ? {} : { location }),
       ...(createWorktree === null ? {} : { createWorktree }),
     };
-    setCreating(true);
+    setCreating(as ?? 'create');
     setFailure(null);
     try {
       const named = pastedPaths.filter((path) =>
@@ -394,13 +467,33 @@ export function NewTaskDialog({
           uploads,
         },
         plan,
+        {
+          lost: lostPresses.current,
+          choice: as === null || made === null ? null : { card: made.card, as },
+        },
       );
     } catch (err: unknown) {
-      setFailure(describeDaemonError(err));
-      setCreating(false);
+      if (err instanceof DraftAlreadyCreated) {
+        setMade({ card: err.card, rewritten: err.rewritten, plan });
+      } else {
+        if (as === 'new') {
+          setMade(null);
+        }
+        setFailure(
+          createFailureOf(err, noun, as === 'update' ? madeName : null),
+        );
+      }
+      setCreating(null);
     }
   };
 
+  const noun = isEpic ? 'initiative' : 'task';
+  const madeName =
+    made === null ? null : (cardName(made.card) ?? `The ${noun}`);
+  const notice =
+    made === null || madeName === null || failure !== null
+      ? null
+      : madeNotice(made, madeName);
   const phone = useNarrowViewport();
   const epic = draft.parent === null ? null : epicWorker(draft.parent.id);
   const attachedCount = files.length + uploads.length;
@@ -410,7 +503,7 @@ export function NewTaskDialog({
       : `The description is ${overLimit.toLocaleString('en-US')} characters over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit.`;
 
   const landsIn = goneProject === null ? projectName : null;
-  const noun = isEpic ? 'New initiative' : 'New task';
+  const heading = isEpic ? 'New initiative' : 'New task';
   const footWords = isEpic
     ? 'An agent proposes tasks. You approve them.'
     : draft.status !== autopilot?.status
@@ -427,19 +520,58 @@ export function NewTaskDialog({
         <span className="min-w-0 truncate">{footWords}</span>
       </span>
     );
-  const submitButton = (
+  const choose =
+    (as: 'update' | 'new') =>
+    (event: React.MouseEvent): void => {
+      if (made !== null && event.detail <= 1) {
+        void submit(made.plan, as);
+      }
+    };
+  const choiceButtons =
+    made === null ? null : (
+      <span
+        key={made.card.id}
+        ref={choiceRef}
+        role="group"
+        aria-label={`${madeName} was already created`}
+        tabIndex={-1}
+        className={cn(
+          'flex items-center gap-[8px] outline-none',
+          phone ? 'min-w-0 flex-1 *:flex-1' : 'shrink-0',
+        )}>
+        {made.card.projectId === context.project.projectId ? (
+          <Button
+            variant="secondary"
+            size={phone ? 'touch' : 'default'}
+            disabled={!ready || dictating || creating === 'new'}
+            busy={creating === 'update'}
+            onClick={choose('update')}>
+            Update {madeName}
+          </Button>
+        ) : null}
+        <Button
+          size={phone ? 'touch' : 'default'}
+          disabled={!ready || dictating || creating === 'update'}
+          busy={creating === 'new'}
+          title={dictating ? DICTATING_TITLE : undefined}
+          onClick={choose('new')}>
+          {phone ? 'Create new' : `Create a new ${noun}`}
+        </Button>
+      </span>
+    );
+  const submitButton = choiceButtons ?? (
     <span className="flex shrink-0 items-center gap-[8px]">
       {isEpic ? (
         <Button
           variant="secondary"
-          disabled={!ready || dictating || creating}
+          disabled={!ready || dictating || creating !== null}
           onClick={() => void submit(false)}>
           Create
         </Button>
       ) : null}
       <Button
         disabled={!ready || dictating}
-        busy={creating}
+        busy={creating !== null}
         title={dictating ? DICTATING_TITLE : undefined}
         onClick={() => void submit(isEpic)}>
         {isEpic
@@ -521,7 +653,7 @@ export function NewTaskDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      closeHeld={creating}
+      closeHeld={creating !== null}
       holdsText={() =>
         isTypedText(title.get()) || isTypedText(description.get())
       }
@@ -530,18 +662,20 @@ export function NewTaskDialog({
         phone ? (
           <span className="flex min-w-0 flex-1 items-center gap-[8px]">
             <span className="flex min-w-0 flex-col">
-              <span>{noun}</span>
+              <span>{heading}</span>
               {landsIn === null ? null : (
                 <span className="truncate text-[12px] font-normal text-hint">
                   {landsIn}
                 </span>
               )}
             </span>
-            <span className="ml-auto shrink-0">{submitButton}</span>
+            {made === null ? (
+              <span className="ml-auto shrink-0">{submitButton}</span>
+            ) : null}
           </span>
         ) : (
           <span className="flex min-w-0 items-center gap-[12px]">
-            <span className="shrink-0">{noun}</span>
+            <span className="shrink-0">{heading}</span>
             {landsIn === null || projectChoice !== undefined ? null : (
               <span
                 data-slot="new-task-project"
@@ -616,7 +750,9 @@ export function NewTaskDialog({
 
           {phone ? null : (
             <>
-              <FormErrorSlot>{problem}</FormErrorSlot>
+              <FormErrorSlot tone={problem === null ? 'attention' : 'error'}>
+                {problem ?? notice}
+              </FormErrorSlot>
               <div className="flex items-center gap-[8px] border-t border-border pt-[11px]">
                 <span className="flex min-w-0 flex-1">{footNote}</span>
                 {submitButton}
@@ -631,6 +767,14 @@ export function NewTaskDialog({
             className="flex shrink-0 flex-col gap-[8px] border-t border-border bg-background py-[10px]">
             {problem === null ? null : (
               <ErrorText className="px-[16px]">{problem}</ErrorText>
+            )}
+            {problem !== null || notice === null ? null : (
+              <ErrorText className="px-[16px] text-attention">
+                {notice}
+              </ErrorText>
+            )}
+            {choiceButtons === null ? null : (
+              <div className="flex px-[16px]">{choiceButtons}</div>
             )}
             {footNote === null ? null : (
               <div className="flex px-[16px]">{footNote}</div>

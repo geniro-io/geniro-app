@@ -15,7 +15,7 @@ import { ProfileIdentityService } from '../../agents/services/profile-identity.s
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { failedTurn } from '../../agents/utils/failed-turn';
-import { previewCut } from '../../agents/utils/message-preview';
+import { messageText, previewCut } from '../../agents/utils/message-preview';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { triggerMemberId } from '../../teams/utils/team-roster';
@@ -255,6 +255,10 @@ export class CommandCenterService {
         manager?.status === 'failed'
           ? ((await this.cardsOf(managerRunId, [manager], now))[0] ?? null)
           : null,
+      managerAddressed:
+        managerRunId !== null &&
+        (await this.itemDao.newestUserMessages(managerRunId, 1, this.em.fork()))
+          .length > 0,
       pendingStarts:
         managerRunId === null ? 0 : await this.pendingStartsOf(managerRunId),
       cards: await this.cardsOf(managerRunId, runs, now),
@@ -270,6 +274,28 @@ export class CommandCenterService {
     return (
       cards.filter((task) => task.startRequestedByRunId === chatRunId).length +
       threads.filter((row) => row.managerRunId === chatRunId).length
+    );
+  }
+
+  /** Each thread's newest words of its own agent. */
+  private async saidBy(
+    runIds: readonly string[],
+    em: EntityManager,
+  ): Promise<Map<string, string>> {
+    const rows = await this.itemDao.ownFlowRows(
+      runIds.map((runId) => ({
+        runId,
+        kind: 'message',
+        role: 'assistant',
+        newest: 1,
+      })),
+      em,
+    );
+    return new Map(
+      rows.flatMap(({ runId, payload }) => {
+        const text = cardText(messageText(payload), THREAD_LINE_MAX_CHARS);
+        return text === null ? [] : [[runId, text] as const];
+      }),
     );
   }
 
@@ -300,7 +326,12 @@ export class CommandCenterService {
     const columnOf = (run: RunWire): CommandCenterColumn =>
       boardColumnOf(run, taskOf.get(run.id)?.status ?? null);
     const unsendable = await this.unsendableOf(runs, em);
-    const [answers, failures, afterOutcome] = await Promise.all([
+    const startedByManager = new Set(
+      rosterRows
+        .filter((row) => row.reason === 'manager')
+        .map((row) => row.threadRunId),
+    );
+    const [answers, failures, afterOutcome, said] = await Promise.all([
       this.answers.answersOf(
         runs
           .filter((run) => {
@@ -315,6 +346,10 @@ export class CommandCenterService {
         em,
       ),
       readAfterOutcome(this.itemDao, this.answers, runs, em),
+      this.saidBy(
+        runIds.filter((runId) => startedByManager.has(runId)),
+        em,
+      ),
     ]);
     const onRoster = new Map(
       rosterRows
@@ -351,6 +386,7 @@ export class CommandCenterService {
             (column === 'done' ? reported.report : run.lastMessage),
         ),
         ...reported,
+        said: said.get(run.id) ?? null,
         failure:
           run.status === 'failed' ? (failures.get(run.id) ?? null) : null,
         ...(unsendable.has(run.id) ? { retryRefused: true } : {}),

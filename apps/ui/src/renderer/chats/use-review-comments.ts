@@ -65,7 +65,7 @@ type Api = Pick<
 type TeamApi = Pick<TeamsApi, 'sendTeamReview'>;
 type Events = Pick<
   DaemonClient,
-  'onReviewCommentsChanged' | 'onReconnect' | 'onRunStatus'
+  'onReviewCommentsChanged' | 'onReconnect' | 'onRunStatus' | 'onRunsChanged'
 >;
 
 const NO_THREAD = '';

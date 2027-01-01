@@ -299,6 +299,37 @@ describe('useHeldRuns', () => {
     expect(latest?.runs).toEqual([]);
   });
 
+  it('is put away, and stays so, where the storage is full', async () => {
+    const full = vi.spyOn(Storage.prototype, 'setItem');
+    full.mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const readLaunch = (): Promise<string> =>
+      Promise.resolve('2026-12-19T09:00:00.000Z');
+    await act(async () => {
+      root.render(
+        <Probe
+          apis={fakeDaemon(listing([RUN])).apis}
+          readLaunch={readLaunch}
+        />,
+      );
+    });
+    act(() => latest?.dismiss());
+    expect(latest?.open).toBe(false);
+
+    await act(async () => {
+      root.render(
+        <Probe
+          apis={fakeDaemon(listing([RUN])).apis}
+          readLaunch={readLaunch}
+        />,
+      );
+    });
+    expect(latest?.runs).toEqual([RUN]);
+    expect(latest?.open).toBe(false);
+    full.mockRestore();
+  });
+
   it('stays put away after a reload for the same daemon launch, and opens for another launch', async () => {
     const { apis } = fakeDaemon(listing([RUN]));
     await act(async () => {

@@ -125,7 +125,7 @@ type Db = Awaited<ReturnType<typeof standFixtureDb>>;
 
 const PREFIX = 'seed-fixture-stand-';
 const THREAD = `${PREFIX}waiting-thread`;
-const MANAGER = `${PREFIX}command-center`;
+const MANAGER = '5eed0000-0000-4000-8000-000000000012';
 const LONG = `${PREFIX}long-transcript`;
 const TEAM = `${PREFIX}waterfall`;
 const CHAT = `${PREFIX}waterfall-chat`;
@@ -2252,7 +2252,7 @@ describe('StandScenariosSeeder', () => {
   describe('command-center-feed', () => {
     it('writes a manager chat of two hundred rows or more, one board read per round', async () => {
       await seed(['command-center-feed']);
-      const rows = await itemsOf(`${PREFIX}command-center`);
+      const rows = await itemsOf(MANAGER);
       expect(rows.length).toBeGreaterThan(200);
       expect(rows.filter((row) => row.kind === 'tool_call')).toHaveLength(50);
     });
@@ -3300,6 +3300,59 @@ describe('StandScenariosSeeder', () => {
       expect(resultsOf(stream.lines).map((line) => line.result)).toEqual([
         'Done: the work is in.',
       ]);
+    }, 20_000);
+  });
+
+  describe('the stub claude in a manager chat', () => {
+    it('asks start_thread for as many threads as the message names, on every such message', async () => {
+      await seed(['manager-empty']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const geniro = await openGeniroStandIn(
+        () => '{"status":"asked","startId":"s"}',
+      );
+      const stream = openStub(stub, [
+        ...STUB_ARGV,
+        '--mcp-config',
+        geniro.config,
+      ]);
+      try {
+        stream.child.stdin.write(userText(STAND_STUB_PROMPTS.startTwoChats));
+        await until(
+          () => resultsOf(stream.lines).length === 1,
+          'the first turn to end',
+        );
+        stream.child.stdin.write(userText(STAND_STUB_PROMPTS.startOneChat));
+        await until(
+          () => resultsOf(stream.lines).length === 2,
+          'the second turn to end',
+        );
+        stream.child.stdin.end();
+        expect(await stream.exit).toBe(0);
+        expect(
+          geniro
+            .toolCalls()
+            .map(({ name, arguments: input }) => [
+              name,
+              input.project,
+              input.title,
+              input.saved_agent ?? null,
+            ]),
+        ).toEqual(
+          [
+            ['Check the product page on a phone', 'Grace'],
+            ['Send the back-in-stock email', null],
+            ['Check the product page on a phone', 'Grace'],
+          ].map(([title, saved]) => [
+            'start_thread',
+            'Shop website',
+            title,
+            saved,
+          ]),
+        );
+        expect(resultsOf(stream.lines)[0]!.result).toContain('2 chats');
+      } finally {
+        await geniro.close();
+      }
     }, 20_000);
   });
 

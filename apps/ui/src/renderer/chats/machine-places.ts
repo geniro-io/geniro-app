@@ -84,6 +84,22 @@ function lastHeard(machine: RunMachine, place: MachinePlace | null): string {
     : machine.heardAt;
 }
 
+/** What an approved start waits for while its server takes none; null for one that goes on. */
+export function startWaitsFor(
+  places: MachinePlaces,
+  location: string | null | undefined,
+): string | null {
+  const place = machinePlaceOf(places, location);
+  switch (place?.state) {
+    case 'no-answer':
+      return `Waits for ${place.name} to answer.`;
+    case 'needs-update':
+      return `Waits for an update of ${place.name}.`;
+    default:
+      return null;
+  }
+}
+
 /** When the machine of a chat was last heard, while it is silent; null while it answers, and for a chat of this Mac. */
 export function silentSinceOf(
   places: MachinePlaces,

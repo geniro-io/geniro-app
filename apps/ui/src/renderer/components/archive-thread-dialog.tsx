@@ -51,7 +51,10 @@ export interface ArchiveTarget {
   /** What the dialog calls it: its title, its team's name, or its agent. */
   label: string;
   work: ArchiveWork;
+  /** A saved team's run, which is stopped as a run. */
   isTeam: boolean;
+  /** A chat with agents of its own under it: named among what is still running. */
+  leadsAgents?: boolean;
   /** The board card the thread was started for, when it was. */
   taskId?: string | null;
   /** That card's `GEN-12`, as the run row carries it. */
@@ -326,8 +329,8 @@ function processLines(
 }
 
 /**
- * One line per part of the thread still running. `workers` names the team
- * members working in a running run, and `processes` the background processes
+ * One line per part of the thread still running. `workers` names the agents
+ * working in a running run, and `processes` the background processes
  * the run state holds; each is null while it is being read or when it could
  * not be read.
  */
@@ -339,12 +342,10 @@ export function stillRunningLines(
   const { work } = target;
   const lines: string[] = [];
   if (work.running) {
-    if (!target.isTeam) {
-      lines.push('Its turn');
-    } else if (workers === null || workers.length === 0) {
-      lines.push('The run');
-    } else {
+    if (workers !== null && workers.length > 0) {
       lines.push(`Working: ${workers.join(', ')}`);
+    } else {
+      lines.push(target.isTeam ? 'The run' : 'Its turn');
     }
   }
   return [
@@ -748,21 +749,21 @@ export function useArchiveThread({
   const taskId = target?.taskId ?? null;
   const taskIdentifier = target?.taskIdentifier ?? null;
   const targetId = target?.id ?? null;
-  const isTeam = target?.isTeam === true;
-  const teamRunning = isTeam && target?.work.running === true;
+  const hasAgents = target?.isTeam === true || target?.leadsAgents === true;
+  const agentsRunning = hasAgents && target?.work.running === true;
   const hasBackground = target !== null && backgroundOf(target.work) > 0;
   useEffect(() => {
     if (targetId === null) {
       return;
     }
-    const readsWorkers = teamRunning && teamsApi !== null;
+    const readsWorkers = agentsRunning && teamsApi !== null;
     const readsProcesses = hasBackground && chatsApi !== null;
     if (!readsWorkers && !readsProcesses) {
       return;
     }
     let live = true;
     const labels =
-      isTeam && teamsApi !== null
+      hasAgents && teamsApi !== null
         ? teamsApi
             .getTeamRunSnapshot({ runId: targetId })
             .then(({ team }) => memberLabels(team.members))
@@ -803,7 +804,7 @@ export function useArchiveThread({
     return () => {
       live = false;
     };
-  }, [teamsApi, chatsApi, targetId, isTeam, teamRunning, hasBackground]);
+  }, [teamsApi, chatsApi, targetId, hasAgents, agentsRunning, hasBackground]);
   useEffect(() => {
     if (targetId === null || chatsApi === null) {
       return;

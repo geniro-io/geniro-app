@@ -38,6 +38,7 @@ import {
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { FoldChevron } from '../components/ui/fold-chevron';
+import { FIELD_SURFACE } from '../components/ui/input';
 import { type OptionArity, OptionList } from '../components/ui/option-list';
 import { Row, RowText } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
@@ -77,6 +78,7 @@ import {
   namesGeniroGallery,
   namesGeniroMonitor,
   THREAD_QUESTION_CARD,
+  THREAD_STARTS_CARD,
 } from './geniro-tool';
 import {
   GoalChangeCard,
@@ -143,6 +145,8 @@ import {
 } from './thread-question-card';
 import { ThreadContextReaderContext } from './thread-question-context';
 import { ThreadRunBindings } from './thread-run-bindings';
+import { ThreadStartsCard } from './thread-starts-card';
+import { readThreadStartsCard } from './thread-starts-payload';
 import { useGoToThread, useThreadIdentity } from './thread-title';
 import { disclosesInput, mcpToolParts } from './tool-render';
 import { recordOf } from './tool-result-text';
@@ -167,6 +171,7 @@ import {
   VerdictFooter,
 } from './verdict-footer';
 import { MAX_ANSWER_LENGTH } from './verdict-note';
+import { AnswerBelowContext, AnsweringContext } from './work-asks';
 
 const ANSWER_MAX_LINES = 5;
 const PICK_HINT = 'Pick an option or type an answer';
@@ -707,6 +712,53 @@ function imagesNote(count: number, more: boolean, where: string): string {
   return count === 0 ? '' : `\n(${count} ${pictures} attached${where})`;
 }
 
+/** The answer field of a question in a chat's row on a phone: what is typed so far, pressed to type it in the dock. */
+function AnswerBelowButton({
+  texts,
+  index,
+  disabled,
+  onPress,
+}: {
+  /** What each question's field holds; null for a secret, which is never shown. */
+  texts: LiveValue<Record<number, string>> | null;
+  index: number;
+  disabled: boolean;
+  onPress: () => void;
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      data-slot="answer-below"
+      disabled={disabled}
+      onClick={onPress}
+      className={cn(
+        FIELD_SURFACE,
+        'flex h-touch w-full cursor-pointer items-center rounded-lg px-[10px] text-left font-normal text-hint',
+      )}>
+      {texts === null ? (
+        'Type an answer…'
+      ) : (
+        <TypedSoFar texts={texts} index={index} />
+      )}
+    </button>
+  );
+}
+
+function TypedSoFar({
+  texts,
+  index,
+}: {
+  texts: LiveValue<Record<number, string>>;
+  index: number;
+}): React.JSX.Element {
+  const typed = useLiveValueFact(texts, (kept) => (kept[index] ?? '').trim());
+  return (
+    <span className={cn('truncate', typed !== '' && 'text-foreground')}>
+      {typed === '' ? 'Type an answer…' : typed}
+    </span>
+  );
+}
+
 function QuestionCard({
   questions,
   requester,
@@ -805,6 +857,7 @@ function QuestionCard({
     settled card starts folded; the reader's own press overrides that.
   */
   const [folded, setCollapsed] = useCardFold(memoryKey, verdict, fold);
+  const answerBelow = useContext(AnswerBelowContext);
   const cardId = useId();
   const secretHintId = `${cardId}-secret-hint`;
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -842,8 +895,7 @@ function QuestionCard({
   const settled = verdict !== null;
   const layout = useCardLayout();
   const gallery = layout === 'gallery';
-  const docked = layout === 'docked';
-  const collapsed = gallery || docked ? false : folded;
+  const collapsed = layout === 'chat' && folded;
   const { toggleRef, keepFocus } = useFoldFocus(collapsed);
   // One tab per question, and only while the card can still be answered —
   // a settled card is a transcript row, so it lists every question instead.
@@ -1181,14 +1233,15 @@ function QuestionCard({
     questions.length > 1
       ? `${firstQuestionLine} (+${questions.length - 1} more)`
       : firstQuestionLine;
-  const foldable = !gallery && !docked;
-  const chevron = docked ? undefined : (
-    <FoldChevron
-      open={!collapsed}
-      slot="question-card-chevron"
-      className="size-[14px]"
-    />
-  );
+  const foldable = layout === 'chat';
+  const chevron =
+    layout === 'docked' ? undefined : (
+      <FoldChevron
+        open={!collapsed}
+        slot="question-card-chevron"
+        className="size-[14px]"
+      />
+    );
   const questionHeader = (aside: React.ReactNode) => (
     <TranscriptCardHeader
       icon={<MessageCircleQuestion aria-hidden="true" />}
@@ -1458,7 +1511,14 @@ function QuestionCard({
                     </ErrorText>
                   ) : null}
                   <div data-slot="answer-field" className={ANSWER_FIELD_CLASS}>
-                    {active.secret ? (
+                    {answerBelow !== null ? (
+                      <AnswerBelowButton
+                        texts={active.secret ? null : textsStore}
+                        index={activeIndex}
+                        disabled={frozen}
+                        onPress={answerBelow}
+                      />
+                    ) : active.secret ? (
                       <LiveInput
                         key={activeIndex}
                         text={liveField(textsStore, activeIndex)}
@@ -1505,7 +1565,7 @@ function QuestionCard({
                   first keystroke and cut off at phone width. Linked as the
                   field's description, since a placeholder is no accessible
                   one. */}
-                    {active.secret ? (
+                    {active.secret && answerBelow === null ? (
                       <p
                         id={secretHintId}
                         className="m-0 text-xs text-muted-foreground">
@@ -1561,7 +1621,9 @@ function QuestionCard({
                   ) : null}
                   <TranscriptCardFooter className="px-0 pb-0">
                     <AnswerRefusalNote />
-                    {showTabs && nextTab !== null ? (
+                    {answerBelow !== null &&
+                    !staged &&
+                    !typedAnything ? null : showTabs && nextTab !== null ? (
                       <Button
                         type="button"
                         disabled={responded || !answeredCurrent}
@@ -2526,6 +2588,11 @@ function ApprovalCardBody({
     () => (isTeamProposalTool(toolName) ? readTeamProposal(input) : null),
     [toolName, input],
   );
+  const starts = useMemo(
+    () =>
+      toolName === THREAD_STARTS_CARD ? readThreadStartsCard(input) : null,
+    [toolName, input],
+  );
   const scheduleProposal = readScheduleProposal(toolName, input);
   // A managed thread's request, relayed into the command center manager's
   // chat: the thread's own card under the thread's name.
@@ -2559,6 +2626,19 @@ function ApprovalCardBody({
         onRespond={onRespond}
         onOpenTeam={onOpenTeam}
         onOpenProject={onOpenProject}
+      />
+    );
+  }
+  if (starts !== null) {
+    return (
+      <ThreadStartsCard
+        asked={starts}
+        verdict={verdict}
+        verdictTime={verdictTime}
+        expired={expired}
+        memoryKey={requestId ?? undefined}
+        fold={fold}
+        onRespond={onRespond}
       />
     );
   }
@@ -2840,13 +2920,14 @@ function RelayedRequestCard({
 }): React.JSX.Element {
   const card = askedOfRelay(relay);
   const parsed = questionsOfRelay(relay);
-  const docked = useCardLayout() === 'docked';
+  const layout = useCardLayout();
   const settled = verdict !== null || expired;
   const [folded, setCollapsed] = useCardFold(
     parsed.length > 0 ? questionMemoryKey(requestId) : cardFoldKey(requestId),
     verdict ?? (expired ? false : null),
   );
-  const collapsed = settled && folded && !docked;
+  const collapsed =
+    settled && folded && layout !== 'docked' && layout !== 'row';
   const known = useThreadIdentity(relay.threadRunId);
   const onOpenChat = useGoToThread(relay.threadRunId);
   const composerPictures = useContext(ComposerPicturesContext);
@@ -2869,6 +2950,14 @@ function RelayedRequestCard({
       ),
   };
   const reader = useContext(ThreadContextReaderContext);
+  const answering = useContext(AnsweringContext);
+  const respond: typeof onRespond = (...answered) => {
+    const sent = onRespond(...answered);
+    if (requestId !== null) {
+      answering?.(requestId, sent);
+    }
+    return sent;
+  };
   const drawn = (
     <ThreadQuestionCard
       relay={relay}
@@ -2904,7 +2993,7 @@ function RelayedRequestCard({
           attached={collapsed ? relay.attached : undefined}
           runId={relay.threadRunId}
           composerPictures={composerPictures}
-          onRespond={onRespond}
+          onRespond={respond}
         />
       </ThreadNamesAround>
     </ThreadQuestionCard>

@@ -73,6 +73,7 @@ export function ManagerDock({
   onOpenMemoryConflicts,
   managerNotices,
   waitingItems,
+  firstScreen,
   onTurnSettled,
   onDiscarded,
   showMessage = null,
@@ -106,6 +107,8 @@ export function ManagerDock({
   managerNotices?: ManagerNotices;
   /** What waits on the user's review, which the page's Inbox reads. */
   waitingItems: WaitingItemsStore | null;
+  /** Shown until the user has written to this manager; null once they have. */
+  firstScreen?: HostedThread['firstScreen'];
   onTurnSettled: () => void;
   /** The manager is gone; the page offers to start a new one on the same settings. */
   onDiscarded: () => void;
@@ -146,7 +149,8 @@ export function ManagerDock({
       shelfRoster,
       queueScope: MANAGER_QUEUE_SCOPE,
       emptyText:
-        'Say what you want in plain words: "ask billing and cache to rebase on main", "start a chat to fix the login redirect in Web". The Manager works out which chats you mean, and asks when it cannot tell.',
+        'The Manager works out which chats you mean, and asks when it cannot tell.',
+      firstScreen,
       composerLabel: 'Message the Manager',
       composerPlaceholder: phone
         ? 'Ask about chats…'
@@ -166,6 +170,7 @@ export function ManagerDock({
     }),
     [
       phone,
+      firstScreen,
       open,
       discard,
       onDiscarded,

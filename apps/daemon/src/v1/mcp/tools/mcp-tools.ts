@@ -292,7 +292,7 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new CancelAgentTool(deps.calls, deps.agentCalls),
     new MessageAgentTool(deps.calls, deps.agentCalls),
     new ListAgentThreadsTool(deps.calls, deps.agentCalls),
-    new ListAgentsTool(deps.agentCalls),
+    new ListAgentsTool(deps.agentCalls, deps.commandCenters),
     new TeamNoteTool(deps.teamNotes),
     new TeamNotesTool(deps.teamNotes),
     new RecordOutcomeTool(deps.runOutcomes),

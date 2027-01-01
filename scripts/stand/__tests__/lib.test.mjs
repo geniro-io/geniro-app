@@ -430,6 +430,7 @@ describe('seed list', () => {
       terminals: false,
       subagents: false,
       team: false,
+      managerTurns: false,
     });
     assert.deepEqual(splitSeedList('fixtures'), {
       rows: '',
@@ -437,6 +438,7 @@ describe('seed list', () => {
       terminals: false,
       subagents: false,
       team: false,
+      managerTurns: false,
     });
     assert.deepEqual(splitSeedList(' working-threads , long-transcript '), {
       rows: 'long-transcript',
@@ -444,6 +446,7 @@ describe('seed list', () => {
       terminals: false,
       subagents: false,
       team: false,
+      managerTurns: false,
     });
     assert.deepEqual(splitSeedList('all'), {
       rows: 'all',
@@ -451,6 +454,7 @@ describe('seed list', () => {
       terminals: false,
       subagents: false,
       team: false,
+      managerTurns: false,
     });
     assert.deepEqual(splitSeedList('command-center,working-terminals'), {
       rows: 'command-center',
@@ -458,6 +462,7 @@ describe('seed list', () => {
       terminals: true,
       subagents: false,
       team: false,
+      managerTurns: false,
     });
     assert.deepEqual(splitSeedList('command-center,working-subagents'), {
       rows: 'command-center',
@@ -465,6 +470,7 @@ describe('seed list', () => {
       terminals: false,
       subagents: true,
       team: false,
+      managerTurns: false,
     });
     assert.deepEqual(splitSeedList('command-center,working-team'), {
       rows: 'command-center',
@@ -472,6 +478,15 @@ describe('seed list', () => {
       terminals: false,
       subagents: false,
       team: true,
+      managerTurns: false,
+    });
+    assert.deepEqual(splitSeedList('manager-starts-asking'), {
+      rows: 'manager-starts-asking',
+      live: false,
+      terminals: false,
+      subagents: false,
+      team: false,
+      managerTurns: true,
     });
   });
 });

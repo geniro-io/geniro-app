@@ -36,6 +36,7 @@ import { ensureManagerFolder } from '../utils/manager-folder';
 import { composeStatusSuffix } from '../utils/status-suffix';
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
+import { CommandCenterStartGroupsService } from './command-center-start-groups.service';
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -92,18 +93,22 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     private readonly events: CommandCenterEventBus,
     private readonly library: TeamOverlayService,
     private readonly links: MachineLinks,
+    private readonly groups: CommandCenterStartGroupsService,
   ) {}
 
   onModuleInit(): void {
     this.chats.useCommandCenter({
       brief: (managerRunId) => this.briefFor(managerRunId),
-      statusSuffix: async (managerRunId) => {
+      statusSuffix: async (chatRunId, turn) => {
+        const manages = (await this.board.managerRunId()) === chatRunId;
         const parts = [
-          await this.statusSuffixFor(managerRunId),
-          await this.pluginReference(managerRunId),
+          manages ? await this.statusSuffixFor(chatRunId) : null,
+          manages ? await this.pluginReference(chatRunId) : null,
+          await this.groups.turnNote(chatRunId, turn),
         ].filter((part) => part !== null);
         return parts.length === 0 ? null : parts.join('\n\n');
       },
+      standingCardIds: (chatRunId) => this.groups.standingCardIds(chatRunId),
     });
     this.subscription = this.agents.allDeleted().subscribe((runId) => {
       void this.roster.deleteOf(runId).catch((error: unknown) => {

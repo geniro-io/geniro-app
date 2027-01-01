@@ -7,8 +7,12 @@ import {
   SavedAgentWireSchema,
 } from '../../agent-library/agent-library.types';
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
-import { lookUp, namesOf } from '../../agent-library/utils/library-scope';
+import { lookUpNamed } from '../../agent-library/utils/library-scope';
 import { RunDao } from '../../agents/dao/run.dao';
+import {
+  isCommandCenterChat,
+  speaksForUser,
+} from '../../agents/utils/host-command-center';
 import {
   type HomeAnswers,
   HomeAsks,
@@ -42,11 +46,16 @@ export class CallableAgents implements OnModuleInit {
     });
   }
 
-  /** What a chat is told it can call. */
+  /** What a chat is told it can call; the manager and a project's own chat, who may work a thread they start. */
   async visibleTo(run: Run): Promise<SavedAgentWire[]> {
-    return this.home.isAway(run.id)
-      ? this.visibleAtHome(run)
-      : this.library.visibleIn(run.projectId);
+    if (this.home.isAway(run.id)) {
+      return this.visibleAtHome(run);
+    }
+    return isCommandCenterChat(run)
+      ? (await this.library.list()).agents
+      : this.library.visibleIn(
+          speaksForUser(run) ? run.editsProjectId : run.projectId,
+        );
   }
 
   /** Every agent an accepted call may still start, whatever project it lives in by now. */
@@ -73,43 +82,30 @@ export class CallableAgents implements OnModuleInit {
 
   private async findHere(run: Run, named: string): Promise<Found> {
     const files = await this.library.files();
-    const entries = this.library.entriesOf(files);
-    const wanted = named.trim().toLowerCase();
-    const here = entries.filter(
-      ({ projectId }) => projectId === null || projectId === run.projectId,
-    );
-    const byId = here.filter(({ id }) => id.toLowerCase() === wanted);
-    const matches =
-      byId.length > 0
-        ? byId
-        : here.filter(({ name }) => name.toLowerCase() === wanted);
     const project =
       run.projectId === null
         ? null
         : await this.projects.getById(run.projectId, this.em.fork());
-    // A name leads where a start by it would: to the project's own agent in its place.
-    const reached = matches.map(({ id }) =>
-      lookUp(entries, id, run.projectId, project?.agentId ?? null),
+    const found = lookUpNamed(
+      this.library.entriesOf(files),
+      named,
+      run.projectId,
+      project?.agentId ?? null,
     );
-    const several = reached.find((found) => found.kind === 'several');
-    const ids = new Set(
-      reached.flatMap((found) => (found.kind === 'found' ? [found.id] : [])),
-    );
-    if (several !== undefined || ids.size > 1) {
+    if (found.kind === 'several') {
       return {
         refused: 'UNKNOWN_AGENT',
-        reason: `'${named}' could be any of ${several === undefined ? [...ids].join(', ') : namesOf(several.entries)} here — name one by its handle`,
+        reason: `'${named}' could be any of ${found.entries.map(({ id }) => id).join(', ')} here — name one by its handle`,
       };
     }
-    const [id] = ids;
-    if (id === undefined) {
+    if (found.kind !== 'found') {
       return {
         refused: 'UNKNOWN_AGENT',
         reason: `there is no agent '${named}' here — list_agents names those there are`,
       };
     }
     try {
-      return { agent: this.library.wireOf(files, id) };
+      return { agent: this.library.wireOf(files, found.id) };
     } catch (error) {
       return {
         refused: 'AGENT_CANNOT_RUN',

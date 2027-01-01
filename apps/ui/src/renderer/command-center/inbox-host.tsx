@@ -21,6 +21,7 @@ import { markOption } from '../chats/question-draft';
 import { readThread } from '../chats/read-run';
 import { SavedAgentsContext } from '../chats/run-agents-context';
 import { SettingsNoticesContext } from '../chats/settings-notices-context';
+import { StartGroupsContext, startGroupsFor } from '../chats/start-groups';
 import { deliverToThread } from '../chats/thread-delivery';
 import {
   type ThreadBoard,
@@ -38,6 +39,7 @@ import {
   ThreadReplyContext,
   type ThreadReplySender,
 } from '../chats/thread-reply';
+import { isSavedTeamThread } from '../chats/thread-row-parts';
 import {
   ThreadIdentityContext,
   ThreadOpenContext,
@@ -659,7 +661,8 @@ export function InboxHost({
       label:
         threadIdentities.get(runId)?.title ?? card.run.title ?? 'Untitled chat',
       work: archiveWorkOf(card.run),
-      isTeam: card.run.teamId !== null && card.run.teamId !== undefined,
+      isTeam: isSavedTeamThread(card.run),
+      leadsAgents: Boolean(card.run.teamId),
       taskId: card.run.taskId,
       taskIdentifier: card.run.taskIdentifier,
     });
@@ -791,6 +794,8 @@ export function InboxHost({
       store.opening.set({ key: card.key, option: null });
     }
   }, []);
+  const startGroups =
+    apis === null || client === null ? null : startGroupsFor(apis, client);
   const threadBoard = useMemo(
     (): ThreadBoard => ({
       loaded: boardCards !== null,
@@ -848,6 +853,7 @@ export function InboxHost({
                       client={client}
                       board={rawBoard}
                       boardCards={boardCards}
+                      projects={projects}
                       now={now}
                       threadIdentities={threadIdentities}
                       threadReports={threadReports}
@@ -867,34 +873,39 @@ export function InboxHost({
                                 value={leaveForKnowledge}>
                                 <SettingsNoticesContext.Provider
                                   value={noticeStore}>
-                                  <AttentionGallery
-                                    open={opening !== null}
-                                    startKey={opening?.key ?? null}
-                                    onClose={() => store.opening.set(null)}
-                                    onCleared={focusManagerRow}
-                                    openedFrom={stackRect}
-                                    cards={attention.cards}
-                                    counts={attention.counts}
-                                    loaded={attention.loaded}
-                                    onRetry={
-                                      failure === null ? undefined : retryInbox
-                                    }
-                                    phone={phone}
-                                    error={
-                                      failure ??
-                                      (attention.cards.length > 0
-                                        ? retryError
-                                        : null)
-                                    }
-                                    renderCard={(card) => (
-                                      <AttentionCardBody
-                                        card={card}
-                                        onAnswer={openRequests.answer}
-                                        onRetry={retryThread}
-                                        onCloseItem={closeItem}
-                                      />
-                                    )}
-                                  />
+                                  <StartGroupsContext.Provider
+                                    value={startGroups}>
+                                    <AttentionGallery
+                                      open={opening !== null}
+                                      startKey={opening?.key ?? null}
+                                      onClose={() => store.opening.set(null)}
+                                      onCleared={focusManagerRow}
+                                      openedFrom={stackRect}
+                                      cards={attention.cards}
+                                      counts={attention.counts}
+                                      loaded={attention.loaded}
+                                      onRetry={
+                                        failure === null
+                                          ? undefined
+                                          : retryInbox
+                                      }
+                                      phone={phone}
+                                      error={
+                                        failure ??
+                                        (attention.cards.length > 0
+                                          ? retryError
+                                          : null)
+                                      }
+                                      renderCard={(card) => (
+                                        <AttentionCardBody
+                                          card={card}
+                                          onAnswer={openRequests.answer}
+                                          onRetry={retryThread}
+                                          onCloseItem={closeItem}
+                                        />
+                                      )}
+                                    />
+                                  </StartGroupsContext.Provider>
                                 </SettingsNoticesContext.Provider>
                               </KnowledgeOpenContext.Provider>
                             </MemoryOpenContext.Provider>

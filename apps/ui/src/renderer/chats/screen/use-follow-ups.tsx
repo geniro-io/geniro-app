@@ -6,10 +6,10 @@ import { daemonAnswerLost, isRunBusyError } from '../../daemon-api';
 import { stripFailureOf } from '../../strip-failure';
 import { withCleanup } from '../../with-cleanup';
 import { carryAttached } from '../attached-files';
-import { cancelRun } from '../cancel-run';
 import { followUpDelivery } from '../follow-up-delivery';
 import { machineLineOf } from '../machine-places';
 import { readRunById } from '../read-run';
+import { cancelRun } from '../run-route';
 import {
   holdsCopyOfSent,
   textHeldUnder,

@@ -14,6 +14,7 @@ import {
   SettingsNoticesSchema,
   START_FAILURE_MAX_CHARS,
   StartCommandCenterChatSchema,
+  StartGroupSchema,
 } from '../command-center.types';
 
 /** The most run ids one subset re-read may name. */
@@ -92,6 +93,8 @@ export class StartThreadRunDto extends createZodDto(startThreadRunSchema) {}
 export class CommandCenterThreadStartStateDto extends createZodDto(
   CommandCenterThreadStartStateSchema,
 ) {}
+
+export class StartGroupDto extends createZodDto(StartGroupSchema) {}
 
 export class SettingsNoticesDto extends createZodDto(SettingsNoticesSchema) {}
 

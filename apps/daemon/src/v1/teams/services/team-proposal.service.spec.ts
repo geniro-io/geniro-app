@@ -469,13 +469,13 @@ describe('TeamProposalService', () => {
     expect(chats.deliverOwnedCardVerdict).not.toHaveBeenCalled();
   });
 
-  describe('a start card the user typed past', () => {
+  describe('a start card', () => {
     const RAISED = Date.parse('2026-12-31T10:00:00.000Z');
 
-    async function shows(asked: boolean): Promise<string> {
+    async function shows(asked: boolean, team = TEAM): Promise<string> {
       const proposal: RunTeamProposal = {
         mode: 'run-start',
-        team: TEAM,
+        team,
         slug: '',
         summary: 'Two agents',
         reason: 'They touch different files',
@@ -503,7 +503,7 @@ describe('TeamProposalService', () => {
       return card;
     }
 
-    it('closes the agent’s own suggestion with no answer', async () => {
+    it('closes the agent’s own suggestion with no answer once the user typed past it', async () => {
       const card = await shows(false);
 
       await service.closePassedSuggestion('run-1', RAISED + 1);
@@ -533,6 +533,30 @@ describe('TeamProposalService', () => {
       expect(chats.retireOwnedCard).not.toHaveBeenCalled();
       expect(runs.column.get('run-1')).toContain(card);
       expect(standingCard('run-1')).toBe(card);
+    });
+
+    it('is taken down once the user’s own words started the agents without it', async () => {
+      const card = await shows(true);
+
+      await service.closeReplacedStart('run-1');
+
+      expect(chats.retireOwnedCard).toHaveBeenCalledWith(
+        'run-1',
+        card,
+        HOST_RUN_TEAM_TOOL,
+        undefined,
+      );
+      expect(runs.column.get('run-1')).toBeNull();
+      expect(approvals.listByRun('run-1')).toEqual([]);
+    });
+
+    it('names an account in the chat’s row by its token, and starts the agent on the folder itself', async () => {
+      await shows(true, withMember(TEAM, 'coder', { configDir: workDir }));
+
+      const [, , { input }] = chats.raiseOwnedCard.mock.calls.at(-1)!;
+      expect(JSON.stringify(input)).toContain(configDirToken(workDir));
+      expect(JSON.stringify(input)).not.toContain(workDir);
+      expect(runs.column.get('run-1')).toContain(workDir);
     });
   });
 

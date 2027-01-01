@@ -46,6 +46,8 @@ import {
 } from '../../v1/agents/utils/usage-figures';
 import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import { CommandCenterStartGroup } from '../../v1/command-center/entity/command-center-start-group.entity';
+import { CommandCenterThreadStart } from '../../v1/command-center/entity/command-center-thread-start.entity';
 import { KnowledgeDocument } from '../../v1/knowledge/entity/knowledge-document.entity';
 import { KnowledgeRevision } from '../../v1/knowledge/entity/knowledge-revision.entity';
 import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
@@ -101,6 +103,9 @@ import {
   writeProvenGoals,
 } from './stand-goal-checks';
 import { writeLinkedTasks } from './stand-linked-tasks';
+import { writeManagerEmpty, writeManagerStarts } from './stand-manager-starts';
+import { MANAGER_CHAT_ID } from './stand-manager-starts-roster';
+import { SHOP_TEAM, SHOP_TEAM_SLUG } from './stand-manager-starts-world';
 import { savePlugins, writePluginThreads } from './stand-plugins';
 import { writeSavedAgents } from './stand-saved-agents';
 import {
@@ -117,6 +122,7 @@ import {
   writeFinishedThread,
   writeFlaggedThread,
 } from './stand-seed-helpers';
+import { STAND_STUB_MANAGER } from './stand-stub-manager';
 import {
   improvementTeams,
   writeTeamImprovements,
@@ -201,6 +207,7 @@ export const UUID_FIXTURE_RUN_IDS: readonly string[] = [
   PICTURE_THREAD_RUN_ID,
   TALL_PICTURES_RUN_ID,
   TALL_WORDS_RUN_ID,
+  MANAGER_CHAT_ID,
 ];
 
 /** Rows keyed by a run the stand scenarios write: the prefix's, and every UUID fixture run's. */
@@ -208,6 +215,13 @@ const STAND_RUN_ROWS = {
   $or: [
     { runId: { $like: `${STAND_PREFIX}%` } },
     ...UUID_FIXTURE_RUN_IDS.map((runId) => ({ runId })),
+  ],
+};
+
+const OF_STAND_MANAGER = {
+  $or: [
+    { managerRunId: { $like: `${STAND_PREFIX}%` } },
+    { managerRunId: MANAGER_CHAT_ID },
   ],
 };
 
@@ -247,8 +261,18 @@ export const STAND_SCENARIO_NAMES = [
   'team-results',
   'plugins',
   'chat-agents',
+  'manager-starts',
+  'manager-starts-asking',
+  'manager-empty',
   'readme',
 ] as const;
+
+/** Worlds of their own around one manager chat: seeded alone, with no fixtures beside them. */
+export const MANAGER_SCENARIOS = [
+  'manager-starts',
+  'manager-starts-asking',
+  'manager-empty',
+] as const satisfies readonly StandScenarioName[];
 
 export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
 
@@ -256,9 +280,10 @@ export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
  * What `all` leaves out: `readme` is a whole profile rather than a state beside the fixtures,
  * the analysis team's runs would crowd the chat list, `many-changes` writes a repository of
  * thousands of files, the results team's spend would fill the Usage page, and the plugins
- * stand above every composer.
+ * stand above every composer. The manager-* worlds each write the one manager chat.
  */
 const NOT_IN_ALL: readonly StandScenarioName[] = [
+  ...MANAGER_SCENARIOS,
   'readme',
   'team-analysis-runs',
   'many-changes',
@@ -339,9 +364,9 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     await em.nativeDelete(CommandCenterNotice, {
       id: { $like: `${STAND_PREFIX}%` },
     });
-    await em.nativeDelete(CommandCenterRosterEntry, {
-      managerRunId: { $like: `${STAND_PREFIX}%` },
-    });
+    await em.nativeDelete(CommandCenterRosterEntry, OF_STAND_MANAGER);
+    await em.nativeDelete(CommandCenterStartGroup, OF_STAND_MANAGER);
+    await em.nativeDelete(CommandCenterThreadStart, OF_STAND_MANAGER);
     await em.nativeDelete(ThreadMessage, {
       id: { $like: `${STAND_PREFIX}%` },
     });
@@ -381,6 +406,9 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
         WATERFALL_TEAM_ID,
         WATERFALL_TEAM,
       );
+    }
+    if (MANAGER_SCENARIOS.some((name) => context.scenarios.includes(name))) {
+      await saveLibraryTeam(context.teamsDir, SHOP_TEAM_SLUG, SHOP_TEAM);
     }
     if (context.scenarios.includes('epics')) {
       await saveLibraryTeam(context.teamsDir, EPICS_TEAM_ID, EPICS_TEAM);
@@ -529,6 +557,13 @@ async function saveLibraryTeam(
 
 type Scenario = (em: EntityManager, cwd: string, userDataDir: string) => void;
 
+function writeManagerStartsWith(options: { asking: boolean }): Scenario {
+  return (em, cwd, userDataDir) => {
+    setStandCliPath(userDataDir, 'claude', writeWorkingClaudeStub(userDataDir));
+    writeManagerStarts(em, cwd, userDataDir, options);
+  };
+}
+
 const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'waiting-question': writeWaitingQuestion,
   'waiting-questions': writeWaitingQuestions,
@@ -565,6 +600,12 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'many-changes': writeManyChanges,
   plugins: writePluginThreads,
   'chat-agents': writeChatAgents,
+  'manager-starts': writeManagerStartsWith({ asking: false }),
+  'manager-starts-asking': writeManagerStartsWith({ asking: true }),
+  'manager-empty': (em, cwd, userDataDir) => {
+    setStandCliPath(userDataDir, 'claude', writeWorkingClaudeStub(userDataDir));
+    writeManagerEmpty(em, cwd, userDataDir);
+  },
   readme: writeReadme,
 };
 
@@ -751,7 +792,7 @@ function writeWaitingQuestion(em: EntityManager, cwd: string): void {
   em.create(
     CommandCenterRosterEntry,
     {
-      managerRunId: fixtureId(STAND_MANAGER),
+      managerRunId: MANAGER_CHAT_ID,
       threadRunId: fixtureId('stand-waiting-thread'),
       handle: 't1',
       reason: 'auto',
@@ -763,7 +804,8 @@ function writeWaitingQuestion(em: EntityManager, cwd: string): void {
     { partial: true },
   );
   writeChat(em, {
-    id: STAND_MANAGER,
+    id: 'stand-command-center',
+    runId: MANAGER_CHAT_ID,
     title: 'Command center',
     minutesAgo: 5,
     cwd,
@@ -1238,7 +1280,6 @@ const UNSTARTED_BOARD_CARDS: readonly BoardCard[] = [
 ];
 
 /** The command center's manager chat, before {@link fixtureId}: the question thread's relay lands here. */
-const STAND_MANAGER = 'stand-command-center';
 
 const DEV_TEAM_ID = 'stand-dev-team';
 
@@ -1512,6 +1553,12 @@ export const STAND_STUB_PROMPTS = {
   failingTeamMember: 'stand:failing-team-member',
   /** A lead whose default profile is out of its usage limit: it answers only once moved to another profile or to haiku. */
   usageLimit: 'stand:usage-limit',
+  /** A manager chat asks `start_thread` for one, two or three threads of the Shop website project, on every message that says so. */
+  startOneChat: 'start one chat',
+  startTwoChats: 'start two chats',
+  startThreeChats: 'start three chats',
+  /** A thread that asks permission to run a command and stays on it. */
+  askPermission: 'stand:ask-permission',
 } as const;
 
 /** The stub's background commands: long, so the panel shows how they cut. */
@@ -2105,6 +2152,7 @@ const usageLimitTurn = (message) => {
   reply(message);
   return { exitsOnEof: true, onUser: reply };
 };
+__MANAGER_BEHAVIOURS__
 const DEFAULT_TURN = releaseTurn(false);
 const BEHAVIOURS = {
   terminals: releaseTurn(true),
@@ -2137,6 +2185,10 @@ const BEHAVIOURS = {
   detachedServer: detachedServerTurn,
   usageLimit: usageLimitTurn,
   failingTeamMember: failingMemberTurn,
+  startOneChat: startChatsTurn,
+  startTwoChats: startChatsTurn,
+  startThreeChats: startChatsTurn,
+  askPermission: permissionTurn,
 };
 if (argv.includes('--version')) {
   process.stdout.write('2.1.325 (Claude Code)\\n');
@@ -2213,6 +2265,7 @@ function writeWorkingClaudeStub(userDataDir: string): string {
     )
       .replace('__LOG_FILE__', JSON.stringify(join(dir, 'invocations.log')))
       .replace('__STUB_PROMPTS__', JSON.stringify(STAND_STUB_PROMPTS))
+      .replace('__MANAGER_BEHAVIOURS__', () => STAND_STUB_MANAGER)
       .replace(
         '__BACKGROUND_COMMANDS__',
         JSON.stringify(STAND_BACKGROUND_COMMANDS),
@@ -2295,7 +2348,7 @@ function writeCommandCenter(
   em.create(
     CommandCenterRosterEntry,
     {
-      managerRunId: fixtureId(STAND_MANAGER),
+      managerRunId: MANAGER_CHAT_ID,
       threadRunId: fixtureId('stand-cc-question'),
       handle: 't2',
       reason: 'auto',
@@ -2499,7 +2552,7 @@ function writeCommandCenter(
     ThreadMessage,
     {
       id: fixtureId('stand-cc-awaiting-reply'),
-      fromRunId: fixtureId(STAND_MANAGER),
+      fromRunId: MANAGER_CHAT_ID,
       fromTitle: 'Command center',
       fromMember: null,
       fromSessionKey: fixtureId('stand-cc-manager-session'),
@@ -2659,7 +2712,7 @@ function writeCommandCenter(
     CommandCenterNotice,
     {
       id: fixtureId('stand-cc-notice-cursor'),
-      managerRunId: fixtureId(STAND_MANAGER),
+      managerRunId: MANAGER_CHAT_ID,
       kind: 'agent-sign-in',
       key: 'agent-sign-in:cursor-agent:',
       items: JSON.stringify(['cursor-agent:']),
@@ -2686,11 +2739,12 @@ function writeManagerChat(
     turnComplete(),
   ],
 ): void {
-  if (em.getUnitOfWork().getById(Run, fixtureId(STAND_MANAGER)) !== undefined) {
+  if (em.getUnitOfWork().getById(Run, MANAGER_CHAT_ID) !== undefined) {
     return;
   }
   writeChat(em, {
-    id: STAND_MANAGER,
+    id: 'stand-command-center',
+    runId: MANAGER_CHAT_ID,
     title: 'Command center',
     minutesAgo: 5,
     cwd,

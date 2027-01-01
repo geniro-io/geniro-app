@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
+import { fillStorage } from '../__tests__/full-storage';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { createComposerDraftStore } from './composer-draft-store';
 import {
@@ -168,5 +169,25 @@ describe('thread UI memory', () => {
     expect(readThreadFlag('a', 'block')).toBeNull();
     writeThreadFlag('a', 'block', true);
     expect(readThreadFlag('a', 'block')).toBe(true);
+  });
+});
+
+describe('thread memory on a device whose storage is full', () => {
+  it('still folds and unfolds on a press, and forgets a deleted thread', () => {
+    onTestFinished(fillStorage());
+    render(
+      <ThreadUiMemoryContext value="full-run">
+        <Fold memoryKey="fold" />
+      </ThreadUiMemoryContext>,
+    );
+
+    act(() => {
+      container!.querySelector('button')!.click();
+    });
+
+    expect(container!.querySelector('button')!.textContent).toBe('open');
+    expect(readThreadFlag('full-run', 'fold')).toBe(true);
+    expect(() => forgetThread('full-run')).not.toThrow();
+    expect(readThreadFlag('full-run', 'fold')).toBeNull();
   });
 });

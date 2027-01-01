@@ -77,6 +77,7 @@ interface Hold {
 const NO_GESTURE = (): boolean => false;
 
 const active = new WeakMap<HTMLElement, Hold>();
+const restored = new WeakMap<HTMLElement, number>();
 
 function rows(scroller: HTMLElement): HTMLElement[] {
   const view = scroller.getBoundingClientRect();
@@ -235,8 +236,44 @@ export function restoreReadingPlace(
   const shift = viewTop(scroller, anchor) - place.top;
   if (shift !== 0) {
     scroller.scrollTop += shift;
+    restored.set(scroller, (restored.get(scroller) ?? 0) + shift);
+    // Told to the observers of the frame that draws it, and to no later one.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => restored.delete(scroller)),
+    );
   }
   return true;
+}
+
+/** What {@link restoreReadingPlace} paid back in the frame being drawn, answered once. */
+export function takeRestoredShift(scroller: HTMLElement): number {
+  const shift = restored.get(scroller) ?? 0;
+  restored.delete(scroller);
+  return shift;
+}
+
+/**
+ * Pays back a shift the layout already made above the reader. While a hold is
+ * out it pays every shift itself, so this one is left to it.
+ */
+export function payBackShift(
+  scroller: HTMLElement,
+  by: number,
+  gestureOwnsScroll: () => boolean = NO_GESTURE,
+  clock: ReadingAnchorClock = DEFAULT_CLOCK,
+): void {
+  if (active.has(scroller)) {
+    return;
+  }
+  if (!gestureOwnsScroll()) {
+    scroller.scrollTop += by;
+    return;
+  }
+  const { release } = holdReadingPlace(scroller, clock, gestureOwnsScroll);
+  const hold = active.get(scroller)!;
+  hold.last -= by;
+  liftContent(scroller, hold, by);
+  release();
 }
 
 export function awaitsOlderRows(scroller: HTMLElement): boolean {

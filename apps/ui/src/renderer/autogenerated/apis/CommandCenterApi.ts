@@ -27,8 +27,14 @@ import type {
   SettingsNoticeReadingsDto,
   SettingsNoticesDto,
   StartCommandCenterChatDto,
+  StartGroupDto,
   StartThreadRunDto,
 } from '../models/index';
+
+export interface CommandCenterApiDeclineCommandCenterStartRequest {
+    groupId: string;
+    workId: string;
+}
 
 export interface CommandCenterApiDismissCommandCenterNoticeRequest {
     noticeId: string;
@@ -49,6 +55,10 @@ export interface CommandCenterApiOpenCommandCenterChatRequest {
 
 export interface CommandCenterApiReadCommandCenterBoardRequest {
     runIds?: string;
+}
+
+export interface CommandCenterApiReadCommandCenterStartGroupRequest {
+    groupId: string;
 }
 
 export interface CommandCenterApiReadCommandCenterThreadStartRequest {
@@ -77,6 +87,59 @@ export interface CommandCenterApiStartCommandCenterThreadRunRequest {
  * 
  */
 export class CommandCenterApi extends runtime.BaseAPI {
+
+    /**
+     * 
+     */
+    async declineCommandCenterStartRaw(requestParameters: CommandCenterApiDeclineCommandCenterStartRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<StartGroupDto>> {
+        if (requestParameters['groupId'] == null) {
+            throw new runtime.RequiredError(
+                'groupId',
+                'Required parameter "groupId" was null or undefined when calling declineCommandCenterStart().'
+            );
+        }
+
+        if (requestParameters['workId'] == null) {
+            throw new runtime.RequiredError(
+                'workId',
+                'Required parameter "workId" was null or undefined when calling declineCommandCenterStart().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/command-center/start-groups/{groupId}/works/{workId}/decline`;
+        urlPath = urlPath.replace(`{${"groupId"}}`, encodeURIComponent(String(requestParameters['groupId'])));
+        urlPath = urlPath.replace(`{${"workId"}}`, encodeURIComponent(String(requestParameters['workId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async declineCommandCenterStart(requestParameters: CommandCenterApiDeclineCommandCenterStartRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<StartGroupDto> {
+        const response = await this.declineCommandCenterStartRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
 
     /**
      * 
@@ -385,6 +448,51 @@ export class CommandCenterApi extends runtime.BaseAPI {
      */
     async readCommandCenterBoard(requestParameters: CommandCenterApiReadCommandCenterBoardRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CommandCenterBoardDto> {
         const response = await this.readCommandCenterBoardRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readCommandCenterStartGroupRaw(requestParameters: CommandCenterApiReadCommandCenterStartGroupRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<StartGroupDto>> {
+        if (requestParameters['groupId'] == null) {
+            throw new runtime.RequiredError(
+                'groupId',
+                'Required parameter "groupId" was null or undefined when calling readCommandCenterStartGroup().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/command-center/start-groups/{groupId}`;
+        urlPath = urlPath.replace(`{${"groupId"}}`, encodeURIComponent(String(requestParameters['groupId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readCommandCenterStartGroup(requestParameters: CommandCenterApiReadCommandCenterStartGroupRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<StartGroupDto> {
+        const response = await this.readCommandCenterStartGroupRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

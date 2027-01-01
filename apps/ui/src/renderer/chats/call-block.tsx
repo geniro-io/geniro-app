@@ -1091,7 +1091,7 @@ function CallRowLine({
   const said = words === null ? null : plainPreview(words);
   const text = over
     ? (block.resultLine ??
-      said ??
+      (block.resultLine === null ? null : said) ??
       (standing.status === 'completed' ? 'Done, no report' : standing.words))
     : (said ??
       [

@@ -24,7 +24,7 @@ import {
 cleanUpAfterEach();
 
 /** The waiting-question scenario's manager chat and the thread it relays. */
-const MANAGER_CHAT = 'seed-fixture-stand-command-center';
+const MANAGER_CHAT = '5eed0000-0000-4000-8000-000000000012';
 const WAITING_THREAD = 'seed-fixture-stand-waiting-thread';
 
 /**

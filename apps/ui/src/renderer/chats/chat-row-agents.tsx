@@ -15,6 +15,7 @@ import {
   mostUrgentStanding,
   standingsSummary,
 } from './agent-standing';
+import { callErrorOf } from './call-error';
 import { RunStatusIcon, type RunStatusKind } from './run-status';
 
 /** The lines a group never exceeds: the last one counts what it leaves out. */
@@ -26,26 +27,45 @@ const linesOf = (rows: readonly RunAgentRow[]): number =>
 const joined = (...parts: (string | null)[]): string =>
   parts.filter(Boolean).join(' · ');
 
+/** How the agent's work ended, in the words its card in the chat has. */
+function endingOf({ status, line }: RunAgentRow): string | null {
+  return status === 'failed' && line !== null ? callErrorOf(line).text : line;
+}
+
+/** What a row says beside its state's own words: how the report begins, why it failed, what it was asked. */
+export function agentRowSays(
+  row: Pick<RunAgentRow, 'line' | 'title'>,
+  standing: Pick<AgentStanding, 'status'>,
+): string | null {
+  switch (standing.status) {
+    case 'completed':
+      return row.line ?? 'Done, no report';
+    case 'failed':
+      return row.line;
+    default:
+      return row.title === '' ? null : row.title;
+  }
+}
+
 export function agentRowText(
   row: RunAgentRow,
   standing: AgentStanding,
 ): string {
+  const says = agentRowSays({ ...row, line: endingOf(row) }, standing);
   switch (standing.status) {
     case 'pending':
     case 'needs-input':
       return standing.words;
     case 'completed':
-      return row.line ?? 'Done, no report';
-    case 'failed':
-      return joined(standing.words, row.line);
+      return says ?? standing.words;
     case 'cancelled':
       return row.callId === null ? 'Not started' : standing.words;
     case 'running':
-      return standing.waiting
-        ? joined(standing.words, row.title)
-        : row.title || standing.words;
+      return standing.waiting || says === null
+        ? joined(standing.words, says)
+        : says;
     default:
-      return joined(standing.words, row.title);
+      return joined(standing.words, says);
   }
 }
 
@@ -54,7 +74,9 @@ function agentRowName(row: RunAgentRow, standing: AgentStanding): string {
     standing.status === 'cancelled' && row.callId === null
       ? 'Not started'
       : standing.words;
-  const about = isOver(standing.status) ? (row.line ?? row.title) : row.title;
+  const about = isOver(standing.status)
+    ? (endingOf(row) ?? row.title)
+    : row.title;
   return `${row.name}, ${state.toLowerCase()}. ${about}`.trim();
 }
 

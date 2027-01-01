@@ -13,6 +13,7 @@ import { PaletteDot } from '../components/ui/palette-dot';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { usePersistedFlag } from '../components/use-persisted-flag';
+import { keepOnDevice, keptOnDevice } from '../device-storage';
 import {
   ATTENTION_GROUP_LOOK,
   ATTENTION_GROUP_OF,
@@ -477,7 +478,7 @@ export function InboxStack({
     (opening) => opening !== null,
   );
   const root = useRef<HTMLLIElement>(null);
-  const [lastSeen] = useState(() => localStorage.getItem(LAST_SEEN_KEY));
+  const [lastSeen] = useState(() => keptOnDevice(LAST_SEEN_KEY));
   const settled = view.loaded && view.failure === null;
   const seen =
     view.stack === null
@@ -487,7 +488,7 @@ export function InboxStack({
         : 'one';
   useEffect(() => {
     if (settled) {
-      localStorage.setItem(LAST_SEEN_KEY, seen);
+      keepOnDevice(LAST_SEEN_KEY, seen);
     }
   }, [settled, seen]);
 

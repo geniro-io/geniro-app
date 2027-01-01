@@ -33,6 +33,7 @@ import { noHomeAsks } from '../../machines/__tests__/no-machine-acts';
 import { MachineActs } from '../../machines/services/machine-acts.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ProjectDao } from '../../projects/dao/project.dao';
+import { Project } from '../../projects/entity/project.entity';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { member, teamOf } from '../__tests__/team-builders';
@@ -228,7 +229,10 @@ describe('AgentCallsService', () => {
       { get: async () => ({ uses: {} }) } as never,
       {
         for: () => ({
-          getConfig: () => ({ hostToolCallUngatedReason: ungated }),
+          getConfig: () => ({
+            identity: { shortName: 'Claude' },
+            hostToolCallUngatedReason: ungated,
+          }),
         }),
       } as never,
       { ownId: async () => PROFILE } as never,
@@ -237,6 +241,7 @@ describe('AgentCallsService', () => {
       rows as never,
       new UsersWordsService(orm.em, itemDao),
       grants,
+      new ProjectDao(em),
     );
     service.onModuleInit();
   });
@@ -421,6 +426,49 @@ describe('AgentCallsService', () => {
       ).toMatchObject({ status: 'pending' });
     });
 
+    it('calls nobody from the command center manager, whose work goes to threads, and shows it who may work one', async () => {
+      await agents('scout');
+      agent('rosa', { project: 'web' });
+      await orm.em
+        .fork()
+        .persist(
+          Object.assign(new Project(), {
+            id: 'web',
+            name: 'Web shop',
+            folder: '/work/web',
+            taskKey: 'WEB',
+          }),
+        )
+        .flush();
+      await addRun('m1', { commandCenter: true });
+      await addRun('p1', { editsProjectId: 'web' });
+
+      expect(
+        await service.call('m1', SINGLE_AGENT_NODE, ask('scout')),
+      ).toMatchObject({
+        status: 'error',
+        error: expect.stringMatching(/^MANAGER_STARTS_CHATS/),
+      });
+      expect(
+        readPendingCalls(
+          (await runDao.getById('m1', orm.em.fork()))!.pendingAgentCalls,
+        ),
+      ).toEqual([]);
+      expect(
+        await service.list('m1', SINGLE_AGENT_NODE, undefined),
+      ).toMatchObject({
+        agents: [
+          { handle: 'rosa', lives: 'Web shop', can_call: false },
+          { handle: 'scout', lives: 'every project', can_call: false },
+        ],
+      });
+      expect(await service.list('p1', SINGLE_AGENT_NODE, 'rosa')).toMatchObject(
+        {
+          agents: [{ handle: 'rosa', lives: 'this project', can_call: false }],
+        },
+      );
+    });
+
     it('calls nobody from a chat in plan mode', async () => {
       await agents('scout');
       await addRun('c1', { approval: 'plan' });
@@ -506,6 +554,21 @@ describe('AgentCallsService', () => {
       });
       expect(proposals.proposeRunTeam).toHaveBeenCalledTimes(1);
       expect(broker.callAgent).not.toHaveBeenCalled();
+    });
+
+    it('leaves a start the user has yet to answer standing, and says what the chat waits for', async () => {
+      await addRun('t1', {
+        ...chatTeamRun('t1'),
+        pendingTeamProposal: JSON.stringify({
+          requestId: 'start',
+          proposal: { mode: 'run-start' },
+        }),
+      });
+
+      expect(
+        await service.raisePause(await stored('t1'), CALLS_PER_MESSAGE),
+      ).toContain('another card waits');
+      expect(proposals.proposeRunTeam).not.toHaveBeenCalled();
     });
 
     it('ends the calls instead of asking when the autopilot runs the chat', async () => {
@@ -788,8 +851,10 @@ describe('AgentCallsService', () => {
       expect(executor.openCallPass).toHaveBeenCalledTimes(1);
       expect(executor.writeRunNote.mock.calls[0]![1]).toMatchObject({
         agentCalls: {
-          words: 'have both look',
-          calls: [{ name: 'scout' }, { name: 'tester', agent: 'codex' }],
+          calls: [
+            { name: 'scout', words: 'have both look' },
+            { name: 'tester', agent: 'codex', words: 'have both look' },
+          ],
         },
       });
       expect(
@@ -931,12 +996,15 @@ describe('AgentCallsService', () => {
       await addRun('c1');
 
       await service.acceptStarts('c1', [saved('scout')], {
-        leadNote: 'The user pressed Start and wrote: be short',
-        remark: true,
+        userNote: 'be short',
       });
 
       await vi.waitFor(() => expect(leadHears()).toHaveLength(1));
       expect(leadHears()[0]).toContain('be short');
+      // The feed shows the note on its card, never as a line of Geniro's.
+      expect(
+        JSON.stringify(executor.wakeConversation.mock.calls[0]![3]),
+      ).not.toContain('be short');
       const taken = executor.wakeConversation.mock.calls[0]![6] as () => void;
       taken();
       await vi.waitFor(() =>
@@ -945,6 +1013,50 @@ describe('AgentCallsService', () => {
           expect.any(Number),
         ),
       );
+    });
+
+    it('keeps the user’s words of each start, though its first agent was taken back and another start waited beside it', async () => {
+      await agents('scout', 'judge', 'critic');
+      await addRun('c1');
+      claims.add('c1');
+      const [first] = await service.acceptStarts(
+        'c1',
+        [saved('scout'), saved('judge')],
+        { words: 'have both look' },
+      );
+      await service.acceptStarts('c1', [saved('critic')], {
+        words: 'and a critic',
+      });
+      await vi.waitFor(async () =>
+        expect((await waiting('c1'))[0]!.waitsFor).toBeTruthy(),
+      );
+
+      await service.dontStart('c1', first!.launchId);
+      claims.delete('c1');
+      await endTurn('c1');
+
+      await vi.waitFor(async () => expect(await waiting('c1')).toEqual([]));
+      expect(executor.writeRunNote.mock.calls[0]![1]).toMatchObject({
+        agentCalls: {
+          calls: [
+            { name: 'judge', words: 'have both look' },
+            { name: 'critic', words: 'and a critic' },
+          ],
+        },
+      });
+    });
+
+    it('calls the saved agent, not the one described in the chat under the same id', async () => {
+      await agents('tester');
+      await addRun('c1');
+      await service.acceptStarts('c1', [described('tester')], {});
+      await vi.waitFor(async () => expect(await waiting('c1')).toEqual([]));
+
+      await service.removeByUser('c1', 'tester');
+
+      expect(
+        await service.call('c1', SINGLE_AGENT_NODE, ask('tester')),
+      ).not.toMatchObject({ status: 'error' });
     });
 
     it('takes back one that has not begun, and refuses once it has', async () => {

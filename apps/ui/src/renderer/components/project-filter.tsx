@@ -2,6 +2,7 @@ import { ChevronDown, FolderGit2, List, Plus } from 'lucide-react';
 import { useState } from 'react';
 
 import type { ProfileColor } from '../../shared/contracts';
+import { dropFromDevice, keepOnDevice, keptOnDevice } from '../device-storage';
 import {
   BoardMenu,
   type BoardMenuGroup,
@@ -32,14 +33,14 @@ interface Named {
 export function useStoredProject(
   storageKey: string,
 ): [string | null, (projectId: string | null) => void] {
-  const [chosen, setChosen] = useState(() => localStorage.getItem(storageKey));
+  const [chosen, setChosen] = useState(() => keptOnDevice(storageKey));
   const choose = useLatestCallback(
     (projectId: string | null): void => {
       setChosen(projectId);
       if (projectId === null) {
-        localStorage.removeItem(storageKey);
+        dropFromDevice(storageKey);
       } else {
-        localStorage.setItem(storageKey, projectId);
+        keepOnDevice(storageKey, projectId);
       }
     },
     [storageKey],

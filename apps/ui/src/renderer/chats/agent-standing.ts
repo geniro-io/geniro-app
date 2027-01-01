@@ -14,10 +14,13 @@ import {
   capitalised,
   heldWaitPhrase,
   isSettledRunStatus,
+  leftCommandsOf,
   monitoringPhrase,
+  runRowStatus,
   type RunStatusKind,
   threadStatusPhrase,
   type ThreadWaits,
+  threadWaitsOf,
 } from './run-status';
 import {
   callBlockActivity,
@@ -225,6 +228,34 @@ export function agentStanding({
       ? { namesAgentsOnly: true as const }
       : {}),
     ...(turnOver && first === 'commands' ? { leftRunning: true as const } : {}),
+  };
+}
+
+/**
+ * A whole chat's standing, off its run row: the state and the words its own
+ * header says. Never through {@link agentStanding}, which would read a command a
+ * finished chat merely left running as something it waits for.
+ */
+export function threadStanding(
+  run: Parameters<typeof runRowStatus>[0] &
+    Parameters<typeof threadWaitsOf>[0] &
+    Pick<RunDto, 'awaiting' | 'activity'>,
+  held = false,
+): AgentStanding {
+  const status = held ? 'needs-input' : runRowStatus(run);
+  const reading = {
+    ...threadWaitsOf(run),
+    status,
+    awaiting: held ? ('continue' as const) : run.awaiting,
+    activity: run.activity,
+  };
+  return {
+    status,
+    words: threadStatusPhrase(reading),
+    waiting: status === 'held' || status === 'monitoring',
+    what: null,
+    since: null,
+    ...(leftCommandsOf(reading) > 0 ? { leftRunning: true as const } : {}),
   };
 }
 

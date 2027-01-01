@@ -2,6 +2,7 @@
 description: The codex CLI adapter — app-server per conversation, steering, stop grace, turn fencing
 paths:
   - "apps/daemon/src/v1/agents/adapters/codex/**"
+  - "apps/daemon/src/v1/agents/utils/write-containment*"
 ---
 # The codex adapter
 

@@ -6,6 +6,7 @@ paths:
   - "apps/daemon/src/v1/mcp/tools/show-artifact/**"
   - "apps/daemon/src/v1/mcp/tools/artifact-answers/**"
   - "apps/ui/src/main/artifact-*"
+  - "apps/daemon/src/v1/shares/services/share.service*"
 ---
 # Artifact pages in the daemon
 

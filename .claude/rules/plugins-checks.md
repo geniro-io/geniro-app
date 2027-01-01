@@ -21,6 +21,7 @@ paths:
   - "apps/ui/src/renderer/chats/plugin-schedule*"
   - "apps/ui/src/renderer/chats/plugin-check-line*"
   - "apps/ui/src/renderer/notifications/use-plugin-notifications*"
+  - "apps/daemon/src/v1/agents/adapters/agent-adapter.ts"
 ---
 # Plugins — a check and what it keeps
 

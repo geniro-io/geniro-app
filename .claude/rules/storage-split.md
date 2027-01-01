@@ -15,6 +15,18 @@ paths:
   - "apps/ui/src/main/app-storage*"
   - "apps/ui/src/main/config-profile-dir*"
   - "apps/ui/src/main/practice-folder*"
+  - "apps/daemon/src/v1/teams/utils/team-backup*"
+  - "apps/daemon/src/v1/agents/utils/event-to-item*"
+  - "apps/daemon/src/**/*.store*"
+  - "apps/ui/src/main/browser/browser-sessions*"
+  - "apps/ui/src/main/browser/browser-service*"
+  - "apps/ui/src/main/search-model/**"
+  - "apps/daemon/src/v1/embeddings/worker/**"
+  - "packages/mikroorm/src/base.entity*"
+  - "apps/ui/src/main/update-log*"
+  - "apps/ui/src/main/update-record*"
+  - "apps/daemon/src/v1/agents/services/*-store*"
+  - "apps/daemon/src/v1/agents/utils/artifact-*-policy*"
 ---
 # Storage split
 

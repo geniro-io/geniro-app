@@ -29,6 +29,7 @@ import { Button } from '../components/ui/button';
 import { ProgressBar } from '../components/ui/progress-bar';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Skeleton } from '../components/ui/skeleton';
+import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
@@ -191,14 +192,19 @@ interface Measurement {
   appError: string | null;
 }
 
+/** One measurement: what is quick to size, then the same with the worktrees counted. */
+interface MeasuringRun {
+  first: Promise<Measurement>;
+  whole: Promise<Measurement>;
+}
+
 /**
  * The last reading and the measurement under way, kept across visits: Settings
  * unmounts the page on every section switch, and a measurement walks the whole
  * data folder and every task folder.
  */
 let kept: (Measurement & { measuredAt: number }) | null = null;
-let underWay: { api: StorageClient; measurement: Promise<Measurement> } | null =
-  null;
+let underWay: (MeasuringRun & { api: StorageClient }) | null = null;
 let measurements = 0;
 
 /** Drops the kept reading, so the next visit measures from scratch. */
@@ -228,37 +234,66 @@ function keptIsCurrent(): boolean {
   );
 }
 
-/** Measures afresh; only the newest measurement is kept. */
-function measureStorage(api: StorageClient): Promise<Measurement> {
+/**
+ * Measures afresh; only the newest measurement is kept. A kept one whose
+ * worktrees are not counted is never current, so the next visit goes on with it.
+ */
+function measureStorage(api: StorageClient): MeasuringRun {
   const mine = ++measurements;
-  const measurement = (async (): Promise<Measurement> => {
+  const keep = (measured: Measurement): Measurement => {
+    if (mine === measurements) {
+      kept = {
+        ...measured,
+        measuredAt: isUncounted(measured.reading.app?.worktrees ?? [])
+          ? 0
+          : Date.now(),
+      };
+    }
+    return measured;
+  };
+  const first = (async (): Promise<Measurement> => {
+    const daemon = await api.getStorageUsage();
+    let appError: string | null = null;
+    const app = await window.geniro
+      .getAppStorage(daemon.unclaimed)
+      .catch((err: unknown) => {
+        appError = String(err);
+        return null;
+      });
+    return keep({ reading: { daemon, app }, appError });
+  })();
+  const whole = (async (): Promise<Measurement> => {
     try {
-      const daemon = await api.getStorageUsage();
-      let appError: string | null = null;
-      const app = await window.geniro
-        .getAppStorage(daemon.unclaimed)
-        .catch((err: unknown) => {
-          appError = String(err);
-          return null;
-        });
-      const result = { reading: { daemon, app }, appError };
-      if (mine === measurements) {
-        kept = { ...result, measuredAt: Date.now() };
+      const measured = await first;
+      const { daemon, app } = measured.reading;
+      if (app === null || !isUncounted(app.worktrees)) {
+        return measured;
       }
-      return result;
+      const sizes = await window.geniro.countStorageWorktrees(
+        app.worktrees.map(({ name }) => name),
+      );
+      const worktrees = app.worktrees.map((worktree) => ({
+        ...worktree,
+        bytes: sizes[worktree.name] ?? null,
+      }));
+      return keep({
+        ...measured,
+        reading: { daemon, app: { ...app, worktrees } },
+      });
     } finally {
       if (mine === measurements) {
         underWay = null;
       }
     }
   })();
-  underWay = { api, measurement };
-  return measurement;
+  whole.catch(() => undefined);
+  underWay = { api, first, whole };
+  return { first, whole };
 }
 
 /** The measurement under way against this client, else a new one. */
-function joinOrMeasure(api: StorageClient): Promise<Measurement> {
-  return underWay?.api === api ? underWay.measurement : measureStorage(api);
+function joinOrMeasure(api: StorageClient): MeasuringRun {
+  return underWay?.api === api ? underWay : measureStorage(api);
 }
 
 function withJob(reading: Reading, job: StorageJob | null): Reading {
@@ -304,8 +339,13 @@ const RUNNING_TEXT: Record<StorageCleanTarget, string> = {
   [StorageCleanTarget.SettingsCopies]: 'Deleting the old settings copies…',
 };
 
-function sum(entries: readonly { bytes: number }[]): number {
-  return entries.reduce((total, entry) => total + entry.bytes, 0);
+/** What is not counted yet adds nothing: say so beside the sum. */
+function sum(entries: readonly { bytes: number | null }[]): number {
+  return entries.reduce((total, entry) => total + (entry.bytes ?? 0), 0);
+}
+
+function isUncounted(worktrees: readonly StorageWorktree[]): boolean {
+  return worktrees.some((worktree) => worktree.bytes === null);
 }
 
 const BROWSER_DATA_ENTRY = 'Browser data';
@@ -399,9 +439,13 @@ export function Storage({
       const mine = ++generation.current;
       setLoading(true);
       try {
-        const { reading: next, appError } = joinUnderWay
-          ? await joinOrMeasure(api)
-          : await measureStorage(api);
+        const run = joinUnderWay ? joinOrMeasure(api) : measureStorage(api);
+        const first = await run.first;
+        if (mine !== generation.current) {
+          return;
+        }
+        setReading(first.reading);
+        const { reading: next, appError } = await run.whole;
         if (mine !== generation.current) {
           return;
         }
@@ -561,7 +605,7 @@ export function Storage({
       setNotice(
         `The window cache is cleared: ${formatBytes(freedBytes)} freed.`,
       );
-      await measure();
+      void measure();
     } catch (err) {
       setError(describeDaemonError(err));
     }
@@ -632,6 +676,8 @@ export function Storage({
   const otherCopies = worktrees.filter(
     (worktree) => !finishedCopies.includes(worktree),
   );
+  const uncounted = isUncounted(worktrees);
+  const counting = uncounted && loading;
   const browserCache = app?.browserCache ?? [];
   const appData = app?.appData ?? [];
   const searchModel = app?.searchModel ?? null;
@@ -809,6 +855,7 @@ export function Storage({
             : `${finishedCopies.length} worktrees. Their branches are kept.`
         }
         copies={finishedCopies}
+        counting={counting}
         onRemove={removeWorktree}
       />
     ),
@@ -962,6 +1009,7 @@ export function Storage({
         entry={STORAGE_SETTINGS.otherCopies}
         description={STORAGE_SETTINGS.otherCopies.description}
         copies={otherCopies}
+        counting={counting}
         onRemove={removeWorktree}
       />
     ),
@@ -1104,6 +1152,8 @@ export function Storage({
         folder={daemon.root}
         measuredAt={daemon.scannedAt}
         loading={loading}
+        uncounted={uncounted}
+        mayBeFreed={freeable > 0 || finishedCopies.length > 0}
         onMeasure={() => void measure()}
         jobText={
           running && job !== null
@@ -1170,6 +1220,8 @@ function TotalCard({
   folder,
   measuredAt,
   loading,
+  uncounted,
+  mayBeFreed,
   onMeasure,
   jobText,
   working,
@@ -1179,6 +1231,10 @@ function TotalCard({
   folder: string;
   measuredAt: string;
   loading: boolean;
+  /** The total is short of the worktrees, which have no size yet. */
+  uncounted: boolean;
+  /** Something can be freed, counted or not, so the legend names it from the start. */
+  mayBeFreed: boolean;
   onMeasure: () => void;
   /** The clean-up running or waiting; it takes the place of how the total was measured. */
   jobText: string | null;
@@ -1192,17 +1248,25 @@ function TotalCard({
   }, []);
   const can =
     parts.freeable > 0 ? `, ${formatBytes(parts.freeable)} can be freed` : '';
-  const state =
+  const counting = uncounted && loading && jobText === null;
+  const whole =
     jobText ??
     (loading ? 'measuring…' : `used${can} · ${measuredLabel(measuredAt, now)}`);
+  const state = counting
+    ? 'so far · counting worktrees…'
+    : uncounted
+      ? ['so far', 'worktrees not counted', jobText]
+          .filter((part) => part !== null)
+          .join(' · ')
+      : whole;
   return (
     <div
       data-slot="storage-total-card"
       data-setting-id={STORAGE_SETTINGS.total.id}
-      className="flex flex-col gap-[12px] rounded-card bg-card px-[18px] py-[16px] transition-colors duration-base ease-standard data-[highlight=true]:bg-info-soft">
+      className="@container/total flex flex-col gap-[12px] rounded-card bg-card px-[18px] py-[16px] transition-colors duration-base ease-standard data-[highlight=true]:bg-info-soft">
       <div
         data-slot="storage-total-row"
-        className="flex flex-wrap items-center gap-x-[12px] gap-y-[6px]">
+        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-[12px] gap-y-[6px] @max-[600px]/total:grid-cols-[auto_minmax(0,1fr)]">
         <span
           data-slot="storage-total"
           title={folder}
@@ -1211,14 +1275,18 @@ function TotalCard({
         </span>
         <span
           data-slot="storage-measured-at"
-          className="min-w-0 flex-1 basis-[200px] text-[13px] leading-[1.4] text-muted-foreground">
-          {state}
+          className="flex items-center @max-[600px]/total:min-h-[2lh] text-[13px] leading-[1.4] text-muted-foreground">
+          <span>
+            {counting ? <Spinner className="mr-[8px] align-[-1px]" /> : null}
+            {state}
+          </span>
         </span>
         <Button
           size="sm"
           variant="ghost"
-          className="text-muted-foreground"
-          busy={loading}
+          className="text-muted-foreground @max-[600px]/total:col-span-2 @max-[600px]/total:justify-self-start"
+          busy={loading && !counting}
+          disabled={counting}
           onClick={onMeasure}>
           <RefreshCw /> Measure again
         </Button>
@@ -1226,6 +1294,8 @@ function TotalCard({
       <div className="flex h-[10px] items-center">
         {working && jobText !== null ? (
           <ProgressBar className="w-full" fraction={null} label={jobText} />
+        ) : uncounted ? (
+          <Skeleton variant="line" className="h-[10px] w-full" />
         ) : (
           <div
             data-slot="storage-breakdown"
@@ -1250,17 +1320,17 @@ function TotalCard({
         )}
       </div>
       <ul className="m-0 flex list-none flex-wrap gap-x-[18px] gap-y-[4px] p-0 text-[12.5px] text-muted-foreground">
-        {PARTS.filter(({ key }) => parts[key] > 0).map(
-          ({ key, label, fill }) => (
-            <li key={key} className="flex items-center gap-[6px]">
-              <span
-                aria-hidden="true"
-                className={cn('size-[8px] rounded-full', fill)}
-              />
-              {label}
-            </li>
-          ),
-        )}
+        {PARTS.filter(
+          ({ key }) => parts[key] > 0 || (key === 'freeable' && mayBeFreed),
+        ).map(({ key, label, fill }) => (
+          <li key={key} className="flex items-center gap-[6px]">
+            <span
+              aria-hidden="true"
+              className={cn('size-[8px] rounded-full', fill)}
+            />
+            {label}
+          </li>
+        ))}
       </ul>
     </div>
   );
@@ -1337,21 +1407,35 @@ function CopiesRow({
   entry,
   description,
   copies,
+  counting,
   onRemove,
 }: {
   entry: CatalogEntry;
   description?: string;
   copies: readonly StorageWorktree[];
+  /** Their sizes are on the way. */
+  counting: boolean;
   onRemove: (name: string) => Promise<void>;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const bytes = sum(copies);
+  const bytes = isUncounted(copies) ? null : sum(copies);
   return (
     <StorageRow
       name={entry.label}
       description={description}
       settingId={entry.id}
-      size={formatBytes(bytes) ?? '0 B'}
+      size={
+        bytes !== null ? (
+          (formatBytes(bytes) ?? '0 B')
+        ) : counting ? (
+          <>
+            <span className="sr-only">Counting…</span>
+            <Skeleton variant="line" className="w-[56px]" />
+          </>
+        ) : (
+          'Not counted'
+        )
+      }
       bytes={bytes}
       open={open}
       onOpenChange={setOpen}
@@ -1372,6 +1456,7 @@ function CopiesRow({
             <WorktreeItem
               key={copy.name}
               worktree={copy}
+              counting={counting}
               onRemove={() => onRemove(copy.name)}
             />
           ))}
@@ -1403,9 +1488,11 @@ function worktreeState(worktree: StorageWorktree): string {
 
 function WorktreeItem({
   worktree,
+  counting,
   onRemove,
 }: {
   worktree: StorageWorktree;
+  counting: boolean;
   /** Rejects with why it was kept, which stays in the question's dialog. */
   onRemove: () => Promise<void>;
 }): React.JSX.Element {
@@ -1416,7 +1503,12 @@ function WorktreeItem({
           {worktree.branch ?? worktree.name}
         </span>
         <span className="truncate text-[12px] text-muted-foreground">
-          {formatBytes(worktree.bytes)} · {worktreeState(worktree)}
+          {worktree.bytes !== null
+            ? formatBytes(worktree.bytes)
+            : counting
+              ? 'Counting…'
+              : 'Not counted'}{' '}
+          · {worktreeState(worktree)}
         </span>
       </div>
       {worktree.kind === 'worktree' ? (

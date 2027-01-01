@@ -43,6 +43,11 @@ paths:
   - "apps/ui/src/renderer/components/use-near-read*"
   - "apps/ui/src/renderer/components/when-seen*"
   - "apps/ui/src/renderer/components/use-retried-read*"
+  - "apps/ui/src/renderer/chats/thread-ui-memory*"
+  - "apps/ui/src/renderer/components/ui/image-viewer*"
+  - "apps/daemon/src/v1/agents/utils/host-plugin*"
+  - "apps/daemon/src/v1/agents/utils/folder-trust*"
+  - "apps/ui/src/renderer/chats/call-answers*"
 ---
 # Chats — cards, artifacts and shells
 

@@ -2,6 +2,7 @@
 description: Encrypted share links — destinations, sign-in waits, revoke and auto-revoke
 paths:
   - "apps/daemon/src/v1/shares/**"
+  - "apps/daemon/src/v1/agents/utils/managed-command*"
 ---
 # Shares
 

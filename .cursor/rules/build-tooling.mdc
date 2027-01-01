@@ -17,4 +17,4 @@ alwaysApply: false
 
 - The `fastify` / `socket.io` pins under `overrides` in `pnpm-workspace.yaml` match what the Nest platform packages pin; never move them in an upgrade.
 - After an upgrade: `pnpm generate:api` must produce an empty diff, `apps/daemon/src/main.boot.spec.ts` must pass, and drive a real chat turn in the app. After an Electron upgrade also run the plugin page's network probe on a stand (`network-constraints.md`, item 11).
-- `patches/` removes the `process.title` line of Vitest's watchdog: under Electron-as-node on macOS it puts an "exec" icon in the Dock on every test run. Pnpm refuses the install once the patched version is gone; re-check the new `dist/workers/watchdog.js` before moving or dropping the patch.
+- `patches/` removes the `process.title` line of Vitest's watchdog: under Electron-as-node on macOS it puts an "exec" icon in the Dock on every test run. pnpm refuses the install once the patched version is gone; re-check the new `dist/workers/watchdog.js` before moving or dropping the patch.

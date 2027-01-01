@@ -7,6 +7,8 @@ paths:
   - "apps/daemon/src/v1/agents/**/mcp-mismatch*"
   - "apps/daemon/src/v1/agents/adapters/**/*mcp*"
   - "apps/daemon/src/v1/agents/adapters/**/*.adapter.ts"
+  - "apps/daemon/src/v1/agents/services/context-window.store*"
+  - "apps/daemon/src/v1/agents/services/agent-session.registry*"
 ---
 # Agent caches and MCP configuration
 

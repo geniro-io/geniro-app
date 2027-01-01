@@ -3,6 +3,8 @@ description: Storybook story conventions for renderer components
 paths:
   - "apps/ui/src/renderer/**/*.stories.tsx"
   - "apps/ui/.storybook/**"
+  - "apps/ui/src/renderer/__stories__/**"
+  - "apps/ui/src/renderer/__fixtures__/preload-stub*"
 ---
 # Component stories
 

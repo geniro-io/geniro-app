@@ -16,6 +16,9 @@ paths:
   - "apps/daemon/src/v1/agents/**/run-kind*"
   - "apps/daemon/src/v1/agents/**/item-seq*"
   - "apps/daemon/src/v1/agents/**/chat-history*"
+  - "apps/ui/src/renderer/chats/turn-duration*"
+  - "apps/daemon/src/v1/agents/utils/card-holds*"
+  - "apps/ui/src/renderer/chats/call-context*"
 ---
 # Runs and runtime columns
 

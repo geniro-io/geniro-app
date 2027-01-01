@@ -33,6 +33,9 @@ paths:
   - "apps/ui/src/renderer/chats/screen/use-composer-folder*"
   - "apps/ui/src/renderer/chats/screen/use-new-chat-*"
   - "apps/ui/src/renderer/chats/screen/use-run-settings*"
+  - "apps/ui/src/renderer/remote/on-your-mac*"
+  - "apps/ui/src/renderer/rewrite-setting*"
+  - "apps/ui/src/renderer/chats/use-remembered-picks*"
 ---
 # Chats — composer chips, fast actions, run configurations and sessions
 

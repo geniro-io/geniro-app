@@ -20,6 +20,7 @@ paths:
   - "apps/daemon/src/v1/mcp/tools/restore-threads/**"
   - "apps/daemon/src/v1/mcp/tools/search-chats/**"
   - "apps/daemon/src/v1/mcp/tools/thread-tools-offer*"
+  - "apps/daemon/src/v1/plugins/**/plugin-items*"
 ---
 # Host tools — thread messages, the command center and host wakes
 
@@ -34,7 +35,8 @@ paths:
 
 - The manager never does work itself: every piece goes to a new thread in its project, or to an unfinished thread already on that very task, and it asks when several projects fit (user decisions).
 - **A project's own chat** (`Run.editsProjectId`) reaches the threads of its project alone.
-- **`answer_question`** (`AnswerForUserService`) gives a thread's open question the user's own words. The daemon, not the model, decides whether they may be sent.
+- **`answer_question`** (`AnswerForUserService`) gives a thread's open question the user's own words. The daemon holds only where the words came from and the card's shape. What they mean is the manager's to judge by its instructions: whether the act can be taken back, which question a bare yes answers, which option the thread recommends. Never a list of words, and no field or card the code forces in its place (user decision).
+- **`plugin_item`** (`PluginItemsService`) acts only with words the user wrote in this turn after the message. Which item and which message they name is the manager's to judge by its instructions, never the code's by words or numbers (user decision). Where the words only point it asks, with options that name the item. A button that asks first is the user's alone. It answers with a code and a number, never an item's words (`plugins-checks.md`).
 - **A permission given ahead of time** (`tell_threads` with `permission`, `StandingPermissionsService`; user decisions): the agents read what the user's message allows. Geniro parses no words, answers no question under it and blocks nothing. Never a list of words, and never an answer made by the daemon. No second card asks the user to confirm. The manager alone may pass one on, never a project's chat.
   - Geniro attaches the user's message itself, whole, never a button's text, an agent's report or an answer to another thread's card.
   - Nothing may close a standing permission and leave its thread untold, since the reminder would go on. Leave to merge covers a beta or a build the merge publishes by itself; a production rollout or a stable release does not (user decision). A plain message to a thread still gives no consent.

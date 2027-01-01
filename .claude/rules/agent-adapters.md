@@ -1,11 +1,7 @@
 ---
 description: CLI agent adapters — what is an adapter's fact, the base class, the call surface, credentials, approvals
 paths:
-  - "apps/daemon/src/v1/agents/adapters/**"
-  - "apps/daemon/src/v1/agents/agents.module.ts"
-  - "apps/daemon/src/v1/agents/**/agent-adapter*"
-  - "apps/daemon/src/v1/agents/**/approval-option*"
-  - "apps/daemon/src/v1/agents/**/card-questions*"
+  - "apps/daemon/src/v1/agents/**"
 ---
 # Agent adapters
 

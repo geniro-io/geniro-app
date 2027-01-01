@@ -4,6 +4,7 @@ paths:
   - "apps/daemon/src/v1/agents/adapters/acp/**"
   - "apps/daemon/src/v1/agents/adapters/cursor-acp/**"
   - "apps/daemon/src/v1/agents/adapters/utils/**"
+  - "apps/daemon/src/v1/agents/utils/own-work-folders*"
 ---
 # ACP and cursor transport
 

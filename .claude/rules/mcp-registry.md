@@ -11,6 +11,7 @@ paths:
   - "site/oauth/**"
   - "apps/daemon/src/v1/mcp/tools/*-mcp-server*/**"
   - "apps/daemon/src/v1/mcp/tools/mcp-server-args*"
+  - "apps/daemon/src/v1/agents/utils/child-env*"
 ---
 # MCP registry
 

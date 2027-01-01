@@ -35,6 +35,8 @@ paths:
   - "apps/ui/src/renderer/chats/screen/use-call-reveal*"
   - "apps/ui/src/renderer/chats/queued-message-store*"
   - "apps/ui/src/renderer/chats/tool-kind*"
+  - "apps/ui/src/renderer/chats/block-shell*"
+  - "apps/ui/src/renderer/chats/hosted-chat-dock*"
 ---
 # Chats — calls, system chats and the run waterfall
 

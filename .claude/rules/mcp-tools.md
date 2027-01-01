@@ -8,6 +8,9 @@ paths:
   - "apps/daemon/src/v1/mcp/utils/**"
   - "apps/daemon/src/v1/agents/utils/host-*.ts"
   - "apps/daemon/src/v1/agents/chat.types.ts"
+  - "apps/ui/src/renderer/chats/geniro-tool*"
+  - "apps/ui/src/renderer/chats/resource-change-card*"
+  - "apps/daemon/src/v1/agents/utils/agent-instructions*"
 ---
 # geniro's MCP tools
 

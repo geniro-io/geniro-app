@@ -13,6 +13,10 @@ paths:
   - "apps/ui/src/renderer/components/action-notice*"
   - "apps/ui/src/renderer/components/use-debounced-persist*"
   - "apps/ui/src/renderer/chats/memory-tool-row*"
+  - "apps/ui/src/renderer/components/on-your-mac-value*"
+  - "apps/ui/src/renderer/chats/plugin-schedule*"
+  - "apps/ui/src/shared/commit-identity*"
+  - "apps/daemon/src/v1/agents/utils/commit-identity*"
 ---
 # Settings
 
@@ -49,6 +53,7 @@ paths:
 ## Storage
 
 - A clean-up is the daemon's job: the page polls `GET /v1/storage/job` one request at a time, never the measuring `GET /v1/storage`. Main asks again right before the restart that compacts the database and refuses it while any agent works.
+- Worktrees are listed at once and counted after everything else is on screen. Until each has a size (`bytes: null`) no total or bar reads as whole, and a count that failed, or read a worktree only in part, is never a size.
 - A part past `STORAGE_LARGE_BYTES` / `STORAGE_VERY_LARGE_BYTES` says Large or Very large in words (user decision); only what destroys something is red.
 
 ## Memory and lessons

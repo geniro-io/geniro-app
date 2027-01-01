@@ -8,6 +8,7 @@ paths:
   - "apps/ui/src/renderer/chats/use-frame*"
   - "apps/ui/src/renderer/chats/framed-page-end*"
   - "apps/ui/src/renderer/chats/reload-frame*"
+  - "apps/ui/src/shared/link-schemes*"
 ---
 # Artifact pages
 

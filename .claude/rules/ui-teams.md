@@ -11,6 +11,16 @@ paths:
   - "apps/ui/src/renderer/chats/pool-slot-control*"
   - "apps/ui/src/renderer/projects/project-workers*"
   - "apps/ui/src/renderer/projects/project-worker-picker*"
+  - "apps/ui/src/renderer/components/floating-status*"
+  - "apps/daemon/src/v1/teams/utils/team-overlay*"
+  - "apps/daemon/src/v1/teams/utils/agent-pool*"
+  - "apps/daemon/src/v1/teams/utils/team-validate*"
+  - "apps/daemon/src/v1/teams/utils/stage-validate*"
+  - "apps/ui/src/renderer/agents/agent-panel*"
+  - "apps/ui/src/renderer/components/connections-window*"
+  - "apps/ui/src/renderer/components/mcp-section*"
+  - "apps/ui/src/renderer/unsaved-edits*"
+  - "apps/daemon/src/v1/teams/utils/run-member-settings*"
 ---
 # Teams
 

@@ -13,6 +13,11 @@ paths:
   - "apps/ui/src/renderer/use-leave-windows*"
   - "apps/ui/src/renderer/components/bottom-tab-bar*"
   - "apps/ui/src/renderer/components/hover-popover*"
+  - "apps/ui/src/renderer/components/ui/frame-focus*"
+  - "apps/ui/src/renderer/components/ui/held-key*"
+  - "apps/ui/src/renderer/components/ui/return-focus*"
+  - "apps/ui/src/renderer/components/overlay-closers*"
+  - "apps/ui/src/renderer/components/hardware-keyboard*"
 ---
 # Overlay primitives — placement contracts
 
@@ -25,7 +30,7 @@ paths:
 
 ## Top layer
 
-- A panel placed by its own inline box takes `TOP_LAYER_PANEL`: without `h-auto` WebKit sizes it to nothing, so every floating menu on an iPhone opens as an empty strip. Jsdom lays nothing out; only a real WebKit stand checks the height.
+- A panel placed by its own inline box takes `TOP_LAYER_PANEL`: without `h-auto` WebKit sizes it to nothing, so every floating menu on an iPhone opens as an empty strip. jsdom lays nothing out; only a real WebKit stand checks the height.
 
 ## Closing and focus
 

@@ -3,6 +3,7 @@ description: Teams and passes — the team store, project differences, member he
 paths:
   - "apps/daemon/src/v1/teams/**"
   - "apps/daemon/src/v1/agents/**/item-seq*"
+  - "apps/daemon/src/v1/agents/services/agent-session.registry*"
 ---
 # Teams and passes
 

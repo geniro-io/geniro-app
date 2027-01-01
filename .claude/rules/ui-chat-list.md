@@ -14,6 +14,8 @@ paths:
   - "apps/ui/src/renderer/chats/group-header*"
   - "apps/ui/src/renderer/chats/run-list-pages*"
   - "apps/ui/src/renderer/chats/chat-row-*"
+  - "apps/ui/src/renderer/command-center/board-attention*"
+  - "apps/ui/src/renderer/chats/use-chat-run*"
 ---
 # Chat list and system notifications
 

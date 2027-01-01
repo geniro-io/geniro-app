@@ -5,6 +5,8 @@ paths:
   - "apps/ui/src/main/code-account-env*"
   - "apps/ui/src/main/project-code*"
   - "apps/ui/src/main/daemon-keepalive*"
+  - "apps/daemon/src/v1/agents/utils/code-account-env*"
+  - "apps/daemon/src/v1/tasks/services/task-merge*"
 ---
 # Pull requests in Electron main
 

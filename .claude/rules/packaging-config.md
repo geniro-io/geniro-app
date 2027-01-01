@@ -3,6 +3,7 @@ description: Packaging config — an env-signal branch must own every value it c
 paths:
   - "scripts/**"
   - "apps/ui/electron-builder.yml"
+  - "apps/daemon/src/v1/agents/utils/resolve-directory*"
 ---
 # Packaging config
 

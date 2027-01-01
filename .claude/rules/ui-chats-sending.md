@@ -22,6 +22,8 @@ paths:
   - "apps/ui/src/renderer/chats/screen/use-follow-ups*"
   - "apps/ui/src/renderer/chats/screen/use-unsent-messages*"
   - "apps/ui/src/renderer/chats/screen/use-composer-drafts*"
+  - "apps/ui/src/renderer/chats/run-route*"
+  - "apps/ui/src/renderer/daemon-api*"
 ---
 # Chats — sending and the queue
 

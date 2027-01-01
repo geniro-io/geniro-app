@@ -6,6 +6,7 @@ paths:
   - "apps/daemon/src/v1/agents/**/browser.broker*"
   - "apps/daemon/src/v1/agents/**/host-browser*"
   - "apps/daemon/src/v1/agents/**/event-to-item*"
+  - "apps/ui/src/main/browser/browser-agent-wire*"
 ---
 # Host tools — the in-app browser
 

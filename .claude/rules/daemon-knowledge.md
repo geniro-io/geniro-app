@@ -7,6 +7,8 @@ paths:
   - "apps/daemon/src/v1/agents/**/knowledge-*"
   - "apps/daemon/src/v1/agents/**/host-knowledge*"
   - "apps/daemon/src/db/knowledge-*"
+  - "apps/ui/src/renderer/chats/knowledge-tool-row*"
+  - "apps/daemon/src/v1/agents/utils/instruction-policy*"
 ---
 # Knowledge store
 

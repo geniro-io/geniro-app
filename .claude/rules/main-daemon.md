@@ -9,6 +9,8 @@ paths:
   - "apps/ui/src/main/index.ts"
   - "apps/daemon/src/main.ts"
   - "apps/daemon/src/utils/stop-cause*"
+  - "apps/daemon/src/utils/handshake*"
+  - "apps/daemon/src/utils/instance-lock*"
 ---
 # Daemon supervision
 

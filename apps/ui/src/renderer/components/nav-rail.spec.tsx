@@ -21,6 +21,8 @@ function rail(
     onNavigate?: (next: AppView) => void;
     counts?: Partial<Record<AppView, number>>;
     details?: Partial<Record<AppView, string>>;
+    head?: React.ReactNode;
+    foot?: React.ReactNode;
   } = {},
 ): HTMLDivElement {
   act(() => {
@@ -35,6 +37,8 @@ function rail(
         onNavigate={options.onNavigate ?? (() => undefined)}
         counts={options.counts}
         details={options.details}
+        head={options.head}
+        foot={options.foot}
       />,
     );
   });
@@ -59,6 +63,21 @@ describe('NavRail', () => {
     expect(settings.classList.contains('mt-auto')).toBe(true);
     expect(settings.querySelectorAll('button')).toHaveLength(1);
     expect(byName(el, 'Chats').parentElement).not.toBe(settings);
+  });
+
+  it('scrolls its upper tiles under the logo, so the menu button stays on a low screen', () => {
+    const el = rail('chats', {
+      head: <span data-testid="head" />,
+      foot: <button type="button" aria-label="Keep menu open" />,
+    });
+
+    const scroller = byName(el, 'Chats').closest('.overflow-y-auto');
+    expect(scroller?.classList.contains('min-h-0')).toBe(true);
+    expect(scroller?.contains(el.querySelector('[data-testid="head"]'))).toBe(
+      false,
+    );
+    expect(scroller?.contains(byName(el, 'Settings'))).toBe(false);
+    expect(scroller?.contains(byName(el, 'Keep menu open'))).toBe(false);
   });
 
   it('tags the Chats and Projects items for the practice tour', () => {

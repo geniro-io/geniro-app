@@ -22,6 +22,11 @@ paths:
   - "apps/daemon/src/v1/stats/**/recommendation-*"
   - "apps/daemon/src/v1/stats/**/team-spend-fold*"
   - "apps/daemon/src/v1/system-analysis/**"
+  - "apps/daemon/src/v1/agents/utils/instruction-policy*"
+  - "apps/daemon/src/v1/mcp/tools/save-project-instructions/**"
+  - "apps/daemon/src/v1/agents/**/project-instructions*"
+  - "apps/daemon/src/v1/agents/**/host-project-instructions*"
+  - "apps/daemon/src/v1/agents/**/team-builder*"
 ---
 # Thread analysis
 

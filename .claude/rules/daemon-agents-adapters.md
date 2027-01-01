@@ -11,6 +11,13 @@ paths:
   - "apps/daemon/src/v1/agents/**/thread-excerpt*"
   - "apps/daemon/src/v1/teams/utils/parallelism*"
   - "apps/daemon/src/v1/agents/**/agent-adapter*"
+  - "apps/daemon/src/v1/agents/adapters/codex/codex.const*"
+  - "apps/daemon/src/v1/agents/adapters/codex/utils/codex-oneshot*"
+  - "apps/daemon/src/v1/agents/adapters/claude/claude.const*"
+  - "apps/daemon/src/v1/agents/adapters/claude/claude.adapter*"
+  - "apps/daemon/src/v1/agents/adapters/cursor-acp/cursor-acp.adapter*"
+  - "apps/daemon/src/v1/agents/adapters/grok/grok.adapter*"
+  - "apps/daemon/src/v1/agents/adapters/codex/codex.adapter*"
 ---
 # Agents: kept sessions, one-off requests, teardown
 

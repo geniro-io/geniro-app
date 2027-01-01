@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useEffect, useState } from 'react';
 
 import { ThemePair } from '../__stories__/sheet';
-import { MenuToggle, NavMenu } from './nav-menu';
+import { MenuLogo, MenuToggle, NavMenu } from './nav-menu';
 import type { AppView, NavCounts } from './nav-rail';
 
 const COUNTS: NavCounts = {
@@ -26,6 +26,7 @@ function Menu({
       onNavigate={setView}
       counts={COUNTS}
       details={{ knowledge: '4 documents to review' }}
+      head={foot ? <MenuLogo wide /> : undefined}
       foot={
         foot ? (
           <MenuToggle wide place="foot" onToggle={() => undefined} />

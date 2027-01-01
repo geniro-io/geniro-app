@@ -9,6 +9,8 @@ paths:
   - "apps/ui/src/main/plugin-site-admission*"
   - "apps/ui/src/renderer/chats/plugin-page-*"
   - "apps/ui/src/renderer/chats/plugin-proposal-card*"
+  - "apps/daemon/src/v1/agents/utils/managed-command*"
+  - "apps/daemon/src/v1/agents/utils/child-env*"
 ---
 
 # Plugins

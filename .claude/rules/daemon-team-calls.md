@@ -14,6 +14,12 @@ paths:
   - "apps/daemon/src/v1/agents/**/call-seed*"
   - "apps/daemon/src/v1/mcp/tools/*-agent/**"
   - "apps/daemon/src/v1/mcp/tools/list-agent-threads/**"
+  - "apps/daemon/src/v1/agents/utils/call-title*"
+  - "apps/daemon/src/v1/teams/utils/parallelism*"
+  - "apps/ui/src/renderer/chats/agent-event-payload*"
+  - "apps/ui/src/renderer/chats/wake-payload*"
+  - "apps/ui/src/renderer/teams/account-switches*"
+  - "apps/daemon/src/v1/teams/utils/config-dir-redaction*"
 ---
 # Team call runtime
 

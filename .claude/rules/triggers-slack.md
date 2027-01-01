@@ -2,12 +2,12 @@
 description: Messages that start a team — a team's triggers, the owner gate, one thread per chat, late messages, what is said back
 paths:
   - "apps/daemon/src/v1/triggers/**"
-  - "apps/daemon/src/v1/slack/**/slack-socket*"
   - "apps/ui/src/main/trigger-conductor*"
   - "apps/ui/src/main/fire-start*"
   - "apps/ui/src/renderer/teams/team-triggers*"
   - "apps/ui/src/renderer/teams/trigger-editor*"
   - "apps/ui/src/renderer/teams/use-team-triggers*"
+  - "apps/daemon/src/v1/slack/**"
 ---
 
 # Triggers and Slack

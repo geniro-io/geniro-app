@@ -10,6 +10,8 @@ paths:
   - "apps/ui/src/renderer/onboarding/**"
   - "apps/ui/src/renderer/practice/**"
   - "apps/daemon/src/v1/app-settings/**"
+  - "apps/ui/src/main/ipc-schemas*"
+  - "apps/ui/src/renderer/dictation/voice-input*"
 ---
 # Settings keys
 

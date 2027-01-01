@@ -10,6 +10,9 @@ paths:
   - "apps/ui/src/renderer/tasks/linked-strip*"
   - "apps/ui/src/renderer/components/tracker-*"
   - "apps/ui/src/renderer/mcp/tracker-rows*"
+  - "apps/daemon/src/v1/tasks/services/tasks.service*"
+  - "apps/daemon/src/v1/tasks/tasks.types.ts"
+  - "apps/daemon/src/v1/tasks/utils/task-prompt*"
 ---
 # Cards from Linear and Jira
 

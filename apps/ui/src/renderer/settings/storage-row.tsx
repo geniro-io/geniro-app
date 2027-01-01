@@ -39,7 +39,7 @@ export interface StorageRowProps {
   description?: string;
   /** Behind a "?" after the name, for what one line cannot say. */
   hint?: ReactNode;
-  size?: string;
+  size?: ReactNode;
   /** The part's bytes; from 1 GiB the row warns Large, from 5 GiB Very large. */
   bytes?: number | null;
   action?: ReactNode;

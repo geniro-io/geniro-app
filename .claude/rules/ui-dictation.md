@@ -5,6 +5,9 @@ paths:
   - "apps/ui/src/main/microphone-access*"
   - "apps/ui/src/main/speech-model/**"
   - "apps/ui/src/renderer/settings/voice*"
+  - "apps/daemon/src/v1/speech/speech.types.ts"
+  - "apps/ui/src/renderer/chats/send-button*"
+  - "apps/ui/src/shared/dictation*"
 ---
 # Dictation in the window
 

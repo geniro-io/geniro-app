@@ -3278,9 +3278,15 @@ export interface GeniroApi {
   /**
    * Settings → Storage: size the data folder's entries the daemon did not
    * claim (its `unclaimed` answer) — the task worktrees one by one, the
-   * window's caches, the rest of the app's own files.
+   * window's caches, the rest of the app's own files. A worktree holds the most
+   * files by far, so each is listed with no size: {@link countStorageWorktrees}.
    */
   getAppStorage(unclaimed: string[]): Promise<AppStorageUsage>;
+  /**
+   * The bytes each named entry of the worktrees directory takes, which can last
+   * a minute. One that could not be counted is left out.
+   */
+  countStorageWorktrees(names: string[]): Promise<Record<string, number>>;
   /**
    * Remove one entry of the worktrees directory on the user's press, named
    * by its directory name. Kept, with the reason, when work could be lost.
@@ -3592,7 +3598,8 @@ export interface AppStorageEntry {
 export interface StorageWorktree {
   /** Its directory name — what `removeStorageWorktree` takes. */
   name: string;
-  bytes: number;
+  /** Null until `countStorageWorktrees` answers it. */
+  bytes: number | null;
   kind: 'worktree' | 'folder' | 'file';
   /** The card it was made for, when the registry records it. */
   taskId: string | null;
@@ -3724,6 +3731,7 @@ export const IPC = {
   showInFinder: 'geniro:showInFinder',
   openInTextEditor: 'geniro:openInTextEditor',
   getAppStorage: 'geniro:getAppStorage',
+  countStorageWorktrees: 'geniro:countStorageWorktrees',
   removeStorageWorktree: 'geniro:removeStorageWorktree',
   clearBrowserCache: 'geniro:clearBrowserCache',
   restartDaemon: 'geniro:restartDaemon',

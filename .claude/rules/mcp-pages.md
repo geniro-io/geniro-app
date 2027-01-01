@@ -7,6 +7,7 @@ paths:
   - "apps/ui/src/renderer/components/mcp-*"
   - "apps/ui/src/renderer/components/connection*"
   - "apps/ui/src/renderer/projects/project-mcp-*"
+  - "apps/daemon/src/v1/mcp-registry/utils/connection-problem*"
 ---
 # MCP servers page
 

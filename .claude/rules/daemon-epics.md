@@ -5,6 +5,7 @@ paths:
   - "apps/daemon/src/v1/agents/**/*epic*"
   - "apps/daemon/src/v1/mcp/tools/*epic*/**"
   - "apps/ui/src/renderer/tasks/*epic*"
+  - "apps/daemon/src/v1/tasks/services/tasks.service*"
 ---
 # Epics
 

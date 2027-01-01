@@ -16,6 +16,8 @@ paths:
   - "apps/daemon/src/v1/migrations/utils/m0009-*"
   - "apps/ui/src/renderer/agents/**"
   - "apps/ui/src/renderer/teams/team-file*"
+  - "apps/daemon/src/v1/teams/utils/team-from-workflow*"
+  - "apps/daemon/src/utils/write-files-together*"
 ---
 # Saved agents and based teams
 

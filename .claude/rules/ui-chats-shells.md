@@ -10,6 +10,8 @@ paths:
   - "apps/ui/src/renderer/chats/commands-stopped*"
   - "apps/ui/src/renderer/chats/screen/use-thread-work*"
   - "apps/ui/src/renderer/chats/screen/use-thread-processes*"
+  - "apps/ui/src/renderer/chats/conversation-work*"
+  - "apps/ui/src/renderer/chats/agents-panel*"
 ---
 # Chats — shells
 

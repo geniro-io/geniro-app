@@ -2,6 +2,8 @@
 description: Daemon module layout, layers, the HTTP contract, and queries through typed builders, never raw SQL
 paths:
   - "apps/daemon/src/**"
+  - "packages/mikroorm/src/base.dao*"
+  - "packages/mikroorm/src/base.entity*"
 ---
 # Daemon modules and queries
 

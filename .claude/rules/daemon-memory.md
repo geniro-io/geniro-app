@@ -7,6 +7,8 @@ paths:
   - "apps/daemon/src/v1/agents/**/host-memory*"
   - "apps/daemon/src/v1/agents/adapters/**/*memory*"
   - "apps/daemon/src/db/memory-*"
+  - "apps/ui/src/renderer/components/memory-row-text*"
+  - "apps/daemon/src/v1/lessons/services/lesson-filing*"
 ---
 # Shared memory
 

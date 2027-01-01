@@ -10,6 +10,8 @@ paths:
   - "apps/ui/src/renderer/chats/auto-compact*"
   - "apps/daemon/src/v1/agents/**/partial-stream*"
   - "apps/daemon/src/v1/agents/adapters/acp/**"
+  - "apps/daemon/src/v1/agents/utils/carried-compaction-rows*"
+  - "apps/ui/src/renderer/chats/compaction-payload*"
 ---
 # Auto-compaction
 

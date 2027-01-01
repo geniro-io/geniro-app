@@ -5,6 +5,7 @@ paths:
   - "apps/daemon/src/db/migrate-down*"
   - "apps/daemon/src/db/mikro-orm.config*"
   - "apps/daemon/src/main.ts"
+  - "apps/ui/src/main/daemon-pidfile*"
 ---
 # Migrations
 

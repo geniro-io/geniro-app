@@ -17,6 +17,7 @@ paths:
   - "apps/daemon/src/v1/agents/**/monitor.registry*"
   - "apps/daemon/src/v1/agents/**/agent-session*"
   - "apps/daemon/src/utils/process-identity*"
+  - "apps/daemon/src/v1/agents/utils/command-text*"
 ---
 # Run processes
 

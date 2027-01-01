@@ -13,6 +13,9 @@ paths:
   - "apps/daemon/src/v1/mcp/tools/**/*.instructions.ts"
   - "apps/daemon/src/v1/agents/adapters/agent-adapter*"
   - "apps/daemon/src/v1/teams/**/team-chat*"
+  - "apps/daemon/src/v1/agents/utils/late-script-result*"
+  - "apps/daemon/src/v1/agents/adapters/claude/utils/claude-settings*"
+  - "apps/daemon/src/v1/memory/memory.types.ts"
 ---
 # Agent instructions
 

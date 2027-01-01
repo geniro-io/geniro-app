@@ -7,6 +7,7 @@ paths:
   - "apps/daemon/src/v1/mcp/tools/propose-lessons/**"
   - "apps/daemon/src/v1/mcp/tools/check-lessons/**"
   - "apps/daemon/src/v1/mcp/tools/hidden-lessons-gate*"
+  - "apps/daemon/src/v1/agents/services/analysis.broker*"
 ---
 # Lessons
 

@@ -35,6 +35,8 @@ paths:
   - "apps/ui/src/renderer/components/color-rename-menu*"
   - "apps/ui/src/renderer/components/list-rest*"
   - "apps/ui/src/renderer/chats/subagent-block*"
+  - "apps/ui/src/renderer/chats/thread-row-parts*"
+  - "apps/ui/src/renderer/components/use-long-press*"
 ---
 # Chats — layout
 

@@ -19,6 +19,7 @@ paths:
   - "apps/daemon/src/v1/agents/adapters/*.ts"
   - "apps/daemon/src/v1/agents/**/agent-session*"
   - "apps/daemon/src/v1/agents/**/turn-folder*"
+  - "apps/ui/src/renderer/chats/not-sent-messages*"
 ---
 # Agents: turns and off-turn work
 

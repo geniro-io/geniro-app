@@ -19,6 +19,11 @@ paths:
   - "apps/daemon/src/v1/agents/**/milestone*"
   - "apps/daemon/src/v1/agents/**/chat-timeline*"
   - "apps/daemon/src/v1/agents/**/timeline-events*"
+  - "apps/ui/src/renderer/chats/answer-mark*"
+  - "apps/ui/src/renderer/chats/goal-state*"
+  - "apps/daemon/src/v1/agents/**/thread-answer*"
+  - "apps/daemon/src/v1/mcp/code-mode/goal-command-policy*"
+  - "apps/daemon/src/v1/agents/**/goal-check*"
 ---
 # Host tools — outcomes, goals, team notes, flags, milestones, timeline
 

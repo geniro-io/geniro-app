@@ -25,6 +25,8 @@ paths:
   - "apps/daemon/src/v1/mcp/tools/save-project-instructions/**"
   - "apps/daemon/src/v1/mcp/tools/team-edit-args*"
   - "apps/daemon/src/v1/mcp/tools/project-block-args*"
+  - "apps/daemon/src/v1/teams/utils/overlay-view*"
+  - "apps/daemon/src/v1/teams/utils/team-snapshot*"
 ---
 # Host tools — team proposals and the lead's cards
 
@@ -46,7 +48,7 @@ paths:
 
 - `team` starts agents from an ordinary chat, one that leads some already or is a saved agent's included; `edits` changes them, or a saved team's run from its lead. Both forms list ONE description and schema, since claude keeps the schema a chat loaded. "Build a team" for a job goes to `run_team`, only a team to save to `propose_team`. A saved team's run, its members and system chats start nobody this way.
 - **What becomes of a start** is decided by `agentStartDecision` alone (`utils/agent-start-decision.ts`). One question is asked for the whole group, never one an agent.
-- **Whether the user asked** is what the daemon finds in the words they typed (`UsersWordsService.asked`), never what the agent says. A miss costs one card, never a start nobody asked for.
+- **Whether the user asked** is what the daemon finds in the words they typed (`UsersWordsService.asked`), never what the agent says. A miss costs one card, never a start nobody asked for. Whether those words ask for agents at all is the agent's to judge by the tool's text, never by a list of words (user decision).
 - A card's verdict opens a turn of Geniro's own (`CARD_VERDICT_ROW`), never a message in the user's name. A row Geniro writes for a pressed card carries `byGeniro`: nothing may read it as the user's words, the manager's proof (`answer_question`, `plugin_item`) included.
 - **"Not now"** on the agent's own idea stops `run_team` ideas in this chat for good, and `call_agent` of a saved agent not in the chat yet until the user next types here.
 - A new agent takes the lead's approval mode as it runs now (`plan` becomes `ask`); the request cannot name one.

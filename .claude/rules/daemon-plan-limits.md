@@ -8,6 +8,7 @@ paths:
   - "apps/daemon/src/v1/agents/**/used-accounts*"
   - "apps/daemon/src/v1/agents/**/turn-account*"
   - "apps/ui/src/renderer/chats/*plan-accounts*"
+  - "apps/daemon/src/v1/agents/services/chat-metrics*"
 ---
 # Plan limits
 

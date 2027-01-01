@@ -9,6 +9,11 @@ paths:
   - "apps/daemon/src/v1/agents/**/project-*"
   - "apps/daemon/src/v1/mcp/tools/board/**"
   - "apps/daemon/src/utils/stop-cause*"
+  - "apps/daemon/src/utils/repeated-create*"
+  - "apps/daemon/src/v1/agents/utils/run-workplace*"
+  - "apps/daemon/src/v1/command-center/utils/decision-stands*"
+  - "apps/ui/src/renderer/command-center/board-attention*"
+  - "apps/ui/src/main/daemon-pidfile*"
 ---
 # Projects and tasks
 

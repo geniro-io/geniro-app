@@ -15,6 +15,8 @@ paths:
   - "apps/daemon/src/v1/agents/**/surface*"
   - "apps/daemon/src/v1/agents/**/a2ui/**"
   - "apps/daemon/src/v1/agents/**/write-containment*"
+  - "apps/daemon/src/v1/agents/utils/local-media-roots*"
+  - "apps/daemon/src/v1/runs/entity/ui-surface*"
 ---
 # Host tools: brokers, render tools, pages
 

@@ -22,12 +22,15 @@ paths:
   - "apps/ui/src/renderer/chats/use-room-over-keyboard*"
   - "apps/ui/src/renderer/chats/message-composer*"
   - "apps/ui/src/renderer/stale-bundle*"
+  - "apps/ui/src/renderer/use-leave-windows*"
+  - "apps/ui/src/renderer/components/came-from*"
 ---
 # Renderer shell
 
 ## Sections and ways between them
 
 - **Five sections** (user decision), the same in the main menu and a phone's tabs (`NAV_ITEMS`): Chats, Tasks, Projects, Agents, Settings. The pages of a section (`sectionPages`) are rows under it in the menu and tabs under its header on every client, drawn by `SectionHeader` alone (user decisions). Usage is a section of Settings, which gets no rows in the menu (user decision). There is no More page.
+  - The logo is no row of the menu (user decision): on the Mac it stands in the title bar after the window buttons, the menu's button beside it; with no title bar it heads the menu and the rail.
   - From the rail the whole menu opens over the page and moves nothing, never a panel for one section; a mouse opens nothing, it only lights a tile and presses it (user decisions).
   - Every row of the menu leaves through `leaveFor` and `openFromMenu`: from its own section a page shows its list (Chats and Settings keep what is open), from another one it opens as it was left (user decision).
 - A link that opens an item on another page notes the jump (`noteJump` in `app/use-way-around.tsx`), and the item's back arrow and the first word of its path ask `useWayBack` first, so both lead to one place.

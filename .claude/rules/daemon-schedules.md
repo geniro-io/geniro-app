@@ -4,6 +4,8 @@ paths:
   - "apps/daemon/src/v1/schedules/**"
   - "apps/ui/src/main/schedule-conductor*"
   - "apps/ui/src/renderer/scheduled/**"
+  - "apps/daemon/src/v1/tasks/utils/task-worktree*"
+  - "apps/ui/src/main/worktree-service*"
 ---
 # Scheduled tasks
 

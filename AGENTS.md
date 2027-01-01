@@ -51,7 +51,7 @@ Stack: TypeScript 6, Node 24.15+, NestJS 12 (Fastify), MikroORM + better-sqlite3
 
 ## Commands
 
-Run from the repo root. Pnpm only.
+Run from the repo root. pnpm only.
 
 ### Daily development
 

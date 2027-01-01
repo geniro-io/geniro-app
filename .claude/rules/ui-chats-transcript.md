@@ -41,6 +41,7 @@ paths:
   - "apps/ui/src/renderer/chats/screen/use-thread-loaders*"
   - "apps/ui/src/renderer/chats/screen/use-transcript-*"
   - "apps/ui/src/renderer/chats/screen/use-window-fill*"
+  - "apps/ui/src/renderer/thread-read-batching*"
 ---
 # Chats — the transcript
 

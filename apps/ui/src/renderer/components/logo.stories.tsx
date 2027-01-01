@@ -6,7 +6,7 @@ const meta = {
   title: 'Components/Logo',
   component: Logo,
   argTypes: {
-    size: { control: 'select', options: ['topbar', 'nav', 'hero'] },
+    size: { control: 'select', options: ['topbar', 'bar', 'rail', 'hero'] },
   },
 } satisfies Meta<typeof Logo>;
 
@@ -19,7 +19,8 @@ export const Sizes: Story = {
   render: (args) => (
     <div className="flex flex-wrap items-end gap-6">
       <Logo {...args} size="topbar" />
-      <Logo {...args} size="nav" />
+      <Logo {...args} size="bar" />
+      <Logo {...args} size="rail" />
       <Logo {...args} size="hero" />
     </div>
   ),

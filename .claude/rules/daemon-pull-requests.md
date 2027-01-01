@@ -14,6 +14,8 @@ paths:
   - "apps/daemon/src/v1/agents/**/pull-request-follow*"
   - "apps/daemon/src/v1/runs/entity/pull-request-follow*"
   - "apps/daemon/src/v1/pull-requests/**"
+  - "apps/daemon/src/v1/agents/services/action-press*"
+  - "apps/daemon/src/v1/agents/dao/item.dao*"
 ---
 # Pull requests and task lists
 

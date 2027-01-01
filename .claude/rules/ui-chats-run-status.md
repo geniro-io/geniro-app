@@ -24,6 +24,13 @@ paths:
   - "apps/ui/src/renderer/chats/screen/use-thread-activity*"
   - "apps/ui/src/renderer/chats/screen/use-thread-notices*"
   - "apps/ui/src/renderer/chats/screen/use-agent-roster*"
+  - "apps/ui/src/renderer/chats/block-shell*"
+  - "apps/ui/src/renderer/chats/thread-state*"
+  - "apps/ui/src/renderer/components/use-retried-read*"
+  - "apps/ui/src/renderer/components/use-second-tick*"
+  - "apps/ui/src/renderer/chats/thread-metrics*"
+  - "apps/ui/src/renderer/chats/use-settling-cost*"
+  - "apps/ui/src/renderer/daemon-client*"
 ---
 # Chats — run status, clocks and the context ring
 

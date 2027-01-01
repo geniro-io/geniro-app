@@ -8,6 +8,7 @@ paths:
   - "apps/daemon/src/v1/mcp/tools/monitor/**"
   - "apps/daemon/src/v1/mcp/tools/stop-monitor/**"
   - "apps/daemon/src/v1/mcp/tools/list-monitors/**"
+  - "apps/ui/src/renderer/chats/monitor-payload*"
 ---
 # Host tools — monitors
 

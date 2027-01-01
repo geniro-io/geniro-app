@@ -19,6 +19,7 @@ paths:
   - "apps/ui/src/renderer/tab-records*"
   - "apps/ui/src/renderer/components/list-rest*"
   - "apps/ui/src/renderer/chats/settings-attention*"
+  - "apps/ui/src/renderer/components/thread-archive*"
 ---
 # The manager, the Inbox and thread cards
 

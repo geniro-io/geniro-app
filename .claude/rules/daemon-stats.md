@@ -9,6 +9,8 @@ paths:
   - "apps/daemon/src/v1/agents/adapters/**/*tool-metric*"
   - "apps/daemon/src/v1/teams/**/team-version*"
   - "apps/daemon/src/v1/agents/**/run-outcome*"
+  - "apps/daemon/src/v1/agents/utils/turn-kinds*"
+  - "apps/daemon/src/v1/agents/services/model-price*"
 ---
 # Stats
 

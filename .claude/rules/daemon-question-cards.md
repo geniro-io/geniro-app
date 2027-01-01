@@ -12,6 +12,7 @@ paths:
   - "apps/daemon/src/v1/teams/**/answer-images*"
   - "apps/daemon/src/v1/agents/adapters/**/*question*"
   - "apps/daemon/src/v1/mcp/tools/ask-user-question/**"
+  - "apps/daemon/src/v1/agents/utils/literal-answer*"
 ---
 # Question cards
 

@@ -10,6 +10,7 @@ paths:
   - "apps/ui/src/main/fire-start*"
   - "apps/ui/src/main/*-conductor*"
   - "apps/ui/src/main/run-folders*"
+  - "apps/ui/src/main/git-info*"
 ---
 # Task worktrees and runs main starts
 

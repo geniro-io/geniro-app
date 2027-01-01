@@ -2,6 +2,7 @@
 description: Dictation in the daemon — the speech child, never inventing or losing speech, what is never kept
 paths:
   - "apps/daemon/src/v1/speech/**"
+  - "apps/daemon/src/utils/resident-worker*"
 ---
 
 # Dictation

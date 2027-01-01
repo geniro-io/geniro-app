@@ -34,10 +34,12 @@ import {
 import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
 import { UiSurfaceDao } from '../dao/ui-surface.dao';
+import { yieldToEventLoop } from '../utils/event-loop-slices';
 import {
   type downloadRemoteFile,
   RemoteImageError,
 } from '../utils/remote-image';
+import { messagesArrived } from '../utils/run-arrivals';
 import { AttachmentStoreService } from './attachment-store.service';
 import { RunDownloadBudget } from './run-download-budget.service';
 import {
@@ -493,6 +495,37 @@ describe('SurfaceService drafts', () => {
 });
 
 describe('SurfaceService.press', () => {
+  it('makes a Stop pressed while it reads the thread wait for its message', async () => {
+    await drawForm();
+    const order: string[] = [];
+    let release!: () => void;
+    const read = vi.spyOn(items, 'userMessageByClientId').mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = () => resolve(null);
+      }),
+    );
+    try {
+      const pressing = service.press(
+        runId,
+        'form',
+        pressBody({ sourceComponentId: 'go', clientMessageId: 'p0' }),
+        async () => {
+          order.push('message');
+        },
+      );
+      await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      const stopping = Promise.resolve(messagesArrived(runId)).then(() =>
+        order.push('stop'),
+      );
+      await yieldToEventLoop();
+      release();
+      await Promise.all([pressing, stopping]);
+      expect(order).toEqual(['message', 'stop']);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it('delivers the press as a fenced envelope the agent reads as data', async () => {
     const open = FORM_COMPONENTS.map((component) =>
       component.id === 'pw'

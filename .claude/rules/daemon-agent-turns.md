@@ -4,6 +4,7 @@ paths:
   - "apps/daemon/src/v1/agents/**/spawn-cli*"
   - "apps/daemon/src/v1/agents/**/chat.service*"
   - "apps/daemon/src/v1/agents/**/message-send*"
+  - "apps/daemon/src/v1/agents/**/run-arrivals*"
   - "apps/daemon/src/v1/agents/**/fold-turn-complete*"
   - "apps/daemon/src/v1/agents/**/compaction-rows*"
   - "apps/daemon/src/v1/agents/**/open-delegates*"
@@ -29,6 +30,7 @@ In `utils/spawn-cli.ts` unless noted.
 - **A turn never starts in a deleted folder**, and a removed worktree is never re-created (user decision). Every CLI turn, and Continue in terminal, takes its folder from `TurnFolderService.folderFor`: a gone one is replaced only by the work's own source (`movedFolderOf`: the card's folder, the repository root above a worktree, the project folder), never the home folder, `/`, `/Volumes` or a folder holding or inside Geniro's data folder; else `FOLDER_GONE`, moving nothing. The run is moved once (compare-and-set), its `startSha` dropped, and each conversation is owed one prompt line. A card's Run press puts it back in the worktree. A folder that exists but cannot be used refuses `INVALID_CWD` / `FOLDER_NOT_READABLE`. None of these is a pool hand-on.
 - A turn frees its chat's slot before its ending is on the run row. Whoever takes the slot next waits for that write (`lastEndingWritten`), or the old `completed` lands over the new work, which then reads as done and is archived without a word.
 - A chat's Stop ends a turn still being prepared (`startStops`): nothing is spawned, what it took from the run is put back, and it closes with a `turn_cancelled` row. An archive or delete in that window refuses the send instead: the run is read again right before the spawn (`goneWhileStarting`), and nothing is written for a run that is gone.
+- What a message needs to know of its thread is read in slices, and a Stop, an archive or a delete can arrive between them, with no turn to end yet. Every read before the turn is claimed runs inside `arriving` (`utils/run-arrivals.ts`), and whatever ends a run's work first awaits `messagesArrived`, or the agent does what the user has just stopped. State read before those slices is read again after them (`ThreadRead.paused`).
 - A stored session is resumed only if its CLI saved it: while the agent has never answered, `reopenableSession` asks the CLI and starts a new session for one it calls `unsaved`. Once it has answered, a lost session fails out loud, never starts over.
 - A compaction's summary (`Run.pendingContext`) goes with every prompt until `showsPromptTaken`: a send that failed before the agent read it leaves the summary owed.
 - The queue's own send (`waitForAnswer`) is refused `RUN_AWAITS_SIGN_IN` unless an account it could run on may work (`AccountSignIns.holdOf`; unread or unknown is never taken as working), and `RUN_AWAITS_ANSWER` while a card stands that a new turn would retire. A person's press is never refused for a sign-in, since one made outside Geniro is invisible until a turn works.

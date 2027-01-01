@@ -23,6 +23,7 @@ import { RunDao } from '../dao/run.dao';
 import type { ActionFold } from '../utils/action-fold';
 import { randomFenceTag } from '../utils/fence-tag';
 import { assertPressNotTaken } from '../utils/press-taken';
+import { arriving } from '../utils/run-arrivals';
 import { assertChatRun, assertTeamRun } from '../utils/run-kind';
 import {
   ActionCommandRegistry,
@@ -154,9 +155,8 @@ export class ActionPressService {
     input: ActionPressInput,
   ): Promise<ActionPressWire> {
     await this.assertPressable(runId, input.run);
-    const pressed = await this.actions.serialize(
-      runId,
-      async (): Promise<ActionPressWire | LiveAction> => {
+    const pressed = await this.actions.serialize(runId, () =>
+      arriving(runId, async (): Promise<ActionPressWire | LiveAction> => {
         await assertPressNotTaken(this.items, runId, input.clientMessageId);
         const action = await this.liveAt(runId, seq);
         if (action.spec.kind === 'stop') {
@@ -224,7 +224,7 @@ export class ActionPressService {
         return {
           outcome: await this.record(runId, action, { state }, input.via),
         };
-      },
+      }),
     );
     return 'outcome' in pressed
       ? pressed

@@ -36,7 +36,9 @@ import {
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
+import { yieldToEventLoop } from '../utils/event-loop-slices';
 import { parseJsonColumn } from '../utils/json-util';
+import { messagesArrived } from '../utils/run-arrivals';
 import { ActionCommandRegistry } from './action-command.registry';
 import { ActionCommandService } from './action-command.service';
 import { ActionOutcomeSweep } from './action-outcome-sweep.service';
@@ -129,6 +131,35 @@ describe('ActionPressService (in-memory sqlite)', () => {
     const live = await actions.live('run-a');
     return live.find((action) => action.actionId === actionId)!.seq;
   }
+
+  it('makes a Stop pressed while a press reads the thread wait for its message', async () => {
+    await publisher.publish(ctx, { label: 'PR merged', message: 'continue' });
+    const order: string[] = [];
+    sendMessage.mockImplementation(async () => {
+      order.push('message');
+      return { seq: 99 };
+    });
+    let release!: () => void;
+    const read = vi.spyOn(items, 'userMessageByClientId').mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = () => resolve(null);
+      }),
+    );
+    const pressing = presses.pressChat(
+      'run-a',
+      await publishedSeq('pr-merged'),
+      'press-1',
+      'desktop',
+    );
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    const stopping = Promise.resolve(messagesArrived('run-a')).then(() =>
+      order.push('stop'),
+    );
+    await yieldToEventLoop();
+    release();
+    await Promise.all([pressing, stopping]);
+    expect(order).toEqual(['message', 'stop']);
+  });
 
   it('message press sends with clientMessageId, writes succeeded, one-shot leaves the live set', async () => {
     await publisher.publish(ctx, { label: 'PR merged', message: 'continue' });

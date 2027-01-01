@@ -43,6 +43,7 @@ import {
 } from '../utils/a2ui/a2ui-validate';
 import { randomFenceTag } from '../utils/fence-tag';
 import { assertPressNotTaken } from '../utils/press-taken';
+import { arriving } from '../utils/run-arrivals';
 import { failedInside } from './host-sink.broker';
 import {
   type LocalizedComponents,
@@ -539,101 +540,103 @@ export class SurfaceService {
     body: SurfacePressBody,
     deliver: SurfaceDelivery,
   ): Promise<SurfaceWire> {
-    return this.serialize(runId, async () => {
-      await assertPressNotTaken(this.items, runId, body.clientMessageId);
-      const em = this.em.fork();
-      const surface = await this.editable(runId, surfaceId, em);
-      const snapshot = parsed<SurfaceSnapshot>(surface.snapshot, {
-        components: [],
-        dataModel: {},
-      });
-      const button = snapshot.components.find(
-        (component) => component.id === body.sourceComponentId,
-      );
-      const action = button?.action;
-      if (
-        button?.component !== 'Button' ||
-        !isRecord(action) ||
-        !isRecord(action.event) ||
-        typeof action.event.name !== 'string'
-      ) {
-        throw new BadRequestException(
-          'UI_NOT_A_BUTTON',
-          'that component sends nothing to the agent',
+    return this.serialize(runId, () =>
+      arriving(runId, async () => {
+        await assertPressNotTaken(this.items, runId, body.clientMessageId);
+        const em = this.em.fork();
+        const surface = await this.editable(runId, surfaceId, em);
+        const snapshot = parsed<SurfaceSnapshot>(surface.snapshot, {
+          components: [],
+          dataModel: {},
+        });
+        const button = snapshot.components.find(
+          (component) => component.id === body.sourceComponentId,
         );
-      }
-      const pressed = parsed<string[]>(surface.oneShotPressed, []);
-      if (isOneShot(button) && pressed.includes(button.id)) {
-        throw new ConflictException(
-          'UI_ALREADY_PRESSED',
-          'this button can be pressed once',
-        );
-      }
-      const typedHidden = body.hidden ?? [];
-      const bindings = [
-        ...obscuredBindings(snapshot.components),
-        ...typedHidden,
-      ];
-      const secrets = [
-        ...Object.entries(body.changes)
-          .filter(
-            ([pointer, value]) =>
-              typeof value === 'string' &&
-              value.length > 0 &&
-              isObscured(pointer, bindings),
-          )
-          .map(([, value]) => value as string),
-        ...obscuredContext(button, body.context, bindings),
-      ];
-      for (const secret of secrets) {
-        registerSecret(secret, 'card field');
-      }
-      const drafts = this.mergedDrafts(
-        surface,
-        Object.fromEntries(
-          Object.entries(body.changes).filter(
-            ([pointer]) => !isObscured(pointer, bindings),
-          ),
-        ),
-      );
-      const name = action.event.name;
-      const tag = randomFenceTag('card-action');
-      const withheld =
-        typedHidden.length > 0 || snapshot.components.some(isHiddenField);
-      const text = this.pressText(surface, button.id, name, tag, body);
-      const shown = withheld
-        ? this.pressText(surface, button.id, name, tag, {
-            ...body,
-            ...shownPress(button, body, bindings, (pointer) =>
-              pointer in drafts
-                ? drafts[pointer]
-                : pointerGet(snapshot.dataModel, pointer),
+        const action = button?.action;
+        if (
+          button?.component !== 'Button' ||
+          !isRecord(action) ||
+          !isRecord(action.event) ||
+          typeof action.event.name !== 'string'
+        ) {
+          throw new BadRequestException(
+            'UI_NOT_A_BUTTON',
+            'that component sends nothing to the agent',
+          );
+        }
+        const pressed = parsed<string[]>(surface.oneShotPressed, []);
+        if (isOneShot(button) && pressed.includes(button.id)) {
+          throw new ConflictException(
+            'UI_ALREADY_PRESSED',
+            'this button can be pressed once',
+          );
+        }
+        const typedHidden = body.hidden ?? [];
+        const bindings = [
+          ...obscuredBindings(snapshot.components),
+          ...typedHidden,
+        ];
+        const secrets = [
+          ...Object.entries(body.changes)
+            .filter(
+              ([pointer, value]) =>
+                typeof value === 'string' &&
+                value.length > 0 &&
+                isObscured(pointer, bindings),
+            )
+            .map(([, value]) => value as string),
+          ...obscuredContext(button, body.context, bindings),
+        ];
+        for (const secret of secrets) {
+          registerSecret(secret, 'card field');
+        }
+        const drafts = this.mergedDrafts(
+          surface,
+          Object.fromEntries(
+            Object.entries(body.changes).filter(
+              ([pointer]) => !isObscured(pointer, bindings),
             ),
-          })
-        : text;
-      await deliver({
-        text,
-        storedText: maskSecrets(shown, secrets),
-        withheld,
-        clientMessageId: body.clientMessageId,
-        title: surface.title,
-        publisher: {
-          memberId: surface.memberId,
-          conversationId: surface.conversationId,
-          callId: surface.callId,
-          agentLabel: surface.agentLabel,
-        },
-      });
-      surface.drafts = JSON.stringify(drafts);
-      if (isOneShot(button) && !pressed.includes(button.id)) {
-        surface.oneShotPressed = JSON.stringify([...pressed, button.id]);
-        // Another open window rereads the card for a newer version alone, and
-        // the turn this press starts is what makes it ask.
-        surface.version += 1;
-      }
-      await this.surfaces.save(surface, em);
-      return this.wireOf(surface);
-    });
+          ),
+        );
+        const name = action.event.name;
+        const tag = randomFenceTag('card-action');
+        const withheld =
+          typedHidden.length > 0 || snapshot.components.some(isHiddenField);
+        const text = this.pressText(surface, button.id, name, tag, body);
+        const shown = withheld
+          ? this.pressText(surface, button.id, name, tag, {
+              ...body,
+              ...shownPress(button, body, bindings, (pointer) =>
+                pointer in drafts
+                  ? drafts[pointer]
+                  : pointerGet(snapshot.dataModel, pointer),
+              ),
+            })
+          : text;
+        await deliver({
+          text,
+          storedText: maskSecrets(shown, secrets),
+          withheld,
+          clientMessageId: body.clientMessageId,
+          title: surface.title,
+          publisher: {
+            memberId: surface.memberId,
+            conversationId: surface.conversationId,
+            callId: surface.callId,
+            agentLabel: surface.agentLabel,
+          },
+        });
+        surface.drafts = JSON.stringify(drafts);
+        if (isOneShot(button) && !pressed.includes(button.id)) {
+          surface.oneShotPressed = JSON.stringify([...pressed, button.id]);
+          // Another open window rereads the card for a newer version alone, and
+          // the turn this press starts is what makes it ask.
+          surface.version += 1;
+        }
+        await this.surfaces.save(surface, em);
+        return this.wireOf(surface);
+      }),
+    );
   }
 
   private pressText(

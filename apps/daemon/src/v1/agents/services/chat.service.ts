@@ -327,6 +327,7 @@ import {
   type RunAgentCopy,
   writeRunAgentCopy,
 } from '../utils/run-agent-copy';
+import { messagesArrived } from '../utils/run-arrivals';
 import { awaitsAnswer, commandNeedsIdle, runBusy } from '../utils/run-busy';
 import { assertChatRun } from '../utils/run-kind';
 import {
@@ -5161,6 +5162,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * point it re-opens like any other cold chat.
    */
   async archive(runId: string, closeTaskId?: string): Promise<RunWire> {
+    await messagesArrived(runId);
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (!run) {
@@ -5384,6 +5386,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   async cancel(runId: string): Promise<{ cancelled: boolean }> {
+    await messagesArrived(runId);
     const em = this.em.fork();
     // Kind-guarded like sendMessage: this cancel and the team executor's
     // converge on the same registry key, so a wrong-endpoint call must 400
@@ -5538,6 +5541,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * "the run has stopped writing" (this turn's finalizer, not its handle).
    */
   async delete(runId: string): Promise<{ deleted: boolean }> {
+    await messagesArrived(runId);
     const em = this.em.fork();
     // Kind-guarded like cancel and sendMessage: a team run deleted through
     // the chat route would skip the team executor's own teardown.
@@ -7775,16 +7779,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (options.byPerson !== undefined) {
       await this.runDao.noteAttended(run, options.byPerson, em);
     }
-    const { storedText, resends } = options;
-    const said =
-      resends === undefined
-        ? { text, storedText }
-        : await this.messageSends.wordsOf(runId, { text, storedText }, resends);
     return this.messageSends.send(
       runId,
-      storedText ?? text,
+      { text, storedText: options.storedText },
       options.clientMessageId,
-      () =>
+      ({ said }) =>
         this.sendMessageOnce(em, run, said.text, images, {
           ...options,
           storedText: said.storedText,

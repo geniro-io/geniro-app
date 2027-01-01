@@ -140,6 +140,7 @@ import {
   serializePendingQuestion,
 } from '../utils/pending-question';
 import type { RunAgentCopy } from '../utils/run-agent-copy';
+import { arriving } from '../utils/run-arrivals';
 import { NO_ATTENTION_MEMORY, readAttention } from '../utils/run-attention';
 import { readRestartContinuation } from '../utils/run-restart-continuation';
 import { callSessionKey, nodeSessionKey } from '../utils/session-keys';
@@ -12394,6 +12395,176 @@ describe('ChatService', () => {
     await drain();
     expect(await send('first', 'phone-1')).toEqual(first);
     expect(claude.handles).toHaveLength(1);
+  });
+
+  describe('while a send still reads a long thread', () => {
+    type ThreadReadName =
+      | 'userMessageByClientId'
+      | 'userMessagesDelivered'
+      | 'userMessageResending'
+      | 'isLiteralAnswer';
+
+    /** A send held in one of its reads, as a long thread's pauses hold it. */
+    async function sendHeldIn(read: ThreadReadName) {
+      const made = setup();
+      const run = await made.service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+      });
+      let release!: () => void;
+      const pause = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const answer = made.itemDao[read].bind(made.itemDao) as (
+        ...args: unknown[]
+      ) => Promise<never>;
+      vi.spyOn(made.itemDao, read).mockImplementationOnce(
+        async (...args: unknown[]) => {
+          await pause;
+          return answer(...args);
+        },
+      );
+      const sending = made.service.sendMessage(run.id, '/first', [], {
+        clientMessageId: 'phone-1',
+        ...(read === 'userMessageByClientId' ? {} : { resends: ['dropped-1'] }),
+      });
+      await drain();
+      expect(made.itemDao[read]).toHaveBeenCalledOnce();
+      return { ...made, run, sending, release };
+    }
+
+    it.each<ThreadReadName>([
+      'userMessageByClientId',
+      'userMessagesDelivered',
+      'userMessageResending',
+      'isLiteralAnswer',
+    ])('a Stop pressed during %s stops the message', async (read) => {
+      const { service, claude, registry, run, sending, release } =
+        await sendHeldIn(read);
+
+      const stopping = service.cancel(run.id);
+      await drain();
+      release();
+
+      await expect(stopping).resolves.toEqual({ cancelled: true });
+      await sending;
+      await drain();
+      expect(claude.handles[0]!.cancel).toHaveBeenCalled();
+      expect(registry.has(run.id)).toBe(false);
+    });
+
+    it('a Stop leaves the message sent after it alone', async () => {
+      const { service, claude, runDao, run, sending, release } =
+        await sendHeldIn('userMessageByClientId');
+
+      const stopping = service.cancel(run.id);
+      const next = service.sendMessage(run.id, 'second', [], {
+        clientMessageId: 'phone-2',
+      });
+      await drain();
+      release();
+      await Promise.all([stopping, sending, next]);
+      await drain();
+
+      expect((await runDao.getById(run.id))?.status).toBe('running');
+      expect(claude.start.mock.lastCall?.[0]).toMatchObject({
+        prompt: 'second',
+      });
+      claude.finish();
+      await drain();
+    });
+
+    it('a Stop does not wait for a message queued behind one that is starting', async () => {
+      const { service, claude } = setup();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const release = claude.stallBeforeSpawn();
+      const send = (text: string) =>
+        service.sendMessage(run.id, text, [], { clientMessageId: text });
+      const first = send('first');
+      const second = send('second');
+      await drain();
+
+      await expect(service.cancel(run.id)).resolves.toEqual({
+        cancelled: true,
+      });
+      release();
+      await Promise.all([first, second]);
+      claude.finish();
+      await drain();
+    });
+
+    it('a delete leaves no row of the message', async () => {
+      const { service, claude, runDao, itemDao, run, sending, release } =
+        await sendHeldIn('userMessageByClientId');
+
+      const deleting = service.delete(run.id);
+      await drain();
+      release();
+      await Promise.all([deleting, sending.catch(() => undefined)]);
+      await drain();
+
+      expect(claude.handles[0]!.cancel).toHaveBeenCalled();
+      expect(itemDao.items).toEqual([]);
+      expect(await runDao.getById(run.id)).toBeNull();
+    });
+
+    it('a message that reads on past the end of a delete begun before it writes nothing', async () => {
+      const { service, runDao, itemDao } = setup();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const settled = Promise.withResolvers<void>();
+      vi.spyOn(runDao, 'hardDeleteIncludingSoftDeleted').mockImplementationOnce(
+        async () => {
+          await settled.promise;
+          runDao.runs.delete(run.id);
+          return 1;
+        },
+      );
+      const deleting = service.delete(run.id);
+      const read = Promise.withResolvers<null>();
+      vi.spyOn(itemDao, 'userMessageByClientId').mockReturnValueOnce(
+        read.promise,
+      );
+      const refused = expect(
+        service.sendMessage(run.id, 'late', [], { clientMessageId: 'late' }),
+      ).rejects.toMatchObject({ errorCode: 'RUN_NOT_FOUND' });
+      await drain();
+      settled.resolve();
+      await deleting;
+      read.resolve(null);
+      await refused;
+
+      expect(itemDao.items).toEqual([]);
+    });
+
+    it('an archive of a team stops the pass its message is still preparing', async () => {
+      const { service, registry, runDao } = setup();
+      const team = await runDao.create({ teamId: 'wf-1', status: 'completed' });
+      let release!: () => void;
+      const reading = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const sending = arriving(team.id, async () => {
+        await reading;
+        registry.tryClaim(team.id);
+      });
+
+      const archiving = service.archive(team.id);
+      await drain();
+      release();
+      await Promise.all([archiving, sending]);
+
+      const cancel = vi.fn();
+      registry.register(team.id, {
+        done: Promise.resolve(),
+        cancel,
+        respondApproval: () => false,
+        sendUserMessage: () => false,
+        attributableDelegate: (): string | null => null,
+        setApprovalMode: () => false,
+      });
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(runDao.runs.get(team.id)?.archivedAt).toBeInstanceOf(Date);
+    });
   });
 
   it('sends a message marked not sent again once, whichever client asks, and names it on the row', async () => {

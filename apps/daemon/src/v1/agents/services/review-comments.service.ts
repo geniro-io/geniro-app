@@ -29,6 +29,7 @@ import { withoutHiddenText } from '../utils/hidden-text';
 import { itemToWire } from '../utils/item-wire';
 import { KeyedChain } from '../utils/keyed-chain';
 import { composeReviewText, snapshotOf } from '../utils/review-message';
+import { arriving } from '../utils/run-arrivals';
 import { AgentEventBus } from './agent-events.bus';
 
 export type ReviewDelivery = (message: ReviewMessage) => Promise<ItemWire>;
@@ -245,74 +246,76 @@ export class ReviewCommentsService {
     input: ReviewSendInput,
     deliver: ReviewDelivery,
   ): Promise<ReviewSendWire> {
-    return this.writes.run(runId, async () => {
-      const em = this.em.fork();
-      const run = await this.runDao.getById(runId, em);
-      if (run === null) {
-        throw new NotFoundException('RUN_NOT_FOUND', `no run ${runId}`);
-      }
-      if (run.archivedAt !== null) {
-        throw new ConflictException(
-          'RUN_ARCHIVED',
-          'this chat is archived — unarchive it to send a review',
+    return this.writes.run(runId, () =>
+      arriving(runId, async () => {
+        const em = this.em.fork();
+        const run = await this.runDao.getById(runId, em);
+        if (run === null) {
+          throw new NotFoundException('RUN_NOT_FOUND', `no run ${runId}`);
+        }
+        if (run.archivedAt !== null) {
+          throw new ConflictException(
+            'RUN_ARCHIVED',
+            'this chat is archived — unarchive it to send a review',
+          );
+        }
+        const comments = await this.comments.listByRun(runId, em);
+        const stored = await this.items.userMessageByClientId(
+          runId,
+          input.clientMessageId,
         );
-      }
-      const comments = await this.comments.listByRun(runId, em);
-      const stored = await this.items.userMessageByClientId(
-        runId,
-        input.clientMessageId,
-      );
-      if (stored !== null) {
-        const replayed = itemToWire(stored);
-        const numbers = reviewNumbersOf(replayed.payload);
-        await this.markSent(
-          em,
-          comments.filter(
-            (comment) =>
-              comment.status === 'draft' && numbers.includes(comment.number),
+        if (stored !== null) {
+          const replayed = itemToWire(stored);
+          const numbers = reviewNumbersOf(replayed.payload);
+          await this.markSent(
+            em,
+            comments.filter(
+              (comment) =>
+                comment.status === 'draft' && numbers.includes(comment.number),
+            ),
+            replayed.seq,
+          );
+          this.bus.publishReviewCommentsChanged(runId);
+          return { seq: replayed.seq, sent: numbers.length };
+        }
+        const drafts = comments
+          .filter((comment) => comment.status === 'draft')
+          .slice(0, REVIEW_MAX_COMMENTS);
+        if (drafts.length === 0) {
+          throw new BadRequestException(
+            'REVIEW_EMPTY',
+            'there are no draft comments to send',
+          );
+        }
+        const note = input.note?.trim() || null;
+        const moved = new Map(
+          input.moved?.map(({ id, startLine }) => [id, startLine]),
+        );
+        const snapshots = drafts.map((draft) =>
+          snapshotOf(draft, moved.get(draft.id)),
+        );
+        const outdated = new Set(input.outdated ?? []);
+        const text = composeReviewText(
+          note,
+          snapshots,
+          run.cwd ?? '',
+          new Set(
+            drafts
+              .filter((draft) => outdated.has(draft.id))
+              .map((draft) => draft.number),
           ),
-          replayed.seq,
         );
+        const item = await deliver({
+          text,
+          storedText: text,
+          review: { note, comments: snapshots },
+          clientMessageId: input.clientMessageId,
+        });
+        await this.markSent(em, drafts, item.seq);
         this.bus.publishReviewCommentsChanged(runId);
-        return { seq: replayed.seq, sent: numbers.length };
-      }
-      const drafts = comments
-        .filter((comment) => comment.status === 'draft')
-        .slice(0, REVIEW_MAX_COMMENTS);
-      if (drafts.length === 0) {
-        throw new BadRequestException(
-          'REVIEW_EMPTY',
-          'there are no draft comments to send',
-        );
-      }
-      const note = input.note?.trim() || null;
-      const moved = new Map(
-        input.moved?.map(({ id, startLine }) => [id, startLine]),
-      );
-      const snapshots = drafts.map((draft) =>
-        snapshotOf(draft, moved.get(draft.id)),
-      );
-      const outdated = new Set(input.outdated ?? []);
-      const text = composeReviewText(
-        note,
-        snapshots,
-        run.cwd ?? '',
-        new Set(
-          drafts
-            .filter((draft) => outdated.has(draft.id))
-            .map((draft) => draft.number),
-        ),
-      );
-      const item = await deliver({
-        text,
-        storedText: text,
-        review: { note, comments: snapshots },
-        clientMessageId: input.clientMessageId,
-      });
-      await this.markSent(em, drafts, item.seq);
-      this.bus.publishReviewCommentsChanged(runId);
-      return { seq: item.seq, sent: drafts.length };
-    });
+        return { seq: item.seq, sent: drafts.length };
+      }),
+    );
   }
 
   private async markSent(

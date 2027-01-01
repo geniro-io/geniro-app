@@ -146,7 +146,10 @@ import { ItemCallIndexService } from '../../agents/services/item-call-index.serv
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
 import { McpHarvestStore } from '../../agents/services/mcp-harvest.store';
-import { MessageSendService } from '../../agents/services/message-send.service';
+import {
+  MessageSendService,
+  type ThreadRead,
+} from '../../agents/services/message-send.service';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
 import { MonitorBroker } from '../../agents/services/monitor.broker';
 import { MonitorRegistry } from '../../agents/services/monitor.registry';
@@ -334,6 +337,7 @@ import { reopenableSession } from '../../agents/utils/reopenable-session';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import { originFields } from '../../agents/utils/row-origin';
+import { messagesArrived } from '../../agents/utils/run-arrivals';
 import {
   awaitsAnswer,
   commandNeedsIdle,
@@ -3238,6 +3242,7 @@ export class TeamExecutorService
   }
 
   async cancel(runId: string): Promise<{ cancelled: boolean }> {
+    await messagesArrived(runId);
     const em = this.em.fork();
     // Kind-guarded mirror of ChatService.cancel (shared assert — the two
     // cancels converge on one registry key) + the 404 the chat siblings return.
@@ -3649,11 +3654,16 @@ export class TeamExecutorService
     /** {@link SendExtras.typedAt}. */
     typedAt?: string,
   ): Promise<ItemWire> {
-    const em = this.em.fork();
-    const run = await this.assertRunTakesMessage(em, runId, text, images);
-    this.profiles?.assertOwns(run);
+    const sentEm = this.em.fork();
+    const sentRun = await this.assertRunTakesMessage(
+      sentEm,
+      runId,
+      text,
+      images,
+    );
+    this.profiles?.assertOwns(sentRun);
     if (byPerson !== undefined) {
-      await this.runDao.noteAttended(run, byPerson, em);
+      await this.runDao.noteAttended(sentRun, byPerson, sentEm);
     }
     const byPersonActs = byPerson
       ? {
@@ -3663,20 +3673,21 @@ export class TeamExecutorService
         }
       : {};
     if (waitForAnswer) {
-      await this.assertLeadCanSignIn(run, em);
+      await this.assertLeadCanSignIn(sentRun, sentEm);
     }
     this.commandEndWakes?.userSpoke(runId);
-    const held =
-      readRestartContinuation(run.restartContinuation ?? null)?.held === true;
-    const said =
-      resends === undefined
-        ? { text, storedText }
-        : await this.messageSends.wordsOf(runId, { text, storedText }, resends);
     return this.messageSends.send(
       runId,
-      storedText ?? text,
+      { text, storedText },
       clientMessageId,
-      async () => {
+      async ({ said, resent, paused }) => {
+        const em = paused ? this.em.fork() : sentEm;
+        const run = paused
+          ? await this.assertRunTakesMessage(em, runId, text, images)
+          : sentRun;
+        const held =
+          readRestartContinuation(run.restartContinuation ?? null)?.held ===
+          true;
         if (
           waitForAnswer &&
           (this.approvals.awaitingFor(runId) === 'question' ||
@@ -3687,7 +3698,7 @@ export class TeamExecutorService
         const answered =
           resends === undefined || resends.length === 0
             ? null
-            : await this.resentAnswerOf(em, run, resends);
+            : await this.resentAnswerOf(em, run, resends, resent);
         if (answered !== null) {
           if (held) {
             throw new ConflictException(
@@ -3781,8 +3792,8 @@ export class TeamExecutorService
     em: EntityManager,
     run: TeamRun,
     resends: readonly string[],
+    rows: ThreadRead['resent'],
   ): Promise<{ memberId: string; cardId: string | null } | null> {
-    const rows = await this.itemDao.userMessagesDelivered(run.id, resends);
     const team = await this.runTeams.teamOf(run, em);
     const lead = triggerMemberId(team);
     const owners = await Promise.all(
@@ -4336,7 +4347,7 @@ export class TeamExecutorService
     await this.assertRunTakesMessage(this.em.fork(), runId, text, images);
     return this.messageSends.send(
       runId,
-      storedText ?? text,
+      { text, storedText },
       clientMessageId,
       async () => {
         const live = this.liveRuns.get(runId);
@@ -4932,6 +4943,7 @@ export class TeamExecutorService
    * the CallBroker's per-run call surface has no chat analogue.
    */
   async deleteRun(runId: string): Promise<{ deleted: boolean }> {
+    await messagesArrived(runId);
     const em = this.em.fork();
     assertTeamRun(await this.runDao.getById(runId, em), runId);
 

@@ -267,7 +267,7 @@ import { foldFreshStarts } from '../utils/fresh-session-base';
 import { turnsLeftForContinuation } from '../utils/open-call-work';
 import { resetClock } from '../utils/reset-instant';
 import { SETTINGS_MOVE_TRANSCRIPT_LEAD } from '../utils/run-member-settings';
-import { runTeamHashOf } from '../utils/team-snapshot';
+import { runTeamHashOf, teamSnapshotOf } from '../utils/team-snapshot';
 import { membersThatAsk } from '../utils/unattended';
 import { CallBroker } from './call-broker.service';
 import { HostWakeGraphDelivery } from './host-wake-graph-delivery.service';
@@ -2508,6 +2508,112 @@ describe('TeamExecutorService', () => {
     ).rejects.toMatchObject({ errorCode: 'CLIENT_MESSAGE_ID_CONFLICT' });
     completeTurn(claude.starts[1]!, 'done');
     await drain();
+  });
+
+  describe('while a send still reads a long thread', () => {
+    /** A message to a settled team, held in its first read as a long thread's pauses hold it. */
+    async function heldSend() {
+      const made = setup();
+      const run = await made.service.startRun({
+        slug: 'long',
+        team: teamOf([member('a')], { name: 'one' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      completeTurn(made.claude.starts[0]!, 'done');
+      await drain();
+      let release!: () => void;
+      vi.spyOn(made.itemDao, 'userMessageByClientId').mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = () => resolve(null);
+        }),
+      );
+      const sending = made.service.sendMessage(run.id, 'more', [], 'root-1');
+      await drain();
+      return { ...made, run, sending, release };
+    }
+
+    it('a Stop stops the message', async () => {
+      const { service, claude, runDao, run, sending, release } =
+        await heldSend();
+
+      const stopping = service.cancel(run.id);
+      await drain();
+      release();
+
+      await expect(stopping).resolves.toEqual({ cancelled: true });
+      await sending;
+      await drain();
+      expect(claude.starts.slice(1).every((turn) => turn.cancelled)).toBe(true);
+      expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+    });
+
+    it('a delete leaves no row of the message', async () => {
+      const { service, claude, runDao, itemDao, run, sending, release } =
+        await heldSend();
+
+      let purge!: () => void;
+      runDao.purgeGate = new Promise((resolve) => {
+        purge = resolve;
+      });
+      const deleting = service.deleteRun(run.id);
+      await drain();
+      release();
+      await sending.catch(() => undefined);
+      await drain();
+      purge();
+      await deleting;
+      await drain();
+
+      expect(claude.starts.slice(1).every((turn) => turn.cancelled)).toBe(true);
+      expect(itemDao.items.filter((item) => item.runId === run.id)).toEqual([]);
+      expect(runDao.runs.has(run.id)).toBe(false);
+    });
+
+    it('a pass stopped while it is still being prepared starts no agent', async () => {
+      const { claude, registry, nodeDao, runDao, run, sending, release } =
+        await heldSend();
+      const prepared = Promise.withResolvers<void>();
+      const rows = await nodeDao.listByRun(run.id);
+      vi.spyOn(nodeDao, 'listByRun').mockImplementationOnce(async () => {
+        await prepared.promise;
+        return rows;
+      });
+      release();
+      await drain();
+      expect(runDao.runs.get(run.id)?.status).toBe('completed');
+
+      expect(registry.cancel(run.id)).toBe(true);
+      prepared.resolve();
+      await sending;
+      await drain();
+
+      expect(claude.starts.slice(1).every((turn) => turn.cancelled)).toBe(true);
+      expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+    });
+
+    it('the pass runs the team as it is once the thread is read', async () => {
+      const { claude, runDao, run, sending, release } = await heldSend();
+
+      runDao.runs.set(run.id, {
+        ...runDao.runs.get(run.id)!,
+        teamSnapshot: teamSnapshotOf(
+          teamOf([member('a', { instructions: 'The new brief.' })], {
+            name: 'one',
+          }),
+        ),
+      });
+      release();
+      await sending;
+      await drain();
+
+      expect(JSON.stringify(claude.starts[1]!.input)).toContain(
+        'The new brief.',
+      );
+      completeTurn(claude.starts[1]!, 'done');
+      await drain();
+    });
   });
 
   it("refuses a message invoking a command a member's CLI withholds, before it reaches the lead", async () => {

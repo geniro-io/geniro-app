@@ -4,6 +4,7 @@ paths:
   - "apps/daemon/src/v1/agents/**/spawn-cli*"
   - "apps/daemon/src/v1/agents/**/chat.service*"
   - "apps/daemon/src/v1/agents/**/message-send*"
+  - "apps/daemon/src/v1/agents/**/run-arrivals*"
   - "apps/daemon/src/v1/agents/**/fold-turn-complete*"
   - "apps/daemon/src/v1/agents/**/compaction-rows*"
   - "apps/daemon/src/v1/agents/**/open-delegates*"
@@ -28,6 +29,7 @@ paths:
 - A turn never starts in a deleted folder, and a removed worktree is never re-created (user decision). Every CLI turn, and Continue in terminal, takes its folder from `TurnFolderService.folderFor`, which never answers the home folder, `/`, `/Volumes` or a folder holding or inside Geniro's data folder.
 - Whoever takes a chat's slot after a turn waits for that turn's ending to be written (`lastEndingWritten`), or the old `completed` lands over the new work, which then reads as done and is archived without a word.
 - A person's press is never refused for a sign-in, since one made outside Geniro is invisible until a turn works.
+- A message's thread is read in slices, and a Stop, an archive or a delete can arrive between them, with no turn to end yet. Every read before the turn is claimed runs inside `arriving` (`utils/run-arrivals.ts`), and what ends a run's work first awaits `messagesArrived`, or the agent does what the user has just stopped. The run is read again after those slices.
 
 ## Holding a turn
 

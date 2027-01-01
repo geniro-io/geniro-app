@@ -12,7 +12,10 @@ import {
   type ReviewCommentsOutcome,
   ReviewSendSchema,
 } from '../chat.types';
+import { ItemDao } from '../dao/item.dao';
+import { yieldToEventLoop } from '../utils/event-loop-slices';
 import { composeReviewText } from '../utils/review-message';
+import { messagesArrived } from '../utils/run-arrivals';
 
 type Db = Awaited<ReturnType<typeof reviewCommentsDb>>;
 type Deliver = Parameters<Db['service']['send']>[2];
@@ -179,6 +182,39 @@ describe('ReviewCommentsService — the comments of a review', () => {
     );
 
     expect(refusal(outcome).code).toBe('REVIEW_COMMENT_NOT_DRAFT');
+  });
+
+  it('makes a Stop pressed while it reads the thread wait for its message', async () => {
+    ok(await db.service.add('run-1', DRAFT));
+    const order: string[] = [];
+    let release!: () => void;
+    const read = vi
+      .spyOn(ItemDao.prototype, 'userMessageByClientId')
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = () => resolve(null);
+        }),
+      );
+    try {
+      const sending = db.service.send(
+        'run-1',
+        { clientMessageId: 'm-1', note: null },
+        async () => {
+          order.push('message');
+          return { seq: 9 } as DeliverResult;
+        },
+      );
+      await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      const stopping = Promise.resolve(messagesArrived('run-1')).then(() =>
+        order.push('stop'),
+      );
+      await yieldToEventLoop();
+      release();
+      await Promise.all([sending, stopping]);
+      expect(order).toEqual(['message', 'stop']);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('refuses an empty body, on add and on edit', async () => {

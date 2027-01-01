@@ -13,6 +13,10 @@ import {
   NotFoundException,
 } from '@packages/common';
 
+import {
+  madeByEarlierPress,
+  type RepeatedCreate,
+} from '../../../utils/repeated-create';
 import type {
   ChatApprovalMode,
   GoalProofCount,
@@ -789,23 +793,19 @@ export class TasksService implements OnModuleInit {
    * them already made is the answer, as it stands: nothing is made or written.
    */
   createOnce({
-    earlierIds = [],
+    id,
+    earlierIds,
     ...input
-  }: NewTask & { earlierIds?: string[] }): Promise<TaskWire> {
-    const { id, ...named } = input;
-    if (id === undefined) {
-      return this.create(named);
-    }
+  }: NewTask & RepeatedCreate): Promise<TaskWire> {
     return this.serialized(input.projectId, async () => {
       const em = this.em.fork();
-      for (const sent of [id, ...earlierIds]) {
-        const made = await this.taskDao.getById(sent, em);
-        if (made !== null) {
-          return this.wireOf(made, em);
-        }
-      }
-      const deleted = await this.taskDao.getByIdIncludingDeleted(id, em);
-      return this.create(deleted === null ? input : named);
+      const { made, ...named } = await madeByEarlierPress(
+        { id, earlierIds },
+        (sent) => this.taskDao.getOne({ id: sent }, { filters: false }, em),
+      );
+      return made === null
+        ? this.create({ ...input, ...named })
+        : this.wireOf(made, em);
     });
   }
 

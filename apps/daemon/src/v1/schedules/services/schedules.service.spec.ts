@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Project } from '../../projects/entity/project.entity';
 import { schedulesDb } from '../__tests__/schedules-db';
 import { buildSchedules } from '../__tests__/schedules-harness';
+import { SchedulesController } from '../controllers/schedules.controller';
+import { CreateScheduleDto } from '../dto/schedules.dto';
 import { Schedule } from '../entity/schedule.entity';
 import type { ScheduleRepeat } from '../schedules.types';
 
@@ -46,6 +48,40 @@ describe('SchedulesService (in-memory sqlite)', () => {
     prompt: 'tidy the repo',
     repeat: daily,
     ...over,
+  });
+
+  describe('a Save pressed again after its answer was lost', () => {
+    const id = '0b5c9a52-6f0e-4d0b-9c39-0f8f6b1f7a10';
+    const other = '5a0c1f0e-6f43-4b64-9a2c-3d1a3b0f7c22';
+    const press = (body: Record<string, unknown>) =>
+      (
+        Reflect.construct(SchedulesController, [
+          h.schedules,
+        ]) as SchedulesController
+      ).create(CreateScheduleDto.schema.parse(input({ id, ...body })));
+
+    it('answers with the schedule the first press made, so it never runs twice', async () => {
+      const together = await Promise.all([press({}), press({})]);
+      await h.schedules.update(id, { name: 'Renamed on the Mac' });
+      const again = await press({});
+
+      expect(together.map((wire) => wire.id)).toEqual([id, id]);
+      expect(again).toMatchObject({ id, name: 'Renamed on the Mac' });
+      expect(await h.schedules.list()).toHaveLength(1);
+    });
+
+    it('answers a changed draft with the schedule its first press made, writing nothing, until it is sent for itself', async () => {
+      const first = await press({});
+      const changed = { id: other, name: 'Another job' };
+
+      expect(await press({ ...changed, earlierIds: [id] })).toEqual(first);
+      expect(await h.schedules.list()).toEqual([first]);
+
+      await press(changed);
+      expect((await h.schedules.list()).map(({ name }) => name).sort()).toEqual(
+        ['Another job', 'Nightly'],
+      );
+    });
   });
 
   describe('create', () => {

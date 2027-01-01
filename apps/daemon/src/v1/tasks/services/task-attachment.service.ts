@@ -21,6 +21,7 @@ import {
   type OpenedCardFile,
   TASK_UPLOAD_MAX_BYTES,
   type TaskAttachmentWire,
+  type TaskFileWire,
 } from '../tasks.types';
 import {
   removeTaskAttachments,
@@ -237,16 +238,29 @@ export class TaskAttachmentService {
     if (stored.length === 0) {
       return null;
     }
-    const digest = await sha256(
-      createReadStream('', { fd: opened.fd, autoClose: false, start: 0 }),
+    return holding(
+      await sha256(
+        createReadStream('', { fd: opened.fd, autoClose: false, start: 0 }),
+      ),
+      stored,
     );
-    for (const row of stored) {
-      const own = await sha256(createReadStream(row.path)).catch(() => null);
-      if (own === digest) {
-        return row.path;
-      }
-    }
-    return null;
+  }
+
+  /** {@link sameCopy} for the bytes of an upload, as {@link store} would name it. */
+  async sameUpload(
+    taskId: string,
+    name: string,
+    base64: string,
+    held: readonly TaskFileWire[],
+  ): Promise<string | null> {
+    const bytes = Buffer.from(base64, 'base64');
+    const stored = held.filter(
+      (row) =>
+        row.name === usableFileName(name) &&
+        row.bytes === bytes.byteLength &&
+        this.stores(taskId, row.path),
+    );
+    return stored.length === 0 ? null : holding(await sha256([bytes]), stored);
   }
 
   /** The directory every file this service stores for the card lives under. */
@@ -341,7 +355,23 @@ function markdownName(name: string | undefined): string {
   return cleaned === '' ? 'Pasted image' : cleaned;
 }
 
-async function sha256(stream: AsyncIterable<Buffer>): Promise<string> {
+/** The path of the first of `stored` whose bytes have this digest, or null. */
+async function holding(
+  digest: string,
+  stored: readonly { path: string }[],
+): Promise<string | null> {
+  for (const row of stored) {
+    const own = await sha256(createReadStream(row.path)).catch(() => null);
+    if (own === digest) {
+      return row.path;
+    }
+  }
+  return null;
+}
+
+async function sha256(
+  stream: AsyncIterable<Buffer> | Iterable<Buffer>,
+): Promise<string> {
   const hash = createHash('sha256');
   for await (const chunk of stream) {
     hash.update(chunk);

@@ -8,7 +8,12 @@ import {
   NotFoundException,
 } from '@packages/common';
 
+import {
+  madeByEarlierPress,
+  type RepeatedCreate,
+} from '../../../utils/repeated-create';
 import { RunDao } from '../../agents/dao/run.dao';
+import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { readModelParameters } from '../../agents/utils/model-parameters';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
@@ -133,6 +138,7 @@ function shownColumns(row: Schedule): Partial<Schedule> {
 @Injectable()
 export class SchedulesService implements OnModuleInit {
   private readonly logger = new Logger(SchedulesService.name);
+  private readonly creates = new KeyedChain();
 
   constructor(
     private readonly em: EntityManager,
@@ -166,7 +172,27 @@ export class SchedulesService implements OnModuleInit {
     return (await this.toWires([await this.require(id)]))[0]!;
   }
 
-  async create(input: CreateScheduleInput): Promise<ScheduleWire> {
+  /** {@link create} for a client's press, which may be repeated: what one of its presses already made is the answer, as it stands. */
+  createOnce({
+    id,
+    earlierIds,
+    ...input
+  }: CreateScheduleInput & RepeatedCreate): Promise<ScheduleWire> {
+    return this.creates.run('schedule', async () => {
+      const em = this.em.fork();
+      const { made, ...named } = await madeByEarlierPress(
+        { id, earlierIds },
+        (sent) => this.dao.getOne({ id: sent }, { filters: false }, em),
+      );
+      return made === null
+        ? this.create({ ...input, ...named })
+        : this.read(made.id);
+    });
+  }
+
+  async create(
+    input: CreateScheduleInput & { id?: string },
+  ): Promise<ScheduleWire> {
     const em = this.em.fork();
     const now = new Date();
     const repeat = normalizedRepeat(input.repeat, null, now);
@@ -175,6 +201,7 @@ export class SchedulesService implements OnModuleInit {
     const next = nextFireAfter(repeat, now);
     this.assertRepeat(repeat, next);
     const row = Object.assign(new Schedule(), {
+      ...(input.id === undefined ? {} : { id: input.id }),
       projectId: input.projectId,
       name: input.name.trim(),
       prompt: input.prompt,

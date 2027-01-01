@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
+import { REPEATED_CREATE_SHAPE } from '../../../utils/repeated-create';
 import {
   KnowledgeApproveSchema,
   KnowledgeCountsSchema,
@@ -43,7 +44,9 @@ export class KnowledgeRunSearchDto extends createZodDto(
 
 export class KnowledgeCountsDto extends createZodDto(KnowledgeCountsSchema) {}
 
-export class CreateKnowledgeDto extends createZodDto(KnowledgeCreateSchema) {}
+export class CreateKnowledgeDto extends createZodDto(
+  KnowledgeCreateSchema.extend(REPEATED_CREATE_SHAPE),
+) {}
 
 export class UpdateKnowledgeDto extends createZodDto(KnowledgePatchSchema) {}
 

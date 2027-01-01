@@ -7,6 +7,7 @@ alwaysApply: false
 # Scheduled tasks
 
 - A schedule belongs to a project and goes with it. Each due time gets one fire row, kept as history: `claimed` → `started` | `failed` | `missed`; `started` → `done` | `failed`; `skipped` and `missed` are written final.
+- A Save pressed again after a lost answer never makes a second schedule, which would run twice: `createOnce`, as `daemon-projects-tasks.md` says of every create.
 - Claims are serialized and every state change is a compare-and-set on the state the caller read. Never start a run for a fire without winning that write (`409 SCHEDULE_FIRE_TAKEN`).
 - Times are the Mac's local wall time (`utils/next-fire.ts`), with no cron or date library; `nextFireAt` is recomputed when the time zone changes, after the fire it held is settled: one that came due, or whose wall time the new zone has already passed, is fired or missed like any other (`dueAfterZoneChange`), never dropped. Every N hours is one series from its start, straight through midnight, never restarting each day.
 - **Grace**: a fire due more than 10 minutes before the daemon first saw it is missed, never started. A streak of missed fires is one marker, one row and one notification.

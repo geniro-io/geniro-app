@@ -9,6 +9,7 @@ import type {
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { useWrittenRef } from '../../components/use-written-ref';
 import { HeldRunIdsContext } from '../../held-runs/held-runs-context';
+import { sendOnce, type UnansweredPress } from '../../repeated-create';
 import { clearFailureFrom, stripFailureOf } from '../../strip-failure';
 import type { GroupCommand } from '../group-header';
 import { movedBy, pinPlacesOf, splitPinnedRuns } from '../run-group';
@@ -20,6 +21,8 @@ import type { ComposerDraftsPart } from './use-composer-drafts';
 import type { OpenRunPart } from './use-open-run';
 
 const GROUPS_SOURCE = 'chat-groups';
+const NEW_GROUP_SOURCE = 'new-chat-group';
+const NEW_GROUP = 'New group';
 
 /** Names, notes, groups, pins and the order of the chat list. */
 export function useRunGroups({
@@ -112,6 +115,9 @@ export function useRunGroups({
    * re-mount would drop the row into edit mode again, out of nowhere.
    */
   const [namingGroupId, setNamingGroupId] = useState<string | null>(null);
+  const lostGroups = useRef<UnansweredPress<{ name: string }>[]>([]);
+  /** The group New group… made for a chat whose move into it has not been answered yet, by the chat. */
+  const unfilledGroups = useRef(new Map<string, string>());
   /**
    * The sections the user asked to see in FULL, keyed the way the list keys
    * them (`'loose'` for the ungrouped run).
@@ -696,23 +702,30 @@ export function useRunGroups({
     setDeleteGroupBusy(false);
   }, [deletingGroup, groupApi]);
 
+  const moveRunTo = async (
+    runId: string,
+    groupId: string | null,
+  ): Promise<void> => {
+    // On the RUN's route — and so on the CHATS client: the run is what
+    // changed, so the run is the answer and the sidebar replaces the row it
+    // already holds.
+    const updated = await chatApi.setRunGroup({
+      runId,
+      setRunGroupDto: { groupId },
+    });
+    unfilledGroups.current.delete(runId);
+    patchRuns((run) =>
+      run.id === updated.id ? { ...run, groupId: updated.groupId } : run,
+    );
+  };
+
   const handleSetRunGroup = useLatestCallback(
     (runId: string, groupId: string | null): void => {
-      void chatApi
-        // On the RUN's route — and so on the CHATS client: the run is what
-        // changed, so the run is the answer and the sidebar replaces the row it
-        // already holds.
-        .setRunGroup({ runId, setRunGroupDto: { groupId } })
-        .then((updated) =>
-          patchRuns((run) =>
-            run.id === updated.id ? { ...run, groupId: updated.groupId } : run,
-          ),
-        )
-        .catch((err: unknown) =>
-          setError(
-            stripFailureOf(err, { action: 'move the chat to another group' }),
-          ),
-        );
+      void moveRunTo(runId, groupId).catch((err: unknown) =>
+        setError(
+          stripFailureOf(err, { action: 'move the chat to another group' }),
+        ),
+      );
     },
     [chatApi],
   );
@@ -774,32 +787,67 @@ export function useRunGroups({
    * folder would be a modal for a two-word answer. "Move to group → New
    * group…" in a row menu files that thread into it once it exists.
    */
-  const createNamedGroup = (): Promise<RunGroupDto> =>
-    groupApi
-      .createRunGroup({ createRunGroupDto: { name: 'New group' } })
-      .then((created) => {
-        setGroups((prev) => [...prev, created]);
-        setNamingGroupId(created.id);
-        return created;
-      });
+  const createNamedGroup = async (): Promise<RunGroupDto> => {
+    // A group named since is settled: the next press is for another one.
+    lostGroups.current = lostGroups.current.filter(
+      ({ id }) =>
+        !groups.some((group) => group.id === id && group.name !== NEW_GROUP),
+    );
+    const { made } = await sendOnce(
+      { name: NEW_GROUP },
+      lostGroups.current,
+      ({ id }) =>
+        groupApi.createRunGroup({ createRunGroupDto: { id, name: NEW_GROUP } }),
+    );
+    setError(clearFailureFrom(NEW_GROUP_SOURCE));
+    setGroups((prev) => [...prev.filter(({ id }) => id !== made.id), made]);
+    setNamingGroupId(made.id);
+    return made;
+  };
 
   const handleNewGroup = useLatestCallback((): void => {
     void createNamedGroup().catch((err: unknown) =>
-      setError(stripFailureOf(err, { action: 'create a group' })),
+      setError(
+        stripFailureOf(err, {
+          action: 'create a group',
+          source: NEW_GROUP_SOURCE,
+        }),
+      ),
     );
   }, [groupApi]);
 
+  /** The group an earlier press already made for this chat, unless it was named with the chat in it: the next press is then for another one. */
+  const groupMadeFor = (runId: string): RunGroupDto | undefined => {
+    const made = groups.find(
+      (group) => group.id === unfilledGroups.current.get(runId),
+    );
+    const filed =
+      runsRef.current.find((run) => run.id === runId)?.groupId === made?.id;
+    return filed && made?.name !== NEW_GROUP ? undefined : made;
+  };
+
+  const moveToNewGroup = async (runId: string): Promise<void> => {
+    const group = groupMadeFor(runId) ?? (await createNamedGroup());
+    if (group.name === NEW_GROUP) {
+      setNamingGroupId(group.id);
+    }
+    unfilledGroups.current.set(runId, group.id);
+    await moveRunTo(runId, group.id);
+    setError(clearFailureFrom(NEW_GROUP_SOURCE));
+  };
+
   const handleMoveToNewGroup = useLatestCallback(
     (runId: string): void => {
-      void createNamedGroup()
-        .then((created) => handleSetRunGroup(runId, created.id))
-        .catch((err: unknown) =>
-          setError(
-            stripFailureOf(err, { action: 'move the chat to a new group' }),
-          ),
-        );
+      void moveToNewGroup(runId).catch((err: unknown) =>
+        setError(
+          stripFailureOf(err, {
+            action: 'move the chat to a new group',
+            source: NEW_GROUP_SOURCE,
+          }),
+        ),
+      );
     },
-    [groupApi],
+    [groupApi, chatApi],
   );
 
   /** Stable, so the memoized headers do not re-render on every keystroke. */

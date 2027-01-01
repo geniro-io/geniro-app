@@ -464,6 +464,7 @@ import {
 import type { MenuCommand } from '../shared/shortcuts';
 import { boardCard } from './__fixtures__/board-cards';
 import { aKnowledgeDocument } from './__fixtures__/knowledge';
+import { aRegistryServer } from './__fixtures__/mcp-registry';
 import { createPreloadStub } from './__fixtures__/preload-stub';
 import { aProject } from './__fixtures__/projects';
 import { slackStatus } from './__fixtures__/slack-status';
@@ -5376,6 +5377,52 @@ describe('App — Settings → Integrations and the teams it starts', () => {
     await waitUntil(() => scrolledTo.includes('integrations.linear'));
     await press('Back to Tasks');
     expect(location.hash).toBe('#/tasks');
+  });
+
+  it('opens no browser later for a Connect pressed in Take tasks when Integrations was left before it showed', async () => {
+    await launch('#/tasks', 'none', [], {
+      '/v1/projects': [aProject({ id: 'p1', name: 'One' })],
+      '/v1/tasks/reconcile': [],
+      '/v1/mcp-registry/overview': {
+        servers: [
+          aRegistryServer({
+            id: 'global/jira',
+            name: 'jira',
+            tracker: 'jira',
+            status: 'needs_sign_in',
+          }),
+        ],
+        projects: [{ id: 'p1', name: 'One', disabled: [] }],
+        trackers: [],
+        redirectUri: null,
+      },
+      '/v1/task-trackers/connections': { connections: [] },
+    });
+    await press('Take tasks');
+    const connect = (): HTMLButtonElement | null =>
+      document.querySelector('button[aria-label="Connect Linear"]');
+    await waitUntil(() => connect() !== null);
+    await act(async () => {
+      connect()!.click();
+      history.replaceState(null, '', '#/chats');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await flush();
+    expect(location.hash).toBe('#/chats');
+
+    await act(async () => {
+      location.hash = '#/settings/integrations';
+    });
+    await flush();
+    await waitUntil(
+      () => container.querySelector('[data-tracker="linear"]') !== null,
+    );
+    const asked = vi
+      .mocked(fetch)
+      .mock.calls.map(([input]) =>
+        String(input instanceof Request ? input.url : input),
+      );
+    expect(asked.filter((url) => url.includes('/trackers/'))).toEqual([]);
   });
 
   it('reads the MCP servers at once for a change made while Integrations is on show', async () => {

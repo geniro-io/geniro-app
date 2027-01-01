@@ -3565,7 +3565,7 @@ describe('a chat of this Mac on the user’s server', () => {
     ).toMatchObject([{ branch: 'geniro/chat-there' }]);
   });
 
-  it('starts one chat on the server for a manager’s start whose answer was lost', async () => {
+  it('starts one chat on the server its manager’s start was asked for, though the answer was lost and the project left the server', async () => {
     const projectId = await projectAt('manager-start');
     await ask(mac, 'PATCH', `/v1/projects/${projectId}`, {
       location: LOCATION,
@@ -3580,11 +3580,12 @@ describe('a chat of this Mac on the user’s server', () => {
     database
       .prepare(
         `insert into command_center_thread_starts
-           (id, created_at, updated_at, manager_run_id, project_id, title, brief, agent_kind, watch, from_plugin, requested_at, approved_at)
-         select ?, created_at, updated_at, id, ?, 'Count', 'Count the lamps', 'claude', 0, 0, created_at, created_at from runs where id = ?`,
+           (id, created_at, updated_at, manager_run_id, project_id, title, brief, agent_kind, location, watch, from_plugin, requested_at, approved_at)
+         select ?, created_at, updated_at, id, ?, 'Count', 'Count the lamps', 'claude', ?, 0, 0, created_at, created_at from runs where id = ?`,
       )
-      .run(startId, projectId, manager.body.id);
+      .run(startId, projectId, LOCATION, manager.body.id);
     database.close();
+    await ask(mac, 'PATCH', `/v1/projects/${projectId}`, { location: null });
     const post = () =>
       ask(mac, 'POST', `/v1/command-center/starts/${startId}/runs`, {});
 

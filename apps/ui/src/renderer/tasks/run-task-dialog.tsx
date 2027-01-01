@@ -408,7 +408,7 @@ export function RunTaskDialog({
                   ) : null}
                 </p>
                 {runsOn === null ? null : (
-                  <span className="flex min-w-0 sm:ml-auto max-sm:-ml-[5px]">
+                  <span className="flex min-w-0 max-sm:-ml-[5px] sm:min-w-[96px] sm:flex-1 sm:basis-0 sm:justify-end">
                     <PlaceSelect
                       {...runsOn}
                       leadingIcon={

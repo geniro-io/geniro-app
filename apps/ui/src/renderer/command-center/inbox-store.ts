@@ -52,10 +52,9 @@ export interface InboxView {
   working: readonly WorkingChat[] | null;
 }
 
-/** A card to open the Inbox on, with an option of its question to mark. */
+/** The card to open the Inbox on. */
 export interface InboxOpening {
   key: string | null;
-  option: string | null;
 }
 
 /** What the chat list alone knows of its threads. */

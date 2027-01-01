@@ -22349,7 +22349,7 @@ describe('Chats queued messages — a team run', () => {
             }),
         );
       await act(async () => {
-        inbox.opening.set({ key: null, option: null });
+        inbox.opening.set({ key: null });
       });
       await act(async () => {
         emitItem(terminal(4));
@@ -37929,7 +37929,7 @@ describe('Chats — one hosted conversation', () => {
           }),
       );
     await act(async () => {
-      opening.set({ key: null, option: null });
+      opening.set({ key: null });
     });
     await act(async () => {
       emitItem({ ...terminal(3), runId: 'h1', id: 'h1-turn-3' });

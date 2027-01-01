@@ -258,28 +258,53 @@ export class RunTeardownService {
       // Before the rows go: it names the thread to each sender of what waited.
       await this.threadInbox.cancelFor(runId, 'deleted');
 
-      const items = await this.itemDao.hardDeleteIncludingSoftDeleted(
-        { runId },
-        em,
+      const { items, nodeStates, callContexts } = await this.runDao.asGone(
+        runId,
+        async () => {
+          // A daemon killed part-way leaves the rest to the next delete, which
+          // finds the uploads only through the user's messages: they go last,
+          // after the files they name.
+          const rest = await this.itemDao.hardDeleteIncludingSoftDeleted(
+            { runId, $not: { kind: 'message', role: 'user' } },
+            em,
+          );
+          await this.uploads.removeReferenced(uploadTexts);
+          const items =
+            rest +
+            (await this.itemDao.hardDeleteIncludingSoftDeleted({ runId }, em));
+          const nodeStates =
+            await this.nodeStateDao.hardDeleteIncludingSoftDeleted(
+              { runId },
+              em,
+            );
+          const callContexts =
+            await this.callContextDao.hardDeleteIncludingSoftDeleted(
+              { runId },
+              em,
+            );
+          // The run's wall-measured turns go with it: they are run-scoped, a part of
+          // its agents' worked time, unlike the usage ledgers that outlive a delete.
+          await this.wallTurns.hardDeleteIncludingSoftDeleted({ runId }, em);
+          await this.surfaces?.hardDeleteIncludingSoftDeleted({ runId }, em);
+          await this.reviewComments?.hardDeleteIncludingSoftDeleted(
+            { runId },
+            em,
+          );
+          await this.goalCheckRows?.hardDeleteIncludingSoftDeleted(
+            { runId },
+            em,
+          );
+          await this.monitorStops?.forgetRun(runId, em);
+          await this.contextReadings?.hardDeleteIncludingSoftDeleted(
+            { runId },
+            em,
+          );
+          await this.runDao.hardDeleteIncludingSoftDeleted({ id: runId }, em);
+          return { items, nodeStates, callContexts };
+        },
       );
-      const nodeStates = await this.nodeStateDao.hardDeleteIncludingSoftDeleted(
-        { runId },
-        em,
-      );
-      const callContexts =
-        await this.callContextDao.hardDeleteIncludingSoftDeleted({ runId }, em);
-      // The run's wall-measured turns go with it: they are run-scoped, a part of
-      // its agents' worked time, unlike the usage ledgers that outlive a delete.
-      await this.wallTurns.hardDeleteIncludingSoftDeleted({ runId }, em);
-      await this.surfaces?.hardDeleteIncludingSoftDeleted({ runId }, em);
-      await this.reviewComments?.hardDeleteIncludingSoftDeleted({ runId }, em);
-      await this.goalCheckRows?.hardDeleteIncludingSoftDeleted({ runId }, em);
-      await this.monitorStops?.forgetRun(runId, em);
-      await this.contextReadings?.hardDeleteIncludingSoftDeleted({ runId }, em);
-      await this.runDao.hardDeleteIncludingSoftDeleted({ id: runId }, em);
       this.attachments.removeRun(runId);
       this.artifacts.removeRun(runId);
-      await this.uploads.removeReferenced(uploadTexts);
 
       if (transcripts !== null) {
         await this.transcripts.remove(

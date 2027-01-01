@@ -277,8 +277,10 @@ class FakeRunDao {
    * detect and only the `deleting` Set covers.
    */
   purgeGate: Promise<void> | null = null;
+  private readonly leaving = new Set<string>();
+  asGone = RunDao.prototype.asGone.bind(this as unknown as RunDao);
   async getById(id: string): Promise<Run | null> {
-    return this.runs.get(id) ?? null;
+    return this.leaving.has(id) ? null : (this.runs.get(id) ?? null);
   }
   async rowsInOrder(runIds: readonly string[]): Promise<Run[]> {
     return runIds.flatMap((runId) => this.runs.get(runId) ?? []);
@@ -448,7 +450,7 @@ class FakeRunDao {
     return true;
   }
   async advanceReadSeq(id: string, seq: number): Promise<boolean> {
-    const run = this.runs.get(id);
+    const run = await this.getById(id);
     if (!run || (run.lastReadRootSeq ?? -1) >= seq) {
       return false;
     }
@@ -456,7 +458,7 @@ class FakeRunDao {
     return true;
   }
   async advanceSeenAt(id: string, at: Date): Promise<boolean> {
-    const run = this.runs.get(id);
+    const run = await this.getById(id);
     if (!run || (run.seenAt?.getTime() ?? -Infinity) >= at.getTime()) {
       return false;
     }
@@ -20046,7 +20048,7 @@ describe('ChatService — delete is a one-way door', () => {
     // The filter-disabling variant, never the plain `hardDelete` that hydrates
     // through `deletedAt: null` and would silently skip a soft-deleted row.
     expect(runDao.hardDeleted).toEqual([{ id: run.id }]);
-    expect(itemDao.hardDeleted).toEqual([{ runId: run.id }]);
+    expect(itemDao.hardDeleted.at(-1)).toEqual({ runId: run.id });
     expect(nodeDao.hardDeleted).toEqual([{ runId: run.id }]);
   });
 
@@ -20267,8 +20269,8 @@ describe('ChatService — delete is a one-way door', () => {
     });
     const deleted = service.delete(run.id);
     await drain();
-    // Mid-delete: the row still exists, so only the Set can catch this.
-    expect(await runDao.getById(run.id)).not.toBeNull();
+    // Mid-delete: the row still exists.
+    expect(runDao.runs.has(run.id)).toBe(true);
 
     releaseSpawn();
     await expect(sending).rejects.toThrow(
@@ -20280,6 +20282,37 @@ describe('ChatService — delete is a one-way door', () => {
     expect(claude.start).not.toHaveBeenCalled();
     expect(itemDao.items).toEqual([]);
     expect(await runDao.getById(run.id)).toBeNull();
+  });
+
+  it('refuses every action on a chat that is being deleted, before it writes anything', async () => {
+    const { service, run, runDao, itemDao } = await chatWithHistory();
+    let releasePurge = (): void => {};
+    runDao.purgeGate = new Promise<void>((resolve) => {
+      releasePurge = resolve;
+    });
+    const deleted = service.delete(run.id);
+    await drain();
+    const before = { ...runDao.runs.get(run.id)! };
+
+    for (const act of [
+      () => service.delete(run.id),
+      () => service.archive(run.id),
+      () => service.rename(run.id, 'renamed'),
+      () => service.updateSettings(run.id, { model: 'haiku' }),
+      () => service.setPinned(run.id, true),
+      () => service.setColor(run.id, 'red'),
+      () => service.markRead(run.id, 0),
+      () => service.sendMessage(run.id, 'still there?'),
+    ]) {
+      await expect(act(), String(act)).rejects.toMatchObject({
+        errorCode: 'RUN_NOT_FOUND',
+      });
+    }
+
+    expect(runDao.runs.get(run.id)).toEqual(before);
+    expect(itemDao.items).toEqual([]);
+    releasePurge();
+    expect(await deleted).toEqual({ deleted: true });
   });
 
   it('refuses to delete a TEAM run through the chat route', async () => {

@@ -58,6 +58,7 @@ import { DataState, LoadFailed, LoadingState } from '../components/load-state';
 import { MemberAvatar } from '../components/member-avatar';
 import { type AppView, navItem } from '../components/nav-rail';
 import { pickedAmong, ProjectFilter } from '../components/project-filter';
+import { RowActionsMenu } from '../components/row-actions-menu';
 import { SectionHeader } from '../components/section-header';
 import { SideSheetHost } from '../components/side-sheet';
 import { Button } from '../components/ui/button';
@@ -1248,6 +1249,15 @@ export function Tasks({
     </Button>
   ) : null;
 
+  const phoneTakeMenu = canTake ? (
+    <RowActionsMenu
+      label="More task actions"
+      items={[{ value: 'take', label: 'Take tasks from Linear or Jira' }]}
+      onSelect={showTake}
+      menuClassName="w-64"
+    />
+  ) : undefined;
+
   const nothing = (
     <EmptyState
       className="py-[96px]"
@@ -1566,6 +1576,7 @@ export function Tasks({
               ? {}
               : { onBack: listWayBack.go, cameFrom: listWayBack })}
             {...(projects.length === 0 ? {} : { phoneTitle: projectFilter })}
+            phoneActions={phoneTakeMenu}
             actions={
               projects.length === 0 ? undefined : (
                 <>
@@ -1587,16 +1598,6 @@ export function Tasks({
             <div className="flex h-[52px] shrink-0 items-center px-[8px]">
               {showFilter}
               {displayButton}
-              {canTake ? (
-                <Button
-                  variant="ghost"
-                  size="bar"
-                  aria-label="Take tasks"
-                  className="text-foreground"
-                  onClick={showTake}>
-                  <Download className="size-[17px]" aria-hidden />
-                </Button>
-              ) : null}
               <span className="ml-auto flex min-w-0">{autopilot}</span>
             </div>
           ) : null}

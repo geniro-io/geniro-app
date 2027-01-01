@@ -35817,6 +35817,77 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(container.querySelector('[data-slot="chat-header"]')).not.toBeNull();
   });
 
+  /** Picks one picture into the composer found under `scope`. */
+  const pickPicture = async (scope: ParentNode): Promise<void> => {
+    vi.stubGlobal('createImageBitmap', () =>
+      Promise.resolve({ width: 10, height: 10, close: () => {} }),
+    );
+    const picker = scope.querySelector<HTMLInputElement>(
+      '[data-slot="composer-attach-input"]',
+    )!;
+    Object.defineProperty(picker, 'files', {
+      configurable: true,
+      value: [new File(['x'], 'shot.png', { type: 'image/png' })],
+    });
+    await act(async () => {
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    for (
+      let attempt = 0;
+      scope.querySelector('[data-slot="staged-attachment"]') === null;
+      attempt++
+    ) {
+      if (attempt >= 100) {
+        throw new Error('the picked image never staged');
+      }
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+    }
+  };
+
+  it.each([
+    ['a phone', true],
+    ['a Mac', false],
+  ])(
+    'keeps a picked picture inside the message box on %s',
+    async (_where, narrow) => {
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+      stubNarrowMatchMedia(narrow);
+      const container = await mount(makeClient().client);
+      await clickRun(container, 'My chat');
+      await pickPicture(container);
+      const picture = container.querySelector(
+        '[data-slot="staged-attachment"]',
+      )!;
+
+      expect(picture.closest('[data-slot="composer-card"]')).not.toBeNull();
+
+      await clickEl(
+        picture.querySelector('button[aria-label="Remove shot.png"]')!,
+      );
+      expect(
+        container.querySelector('[data-slot="staged-attachment"]'),
+      ).toBeNull();
+    },
+  );
+
+  it('keeps a picture picked for a new chat inside its message box on a phone', async () => {
+    stubNarrowMatchMedia(true);
+    const container = await mount(makeClient().client);
+    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+    const setup = container.querySelector('[data-slot="new-chat-setup"]')!;
+    await pickPicture(setup);
+
+    expect(
+      setup
+        .querySelector('[data-slot="staged-attachment"]')!
+        .closest('[data-slot="composer-card"]'),
+    ).not.toBeNull();
+  });
+
   it('withholds the agents panel column at phone width', async () => {
     // A shown column adds a trailing `auto` track; at phone width the panel
     // is hosted by a drawer instead (`PanelHost`), outside the grid.

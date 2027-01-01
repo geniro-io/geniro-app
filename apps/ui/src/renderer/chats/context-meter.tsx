@@ -703,7 +703,7 @@ export function ContextMeter({
       </MeterReadout>
     );
   }
-  if (contextTokens === null && spentUsd === null) {
+  if (contextTokens === null && spentUsd === null && wholeChat === undefined) {
     // Nothing to say: a turn that has yet to report anything, which is a
     // moment rather than a fact. The meter stays absent until it does.
     //
@@ -763,7 +763,12 @@ export function ContextMeter({
         layout={layout}
         reading={reading}
         wholeChat={wholeChat}
-        label={unscaled ?? 'No context reading yet'}
+        label={
+          unscaled ??
+          (wholeChat === undefined
+            ? 'No context reading yet'
+            : 'Context not read yet — open for plan limits and this chat’s cost')
+        }
         ring={
           <ProgressRing
             fraction={0}

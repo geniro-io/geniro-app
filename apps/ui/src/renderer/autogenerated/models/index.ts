@@ -283,12 +283,32 @@ export interface AccountPlanMember {
  */
 export interface AccountPlanReadDto {
     /**
-     * 
-     * @type {AccountPlan}
+     * 'asking': the answer is still awaited, and asking again waits for the same one; the rest as in the list
+     * @type {string}
      * @memberof AccountPlanReadDto
      */
-    account: AccountPlan;
+    state: AccountPlanReadDtoStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountPlanReadDto
+     */
+    takenAt: string | null;
 }
+
+
+/**
+ * @export
+ */
+export const AccountPlanReadDtoStateEnum = {
+    Read: 'read',
+    NotRead: 'not_read',
+    Failed: 'failed',
+    NoLimits: 'no_limits',
+    Asking: 'asking'
+} as const;
+export type AccountPlanReadDtoStateEnum = typeof AccountPlanReadDtoStateEnum[keyof typeof AccountPlanReadDtoStateEnum];
+
 /**
  * 
  * @export

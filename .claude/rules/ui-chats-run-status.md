@@ -64,7 +64,7 @@ paths:
 - The ring, an agent card and the readout's headline state one figure against the MODEL's window (`contextHeadline`), never the `maxTokens` a CLI compacts at. The agent's own `/context` count is a second, tagged figure.
 - Neutral below 70%, `attention` from 70%, `destructive` from 90%, judged by the rounded percentage (user decision 2026-12-16, `contextTone`).
 - A geniro-performed compaction invalidates earlier readings: the ring shows empty with `awaitingReading`.
-- The context panel is fetched on open, never polled; on a team run every readout carries `memberId`. The composer ring of a team with several agents shows its lead's window, with the plans and the spend of the whole chat under it (`daemon-plan-limits.md`). Category colours go by position, never by name.
+- The context panel is fetched on open, and again every `LIVE_REREAD_MS` while it is open over a working agent; on a team run every readout carries `memberId`. The composer ring of a team with several agents shows its lead's window, with the plans and the spend of the whole chat under it (`daemon-plan-limits.md`). Category colours go by position, never by name.
 
 ## Money
 

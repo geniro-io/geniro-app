@@ -4752,8 +4752,17 @@ export const ChatPlanLimitsWireSchema = z.object({
 });
 export type ChatPlanLimitsWire = z.infer<typeof ChatPlanLimitsWireSchema>;
 
+/** What asking one account came to; the list then holds its plan. */
 export const AccountPlanReadWireSchema = z.object({
-  account: AccountPlanWireSchema,
+  state: z
+    .enum(['read', 'not_read', 'failed', 'no_limits', 'asking'])
+    .describe(
+      "'asking': the answer is still awaited, and asking again waits for the same one; the rest as in the list",
+    ),
+  takenAt: z
+    .string()
+    .nullable()
+    .describe('when the plan now held was read, null while none is'),
 });
 export type AccountPlanReadWire = z.infer<typeof AccountPlanReadWireSchema>;
 

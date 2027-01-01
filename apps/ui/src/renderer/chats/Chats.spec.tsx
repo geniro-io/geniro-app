@@ -10428,7 +10428,7 @@ describe('Chats team runs', () => {
       pausedSpans: [],
       workingSince: null,
     });
-    const open = async (ids: string[]): Promise<void> => {
+    const open = async (ids: string[], measured = true): Promise<void> => {
       teamApi.listTeamRuns.mockResolvedValue([
         { ...wfRun, status: 'completed' },
       ]);
@@ -10436,18 +10436,20 @@ describe('Chats team runs', () => {
       const { client, emitLiveText } = makeClient();
       const container = await mount(client);
       await clickRun(container, 'Review team');
-      await act(async () => {
-        emitLiveText({
-          runId: 'w1',
-          memberId: 'a1',
-          text: 'working',
-          ownerKey: null,
-          thinkingTokens: null,
-          ...LIVE_DELTA_REST,
-          contextTokens: 120_000,
-          contextWindowTokens: 200_000,
+      if (measured) {
+        await act(async () => {
+          emitLiveText({
+            runId: 'w1',
+            memberId: 'a1',
+            text: 'working',
+            ownerKey: null,
+            thinkingTokens: null,
+            ...LIVE_DELTA_REST,
+            contextTokens: 120_000,
+            contextWindowTokens: 200_000,
+          });
         });
-      });
+      }
       await openContextRing(container);
     };
 
@@ -10466,6 +10468,18 @@ describe('Chats team runs', () => {
     expect(
       document.body.querySelector('[data-slot="thread-cost"]')?.textContent,
     ).toBe('$9.50');
+    act(() => roots.pop()!.unmount());
+
+    // The lead has reported no context yet, or failed before it could.
+    api.readChatMetrics.mockResolvedValue({
+      ...contextMetricsReading(),
+      context: null,
+    });
+    await open(['a1', 'a2'], false);
+    expect(document.body.querySelectorAll('[data-plan-account]')).toHaveLength(
+      1,
+    );
+    expect(figure('Turns')).toBe('41');
   });
 
   it('keeps the working state past a NODE terminal item, clears it on the RUN terminal', async () => {

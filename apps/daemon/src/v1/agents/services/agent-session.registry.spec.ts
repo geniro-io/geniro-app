@@ -261,6 +261,7 @@ function fakeAdapter(): {
     // The registry records which agent a session belongs to, so `markStale`
     // can find the sessions an MCP change is about. Doubles owe it too.
     getConfig: () => ({ kind: 'claude' }),
+    readConfigDirPin: () => null,
   } as unknown as AgentAdapter;
   return { adapter, sessions, next: () => at(sessions, sessions.length - 1) };
 }
@@ -382,6 +383,7 @@ describe('AgentSessionRegistry — reusing a run’s process', () => {
       // The registry records which agent a session belongs to, so `markStale`
       // can find the sessions an MCP change is about. Doubles owe it too.
       getConfig: () => ({ kind: 'claude' }),
+      readConfigDirPin: () => null,
     } as unknown as AgentAdapter;
 
     expect(() => registry.startTurn('run-1', adapter, INPUT, noop)).toThrow(
@@ -543,6 +545,24 @@ describe('AgentSessionRegistry — ending a process', () => {
 
     expect(sessions.map((session) => session.closes)).toEqual([1, 1, 1, 0]);
     expect(registry.liveCount).toBe(1);
+  });
+
+  it('keeps the account a process started on once its folder pins another, and names none for one that never started', () => {
+    const registry = new AgentSessionRegistry();
+    const { adapter, next } = fakeAdapter();
+    let pinned: string | null = '/p/pinned';
+    adapter.readConfigDirPin = () =>
+      pinned === null ? null : { effective: pinned, source: 'settings.json' };
+
+    registry.startTurn('run-1', adapter, INPUT, noop);
+    expect(registry.accountOf('run-1')).toBeNull();
+    next().pid = 500;
+    pinned = '/p/later';
+
+    expect(registry.accountOf('run-1')).toMatchObject({
+      agentKind: 'claude',
+      configDir: '/p/pinned',
+    });
   });
 
   it('names every live process one run holds, with the pid it was spawned as', () => {
@@ -718,6 +738,7 @@ describe('AgentSessionRegistry — ending a process', () => {
     const adapter = {
       startSession,
       getConfig: () => ({ kind: 'claude' }),
+      readConfigDirPin: () => null,
     } as unknown as AgentAdapter;
 
     void registry.onApplicationShutdown();
@@ -754,6 +775,7 @@ describe('AgentSessionRegistry — ending a process', () => {
       // The registry records which agent a session belongs to, so `markStale`
       // can find the sessions an MCP change is about. Doubles owe it too.
       getConfig: () => ({ kind: 'claude' }),
+      readConfigDirPin: () => null,
     } as unknown as AgentAdapter;
 
     // Turn 1 — the run is unattended, so a between-turn permission is answered.
@@ -779,6 +801,7 @@ describe('AgentSessionRegistry — ending a process', () => {
         return session;
       },
       getConfig: () => ({ kind: 'claude' }),
+      readConfigDirPin: () => null,
     } as unknown as AgentAdapter;
     const asked: string[] = [];
     const turn = (name: string): void => {
@@ -827,6 +850,7 @@ describe('AgentSessionRegistry — ending a process', () => {
       // The registry records which agent a session belongs to, so `markStale`
       // can find the sessions an MCP change is about. Doubles owe it too.
       getConfig: () => ({ kind: 'claude' }),
+      readConfigDirPin: () => null,
     } as unknown as AgentAdapter;
 
     registry.startTurn('run-1', adapter, INPUT, noop);

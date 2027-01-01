@@ -30,9 +30,15 @@ const STATE_WORDS = {
   no_limits: 'No plan limits',
 } as const;
 
+/** An account that was read, and has no window to show a figure of. */
+const READ_WORDS = {
+  reset: 'Has reset since',
+  none: 'No limit applies',
+} as const;
+
 const PRESS_WORDS = {
   updated: 'Updated',
-  unchanged: 'No newer reading',
+  partly: 'Some didn’t answer',
   failed: 'Couldn’t refresh',
 } as const;
 
@@ -68,7 +74,7 @@ export function PlanAccounts({
         <PlanRefreshButton
           refreshing={unknown || pressing}
           settledPresses={reading.settledPresses}
-          failed={outcome === 'failed'}
+          failed={outcome === 'failed' || outcome === 'partly'}
           onRefresh={reading.refresh}
         />
         <span
@@ -85,13 +91,18 @@ export function PlanAccounts({
               : PRESS_WORDS[outcome]}
         </span>
       </div>
-      {accounts !== null ? (
+      {accounts !== null && accounts.length === 0 ? (
+        <span data-slot="plan-accounts-none" className="text-muted-foreground">
+          No agent has worked in this chat yet.
+        </span>
+      ) : accounts !== null ? (
         accounts.map((account, index) => (
           <PlanAccountRow
             key={planAccountKey(account)}
             account={account}
             asking={asking.includes(planAccountKey(account))}
-            opensFirst={index === 0}
+            // Opened by an answer, it would push the rows away from the pointer.
+            opensFirst={index === 0 && account.plan !== null}
             names={names}
           />
         ))
@@ -148,9 +159,9 @@ function PlanAccountRow({
   }`;
   const fullest = fullestWindow(account, now);
   const words =
-    fullest !== null
-      ? null
-      : STATE_WORDS[state === 'read' ? 'not_read' : state];
+    state === 'read'
+      ? READ_WORDS[account.limiting.includes(true) ? 'reset' : 'none']
+      : STATE_WORDS[state];
   return (
     <div data-plan-account={planAccountKey(account)} className="flex flex-col">
       <button
@@ -218,8 +229,9 @@ function PlanAccountRow({
                   member.lead ? `${member.name} (lead)` : member.name,
                 )
                 .join(', ')}
+              <ReadingNote account={account} now={now} />
             </span>
-            <ReadingNote account={account} asking={asking} now={now} />
+            <UnreadNote account={account} asking={asking} />
           </div>
           {plan?.windows.map((window, index) => (
             <WindowRow
@@ -256,38 +268,50 @@ function AccountLine({
   );
 }
 
-/** How far the figures under it can be trusted; nothing for a fresh reading. */
+/**
+ * How far the figures under it can be trusted; nothing for a fresh reading. It
+ * ends a line that is always there, so a newer reading moves nothing.
+ */
 function ReadingNote({
   account: { plan, state, takenAt },
-  asking,
   now,
 }: {
   account: AccountPlan;
-  asking: boolean;
   now: number;
 }): React.JSX.Element | null {
-  const note =
-    plan === null && asking
-      ? 'Reading its limits…'
-      : state === 'failed' && !asking
-        ? plan === null
-          ? 'It gave no answer. Refresh to ask again.'
-          : 'It gave no newer answer.'
-        : state === 'not_read' && !asking
-          ? 'Refresh to read its limits.'
-          : plan?.estimated
-            ? 'Estimated from the agent’s last request, so it can lag.'
-            : null;
-  const dated =
+  const parts = [
+    plan !== null && state === 'failed' ? 'no newer answer' : null,
+    plan?.estimated ? 'estimated, can lag' : null,
     plan !== null &&
     takenAt !== null &&
-    now - Date.parse(takenAt) >= STAMP_AFTER_MS;
-  return note === null && !dated ? null : (
-    <span data-slot="plan-account-note">
-      {[dated ? `Updated ${formatAgo(takenAt, now)}.` : null, note]
-        .filter((part) => part !== null)
-        .join(' ')}
-    </span>
+    now - Date.parse(takenAt) >= STAMP_AFTER_MS
+      ? `read ${formatAgo(takenAt, now)}`
+      : null,
+  ].filter((part) => part !== null);
+  return parts.length === 0 ? null : (
+    <span data-slot="plan-account-note">{` · ${parts.join(' · ')}`}</span>
+  );
+}
+
+function UnreadNote({
+  account: { plan, state },
+  asking,
+}: {
+  account: AccountPlan;
+  asking: boolean;
+}): React.JSX.Element | null {
+  const note =
+    plan !== null
+      ? null
+      : asking
+        ? 'Reading its limits…'
+        : state === 'failed'
+          ? 'It gave no answer. Refresh to ask again.'
+          : state === 'not_read'
+            ? 'Refresh to read its limits.'
+            : null;
+  return note === null ? null : (
+    <span data-slot="plan-account-unread">{note}</span>
   );
 }
 
@@ -305,24 +329,32 @@ function WindowRow({
   const until = formatTimeUntil(window.resetsAt, now);
   const spent = window.percent >= 100;
   const tone = counts && !over ? toneOf(window.percent) : 'calm';
-  const figure = spent
-    ? ['Limit reached', until === null ? null : `opens in ${until}`]
-    : [
-        formatPercent(window.percent),
-        until === null ? null : `resets in ${until}`,
-      ];
   return (
     <div data-plan-window={window.key} className="flex flex-col gap-[4px]">
       <div className="flex items-baseline gap-1.5">
+        {/* The name gives way last: it says whose limit this is. */}
         <span className="truncate text-foreground">{window.label}</span>
         <span
           className={cn(
-            'ml-auto shrink-0 tabular-nums',
+            'ml-auto shrink-[100] truncate tabular-nums',
             tone === 'calm' ? 'text-muted-foreground' : TEXT_TONE[tone],
           )}>
-          {over
-            ? 'has reset since'
-            : figure.filter((part) => part !== null).join(' · ')}
+          {over ? (
+            'has reset since'
+          ) : (
+            <>
+              {spent ? 'Limit reached' : formatPercent(window.percent)}
+              {until === null ? null : (
+                <>
+                  {' · '}
+                  <span className="max-[379px]:sr-only">
+                    {spent ? 'opens in ' : 'resets in '}
+                  </span>
+                  {until}
+                </>
+              )}
+            </>
+          )}
         </span>
       </div>
       <Track percent={over ? 0 : window.percent} tone={tone} tall />

@@ -1,20 +1,12 @@
 import type { AgentKind } from '../../runs/runs.types';
+import type { TeamMember } from '../../teams/teams.types';
+import { poolMemberNode } from '../../teams/utils/agent-pool';
+import { triggerMemberId } from '../../teams/utils/team-roster';
+import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
 import type { KindRowsView } from '../chat.types';
 import { asNumber, asRecord, asString, parseJsonColumn } from './json-util';
-import {
-  type SnapshotMember,
-  snapshotMemberList,
-  type SnapshotPoolProfile,
-} from './snapshot-config-dirs';
+import { type TurnAccount, turnAccountOf } from './turn-account';
 import { reportedModelOf, turnAgentKindOf } from './usage-figures';
-
-/**
- * The `payload` key of a team turn's ending naming the config directory the
- * turn ran under, null for the CLI's default: a member's profile can change for
- * the run, and its snapshot then names only the new one. Never on the wire
- * (`item-wire.ts`).
- */
-export const TURN_CONFIG_DIR_KEY = 'turnConfigDir';
 
 /** The `system` rows that say a conversation moved to another pool member. */
 export const POOL_MOVES: KindRowsView = {
@@ -33,22 +25,25 @@ export interface AccountRow {
 /** A member's live process: evidence of a turn no row has ended yet. */
 export interface LiveAccountUse {
   memberId: string;
-  agentKind: AgentKind;
-  configDir: string | null;
+  account: TurnAccount;
 }
 
 /** One member's turns on one profile of one CLI. */
 export interface AccountUse {
   agentKind: AgentKind;
-  /** As the member names it, null for the CLI's default profile. */
   configDir: string | null;
+  /**
+   * False for a turn from before rows named their account: `configDir` is then
+   * the member's as the run's team copy has it now, with no folder pin applied.
+   */
+  recorded: boolean;
   member: { id: string; name: string; lead: boolean };
   models: Set<string>;
 }
 
 /**
- * Which profiles a team run's members have taken a turn on, each member and
- * profile once: the lead's newest profile first, then by first use.
+ * Which accounts a team run's members have taken a turn on, each member and
+ * account once: the lead's newest first, then by first use.
  *
  * `rows` hold the turns' endings, the `call_started` rows and
  * {@link POOL_MOVES}, in seq order.
@@ -58,32 +53,29 @@ export function usedAccountsOf(
   rows: readonly AccountRow[],
   live: readonly LiveAccountUse[],
 ): AccountUse[] {
-  const { members, leadId } = snapshotMemberList(snapshot);
-  const byId = new Map(members.map((member) => [member.id, member]));
+  const team = readTeamSnapshot(snapshot);
+  const leadId = team === null ? null : triggerMemberId(team);
+  const byId = new Map((team?.members ?? []).map((one) => [one.id, one]));
   const uses = new Map<string, AccountUse>();
   let leadKey: string | null = null;
   const note = (
     memberId: string,
-    profile: SnapshotPoolProfile,
-    model: string | null,
+    { agentKind, configDir, model }: TurnAccount,
+    recorded: boolean,
   ): void => {
-    const key = [memberId, profile.agentKind, profile.configDir ?? ''].join(
-      '\u0000',
-    );
-    let use = uses.get(key);
-    if (use === undefined) {
-      use = {
-        agentKind: profile.agentKind,
-        configDir: profile.configDir,
-        member: {
-          id: memberId,
-          name: byId.get(memberId)?.name ?? memberId,
-          lead: memberId === leadId,
-        },
-        models: new Set(),
-      };
-      uses.set(key, use);
-    }
+    const key = [memberId, agentKind, configDir ?? '', recorded].join('\u0000');
+    const use = uses.get(key) ?? {
+      agentKind,
+      configDir,
+      recorded,
+      member: {
+        id: memberId,
+        name: byId.get(memberId)?.name ?? memberId,
+        lead: memberId === leadId,
+      },
+      models: new Set<string>(),
+    };
+    uses.set(key, use);
     if (model !== null) {
       use.models.add(model);
     }
@@ -91,66 +83,41 @@ export function usedAccountsOf(
       leadKey = key;
     }
   };
-  // The pool member holding each call and each member's own conversation.
-  const callSeats = new Map<string, number>();
-  const ownSeats = new Map<string, number>();
+  const seats = new UnrecordedSeats();
   for (const row of rows) {
     const payload = asRecord(parseJsonColumn(row.payload));
-    const callId = asString(payload?.callId);
-    const seat = asNumber(payload?.member);
-    if (row.kind === 'call_started') {
-      if (callId !== null && seat !== null) {
-        callSeats.set(callId, seat);
-      }
+    if (payload === null) {
       continue;
     }
     const memberId = row.memberId ?? leadId;
+    const account = turnAccountOf(payload);
+    if (account !== undefined) {
+      if (account !== null && memberId !== null) {
+        note(
+          memberId,
+          { ...account, model: ranModelOf(payload) ?? account.model },
+          true,
+        );
+      }
+      seats.follow(row, payload, memberId);
+      continue;
+    }
+    const held = seats.follow(row, payload, memberId);
     const member = memberId === null ? undefined : byId.get(memberId);
-    if (memberId === null || payload === null) {
+    if (held === null || member === undefined) {
       continue;
     }
-    if (row.kind === 'system') {
-      if (seat === null) {
-        continue;
-      }
-      const left =
-        callId === null
-          ? asNumber(payload.fromMember)
-          : (callSeats.get(callId) ?? null);
-      // An own conversation that moved before its first turn left no session.
-      const ran =
-        callId === null ? asString(payload.previousSessionId) !== null : true;
-      const profile = left === null ? null : seatOf(member, left);
-      if (profile && ran && left !== seat) {
-        note(memberId, profile, profile.model);
-      }
-      (callId === null ? ownSeats : callSeats).set(callId ?? memberId, seat);
-      continue;
-    }
-    const heldSeat =
-      asNumber(payload.turnPoolMember) ??
-      asNumber(payload.nodePoolMember) ??
-      (callId === null ? ownSeats.get(memberId) : callSeats.get(callId)) ??
-      1;
-    const profile = profileOfTurn(payload, member, heldSeat);
-    if (profile !== null) {
+    const unrecorded = accountOfSeat(member, held, turnAgentKindOf(payload));
+    if (unrecorded !== null) {
       note(
-        memberId,
-        profile,
-        asString(payload.turnModel) ??
-          reportedModelOf(payload) ??
-          asString(payload.agentModel) ??
-          profile.model,
+        member.id,
+        { ...unrecorded, model: ranModelOf(payload) ?? unrecorded.model },
+        false,
       );
     }
   }
-  for (const { memberId, agentKind, configDir } of live) {
-    const named = byId
-      .get(memberId)
-      ?.seats.find(
-        (seat) => seat?.agentKind === agentKind && seat.configDir === configDir,
-      );
-    note(memberId, { agentKind, configDir, model: null }, named?.model ?? null);
+  for (const { memberId, account } of live) {
+    note(memberId, account, true);
   }
   const ordered = [...uses.entries()];
   return [
@@ -159,31 +126,89 @@ export function usedAccountsOf(
   ].map(([, use]) => use);
 }
 
-function seatOf(
-  member: SnapshotMember | undefined,
-  seat: number,
-): SnapshotPoolProfile | null {
-  return member?.seats[seat - 1] ?? null;
+function ranModelOf(payload: Record<string, unknown>): string | null {
+  return (
+    asString(payload.turnModel) ??
+    reportedModelOf(payload) ??
+    asString(payload.agentModel)
+  );
 }
 
-/** The profile one ended turn ran on, or null when nothing tells it. */
-function profileOfTurn(
-  payload: Record<string, unknown>,
-  member: SnapshotMember | undefined,
-  heldSeat: number,
-): SnapshotPoolProfile | null {
-  const agentKind = turnAgentKindOf(payload);
-  const held = seatOf(member, heldSeat);
-  if (agentKind !== null && TURN_CONFIG_DIR_KEY in payload) {
-    const configDir = asString(payload[TURN_CONFIG_DIR_KEY]);
-    return {
-      agentKind,
-      configDir,
-      model: held?.agentKind === agentKind ? held.model : null,
-    };
+/**
+ * Which pool member ran each turn whose row names no account: one written
+ * before rows did, read through the members the run's team copy has now.
+ */
+class UnrecordedSeats {
+  private readonly ofCall = new Map<string, number>();
+  private readonly ofMember = new Map<string, number>();
+
+  /** The pool member a row proves a turn on, or null for a row that proves none. */
+  follow(
+    row: AccountRow,
+    payload: Record<string, unknown>,
+    memberId: string | null,
+  ): number | null {
+    const callId = asString(payload.callId);
+    const seat = asNumber(payload.member);
+    if (row.kind === 'call_started') {
+      if (callId !== null && seat !== null) {
+        this.ofCall.set(callId, seat);
+      }
+      return null;
+    }
+    if (memberId === null) {
+      return null;
+    }
+    if (row.kind === 'system') {
+      if (seat === null) {
+        return null;
+      }
+      const left =
+        callId === null
+          ? asNumber(payload.fromMember)
+          : (this.ofCall.get(callId) ?? null);
+      // An own conversation that moved before its first turn left no session.
+      const ran =
+        callId !== null || asString(payload.previousSessionId) !== null;
+      if (callId === null) {
+        this.ofMember.set(memberId, seat);
+      } else {
+        this.ofCall.set(callId, seat);
+      }
+      return ran && left !== seat ? left : null;
+    }
+    // A memberless ending is the whole run's, unless a turn's figures are on
+    // it: a turn of the chat this team grew out of.
+    if (row.memberId === null && asRecord(payload.usage) === null) {
+      return null;
+    }
+    return (
+      asNumber(payload.turnPoolMember) ??
+      asNumber(payload.nodePoolMember) ??
+      (callId === null
+        ? this.ofMember.get(memberId)
+        : this.ofCall.get(callId)) ??
+      1
+    );
   }
-  // A row from before turns named their profile, by a member since moved to another CLI.
-  return agentKind === null || held?.agentKind === agentKind
-    ? held
-    : (member?.seats.find((seat) => seat?.agentKind === agentKind) ?? null);
+}
+
+/** A member's profile at that place, or its one of the CLI the turn named once the place holds another. */
+function accountOfSeat(
+  member: TeamMember,
+  seat: number,
+  agentKind: AgentKind | null,
+): TurnAccount | null {
+  const held = poolMemberNode(member, seat);
+  const node =
+    agentKind === null || held?.agent === agentKind
+      ? held
+      : [member, ...(member.pool ?? [])].find((one) => one.agent === agentKind);
+  return node
+    ? {
+        agentKind: node.agent,
+        configDir: node.configDir ?? null,
+        model: node.model ?? null,
+      }
+    : null;
 }

@@ -47,46 +47,6 @@ export interface SnapshotPoolProfile {
   model: string | null;
 }
 
-/** A member of a run's snapshot with every configuration it may run on, its own first. */
-export interface SnapshotMember {
-  id: string;
-  name: string;
-  /** By position, an unreadable one kept as null: pool member N is entry N-1. */
-  seats: (SnapshotPoolProfile | null)[];
-}
-
-/** The snapshot's members and the one its first message goes to, null where it names none. */
-export function snapshotMemberList(snapshot: string | null): {
-  members: SnapshotMember[];
-  leadId: string | null;
-} {
-  const record = asRecord(parseJsonColumn(snapshot));
-  return {
-    leadId: asString(asRecord(asArray(record?.triggers)[0])?.member),
-    members: snapshotMembers(snapshot).flatMap((entry) => {
-      const member = asRecord(entry);
-      const id = asString(member?.id);
-      return member === null || id === null
-        ? []
-        : [
-            {
-              id,
-              name: asString(member.name) ?? id,
-              seats: seatsOf(member),
-            },
-          ];
-    }),
-  };
-}
-
-function seatsOf(
-  member: Record<string, unknown>,
-): (SnapshotPoolProfile | null)[] {
-  return [member, ...asArray(member.pool).map((entry) => asRecord(entry))].map(
-    (seat) => profileOf(seat),
-  );
-}
-
 /**
  * Every configuration of each POOLED team member — its own first, then its
  * pool's — read out of the same snapshot. A pooled member's calls ran under
@@ -106,7 +66,13 @@ export function snapshotNodePoolProfiles(
     if (!node || !id || pool.length === 0) {
       continue;
     }
-    profiles.set(id, seatsOf(node));
+    // By POSITION, an unreadable member kept as null: member N is entry N-1.
+    profiles.set(
+      id,
+      [node, ...pool.map((member) => asRecord(member))].map((member) =>
+        profileOf(member),
+      ),
+    );
   }
   return profiles;
 }

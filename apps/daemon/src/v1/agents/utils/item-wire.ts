@@ -4,7 +4,7 @@ import { LATER_REPORT_KEY } from './call-seed';
 import { callStartedTitle } from './call-title';
 import { parseJsonColumn } from './json-util';
 import { asLateResultRow } from './late-script-result';
-import { TURN_CONFIG_DIR_KEY } from './used-accounts';
+import { TURN_ACCOUNT_KEY } from './turn-account';
 
 /**
  * A stored row as the wire carries it — `payload` parsed back from its JSON
@@ -35,10 +35,10 @@ export function wirePayload(kind: string, payload: unknown): unknown {
   if (payload === null || typeof payload !== 'object') {
     return payload;
   }
-  if (LATER_REPORT_KEY in payload || TURN_CONFIG_DIR_KEY in payload) {
+  if (LATER_REPORT_KEY in payload || TURN_ACCOUNT_KEY in payload) {
     const {
       [LATER_REPORT_KEY]: _kept,
-      [TURN_CONFIG_DIR_KEY]: _dir,
+      [TURN_ACCOUNT_KEY]: _account,
       ...rest
     } = payload as Record<string, unknown>;
     return rest;

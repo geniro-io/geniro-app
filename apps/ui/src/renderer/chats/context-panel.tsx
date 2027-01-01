@@ -624,7 +624,10 @@ export function PlanRefreshButton({
       variant="ghost"
       size="icon"
       data-slot="plan-limits-refresh"
-      className={cn('shrink-0', PHONE_TOUCH_REACH_UP_CLASS)}
+      className={cn(
+        'shrink-0 max-sm:after:min-w-touch',
+        PHONE_TOUCH_REACH_UP_CLASS,
+      )}
       aria-label="Refresh plan limits"
       title="Refresh — ask the agent for its current plan limits"
       busy={refreshing}

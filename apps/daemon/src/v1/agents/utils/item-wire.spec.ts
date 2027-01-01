@@ -35,7 +35,11 @@ describe('itemToWire', () => {
     const wire = itemToWire(
       row('turn_complete', {
         stopReason: 'end_turn',
-        turnConfigDir: '/p/work',
+        turnAccount: {
+          agentKind: 'claude',
+          configDir: '/p/work',
+          model: null,
+        },
       }),
     );
     expect(wire.payload).toEqual({ stopReason: 'end_turn' });

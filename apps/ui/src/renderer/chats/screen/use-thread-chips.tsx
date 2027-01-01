@@ -258,7 +258,7 @@ export function useThreadChips({
       );
     }
     return wfNodes.triggers.length === 0 ||
-      chatContext.tokens === null ? null : (
+      (chatContext.tokens === null && !severalAgents) ? null : (
       <ContextMeter
         className={className}
         runId={runLead === null ? null : activeRun.id}

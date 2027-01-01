@@ -74,6 +74,7 @@ import {
   snapshotNodeConfigDirs,
   snapshotNodePoolProfiles,
 } from '../utils/snapshot-config-dirs';
+import type { TurnAccount } from '../utils/turn-account';
 import { turnKindReader } from '../utils/turn-kinds';
 import {
   reportedModelOf,
@@ -189,8 +190,22 @@ interface UsedAccount extends AgentAccount {
   models: Set<string>;
 }
 
+function accountAt(agentKind: AgentKind, dir: string | null): AgentAccount {
+  return { key: accountKeyOf(agentKind, dir), dir };
+}
+
+function recordedAccount({
+  agentKind,
+  configDir,
+}: Pick<TurnAccount, 'agentKind' | 'configDir'>): AgentAccount {
+  return accountAt(agentKind, effectiveAccountDir(configDir, null, null));
+}
+
 /** Each one-shot plan reading starts the user's CLI, its start hooks included. */
 const MAX_PLAN_PROBES = 2;
+
+/** Under the 30 seconds a window and the gateway give a request (`REQUEST_TIMEOUT_MS`). */
+const PLAN_ANSWER_WAIT_MS = 20_000;
 
 @Injectable()
 export class ChatMetricsService implements OnModuleInit {
@@ -223,6 +238,12 @@ export class ChatMetricsService implements OnModuleInit {
   >();
 
   private readonly probeSlot = limitConcurrency(MAX_PLAN_PROBES);
+
+  /** Each listed account's ask in flight, its wait for a place included. */
+  private readonly accountAsks = new Map<
+    string,
+    { ask: Promise<void>; mayStart: boolean }
+  >();
 
   /** What an account's last ask came to where the ledger cannot say it. */
   private readonly planOutcomes = new Map<string, 'failed' | 'no_limits'>();
@@ -408,7 +429,11 @@ export class ChatMetricsService implements OnModuleInit {
         : null;
     const [agent, turnRows] = await Promise.all([
       usable === null
-        ? this.readFromAgent(target, em, refresh, withPlan)
+        ? this.readFromAgent(target, em, {
+            refresh,
+            withPlan,
+            opened: true,
+          })
         : Promise.resolve({
             context: usable.context,
             plan: usable.plan,
@@ -571,7 +596,9 @@ export class ChatMetricsService implements OnModuleInit {
       model: run.model ?? null,
       resolvesModel: true,
       configDir: run.configDir,
-      account: this.account(run, run.agentKind, run.configDir),
+      account:
+        this.startedAccount(runId) ??
+        this.account(run, run.agentKind, run.configDir),
       storedReading: run.lastMetricsReading,
       atSeq: await this.itemDao.maxSeq(runId, em),
       polled: run,
@@ -620,7 +647,9 @@ export class ChatMetricsService implements OnModuleInit {
       model: state.model ?? null,
       resolvesModel: true,
       configDir,
-      account: this.account(run, state.agentKind, configDir),
+      account:
+        this.startedAccount(nodeSessionKey(runId, memberId)) ??
+        this.account(run, state.agentKind, configDir),
       storedReading: state.lastMetricsReading ?? null,
       atSeq: await this.itemDao.maxSeq(runId, em, memberId),
       polled: state,
@@ -714,11 +743,12 @@ export class ChatMetricsService implements OnModuleInit {
       // A pool member's own account; an in-flight conversation on another
       // member's CLI names no profile yet, so it shares nobody's reading.
       account:
-        profile !== null
+        this.startedAccount(sessionKey) ??
+        (profile !== null
           ? this.account(run, agentKind, profile.configDir)
           : agentKind === state.agentKind
             ? this.nodeAccount(run, conversation.calleeMemberId, agentKind)
-            : null,
+            : null),
       storedReading: null,
       atSeq: -1,
       polled: conversationsBill(
@@ -943,8 +973,16 @@ export class ChatMetricsService implements OnModuleInit {
   private async readFromAgent(
     target: ReadingTarget,
     em: EntityManager,
-    refresh: boolean,
-    withPlan: boolean,
+    {
+      refresh,
+      withPlan,
+      opened,
+    }: {
+      refresh: boolean;
+      withPlan: boolean;
+      /** False for a reading nobody is looking at, which never starts a CLI. */
+      opened: boolean;
+    },
   ): Promise<{
     context: ContextBreakdownWire | null;
     plan: PlanLimitsWire | null;
@@ -979,14 +1017,6 @@ export class ChatMetricsService implements OnModuleInit {
     // answers from the live process, cursor from the session store it wrote
     // to disk — which is why the id is fetched even when a process exists.
     const live = this.sessions.peek(target.sessionKey);
-    // Plan limits are the ACCOUNT's: a conversation whose own process was
-    // evicted or reaped asks any other process kept on the same account.
-    const planLive =
-      live ??
-      (usage.planLimits.kind === 'reads' &&
-      usage.planLimits.channel === 'live-process'
-        ? this.accountSession(agentKind, target.account)
-        : null);
     let sessionId: string | null = target.sessionId ?? null;
     if (target.sessionId === undefined) {
       try {
@@ -1032,17 +1062,20 @@ export class ChatMetricsService implements OnModuleInit {
     const askedContext =
       usage.breakdown.kind === 'reads' &&
       available(usage.breakdown.channel, live);
-    const planOneShot =
-      refresh &&
-      planLive === null &&
-      target.account !== null &&
-      usage.planLimits.kind === 'reads' &&
-      usage.planLimits.oneShot === true;
-    const askedPlan =
-      withPlan &&
-      (planOneShot ||
-        (usage.planLimits.kind === 'reads' &&
-          available(usage.planLimits.channel, planLive)));
+    // Plan limits are the ACCOUNT's: a conversation whose own process was
+    // evicted or reaped asks any other process kept on the same account.
+    const readPlan = withPlan
+      ? this.planReader(
+          agentKind,
+          target.account ?? { key: null, dir: target.configDir },
+          live ?? this.accountSession(agentKind, target.account),
+          refresh ||
+            (opened &&
+              usage.planLimits.kind === 'reads' &&
+              usage.planLimits.startsCli === true),
+        )
+      : null;
+    const askedPlan = readPlan !== null;
     if (!askedContext && !askedPlan) {
       return nothing;
     }
@@ -1054,20 +1087,7 @@ export class ChatMetricsService implements OnModuleInit {
             adapter.readContextUsage(input),
           )
         : null,
-      askedPlan
-        ? this.attempt(runId, 'plan limits', () =>
-            planOneShot && target.account !== null
-              ? this.probePlan(target.account.key, () =>
-                  adapter.readPlanLimits({
-                    ...input,
-                    live: null,
-                    configDir: target.account?.dir ?? null,
-                    mayProbe: true,
-                  }),
-                )
-              : adapter.readPlanLimits({ ...input, live: planLive }),
-          )
-        : null,
+      readPlan === null ? null : this.attempt(runId, 'plan limits', readPlan),
     ]);
     // An ask that comes back EMPTY is otherwise silent — `CliSession.ask`
     // resolves null on its deadline rather than throwing — and that silence is
@@ -1260,7 +1280,11 @@ export class ChatMetricsService implements OnModuleInit {
         return;
       }
       const awaitedAtStart = this.awaitsMeasurement(target);
-      const agent = await this.readFromAgent(target, em, false, true);
+      const agent = await this.readFromAgent(target, em, {
+        refresh: false,
+        withPlan: true,
+        opened: false,
+      });
       const context =
         awaitedAtStart || this.awaitsMeasurement(target) ? null : agent.context;
       // Shared with the account even when nothing is filed below: a prewarm
@@ -1348,7 +1372,8 @@ export class ChatMetricsService implements OnModuleInit {
   /**
    * Ask one of the accounts {@link listAccountPlans} names for its plan: of a
    * live process on it, or of its vendor. The CLI is started for it only with
-   * `mayStart`, at most {@link MAX_PLAN_PROBES} at once.
+   * `mayStart`. An answer that takes longer than {@link PLAN_ANSWER_WAIT_MS}
+   * is told as still being asked, and asking again joins the same read.
    */
   async readAccountPlan(
     runId: string,
@@ -1366,8 +1391,37 @@ export class ChatMetricsService implements OnModuleInit {
         `no agent of run ${runId} has worked on that account`,
       );
     }
-    await this.askAccountPlan(runId, used, wanted.mayStart);
-    return { account: this.accountPlanOf(used) };
+    let timer: NodeJS.Timeout | undefined;
+    const settled = await Promise.race([
+      this.accountAsk(runId, used, wanted.mayStart).then(() => true),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), PLAN_ANSWER_WAIT_MS);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    const { state, known } = this.planStateOf(used.agentKind, used.key);
+    return {
+      state: settled ? state : 'asking',
+      takenAt: known === null ? null : new Date(known.takenAt).toISOString(),
+    };
+  }
+
+  /** The ask of this account in flight, or a new one where none may start what this one may. */
+  private accountAsk(
+    runId: string,
+    used: UsedAccount,
+    mayStart: boolean,
+  ): Promise<void> {
+    const running = this.accountAsks.get(used.key);
+    if (running !== undefined && (running.mayStart || !mayStart)) {
+      return running.ask;
+    }
+    const ask = this.askAccountPlan(runId, used, mayStart).finally(() => {
+      if (this.accountAsks.get(used.key)?.ask === ask) {
+        this.accountAsks.delete(used.key);
+      }
+    });
+    this.accountAsks.set(used.key, { ask, mayStart });
+    return ask;
   }
 
   private async askAccountPlan(
@@ -1375,30 +1429,16 @@ export class ChatMetricsService implements OnModuleInit {
     used: UsedAccount,
     mayStart: boolean,
   ): Promise<void> {
-    const adapter = this.adapters.for(used.agentKind);
-    const reading = adapter.getConfig().usage.planLimits;
-    if (reading.kind !== 'reads') {
-      return;
-    }
-    const live =
-      reading.channel === 'live-process'
-        ? this.accountSession(used.agentKind, used)
-        : null;
-    const starts =
-      live === null && (reading.oneShot === true || reading.startsCli === true);
-    if (starts ? !mayStart : live === null && reading.channel !== 'account') {
-      return;
-    }
-    const read = () =>
-      adapter.readPlanLimits({
-        live,
-        sessionId: null,
-        configDir: used.dir,
-        mayProbe: starts,
-      });
-    const answer = await this.attempt(runId, 'plan limits', () =>
-      starts ? this.probePlan(used.key, read) : read(),
+    const read = this.planReader(
+      used.agentKind,
+      used,
+      this.accountSession(used.agentKind, used),
+      mayStart,
     );
+    if (read === null) {
+      return;
+    }
+    const answer = await this.attempt(runId, 'plan limits', read);
     if (answer === null) {
       if (this.planOutcomes.get(used.key) !== 'no_limits') {
         this.planOutcomes.set(used.key, 'failed');
@@ -1406,6 +1446,40 @@ export class ChatMetricsService implements OnModuleInit {
       return;
     }
     this.settleAnswer(used.key, answer, mayStart);
+  }
+
+  /**
+   * How this account's plan may be asked for now, or null when it may not be.
+   * The one place that decides whether that starts the user's CLI, which then
+   * waits for one of {@link MAX_PLAN_PROBES} places.
+   */
+  private planReader(
+    agentKind: AgentKind,
+    account: { key: string | null; dir: string | null },
+    live: AgentSession | null,
+    mayStart: boolean,
+  ): (() => Promise<PlanLimitsWire | typeof NO_PLAN_LIMITS | null>) | null {
+    const adapter = this.adapters.for(agentKind);
+    const reading = adapter.getConfig().usage.planLimits;
+    if (reading.kind !== 'reads') {
+      return null;
+    }
+    const asked = reading.channel === 'live-process' ? live : null;
+    const starts =
+      asked === null &&
+      (reading.oneShot === true || reading.startsCli === true);
+    const { key, dir } = account;
+    const read = () =>
+      adapter.readPlanLimits({
+        live: asked,
+        sessionId: null,
+        configDir: dir,
+        ...(starts ? { mayProbe: true } : {}),
+      });
+    if (!starts) {
+      return asked === null && reading.channel !== 'account' ? null : read;
+    }
+    return mayStart && key !== null ? () => this.probePlan(key, read) : null;
   }
 
   private settleAnswer(
@@ -1424,27 +1498,39 @@ export class ChatMetricsService implements OnModuleInit {
 
   private accountPlanOf(used: UsedAccount): AccountPlanWire {
     const adapter = this.adapters.for(used.agentKind);
-    const known = this.planLedger.settle(used.key, null, Date.now());
-    const outcome =
-      adapter.getConfig().usage.planLimits.kind === 'unavailable'
-        ? 'no_limits'
-        : this.planOutcomes.get(used.key);
+    const { state, known } = this.planStateOf(used.agentKind, used.key);
     const models = used.models.size === 0 ? [''] : [...used.models];
     return {
       agent: used.agentKind,
       configDir: used.named,
       members: used.members,
+      state,
+      plan: known?.plan ?? null,
+      limiting: (known?.plan.windows ?? []).map((window) =>
+        models.some((model) => adapter.planWindowCovers(window, model)),
+      ),
+      takenAt: known === null ? null : new Date(known.takenAt).toISOString(),
+    };
+  }
+
+  private planStateOf(
+    agentKind: AgentKind,
+    key: string,
+  ): { state: AccountPlanWire['state']; known: PlanReading | null } {
+    const known = this.planLedger.settle(key, null, Date.now());
+    const outcome =
+      this.adapters.for(agentKind).getConfig().usage.planLimits.kind ===
+      'unavailable'
+        ? 'no_limits'
+        : this.planOutcomes.get(key);
+    return {
+      known,
       state:
         known === null
           ? (outcome ?? 'not_read')
           : outcome === 'failed'
             ? 'failed'
             : 'read',
-      plan: known?.plan ?? null,
-      limiting: (known?.plan.windows ?? []).map((window) =>
-        models.some((model) => adapter.planWindowCovers(window, model)),
-      ),
-      takenAt: known === null ? null : new Date(known.takenAt).toISOString(),
     };
   }
 
@@ -1461,8 +1547,7 @@ export class ChatMetricsService implements OnModuleInit {
       ]),
     );
     const live = this.sessions.liveSessions().flatMap((kept) => {
-      const agent = AgentKindSchema.safeParse(kept.agent);
-      if (!kept.key.startsWith(runSessionKeyPrefix(run.id)) || !agent.success) {
+      if (!kept.key.startsWith(runSessionKeyPrefix(run.id))) {
         return [];
       }
       const memberId =
@@ -1470,7 +1555,7 @@ export class ChatMetricsService implements OnModuleInit {
         callees.get(callConversationOf(kept.key) ?? '');
       return memberId === undefined
         ? []
-        : [{ memberId, agentKind: agent.data, configDir: kept.configDir }];
+        : [{ memberId, account: kept.account }];
     });
     const rows = [
       ...turns,
@@ -1479,19 +1564,19 @@ export class ChatMetricsService implements OnModuleInit {
     ].sort((a, b) => a.seq - b.seq);
     const accounts = new Map<string, UsedAccount>();
     for (const use of usedAccountsOf(run.teamSnapshot, rows, live)) {
-      const account = this.account(run, use.agentKind, use.configDir);
-      if (account === null) {
-        continue;
-      }
+      const account = use.recorded
+        ? recordedAccount(use)
+        : this.accountIn(use.agentKind, use.configDir, run.cwd);
       const held = accounts.get(account.key);
       if (held === undefined) {
         accounts.set(account.key, {
           ...account,
           agentKind: use.agentKind,
           // A folder's pin stands in for whatever the member names.
-          named: this.configDirPins.forRun(use.agentKind, run.cwd)
-            ? account.dir
-            : use.configDir,
+          named:
+            !use.recorded && this.configDirPins.forRun(use.agentKind, run.cwd)
+              ? account.dir
+              : use.configDir,
           members: [use.member],
           models: new Set(use.models),
         });
@@ -1513,28 +1598,26 @@ export class ChatMetricsService implements OnModuleInit {
     const kept = this.sessions
       .liveSessions()
       .find(({ key }) => key === sessionKey);
-    const agent = AgentKindSchema.safeParse(kept?.agent);
-    if (kept === undefined || !agent.success) {
+    if (kept === undefined) {
       return;
     }
-    const account = this.accountIn(agent.data, kept.configDir, kept.cwd);
-    const adapter = this.adapters.for(agent.data);
-    const reading = adapter.getConfig().usage.planLimits;
+    const { agentKind } = kept.account;
+    const reading = this.adapters.for(agentKind).getConfig().usage.planLimits;
     if (reading.kind !== 'reads' || reading.channel !== 'live-process') {
       return;
     }
-    const answer = await this.attempt(
-      runIdOfSessionKey(sessionKey),
-      'plan limits',
-      () =>
-        adapter.readPlanLimits({
-          live: kept.session,
-          sessionId: null,
-          configDir: kept.configDir,
-        }),
-    );
+    const account = recordedAccount(kept.account);
+    const read = this.planReader(agentKind, account, kept.session, false);
+    const answer =
+      read === null
+        ? null
+        : await this.attempt(
+            runIdOfSessionKey(sessionKey),
+            'plan limits',
+            read,
+          );
     if (answer !== null) {
-      this.settleAnswer(account?.key ?? null, answer, false);
+      this.settleAnswer(account.key, answer, false);
     }
   }
 
@@ -1585,7 +1668,7 @@ export class ChatMetricsService implements OnModuleInit {
     model: string,
   ) {
     const known = this.planLedger.settle(
-      this.accountIn(agentKind, configDir, null)?.key ?? null,
+      this.accountIn(agentKind, configDir, null).key,
       null,
       Date.now(),
     );
@@ -1624,14 +1707,21 @@ export class ChatMetricsService implements OnModuleInit {
     agentKind: AgentKind,
     configDir: string | null,
     cwd: string | null,
-  ): AgentAccount | null {
-    const dir = effectiveAccountDir(
-      configDir,
-      this.configDirPins.forRun(agentKind, cwd)?.effective ?? null,
-      cwd,
+  ): AgentAccount {
+    return accountAt(
+      agentKind,
+      effectiveAccountDir(
+        configDir,
+        this.configDirPins.forRun(agentKind, cwd)?.effective ?? null,
+        cwd,
+      ),
     );
-    const key = accountKeyOf(agentKind, dir);
-    return key === null ? null : { key, dir };
+  }
+
+  /** The account the process under this key started on, which a later pin does not move. */
+  private startedAccount(sessionKey: string): AgentAccount | null {
+    const started = this.sessions.accountOf(sessionKey);
+    return started === null ? null : recordedAccount(started);
   }
 
   /**
@@ -1665,8 +1755,7 @@ export class ChatMetricsService implements OnModuleInit {
         (kept) =>
           kept.agent === agentKind &&
           account !== null &&
-          this.accountIn(agentKind, kept.configDir, kept.cwd)?.key ===
-            account.key,
+          recordedAccount(kept.account).key === account.key,
       );
     return (
       onAccount.find((kept) => kept.session.idle)?.session ??

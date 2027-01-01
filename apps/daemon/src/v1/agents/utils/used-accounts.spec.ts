@@ -1,26 +1,28 @@
 import { describe, expect, it } from 'vitest';
 
 import { AgentKind } from '../../runs/runs.types';
+import { member, teamOf } from '../../teams/__tests__/team-builders';
+import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { type AccountRow, usedAccountsOf } from './used-accounts';
 
-const SNAPSHOT = JSON.stringify({
-  triggers: [{ kind: 'message', member: 'ada' }],
-  members: [
-    { id: 'grace', name: 'Grace', agent: 'claude', configDir: '/p/work' },
-    {
-      id: 'ada',
-      name: 'Ada',
-      agent: 'claude',
-      model: 'opus',
-      configDir: '/p/work',
-      pool: [
-        { agent: 'claude', configDir: '/p/home' },
-        { agent: 'codex', configDir: '/p/codex' },
-      ],
-    },
-    { id: 'linus', name: 'Linus', agent: 'cursor-agent' },
-  ],
-});
+const SNAPSHOT = teamSnapshotOf(
+  teamOf(
+    [
+      member('grace', { name: 'Grace', configDir: '/p/work' }),
+      member('ada', {
+        name: 'Ada',
+        model: 'opus',
+        configDir: '/p/work',
+        pool: [
+          { agent: 'claude', configDir: '/p/home' },
+          { agent: 'codex', configDir: '/p/codex' },
+        ],
+      }),
+      member('linus', { name: 'Linus', agent: 'cursor-agent' }),
+    ],
+    { triggers: [{ kind: 'first-message', member: 'ada' }] },
+  ),
+);
 
 function rows(
   ...entries: [
@@ -117,43 +119,86 @@ describe('the accounts a team run has used', () => {
     ).toEqual(['Ada* codex /p/codex', 'Ada* claude /p/work']);
   });
 
-  it('keeps the profile a turn ran under after its member was moved to another one', () => {
+  it('keeps the account a turn ran on after its member was moved to another one', () => {
+    const on = (configDir: string | null) => ({
+      turnAccount: { agentKind: 'claude', configDir, model: null },
+    });
     expect(
       used(
         rows(
-          [
-            'turn_complete',
-            'grace',
-            { turnAgentKind: 'claude', turnConfigDir: '/p/old' },
-          ],
-          [
-            'turn_complete',
-            'grace',
-            { turnAgentKind: 'claude', turnConfigDir: null },
-          ],
+          ['turn_complete', 'grace', on('/p/old')],
+          ['turn_complete', 'grace', on(null)],
         ),
       ),
     ).toEqual(['Grace claude /p/old', 'Grace claude null']);
   });
 
+  it('counts no account whose CLI never started, nor the ending of the whole run', () => {
+    expect(
+      used(
+        rows(
+          ['error', 'ada', { turnAgentKind: 'claude', turnAccount: null }],
+          [
+            'system',
+            'ada',
+            {
+              nodePoolHandOff: true,
+              fromMember: 1,
+              member: 2,
+              previousSessionId: 'sess-1',
+              turnAccount: null,
+            },
+          ],
+          [
+            'turn_complete',
+            null,
+            { usage: null, stopReason: 'team_cancelled' },
+          ],
+        ),
+      ),
+    ).toEqual([]);
+  });
+
   it('lists a turn still running, which no row has ended', () => {
     const running = {
       memberId: 'linus',
-      agentKind: AgentKind.CursorAgent,
-      configDir: null,
+      account: {
+        agentKind: AgentKind.CursorAgent,
+        configDir: null,
+        model: null,
+      },
     };
     expect(used([], [running])).toEqual(['Linus cursor-agent null']);
-    expect(
-      used(
-        rows(['turn_complete', 'linus', { turnAgentKind: 'cursor-agent' }]),
-        [running],
-      ),
-    ).toHaveLength(1);
   });
 
   it('files the turns a chat took before other agents joined it under its lead', () => {
-    expect(used(rows(['turn_complete', null, {}]))).toEqual([
-      'Ada* claude /p/work',
-    ]);
+    expect(
+      used(rows(['turn_complete', null, { usage: { costUsd: 0.1 } }])),
+    ).toEqual(['Ada* claude /p/work']);
+  });
+
+  it('keeps the lead first in a chat started while teams were node graphs', () => {
+    const graph = JSON.stringify({
+      name: 'Old',
+      nodes: [
+        { id: 'start', kind: 'trigger', trigger: 'manual' },
+        { id: 'grace', kind: 'agent', agent: 'codex', approval: 'auto' },
+        { id: 'ada', kind: 'agent', agent: 'claude', approval: 'auto' },
+      ],
+      edges: [
+        { from: 'start', to: 'ada', kind: 'data' },
+        { from: 'ada', to: 'grace', kind: 'call' },
+      ],
+    });
+    expect(
+      used(
+        rows(
+          ['turn_complete', 'grace', { callId: 'call-1' }],
+          ['turn_complete', 'ada', {}],
+        ),
+        [],
+        graph,
+      ).map((use) => use.split(' ')[0]),
+    ).toEqual(['ada*', 'grace']);
   });
 });

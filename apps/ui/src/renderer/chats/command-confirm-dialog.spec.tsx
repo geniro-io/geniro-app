@@ -93,7 +93,14 @@ function harness(initial: LiveAction[]) {
     setActions = set;
     const refresh = useLatestCallback(() => undefined, []);
     const chat = useChatActions(
-      api,
+      {
+        chats: api,
+        teams: {
+          pressTeamAction: () => Promise.reject(new Error('no team')),
+          dismissTeamAction: () => Promise.reject(new Error('no team')),
+        },
+      },
+      false,
       'run',
       { actions, turnStartedAt: null, throughSeq: 100 },
       refresh,

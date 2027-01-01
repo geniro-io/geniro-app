@@ -14,6 +14,7 @@
 - Words you paste as code or as a quote no longer count as asking for agents, however the code or the quote is marked
 - A chat whose queued message went out as its agents were starting no longer reads as done while they work, so archiving it names them and asks first
 - A queued message goes out after a lost connection also when the chat started agents meanwhile
+- A review of the changes, or a press on an agent's button, that waited for the turn goes out also when that turn started agents, without waiting for them
 - A note you add beside a card's button stays in sight on the folded card, and in the manager's chat it counts as your own words again
 - An agent that failed gives the same reason in the chat list and in the chat
 - An agent that ended without a report, or whose report opens with a table, reads the same in the chat list and in the chat

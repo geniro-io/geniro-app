@@ -171,6 +171,32 @@ describe('the accounts a team run has used', () => {
     expect(used([], [running])).toEqual(['Linus cursor-agent null']);
   });
 
+  it('takes the model of a member’s newest turn on an account, and of the turns running there now', () => {
+    const on = (model: string) => ({
+      turnAccount: { agentKind: 'claude', configDir: '/p/work', model },
+    });
+    const turns = rows(
+      ['turn_complete', 'ada', on('fable')],
+      ['turn_complete', 'ada', on('opus')],
+    );
+    const models = (...live: (string | null)[]) =>
+      usedAccountsOf(
+        SNAPSHOT,
+        turns,
+        live.map((model) => ({
+          memberId: 'ada',
+          account: {
+            agentKind: AgentKind.Claude,
+            configDir: '/p/work',
+            model,
+          },
+        })),
+      ).map((use) => [...use.models]);
+    expect(models()).toEqual([['opus']]);
+    expect(models(null)).toEqual([['opus']]);
+    expect(models('haiku', 'sonnet')).toEqual([['haiku', 'sonnet']]);
+  });
+
   it('files the turns a chat took before other agents joined it under its lead', () => {
     expect(
       used(rows(['turn_complete', null, { usage: { costUsd: 0.1 } }])),

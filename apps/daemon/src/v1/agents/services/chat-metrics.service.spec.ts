@@ -156,7 +156,7 @@ function build(opts: {
     mayProbe?: boolean;
   }) => Promise<PlanLimitsWire | typeof NO_PLAN_LIMITS | null>;
   planReading?: UsageReading;
-  planWindowCovers?: (window: { label: string }) => boolean;
+  planWindowCovers?: (window: { label: string }, model: string) => boolean;
   /** Each run's profile — overrides `configDir`. */
   configDirFor?: (runId: string) => string | null;
   /** The config directory each run's FOLDER pins, by the run's id. */
@@ -3056,16 +3056,20 @@ describe('ChatMetricsService — every account a team run used', () => {
     configDir: string | null;
     mayProbe?: boolean;
   };
+  const stamped = (memberId: string, configDir: string) => ({
+    memberId,
+    payload: JSON.stringify({
+      usage: { contextModel: 'claude-opus-5-5' },
+      turnAccount: { agentKind: 'claude', configDir, model: null },
+    }),
+  });
   const team = (...dirs: string[]) => ({
     snapshot: teamSnapshotOf(
       teamOf(
         dirs.map((configDir, index) => member(`m${index}`, { configDir })),
       ),
     ),
-    rows: dirs.map((_, index) => ({
-      memberId: `m${index}`,
-      payload: turn({ contextModel: 'claude-opus-5-5' }),
-    })),
+    rows: dirs.map((configDir, index) => stamped(`m${index}`, configDir)),
     states: [],
   });
   const ask = (configDir: string, mayStart: boolean) => ({
@@ -3334,6 +3338,144 @@ describe('ChatMetricsService — every account a team run used', () => {
     await expect(
       service.readAccountPlan('run-1', ask('/p/current', true)),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  describe('turns from before rows named their account', () => {
+    const unstamped = (memberId: string) => ({
+      memberId,
+      payload: turn({ contextModel: 'claude-opus-5-5' }),
+    });
+    const listed = async (service: ChatMetricsService) =>
+      (await service.listAccountPlans('run-1')).accounts.map(
+        ({ configDir, startable }) => [configDir, startable],
+      );
+
+    it.each([
+      {
+        since:
+          'the member was moved to another profile, or the folder unpinned',
+        dirs: ['/p/work', '/p/unused'],
+        pin: null,
+      },
+      {
+        since: 'the folder was pinned to another profile',
+        dirs: ['/p/work', '/p/home'],
+        pin: '/p/unused',
+      },
+    ])(
+      'start no CLI on a member’s account when $since, until it works there',
+      async ({ dirs, pin }) => {
+        const readPlanLimits = vi
+          .fn<(input: PlanInput) => Promise<PlanLimitsWire | null>>()
+          .mockResolvedValue(plan(40));
+        const serviceOver = (
+          ...rows: { memberId: string; payload: string }[]
+        ) =>
+          build({
+            team: { ...team(...dirs), rows },
+            pinFor: () => pin,
+            planReading: ONE_SHOT,
+            readPlanLimits,
+          }).service;
+        const before = [stamped('m0', '/p/work'), unstamped('m1')];
+        const service = serviceOver(...before);
+
+        const { state } = await service.readAccountPlan(
+          'run-1',
+          ask('/p/unused', true),
+        );
+        expect(readPlanLimits).not.toHaveBeenCalled();
+        expect(state).toBe('not_read');
+        expect(await listed(service)).toEqual([
+          ['/p/work', true],
+          ['/p/unused', false],
+        ]);
+
+        await serviceOver(
+          ...before,
+          stamped('m1', '/p/unused'),
+        ).readAccountPlan('run-1', ask('/p/unused', true));
+        expect(readPlanLimits).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([null, '/p/pinned'])(
+      'still let Refresh read the lead’s, with the folder pinned to %s',
+      async (pin) => {
+        const readPlanLimits = vi
+          .fn<(input: PlanInput) => Promise<PlanLimitsWire | null>>()
+          .mockResolvedValue(plan(40));
+        const { service } = build({
+          team: { ...team('/p/work'), rows: [unstamped('m0')] },
+          pinFor: () => pin,
+          planReading: ONE_SHOT,
+          readPlanLimits,
+        });
+        const dir = pin ?? '/p/work';
+
+        expect(await listed(service)).toEqual([[dir, true]]);
+        expect(
+          (await service.readAccountPlan('run-1', ask(dir, true))).state,
+        ).toBe('read');
+        expect(readPlanLimits.mock.calls[0]?.[0].configDir).toBe(dir);
+      },
+    );
+
+    it('let it read the newest account of the lead alone', async () => {
+      const { service } = build({
+        team: {
+          ...team('/p/old'),
+          rows: [unstamped('m0'), stamped('m0', '/p/new')],
+        },
+        planReading: ONE_SHOT,
+      });
+      expect(await listed(service)).toEqual([
+        ['/p/new', true],
+        ['/p/old', false],
+      ]);
+    });
+  });
+
+  it('marks no account spent by the window of a model its agent has left', async () => {
+    const ran = (model: string, stamped = true) => ({
+      memberId: 'm0',
+      payload: JSON.stringify({
+        usage: { contextModel: model },
+        ...(stamped
+          ? {
+              turnAccount: { agentKind: 'claude', configDir: '/p/work', model },
+            }
+          : {}),
+      }),
+    });
+    const limiting = async (rows: ReturnType<typeof ran>[]) => {
+      const { service } = build({
+        team: { ...team('/p/work'), rows },
+        planReading: ONE_SHOT,
+        planWindowCovers: (window, model) =>
+          !window.label.includes('Fable') || model.includes('fable'),
+        readPlanLimits: vi.fn().mockResolvedValue(
+          plan(30, [
+            { key: 'week', label: 'Current week', percent: 30, resetsAt: null },
+            {
+              key: 'fable',
+              label: 'Current week · Fable',
+              percent: 100,
+              resetsAt: null,
+            },
+          ]),
+        ),
+      });
+      await service.readAccountPlan('run-1', ask('/p/work', true));
+      return (await service.listAccountPlans('run-1')).accounts[0]?.limiting;
+    };
+
+    expect(await limiting([ran('fable')])).toEqual([true, true]);
+    expect(await limiting([ran('fable'), ran('opus')])).toEqual([true, false]);
+    expect(await limiting([ran('fable', false), ran('opus')])).toEqual([
+      true,
+      false,
+    ]);
   });
 
   it('refuses the account of a pool backup the run ended before starting', async () => {

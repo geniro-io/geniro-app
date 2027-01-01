@@ -187,7 +187,28 @@ interface UsedAccount extends AgentAccount {
   /** The folder as the agents name it, by which a saved profile is known. */
   named: string | null;
   members: AccountUse['member'][];
-  models: Set<string>;
+  uses: AccountUse[];
+  /** {@link mayStartCliFor} any use of it. */
+  startable: boolean;
+}
+
+/** The models an account is worked with now, each member's by its newer turns. */
+function modelsNow(uses: readonly AccountUse[]): string[] {
+  const outdated = (use: AccountUse): boolean =>
+    !use.recorded &&
+    uses.some((one) => one.recorded && one.member.id === use.member.id);
+  return uses
+    .filter((use) => !outdated(use))
+    .flatMap(({ models }) => [...models]);
+}
+
+/**
+ * Whether the user's CLI may be started to read the account of this use. A turn
+ * from before rows named theirs may have run on another, so it proves none; the
+ * lead's newest account is the one its own readout has always been refreshed on.
+ */
+function mayStartCliFor(use: AccountUse, newestOfLead: boolean): boolean {
+  return use.recorded || newestOfLead;
 }
 
 function accountAt(agentKind: AgentKind, dir: string | null): AgentAccount {
@@ -1393,7 +1414,9 @@ export class ChatMetricsService implements OnModuleInit {
     }
     let timer: NodeJS.Timeout | undefined;
     const settled = await Promise.race([
-      this.accountAsk(runId, used, wanted.mayStart).then(() => true),
+      this.accountAsk(runId, used, wanted.mayStart && used.startable).then(
+        () => true,
+      ),
       new Promise<false>((resolve) => {
         timer = setTimeout(() => resolve(false), PLAN_ANSWER_WAIT_MS);
       }),
@@ -1499,15 +1522,18 @@ export class ChatMetricsService implements OnModuleInit {
   private accountPlanOf(used: UsedAccount): AccountPlanWire {
     const adapter = this.adapters.for(used.agentKind);
     const { state, known } = this.planStateOf(used.agentKind, used.key);
-    const models = used.models.size === 0 ? [''] : [...used.models];
+    const models = modelsNow(used.uses);
     return {
       agent: used.agentKind,
       configDir: used.named,
       members: used.members,
+      startable: used.startable,
       state,
       plan: known?.plan ?? null,
       limiting: (known?.plan.windows ?? []).map((window) =>
-        models.some((model) => adapter.planWindowCovers(window, model)),
+        (models.length === 0 ? [''] : models).some((model) =>
+          adapter.planWindowCovers(window, model),
+        ),
       ),
       takenAt: known === null ? null : new Date(known.takenAt).toISOString(),
     };
@@ -1555,7 +1581,14 @@ export class ChatMetricsService implements OnModuleInit {
         callees.get(callConversationOf(kept.key) ?? '');
       return memberId === undefined
         ? []
-        : [{ memberId, account: kept.account }];
+        : [
+            {
+              memberId,
+              account: kept.session.idle
+                ? { ...kept.account, model: null }
+                : kept.account,
+            },
+          ];
     });
     const rows = [
       ...turns,
@@ -1563,7 +1596,9 @@ export class ChatMetricsService implements OnModuleInit {
       ...moves,
     ].sort((a, b) => a.seq - b.seq);
     const accounts = new Map<string, UsedAccount>();
-    for (const use of usedAccountsOf(run.teamSnapshot, rows, live)) {
+    const uses = usedAccountsOf(run.teamSnapshot, rows, live);
+    for (const [index, use] of uses.entries()) {
+      const startable = mayStartCliFor(use, index === 0 && use.member.lead);
       const account = use.recorded
         ? recordedAccount(use)
         : this.accountIn(use.agentKind, use.configDir, run.cwd);
@@ -1578,14 +1613,16 @@ export class ChatMetricsService implements OnModuleInit {
               ? account.dir
               : use.configDir,
           members: [use.member],
-          models: new Set(use.models),
+          uses: [use],
+          startable,
         });
         continue;
       }
       if (!held.members.some(({ id }) => id === use.member.id)) {
         held.members.push(use.member);
       }
-      use.models.forEach((model) => held.models.add(model));
+      held.uses.push(use);
+      held.startable ||= startable;
     }
     for (const { members } of accounts.values()) {
       members.sort((a, b) => Number(b.lead) - Number(a.lead));

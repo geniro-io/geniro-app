@@ -30,6 +30,9 @@ const STATE_WORDS = {
   no_limits: 'No plan limits',
 } as const;
 
+/** Not read, and a press of Refresh would not change that (`startable`). */
+const UNREAD_UNTIL_USED = 'Read on next use';
+
 /** An account that was read, and has no window to show a figure of. */
 const READ_WORDS = {
   reset: 'Has reset since',
@@ -161,7 +164,9 @@ function PlanAccountRow({
   const words =
     state === 'read'
       ? READ_WORDS[account.limiting.includes(true) ? 'reset' : 'none']
-      : STATE_WORDS[state];
+      : state === 'not_read' && !account.startable
+        ? UNREAD_UNTIL_USED
+        : STATE_WORDS[state];
   return (
     <div data-plan-account={planAccountKey(account)} className="flex flex-col">
       <button
@@ -294,7 +299,7 @@ function ReadingNote({
 }
 
 function UnreadNote({
-  account: { plan, state },
+  account: { plan, state, startable },
   asking,
 }: {
   account: AccountPlan;
@@ -305,11 +310,13 @@ function UnreadNote({
       ? null
       : asking
         ? 'Reading its limits…'
-        : state === 'failed'
-          ? 'It gave no answer. Refresh to ask again.'
-          : state === 'not_read'
-            ? 'Refresh to read its limits.'
-            : null;
+        : state !== 'failed' && state !== 'not_read'
+          ? null
+          : !startable
+            ? 'Known from older turns only. Its limits are read once an agent works on it again.'
+            : state === 'failed'
+              ? 'It gave no answer. Refresh to ask again.'
+              : 'Refresh to read its limits.';
   return note === null ? null : (
     <span data-slot="plan-account-unread">{note}</span>
   );

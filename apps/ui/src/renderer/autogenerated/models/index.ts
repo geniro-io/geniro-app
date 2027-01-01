@@ -214,6 +214,12 @@ export interface AccountPlan {
      */
     members: Array<AccountPlanMember>;
     /**
+     * whether its CLI may be started to read it: false where only turns from before rows named their account speak for it, which may have run on another
+     * @type {boolean}
+     * @memberof AccountPlan
+     */
+    startable: boolean;
+    /**
      * 'not_read': nobody has asked this account yet; 'failed': the last ask got no answer, and `plan` is then the reading before it; 'no_limits': the account answered that it has none
      * @type {string}
      * @memberof AccountPlan
@@ -226,7 +232,7 @@ export interface AccountPlan {
      */
     plan: PlanLimits | null;
     /**
-     * for each window of `plan`, in order, whether it holds for a model the run uses there: another model's own window stops nobody here
+     * for each window of `plan`, in order, whether it holds for a model the run works with there now: another model's own window, a former one's included, stops nobody here
      * @type {Array<boolean>}
      * @memberof AccountPlan
      */

@@ -4730,6 +4730,11 @@ export const AccountPlanWireSchema = z
           .meta({ id: 'AccountPlanMember' }),
       )
       .describe('who has taken a turn on it in this run, the lead first'),
+    startable: z
+      .boolean()
+      .describe(
+        'whether its CLI may be started to read it: false where only turns from before rows named their account speak for it, which may have run on another',
+      ),
     state: z
       .enum(['read', 'not_read', 'failed', 'no_limits'])
       .describe(
@@ -4739,7 +4744,7 @@ export const AccountPlanWireSchema = z
     limiting: z
       .array(z.boolean())
       .describe(
-        "for each window of `plan`, in order, whether it holds for a model the run uses there: another model's own window stops nobody here",
+        "for each window of `plan`, in order, whether it holds for a model the run works with there now: another model's own window, a former one's included, stops nobody here",
       ),
     takenAt: z.string().nullable().describe('when `plan` was read'),
   })

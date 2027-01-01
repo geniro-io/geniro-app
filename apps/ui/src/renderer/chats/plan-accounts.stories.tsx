@@ -23,6 +23,7 @@ function account(
     agent: 'claude',
     configDir: null,
     members: [{ id: 'margaret', name: 'Margaret', lead: false }],
+    startable: true,
     state: windows === null ? 'not_read' : 'read',
     plan: windows === null ? null : { plan: 'max', windows, estimated: false },
     limiting: windows?.map(() => true) ?? [],
@@ -122,7 +123,7 @@ export const Loading: Story = {
   },
 };
 
-/** A spent subscription, and the three ways of having no figure. */
+/** A spent subscription, and the ways of having no figure. */
 export const SpentAndUnknown: Story = {
   args: {
     reading: {
@@ -134,6 +135,10 @@ export const SpentAndUnknown: Story = {
         account({ agent: 'codex' }),
         account({ agent: 'cursor-agent', state: 'failed' }),
         account({ agent: 'grok', state: 'no_limits' }),
+        account({
+          configDir: '/Users/ada/.claude-work',
+          startable: false,
+        }),
       ],
     },
   },

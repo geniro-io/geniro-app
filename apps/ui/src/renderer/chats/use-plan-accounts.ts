@@ -147,9 +147,10 @@ export function usePlanAccounts(
         }
         return answer;
       };
-      const ask = async (account: AccountPlan): Promise<boolean> => {
+      /** Null where the daemon had nobody to ask, and may start no CLI for it. */
+      const ask = async (account: AccountPlan): Promise<boolean | null> => {
         const key = planAccountKey(account);
-        let answered = false;
+        let answered: boolean | null = false;
         try {
           if (pressed) {
             opening.started.add(key);
@@ -164,7 +165,10 @@ export function usePlanAccounts(
             answer = await askOnce(account, true);
           }
           opening.unanswered.delete(key);
-          answered = answer.state !== 'failed';
+          answered =
+            account.startable || answer.takenAt !== account.takenAt
+              ? answer.state !== 'failed'
+              : null;
           if (
             answer.state !== account.state ||
             answer.takenAt !== account.takenAt
@@ -188,8 +192,11 @@ export function usePlanAccounts(
         );
         wanted.forEach((account) => count(planAccountKey(account), 1));
       });
-      const answers = await Promise.all(wanted.map(ask));
-      if (pressed) {
+      const settled = await Promise.all(wanted.map(ask));
+      const answers = settled.filter((answered) => answered !== null);
+      if (pressed && settled.length > 0 && answers.length === 0) {
+        change(() => ({ pressing: false }));
+      } else if (pressed) {
         change(({ settledPresses }) => ({
           pressing: false,
           outcome:
@@ -205,33 +212,39 @@ export function usePlanAccounts(
     [api, runId],
   );
 
+  const begin = useLatestCallback(
+    (started: Set<string>): void => {
+      openingRef.current = {
+        asking: new Map(),
+        unanswered: new Set(),
+        started,
+        listed: 0,
+        drawn: 0,
+      };
+      setState((was) =>
+        was.runId === runId
+          ? {
+              ...NOTHING_READ,
+              runId,
+              accounts: was.accounts,
+              settledPresses: was.settledPresses,
+            }
+          : { runId, ...NOTHING_READ },
+      );
+      void read(false);
+    },
+    [runId, read],
+  );
+
   useEffect(() => {
     if (!open || api === null || runId === null) {
       return;
     }
-    const opening: Opening = {
-      asking: new Map(),
-      unanswered: new Set(),
-      started: new Set(),
-      listed: 0,
-      drawn: 0,
-    };
-    openingRef.current = opening;
-    setState((was) =>
-      was.runId === runId
-        ? {
-            ...NOTHING_READ,
-            runId,
-            accounts: was.accounts,
-            settledPresses: was.settledPresses,
-          }
-        : { runId, ...NOTHING_READ },
-    );
-    void read(false);
+    begin(new Set());
     return () => {
       openingRef.current = null;
     };
-  }, [open, api, runId, read]);
+  }, [open, api, runId, begin]);
 
   const wasLive = useRef(live);
   useEffect(() => {
@@ -250,13 +263,11 @@ export function usePlanAccounts(
     return () => clearInterval(timer);
   }, [open, live, read]);
 
-  // A restarted daemon holds none of the readings on show, nor what a press came to.
+  // A restarted daemon holds none of the readings on show, and what the old one
+  // was asked says nothing of them: an answer still on its way ends here.
   useWhenBack(
-    () => open,
-    () => {
-      setState((was) => ({ ...was, outcome: null }));
-      void read(false);
-    },
+    () => openingRef.current !== null,
+    () => begin(openingRef.current?.started ?? new Set()),
   );
 
   const refresh = useLatestCallback(() => void read(true), [read]);

@@ -10409,6 +10409,7 @@ describe('Chats team runs', () => {
           agent: 'claude',
           configDir: null,
           members: [{ id: 'a1', name: 'a1', lead: true }],
+          startable: true,
           state: 'no_limits',
           plan: null,
           limiting: [],

@@ -25,6 +25,7 @@ export interface AccountRow {
 /** A member's live process: evidence of a turn no row has ended yet. */
 export interface LiveAccountUse {
   memberId: string;
+  /** Its model is null for a process between turns: the rows name its last one. */
   account: TurnAccount;
 }
 
@@ -38,6 +39,7 @@ export interface AccountUse {
    */
   recorded: boolean;
   member: { id: string; name: string; lead: boolean };
+  /** What the member's turns there run on now, else what its newest one ran on. */
   models: Set<string>;
 }
 
@@ -62,7 +64,7 @@ export function usedAccountsOf(
     memberId: string,
     { agentKind, configDir, model }: TurnAccount,
     recorded: boolean,
-  ): void => {
+  ): AccountUse => {
     const key = [memberId, agentKind, configDir ?? '', recorded].join('\u0000');
     const use = uses.get(key) ?? {
       agentKind,
@@ -77,11 +79,12 @@ export function usedAccountsOf(
     };
     uses.set(key, use);
     if (model !== null) {
-      use.models.add(model);
+      use.models = new Set([model]);
     }
     if (memberId === leadId) {
       leadKey = key;
     }
+    return use;
   };
   const seats = new UnrecordedSeats();
   for (const row of rows) {
@@ -116,9 +119,16 @@ export function usedAccountsOf(
       );
     }
   }
+  const running = new Map<AccountUse, Set<string>>();
   for (const { memberId, account } of live) {
-    note(memberId, account, true);
+    const use = note(memberId, account, true);
+    if (account.model !== null) {
+      running.set(use, (running.get(use) ?? new Set()).add(account.model));
+    }
   }
+  running.forEach((models, use) => {
+    use.models = models;
+  });
   const ordered = [...uses.entries()];
   return [
     ...ordered.filter(([key]) => key === leadKey),

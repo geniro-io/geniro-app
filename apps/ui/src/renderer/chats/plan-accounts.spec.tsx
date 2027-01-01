@@ -53,6 +53,7 @@ function account(
     agent: 'claude',
     configDir,
     members: [{ id: 'ada', name: 'Ada', lead: true }],
+    startable: true,
     state: windows === null ? 'not_read' : 'read',
     plan: windows === null ? null : { plan: 'max', windows, estimated: false },
     limiting: windows?.map(() => true) ?? [],
@@ -370,6 +371,42 @@ describe('the plan limits of every account a chat used', () => {
     accounts[0] = account('/p/a', null);
     await act(async () => back());
     expect(rows()).toEqual(['Claude · a | Not read yet']);
+  });
+
+  it('keeps the new daemon’s word when an ask of the old one fails after it', async () => {
+    let back!: () => void;
+    let fail!: () => void;
+    const accounts = [account('/p/a', [window('session', 68)])];
+    const api = daemon(accounts);
+    await show(api, true, false, {
+      onReconnect: (heard: () => void) => {
+        back = heard;
+        return () => {};
+      },
+    });
+    api.readChatPlanLimits.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = () => reject(new Error('connection lost'));
+        }),
+    );
+    await pressRefresh();
+    accounts[0] = account('/p/a', null);
+    await act(async () => back());
+    await act(async () => fail());
+    expect(rows()).toEqual(['Claude · a | Not read yet']);
+    expect(press()).toBe('');
+  });
+
+  it('promises no reading of an account no CLI may be started for, nor calls a press one', async () => {
+    const api = daemon([account('/p/a', null, { startable: false })]);
+    await show(api);
+    await pressRefresh();
+    expect(rows()).toEqual(['Claude · a | Read on next use']);
+    expect(
+      container.querySelector('[data-slot="plan-account-unread"]')?.textContent,
+    ).not.toContain('Refresh');
+    expect(press()).toBe('');
   });
 
   it('opens no row by itself once its figures land, which would move the others', async () => {

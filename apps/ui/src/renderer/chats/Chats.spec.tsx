@@ -52,6 +52,7 @@ import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { withHistoryPages } from '../__tests__/history-page';
 import { InTheShell } from '../__tests__/in-the-shell';
 import { lostAnswer } from '../__tests__/lost-answer';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { runtime } from '../__tests__/remote-runtime';
 import { emptyRunState } from '../__tests__/run-state';
 import type {
@@ -10232,6 +10233,51 @@ describe('Chats team runs', () => {
 
     expect(new Set(rings())).toEqual(
       new Set(["140k used — this model's window has not been reported yet"]),
+    );
+  });
+
+  it('on a phone, keeps the context ring on a team chat, saying why while it has no reading', async () => {
+    stubPhoneViewport();
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    let answerTeam!: (answer: unknown) => void;
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    teamApi.getTeamRunSnapshot.mockReturnValue(
+      new Promise((resolve) => {
+        answerTeam = resolve;
+      }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    const ring = (): string | null | undefined =>
+      container
+        .querySelector('[data-slot="context-meter"] button[aria-expanded]')
+        ?.getAttribute('aria-label');
+    expect(ring()).toBe('No context reading yet: the team has not loaded');
+
+    await act(async () => {
+      answerTeam({
+        team: {
+          name: 'Review team',
+          members: [
+            {
+              id: 'orch',
+              name: 'Orchestrator',
+              agent: 'claude',
+              approval: 'auto',
+            },
+          ],
+          triggers: [{ kind: 'first-message', member: 'orch' }],
+          instructionBlocks: [],
+        },
+      });
+    });
+    await flushChats();
+
+    expect(ring()).toBe(
+      'No context reading yet: the agent has not reported one',
     );
   });
 
@@ -27918,6 +27964,23 @@ describe('Chats — the composer’s context readout', () => {
     expect(panel?.style.position).toBe('fixed');
     expect(panel?.style.bottom).not.toBe('');
     expect(panel?.style.top).toBe('');
+  });
+
+  it('on a phone, keeps the ring on a one-agent chat with no reading, saying why', async () => {
+    stubPhoneViewport();
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(
+      container
+        .querySelector('[data-slot="context-meter"] button[aria-expanded]')
+        ?.getAttribute('aria-label'),
+    ).toBe('No context reading yet: the agent has not reported one');
   });
 });
 

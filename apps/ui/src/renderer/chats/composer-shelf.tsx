@@ -26,6 +26,7 @@ import { HoverPopover } from '../components/hover-popover';
 import { Button } from '../components/ui/button';
 import { pointerWasLastInput } from '../components/ui/last-input';
 import { cn } from '../components/ui/utils';
+import { WRITTEN_NAME_CLASS } from '../components/ui/written-name';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { AgentThread } from './agent-activity';
@@ -828,7 +829,10 @@ export function ThreadPullRequestChips({
                     <span className="flex items-baseline gap-2 px-1.5">
                       <span
                         data-slot="pull-request-group-name"
-                        className="min-w-0 flex-1 truncate"
+                        className={cn(
+                          'min-w-0 flex-1 truncate',
+                          WRITTEN_NAME_CLASS,
+                        )}
                         title={group.name}>
                         {group.name}
                       </span>

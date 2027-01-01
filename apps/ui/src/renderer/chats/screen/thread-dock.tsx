@@ -450,6 +450,8 @@ export function ThreadDock({
                 )}
                 {contextRing('mx-1.5 shrink-0 max-sm:ml-[24px]')}
               </>
+            ) : activeRun?.teamId ? (
+              contextRing('mx-1.5 shrink-0 max-sm:ml-[24px]')
             ) : null}
           </MessageComposer>
           {!compactComposer &&

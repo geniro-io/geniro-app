@@ -10,6 +10,7 @@ import { useContext, useEffect, useRef } from 'react';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
+import { WRITTEN_NAME_CLASS } from '../components/ui/written-name';
 import { revealWithinBox } from '../scroll-to-bottom';
 import { SectionLabel } from './block-shell';
 import { RunSettledContext } from './live-row';
@@ -277,7 +278,7 @@ export function TaskGroupRows({
               <span className="flex items-baseline gap-2">
                 <span
                   data-slot="task-group-agent"
-                  className="min-w-0 flex-1 truncate">
+                  className={cn('min-w-0 flex-1 truncate', WRITTEN_NAME_CLASS)}>
                   {group.agentName}
                 </span>
                 <span className="shrink-0 normal-case tabular-nums">

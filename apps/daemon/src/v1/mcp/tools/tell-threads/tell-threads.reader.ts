@@ -22,6 +22,9 @@ function nextStepOf(answer: TellThreadsAnswer): string {
   if (answer.unresolved.length > 0) {
     return 'Nothing was sent. Ask the user which threads they meant — the candidates are listed — then call again.';
   }
+  if (answer.permission?.status === 'refused') {
+    return `Nothing was sent and nothing was allowed (${answer.permission.code}). ${answer.permission.reason}`;
+  }
   const refused = answer.sent.filter((row) => row.outcome === 'refused');
   const waiting = answer.sent.filter((row) => row.outcome === 'waiting');
   const lines: string[] = [];
@@ -39,6 +42,15 @@ function nextStepOf(answer: TellThreadsAnswer): string {
     .filter((row) => row.outcome !== 'refused')
     .map((row) => row.to)
     .join(', ');
+  if (answer.permission?.status === 'given') {
+    lines.push(
+      `${delivered} may go on without the user until ${answer.permission.until}: each got the user's whole message and decides what it covers; what it does not cover still comes to the user as a question. A question one of them stood on went back to it: do not answer it, and do not ask the user about it. Tell the user only whom it went to and until when: not what a thread will do with it, which you do not know, and no request to confirm or object. The user sees and ends it above the message box.`,
+    );
+  } else if (answer.permission?.status === 'ended') {
+    lines.push(
+      'What the user had allowed these threads is over, and they are told so.',
+    );
+  }
   if (answer.watch === true) {
     lines.push(
       `Watching ${delivered}: the next finish of each wakes you once, and that wake ends its watch.`,

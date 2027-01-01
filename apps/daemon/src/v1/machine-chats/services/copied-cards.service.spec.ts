@@ -57,7 +57,7 @@ describe('CopiedCards', () => {
       'Go on',
       undefined,
       'manager',
-      'yes, go on',
+      { userWords: 'yes, go on', returned: true },
     );
 
     await cards.refresh(RUN, true);
@@ -71,6 +71,7 @@ describe('CopiedCards', () => {
       images,
       unsentAnswer: 'Go on, as pictured',
       userWords: 'yes, go on',
+      returned: true,
     });
   });
 

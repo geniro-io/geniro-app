@@ -9,7 +9,10 @@ import {
 import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
-import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import {
+  ApprovalRegistry,
+  type SpokenFor,
+} from '../../agents/services/approval-registry';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import { UsersWordsService } from '../../agents/services/users-words.service';
 import { CopiedCards } from '../../machine-chats/services/copied-cards.service';
@@ -42,7 +45,7 @@ describe('AnswerForUserService', () => {
   let db: Awaited<ReturnType<typeof commandCenterDb>>;
   let approvals: ApprovalRegistry;
   let received: { requestId: string; answer: string | undefined }[];
-  let sent: { images: unknown[]; userWords?: string }[];
+  let sent: { images: unknown[]; spoken?: SpokenFor }[];
   let service: AnswerForUserService;
   let seq: number;
 
@@ -59,7 +62,7 @@ describe('AnswerForUserService', () => {
       answer: (
         runId: string,
         requestId: string,
-        answer: { text: string; images: unknown[]; userWords?: string },
+        answer: { text: string; images: unknown[]; spoken?: SpokenFor },
         via: 'manager',
       ) => {
         sent.push(answer);
@@ -71,7 +74,7 @@ describe('AnswerForUserService', () => {
             answer.text,
             undefined,
             via,
-            answer.userWords,
+            answer.spoken,
           )
         ) {
           throw new ConflictException('QUESTION_CLOSED', 'closed');

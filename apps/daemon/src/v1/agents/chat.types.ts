@@ -8756,6 +8756,25 @@ export interface HostRowWire {
    * `apps/ui/src/renderer/chats/thread-starts-payload.ts`.
    */
   startGroups?: string[];
+  /**
+   * The manager's chat: how many threads the user just let go on without them.
+   *
+   * TWIN PARSER: read by `readPermissionGiven` in
+   * `apps/ui/src/renderer/chats/permission-payload.ts`.
+   */
+  permissionGiven?: { threads: number; until: string };
+  /**
+   * The manager's chat: what the user allowed threads is over, by their press or
+   * words, or because its time ran out. `title` names a single thread.
+   *
+   * TWIN PARSER: read by `readPermissionEnded` in
+   * `apps/ui/src/renderer/chats/permission-payload.ts`.
+   */
+  permissionEnded?: {
+    threads: number;
+    title: string | null;
+    by: PermissionOver;
+  };
   /** What happened to the run's goals: a check's result, or an agent's change of one. */
   goalEvent?: GoalEventRow;
   /**
@@ -8969,6 +8988,13 @@ export interface ThreadMessageRowEntry {
   fromElsewhere?: boolean;
   text: string;
   inReplyTo?: ThreadMessageReply | null;
+  /**
+   * What the user allowed the receiving thread: their own message, never part of `text`.
+   *
+   * TWIN PARSER: read by `readThreadPermission` in
+   * `apps/ui/src/renderer/chats/permission-payload.ts`.
+   */
+  permission?: ThreadPermission;
 }
 
 /**
@@ -13290,6 +13316,54 @@ export const THREAD_NOTE_MAX_CHARS = 500;
 /** The longest quote of the user `answer_question` takes. */
 export const ANSWER_WORDS_MAX_CHARS = 2000;
 
+/** Why a permission is over: the user took it back, or its time ran out. */
+export type PermissionOver = 'user' | 'time';
+
+/** What the user allowed a thread, as the thread reads it: their own message, whole. */
+export interface ThreadPermission {
+  words: string;
+  /** The thread's handle in the manager's roster, by which the message may name it. */
+  handle: string;
+  givenAt: string;
+  until: string;
+  /** It is over. */
+  ended?: PermissionOver;
+}
+
+const TellPermissionSchema = z.union([
+  z
+    .object({
+      give: z
+        .literal(true)
+        .describe(
+          "The user's message lets these threads go on without them. Geniro gives each thread that message whole, as the user typed it in this turn.",
+        ),
+      until: z.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          'When it ends, ISO with an offset, only when the user named a time; 12 hours from now otherwise. At most 7 days.',
+        ),
+    })
+    .strict(),
+  z
+    .object({
+      end: z
+        .literal(true)
+        .describe('The user takes back what they allowed these threads.'),
+    })
+    .strict(),
+]);
+export type TellPermission = z.infer<typeof TellPermissionSchema>;
+
+/** Why `tell_threads` took no permission, and so sent nothing. */
+export type PermissionRefusal =
+  | 'NO_USER_MESSAGE'
+  | 'TAKEN_BACK'
+  | 'MESSAGE_TOO_LONG'
+  | 'BAD_UNTIL'
+  | 'ONLY_MANAGER';
+
 /** `tell_threads`' arguments. */
 export const TellThreadsSchema = z.object({
   to: z
@@ -13314,6 +13388,9 @@ export const TellThreadsSchema = z.object({
     .describe(
       'True only when the user asked you to watch these threads or tell them when they finish: the next finish of each then wakes you once, and that wake ends its watch. False stops watching them. Omit it to leave watching as it is; an unwatched thread that finishes only gets a Done card in your chat, with no turn of yours.',
     ),
+  permission: TellPermissionSchema.optional().describe(
+    'Only when the user said themselves, in this turn, that these threads may go on without them. Leave it out for a ban, "ask me first", a question, a complaint or a quoted text. `{ end: true }` when they take it back.',
+  ),
 });
 export type TellThreadsInput = z.infer<typeof TellThreadsSchema>;
 
@@ -13336,6 +13413,11 @@ export interface TellThreadsAnswer {
   }[];
   /** What the call set watching to for every thread it reached; absent when it left watching as it was. */
   watch?: boolean;
+  /** What became of the call's `permission`; a refused one sent nothing. */
+  permission?:
+    | { status: 'given'; until: string }
+    | { status: 'ended' }
+    | { status: 'refused'; code: PermissionRefusal; reason: string };
 }
 
 /** `note_thread`'s arguments. */
@@ -13727,6 +13809,8 @@ export interface CommandCenterGraphThread {
   taskCard: { identifier: string | null; title: string; status: string } | null;
   lastActivityAt: string | null;
   note: string | null;
+  /** Until when the user lets this thread go on without them; null when they do not. */
+  permittedUntil: string | null;
 }
 
 /** The command center's graph now: every active thread, finished ones last. */

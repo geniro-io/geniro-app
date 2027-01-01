@@ -2875,6 +2875,7 @@ describe('TeamExecutorService', () => {
     const inboxOf = (taken: (typeof entry)[] = []) =>
       ({
         takeForTurn: vi.fn(async () => taken),
+        permissionReminder: vi.fn(async () => 'the user let you go on'),
         markDelivered: vi.fn(async () => undefined),
       }) as unknown as ThreadInboxService;
     const row: HostRowWire = {
@@ -3490,7 +3491,13 @@ describe('TeamExecutorService', () => {
       });
       await drain();
 
+      expect(claude.starts[0]!.input.prompt).toContain(
+        'the user let you go on',
+      );
       expect(claude.starts[1]!.input.prompt).not.toContain('the schema moved');
+      expect(claude.starts[1]!.input.prompt).not.toContain(
+        'the user let you go on',
+      );
       expect(threadInbox.takeForTurn).toHaveBeenCalledTimes(1);
     });
 
@@ -5330,15 +5337,9 @@ describe('TeamExecutorService', () => {
 
       const card = cardIdFor(approvals, run.id, 'q-1');
       expect(
-        approvals.resolve(
-          run.id,
-          card,
-          true,
-          'Yes',
-          undefined,
-          'manager',
-          'yes, ship it',
-        ),
+        approvals.resolve(run.id, card, true, 'Yes', undefined, 'manager', {
+          userWords: 'yes, ship it',
+        }),
       ).toBe(true);
       await drain();
 

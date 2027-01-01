@@ -19,6 +19,7 @@ import type { ConversationWorkSource } from '../conversation-work-chips';
 import { followUpDelivery } from '../follow-up-delivery';
 import { MachineLine } from '../machine-line';
 import type { MonitorGroup } from '../monitor-list';
+import { ManagerPermissionChip } from '../permission-chip';
 import { PluginStrip } from '../plugin-strip';
 import { goesByItself } from '../queued-message-store';
 import {
@@ -350,6 +351,13 @@ export function useComposerShelf({
           />
         ) : undefined
       }>
+      {shelfRoster?.permissions === undefined ? null : (
+        <ManagerPermissionChip
+          {...shelfRoster.permissions}
+          client={client}
+          onOpenThread={hosted?.onOpenThread}
+        />
+      )}
       {hosted?.workingThreads === undefined ? null : (
         <WorkingThreadsChip
           threads={hosted.workingThreads}

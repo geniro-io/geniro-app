@@ -1017,7 +1017,11 @@ export class CommandCenterNotifyService
               ...recordedAnswer(relay, given.answer),
               ...(given.userWords === undefined
                 ? {}
-                : { via: 'manager', userWords: given.userWords }),
+                : {
+                    via: 'manager',
+                    userWords: given.userWords,
+                    ...(given.returned === true ? { returned: true } : {}),
+                  }),
             },
             relay.entry.handedOver ?? Promise.resolve(),
           );

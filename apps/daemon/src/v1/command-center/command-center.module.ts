@@ -16,6 +16,7 @@ import { CommandCenterNoticeDao } from './dao/command-center-notice.dao';
 import { CommandCenterRosterDao } from './dao/command-center-roster.dao';
 import { CommandCenterStartGroupDao } from './dao/command-center-start-group.dao';
 import { CommandCenterThreadStartDao } from './dao/command-center-thread-start.dao';
+import { StandingPermissionDao } from './dao/standing-permission.dao';
 import { UserItemDao } from './dao/user-item.dao';
 import { AnswerForUserService } from './services/answer-for-user.service';
 import { CommandCenterService } from './services/command-center.service';
@@ -30,6 +31,7 @@ import { CommandCenterStartGroupsService } from './services/command-center-start
 import { CommandCenterStartsService } from './services/command-center-starts.service';
 import { CommandCenterWaitingService } from './services/command-center-waiting.service';
 import { ManagerAnnouncementsService } from './services/manager-announcements.service';
+import { StandingPermissionsService } from './services/standing-permissions.service';
 import { StartWorkerService } from './services/start-worker.service';
 import { UserItemsService } from './services/user-items.service';
 
@@ -63,6 +65,7 @@ import { UserItemsService } from './services/user-items.service';
     CommandCenterRosterDao,
     CommandCenterStartGroupDao,
     CommandCenterThreadStartDao,
+    StandingPermissionDao,
     UserItemDao,
     CommandCenterEventBus,
     CommandCenterService,
@@ -71,6 +74,7 @@ import { UserItemsService } from './services/user-items.service';
     CommandCenterStartGroupsService,
     CommandCenterStartsService,
     AnswerForUserService,
+    StandingPermissionsService,
     CommandCenterOpsService,
     CommandCenterEventsService,
     CommandCenterNotifyService,

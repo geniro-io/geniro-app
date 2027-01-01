@@ -14,6 +14,7 @@ import {
   type HostRowWire,
   type HostWake,
   type HostWakeOwner,
+  type PermissionOver,
   type RowOrigin,
   type RunAwaiting,
   SINGLE_AGENT_NODE,
@@ -23,7 +24,7 @@ import {
   type ThreadMessageAnswer,
   type ThreadMessageOutcome,
   type ThreadMessageReason,
-  type ThreadMessageRowEntry,
+  type ThreadPermission,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -37,7 +38,10 @@ import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
-import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import {
+  rowEntryOf,
+  ThreadInboxService,
+} from '../../agents/services/thread-inbox.service';
 import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
 import { speaksForUser } from '../../agents/utils/host-command-center';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
@@ -65,8 +69,10 @@ import { redactSecrets } from '../../diagnostics/utils/redact';
 import type { ChatAskOf, HomeAskOf } from '../../machines/machines.types';
 import { HomeAsks } from '../../machines/services/home-asks.service';
 import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
+import type { ThreadMessage } from '../../runs/entity/thread-message.entity';
 import { callerKey } from '../utils/caller-key';
 import { isColdAndLarge } from '../utils/prompt-cache-standing';
 import {
@@ -89,11 +95,7 @@ interface Routed {
   reason: ThreadMessageReason | null;
 }
 
-/** What is owed about a message on its way: the row and the ids it carries. */
-type Routable = ThreadMessageRowEntry & {
-  wokeAt: Date | null;
-  wakes: number;
-};
+type Routable = ThreadMessage;
 
 function titleOf(run: Run): string {
   return redactSecrets(run.title ?? UNTITLED_THREAD);
@@ -135,12 +137,31 @@ export class ThreadDeliveryService implements OnModuleInit {
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
+    @Optional() private readonly links?: MachineLinks,
   ) {
     this.acts.answers('threadMessage', (toRunId, ask) =>
       this.deliver(toRunId, ask),
     );
     this.home.answers('threadMessage', (fromRunId, ask) =>
       this.sendFrom(fromRunId, ask),
+    );
+    this.acts.answers(
+      'permissionEnded',
+      async (toRunId, { managerRunId, permission, ended }) => {
+        await this.tellPermissionEnded(
+          {
+            target: 'chat',
+            runId: managerRunId,
+            memberId: SINGLE_AGENT_NODE,
+            conversationId: null,
+            caller: SINGLE_AGENT_NODE,
+          },
+          toRunId,
+          permission,
+          ended,
+        );
+        return { told: true };
+      },
     );
   }
 
@@ -160,6 +181,10 @@ export class ThreadDeliveryService implements OnModuleInit {
     this.executor.onConversationTurnEnded((runId, caller) => {
       void this.releaseLead(runId, caller);
     });
+    this.approvals.onAnswered((runId, { handedOver }) => {
+      void this.tellEndsBehind(runId, handedOver);
+    });
+    this.links?.onChanged(() => void this.passWaitingEndsOn());
   }
 
   /**
@@ -281,16 +306,22 @@ export class ThreadDeliveryService implements OnModuleInit {
     toRunId: string;
     text: string;
     replyCreditUntil?: Date | null;
+    /** What the user allowed the thread: then the message is theirs, and no limit holds it back. */
+    permission?: ThreadPermission;
     origin?: RowOrigin;
   }): Promise<ThreadMessageAnswer> {
-    const answer = await this.home.ask(draft.from.runId, {
-      kind: 'threadMessage',
+    const ask = {
+      kind: 'threadMessage' as const,
       toRunId: draft.toRunId,
       text: draft.text,
       memberId: draft.from.memberId,
       conversationId: draft.from.conversationId,
       replyCreditUntil: draft.replyCreditUntil?.toISOString() ?? null,
-    });
+    };
+    // Only a manager gives one, and it runs here: no other Geniro may ask for it.
+    const answer = await (draft.permission === undefined
+      ? this.home.ask(draft.from.runId, ask)
+      : this.sendFrom(draft.from.runId, ask, draft.permission));
     await this.writeRow(
       draft.from.runId,
       draft.from.target === 'chat' ? null : draft.from.memberId,
@@ -321,6 +352,7 @@ export class ThreadDeliveryService implements OnModuleInit {
       conversationId,
       replyCreditUntil,
     }: HomeAskOf<'threadMessage'>,
+    permission?: ThreadPermission,
   ): Promise<ThreadMessageAnswer> {
     const sender = await this.runDao.getById(fromRunId, this.em.fork());
     const isTeam = (sender?.teamId ?? null) !== null;
@@ -343,6 +375,7 @@ export class ThreadDeliveryService implements OnModuleInit {
         forUser: sender !== null && speaksForUser(sender),
       },
       replyCreditUntil,
+      ...(permission === undefined ? {} : { permission }),
     };
     const send = () => this.acts.ask(toRunId, ask);
     if (!this.acts.isElsewhere(toRunId)) {
@@ -359,6 +392,7 @@ export class ThreadDeliveryService implements OnModuleInit {
         text,
         replyCreditUntil:
           replyCreditUntil === null ? null : new Date(replyCreditUntil),
+        permission,
       },
       send,
     );
@@ -367,7 +401,7 @@ export class ThreadDeliveryService implements OnModuleInit {
   /** Into the mailbox of a thread this Geniro runs, and on its way from there. */
   private async deliver(
     toRunId: string,
-    { text, sender, replyCreditUntil }: ChatAskOf<'threadMessage'>,
+    { text, sender, replyCreditUntil, permission }: ChatAskOf<'threadMessage'>,
   ): Promise<ThreadMessageAnswer> {
     const { member, title: fromTitle, forUser, ...from } = sender;
     const accepted = await this.inbox.accept({
@@ -379,11 +413,13 @@ export class ThreadDeliveryService implements OnModuleInit {
       text,
       replyCreditUntil:
         replyCreditUntil === null ? null : new Date(replyCreditUntil),
+      permission,
     });
     const { outcome, reason } = await this.routing.run(toRunId, () =>
       this.route(toRunId, [accepted], {
         mayJoin: true,
         resending: false,
+        pressed: permission !== undefined,
         forUser,
       }),
     );
@@ -414,6 +450,87 @@ export class ThreadDeliveryService implements OnModuleInit {
     });
   }
 
+  /** A thread that no longer waits on a question takes what waited behind it. */
+  async deliverBehindAnswer(runId: string): Promise<void> {
+    await this.release(runId, { mayJoin: true });
+  }
+
+  /**
+   * Tell the thread that what the user allowed it is over: inside its running
+   * turn, behind the answer to a question it stands on, else with its next
+   * turn. It opens none.
+   */
+  async tellPermissionEnded(
+    from: HostWakeOwner,
+    runId: string,
+    permission: ThreadPermission,
+    ended: PermissionOver,
+  ): Promise<void> {
+    await this.inbox.permissionEnded(from, runId, permission, ended);
+    await this.joinEnds(runId);
+  }
+
+  private async tellEndsBehind(
+    runId: string,
+    answer: Promise<void> | undefined,
+  ): Promise<void> {
+    try {
+      await answer;
+      await this.joinEnds(runId);
+    } catch (err) {
+      this.logger.error(
+        `run ${runId} could not be told its permission is over: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  private async joinEnds(runId: string): Promise<void> {
+    await this.routing.run(runId, async () => {
+      const ends = await this.inbox.listWaitingEnds(runId);
+      if (ends.length === 0) {
+        return;
+      }
+      if (this.acts.isElsewhere(runId)) {
+        await this.passEndsOn(runId, ends);
+        return;
+      }
+      const run = await this.runDao.getById(runId, this.em.fork());
+      if (run === null || run.archivedAt !== null) {
+        return;
+      }
+      await (run.teamId === null
+        ? this.joinChat(run, ends, false)
+        : this.joinTeam(run, ends, false));
+    });
+  }
+
+  /** To the Geniro the thread runs on, which tells it; kept here until that one took it. */
+  private async passEndsOn(
+    runId: string,
+    ends: readonly ThreadMessage[],
+  ): Promise<void> {
+    for (const { id, fromRunId, permission, permissionEnded } of ends) {
+      if (permission !== null && permissionEnded !== null) {
+        await this.acts.ask(runId, {
+          kind: 'permissionEnded',
+          managerRunId: fromRunId,
+          permission: JSON.parse(permission) as ThreadPermission,
+          ended: permissionEnded,
+        });
+        await this.inbox.markDelivered(runId, [id], null);
+      }
+    }
+  }
+
+  /** A machine answers again: its threads hear of a permission that ended meanwhile. */
+  private async passWaitingEndsOn(): Promise<void> {
+    for (const runId of await this.inbox.runsWithWaitingEnds()) {
+      if (this.acts.isElsewhere(runId)) {
+        await this.tellEndsBehind(runId, undefined);
+      }
+    }
+  }
+
   /** Wake whoever a daemon restart left owed. */
   async republishOwed(): Promise<void> {
     const owed = await this.inbox.owedRunIds();
@@ -421,7 +538,7 @@ export class ThreadDeliveryService implements OnModuleInit {
     for (const runId of this.profiles
       ? await this.profiles.ownedIdsOf(owed)
       : owed) {
-      await this.release(runId, true);
+      await this.release(runId, { resending: true });
     }
   }
 
@@ -456,12 +573,19 @@ export class ThreadDeliveryService implements OnModuleInit {
   }
 
   /** What a thread is owed goes out now, or says why it still waits. */
-  private async release(runId: string, resending = false): Promise<void> {
+  private async release(
+    runId: string,
+    terms: Partial<RouteTerms> = {},
+  ): Promise<void> {
     try {
       await this.routing.run(runId, async () => {
         const owed = await this.inbox.listOwed(runId);
         if (owed.length > 0) {
-          await this.route(runId, owed, { mayJoin: false, resending });
+          await this.route(runId, owed, {
+            mayJoin: false,
+            resending: false,
+            ...terms,
+          });
         }
       });
     } catch (err) {
@@ -627,11 +751,16 @@ export class ThreadDeliveryService implements OnModuleInit {
       deliveryId,
     );
     try {
-      await this.chats.sendMessage(run.id, threadMessagesPrompt(messages), [], {
-        joinOnly: true,
-        hostRow: threadMessagesRow(messages),
-        deliveryId,
-      });
+      await this.chats.sendMessage(
+        run.id,
+        threadMessagesPrompt(messages.map(rowEntryOf)),
+        [],
+        {
+          joinOnly: true,
+          hostRow: threadMessagesRow(messages.map(rowEntryOf)),
+          deliveryId,
+        },
+      );
       return 'joined';
     } catch (err) {
       await this.inbox.returnDropped([deliveryId]);
@@ -656,8 +785,8 @@ export class ThreadDeliveryService implements OnModuleInit {
       );
     }
     const answer = await this.executor.joinThreadMessage(run.id, {
-      prompt: threadMessagesPrompt(messages),
-      row: threadMessagesRow(messages),
+      prompt: threadMessagesPrompt(messages.map(rowEntryOf)),
+      row: threadMessagesRow(messages.map(rowEntryOf)),
       deliveryId,
       overBudget,
       onDropped: () => {

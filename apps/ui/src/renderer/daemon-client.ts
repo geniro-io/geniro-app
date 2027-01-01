@@ -1875,6 +1875,7 @@ const COMMAND_CENTER_CHANGE_REASONS = [
   'refiled',
   'start',
   'notices',
+  'permission',
   'deleted',
 ] as const;
 

@@ -9276,6 +9276,13 @@ export class TeamExecutorService
         plainTurn && callContext === undefined && leadIds.has(node.id)
           ? ((await this.threadInbox?.takeForTurn(runId, this.em.fork())) ?? [])
           : [];
+      const permissionReminder =
+        plainTurn && callContext === undefined && leadIds.has(node.id)
+          ? ((await this.threadInbox?.permissionReminder(
+              runId,
+              threadMessages,
+            )) ?? null)
+          : null;
       let threadMessagesTaken = false;
       let pullRequestNews =
         plainTurn && callContext === undefined && leadIds.has(node.id)
@@ -10031,6 +10038,7 @@ export class TeamExecutorService
             threadMessages.length === 0
               ? null
               : threadMessagesPrompt(threadMessages),
+            permissionReminder,
             pullRequestPrompt,
             joinedLine,
             stageLine,

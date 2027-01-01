@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
 import { threadInboxDb } from '../__tests__/thread-inbox-db';
+import type { HostWakeOwner, ThreadPermission } from '../chat.types';
 import { ThreadMessageDao } from '../dao/thread-message.dao';
 import { THREAD_INBOX_MAX_WAITING } from '../utils/thread-message-text';
 
@@ -489,6 +490,126 @@ describe('ThreadInboxService.markDelivered and returnDropped', () => {
       deliveryIds: [],
       titles: [],
     });
+  });
+});
+
+describe('ThreadInboxService — a permission of the user', () => {
+  const permission = (until: string): ThreadPermission => ({
+    words: 'вливайте сами',
+    handle: 't1',
+    givenAt: '2026-12-31T21:19:00.000Z',
+    until,
+  });
+  const STANDS = permission('2999-01-01T00:00:00.000Z');
+  let db: Awaited<ReturnType<typeof threadInboxDb>>;
+
+  beforeEach(async () => {
+    db = await threadInboxDb();
+    await db.seedRun('manager', { commandCenter: true });
+    await db.seedRun('target');
+  });
+  afterEach(() => db.orm.close(true));
+
+  const from: HostWakeOwner = {
+    target: 'chat',
+    runId: 'manager',
+    memberId: 'agent',
+    conversationId: null,
+    caller: 'agent',
+  };
+  const give = (given: ThreadPermission) =>
+    db.service.accept({
+      from,
+      fromMember: null,
+      toRunId: 'target',
+      text: 'go on',
+      permission: given,
+    });
+
+  it('goes to the thread with its message, unless it ran out while it waited', async () => {
+    await give(permission(new Date(T0.getTime() + 2).toISOString()));
+    at(1);
+    await expect(db.service.takeForTurn('target')).resolves.toMatchObject([
+      { text: 'go on', permission: { words: 'вливайте сами' } },
+    ]);
+    at(2);
+
+    const [ranOut] = await db.service.takeForTurn('target');
+    expect(ranOut).toMatchObject({ text: 'go on' });
+    expect(ranOut).not.toHaveProperty('permission');
+  });
+
+  it('replaced before the thread read it reaches it once, as the newest says, though the agent’s words are the same', async () => {
+    await give({ ...STANDS, words: 'вливайте всё' });
+    at(1);
+    await give({ ...STANDS, words: 'всё, кроме миграции' });
+
+    const taken = await db.service.takeForTurn('target');
+    expect(taken.map(({ permission: given }) => given?.words)).toEqual([
+      undefined,
+      'всё, кроме миграции',
+    ]);
+  });
+
+  describe('once read', () => {
+    const reminded = async () =>
+      db.service.permissionReminder(
+        'target',
+        await db.service.takeForTurn('target'),
+      );
+
+    beforeEach(async () => {
+      const message = await give(STANDS);
+      await expect(reminded()).resolves.toBeNull();
+      await db.service.markDelivered('target', [message.id]);
+    });
+
+    it('is said again with every later turn, which a compaction may have cost the thread', async () => {
+      await expect(reminded()).resolves.toContain('вливайте сами');
+    });
+
+    it('is not said again once it was ended', async () => {
+      await db.service.permissionEnded(from, 'target', STANDS, 'user');
+
+      await expect(reminded()).resolves.toBeNull();
+    });
+  });
+
+  it('ended before the thread read it is gone from the message, and no more is said', async () => {
+    await give(STANDS);
+
+    await expect(
+      db.service.permissionEnded(from, 'target', STANDS, 'user'),
+    ).resolves.toBeNull();
+    const [message, ...rest] = await db.service.takeForTurn('target');
+    expect(message).not.toHaveProperty('permission');
+    expect(rest).toEqual([]);
+  });
+
+  it('ended after the thread read it is told with its next turn, and opens none', async () => {
+    const message = await give(STANDS);
+    await db.service.markDelivered('target', [message.id]);
+
+    const note = (await db.service.permissionEnded(
+      from,
+      'target',
+      STANDS,
+      'time',
+    ))!;
+
+    expect(await db.service.listOwed('target')).toEqual([]);
+    expect(await db.service.listWaiting('target')).toEqual([]);
+    expect(await db.service.takeForTurn('target')).toMatchObject([
+      { id: note.id, permission: { ended: 'time' } },
+    ]);
+
+    await db.service.markDelivered('target', [note.id], 'delivery');
+    await expect(db.service.returnDropped(['delivery'])).resolves.toEqual({
+      deliveryIds: ['delivery'],
+      titles: [],
+    });
+    expect(await db.service.listOwed('target')).toEqual([]);
+    expect(await db.service.takeForTurn('target')).toHaveLength(1);
   });
 });
 

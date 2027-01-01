@@ -8,12 +8,25 @@ import type { ThreadContact, ThreadMessageReason } from '../chat.types';
 /** What a turn still owes and a wake may open one for. */
 const OWED = {
   status: 'waiting',
+  permissionEnded: null,
   $or: [
     { reason: null },
     { reason: 'running_turn' },
     { reason: 'question' },
     { reason: 'sender_opted_out' },
   ],
+} satisfies FilterQuery<ThreadMessage>;
+
+/** Carries what the user allowed the thread, not the word that it is over. */
+const ALLOWS = {
+  permission: { $ne: null },
+  permissionEnded: null,
+} satisfies FilterQuery<ThreadMessage>;
+
+/** {@link ALLOWS}, and the thread knows it. */
+const KNOWN = {
+  ...ALLOWS,
+  $or: [{ status: 'delivered' }, { permissionRead: true }],
 } satisfies FilterQuery<ThreadMessage>;
 
 /** `thread_messages` — the mailbox between threads. */
@@ -49,6 +62,22 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
         disableIdentityMap: true,
       },
     );
+  }
+
+  /** The word that a permission is over, while the thread has not read it. */
+  async listWaitingEnds(toRunId: string): Promise<ThreadMessage[]> {
+    return this.getRepo(this.em.fork()).find(
+      { toRunId, status: 'waiting', permissionEnded: { $ne: null } },
+      { orderBy: { createdAt: 'asc' }, disableIdentityMap: true },
+    );
+  }
+
+  async runsWithWaitingEnds(): Promise<string[]> {
+    const rows = await this.getRepo(this.em.fork()).find(
+      { status: 'waiting', permissionEnded: { $ne: null } },
+      { fields: ['toRunId'], disableIdentityMap: true },
+    );
+    return [...new Set(rows.map((row) => row.toRunId))];
   }
 
   /** The threads holding a message {@link listOwed} would answer. */
@@ -197,6 +226,56 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
         deliveryId: null,
       },
     );
+  }
+
+  /** No message the thread has not read yet still says what was allowed. */
+  async dropUnreadPermissions(
+    toRunId: string,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await (txEm ?? this.em.fork()).nativeUpdate(
+      ThreadMessage,
+      { toRunId, status: 'waiting', permissionRead: false, ...ALLOWS },
+      { permission: null },
+    );
+  }
+
+  /** The thread got what its waiting message allows by another way. */
+  async markPermissionRead(toRunId: string): Promise<void> {
+    await this.em
+      .fork()
+      .nativeUpdate(
+        ThreadMessage,
+        { toRunId, status: 'waiting', ...ALLOWS },
+        { permissionRead: true },
+      );
+  }
+
+  /** No message of the thread says any more what was allowed; true when it knew of one. */
+  async dropPermissions(toRunId: string): Promise<boolean> {
+    const em = this.em.fork();
+    const known = await this.count({ toRunId, ...KNOWN }, em);
+    await em.nativeUpdate(
+      ThreadMessage,
+      { toRunId, ...ALLOWS },
+      { permission: null },
+    );
+    return known > 0;
+  }
+
+  /** The newest permission the thread knows of, null once it was ended. */
+  async readPermission(
+    toRunId: string,
+    txEm?: EntityManager,
+  ): Promise<string | null> {
+    const row = await this.getRepo(txEm ?? this.em.fork()).findOne(
+      { toRunId, ...KNOWN },
+      {
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        disableIdentityMap: true,
+      },
+    );
+    return row?.permission ?? null;
   }
 
   async cancel(ids: readonly string[], txEm?: EntityManager): Promise<void> {

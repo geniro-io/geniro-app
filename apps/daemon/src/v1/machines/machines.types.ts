@@ -11,6 +11,13 @@ export const MACHINE_EXCHANGE_FORMAT = 1;
 /** What a program or a thread may say at once, and room for the card a person's text rides in. */
 const askedText = z.string().min(1).max(200_000);
 const messageId = z.uuid();
+/** A `ThreadPermission`. */
+const permissionSchema = z.object({
+  words: askedText,
+  handle: z.string().max(100),
+  givenAt: z.iso.datetime(),
+  until: z.iso.datetime(),
+});
 
 /**
  * What a Geniro does with a chat by itself, with no request of a window to
@@ -46,7 +53,18 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
       forUser: z.boolean(),
     }),
     replyCreditUntil: z.iso.datetime().nullable(),
+    permission: permissionSchema
+      .optional()
+      .describe('What the user let the thread do without them'),
   }),
+  z.object({
+    kind: z.literal('permissionEnded'),
+    managerRunId: z.string().min(1).max(200),
+    permission: permissionSchema,
+    ended: z.enum(['user', 'time']),
+  }),
+  /** A question goes back to its agent next, which reads in it what the user allowed. */
+  z.object({ kind: z.literal('questionReturns') }),
   z.object({
     kind: z.literal('addAgent'),
     agent: z
@@ -98,6 +116,10 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
     userWords: askedText
       .optional()
       .describe('What the user said to the manager that passes this on'),
+    returned: z
+      .literal(true)
+      .optional()
+      .describe('No answer: the user let the agent go on without them'),
   }),
   z.object({
     kind: z.literal('taskInstructions'),

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   CustomInstructionsSchema,
+  type PermissionOver,
   RunAwaitingSchema,
   RunWireSchema,
   SETTINGS_NOTICE_KINDS,
@@ -556,5 +557,47 @@ export interface CommandCenterChangedEvent {
     | 'refiled'
     | 'start'
     | 'notices'
+    | 'permission'
     | 'deleted';
 }
+
+/** How long a standing permission lasts when the user named no time. */
+export const PERMISSION_DEFAULT_MS = 12 * HOUR_MS;
+export const PERMISSION_MAX_MS = 7 * 24 * HOUR_MS;
+
+export type PermissionEnd =
+  PermissionOver | 'replaced' | 'withdrawn' | 'archived' | 'deleted';
+
+export const StandingPermissionSchema = z
+  .object({
+    id: z.string(),
+    words: z.string().describe('The whole message of the user that gave it'),
+    givenAt: z.string(),
+    until: z.string(),
+    threads: z.array(
+      z.object({
+        runId: z.string(),
+        title: z.string(),
+      }),
+    ),
+  })
+  .meta({ id: 'StandingPermission' });
+export type StandingPermissionWire = z.infer<typeof StandingPermissionSchema>;
+
+// No `.meta({ id })` — a RESPONSE DTO ROOT.
+export const StandingPermissionsSchema = z.object({
+  permissions: z
+    .array(StandingPermissionSchema)
+    .describe('What the user allowed threads ahead of time and stands now'),
+});
+export type StandingPermissions = z.infer<typeof StandingPermissionsSchema>;
+
+export const EndPermissionSchema = z
+  .object({
+    runId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('End it for this thread alone; every thread of it otherwise'),
+  })
+  .meta({ id: 'EndPermission' });

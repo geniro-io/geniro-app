@@ -139,7 +139,7 @@ export class CopiedCards implements OnModuleInit {
     ) ?? {
       images: [],
     };
-    const userWords = this.approvals.wordsPassedOn(runId, request);
+    const spoken = this.approvals.passedOnWith(runId, request);
     this.answered.add(keyOf(runId, request));
     try {
       await this.acts.ask(runId, {
@@ -150,7 +150,7 @@ export class CopiedCards implements OnModuleInit {
         ...(optionId === undefined ? {} : { optionId }),
         ...(images.length === 0 ? {} : { images }),
         ...(unsentText === undefined ? {} : { unsentAnswer: unsentText }),
-        ...(userWords === undefined ? {} : { userWords }),
+        ...spoken,
       });
     } catch (error) {
       this.answered.delete(keyOf(runId, request));
@@ -185,7 +185,10 @@ export class CopiedCards implements OnModuleInit {
             ? { answer: payload.answer }
             : {}),
           ...(typeof payload.userWords === 'string'
-            ? { userWords: payload.userWords }
+            ? {
+                userWords: payload.userWords,
+                ...(payload.returned === true ? { returned: true } : {}),
+              }
             : {}),
         };
       } else {

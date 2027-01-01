@@ -1559,6 +1559,11 @@ export const STAND_STUB_PROMPTS = {
   startThreeChats: 'start three chats',
   /** A thread that asks permission to run a command and stays on it. */
   askPermission: 'stand:ask-permission',
+  /** A manager chat passes the user's permission on to the threads its message names by handle, or takes it back. */
+  passPermission: 'merge it yourselves',
+  takePermissionBack: 'take my permission back',
+  /** A thread asks whether to merge with one recommended option and says what it did; with `--delete` its recommended answer deletes. */
+  askToMerge: 'stand:ask-to-merge',
 } as const;
 
 /** The stub's background commands: long, so the panel shows how they cut. */
@@ -1660,7 +1665,8 @@ const say = (text, origin) => {
 };
 const answer = (message) => {
   send(replayLine(message));
-  say('Got it — ' + textOf(message).slice(0, 40));
+  if (textOf(message).includes(PROMPTS.askToMerge)) void askToMerge(message);
+  else say('Got it — ' + textOf(message).slice(0, 40));
 };
 const waitFor = (file, onDone) => {
   const deadline = Date.now() + LIMIT_MS;
@@ -2189,6 +2195,9 @@ const BEHAVIOURS = {
   startTwoChats: startChatsTurn,
   startThreeChats: startChatsTurn,
   askPermission: permissionTurn,
+  passPermission: passPermissionTurn,
+  takePermissionBack: passPermissionTurn,
+  askToMerge: askToMergeTurn,
 };
 if (argv.includes('--version')) {
   process.stdout.write('2.1.325 (Claude Code)\\n');

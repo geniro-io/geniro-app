@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { threadInboxDb } from '../__tests__/thread-inbox-db';
-import type { ItemWire } from '../chat.types';
+import type { ItemWire, ThreadMessageRowEntry } from '../chat.types';
 import { RunDao } from '../dao/run.dao';
 import { ThreadMessageDao } from '../dao/thread-message.dao';
 import { threadMessagesRow } from '../utils/thread-message-text';
 import { readUserFlag, writeUserFlag } from '../utils/user-flag';
 import { NotifyBroker } from './notify.broker';
+import { rowEntryOf } from './thread-inbox.service';
 
 type Db = Awaited<ReturnType<typeof threadInboxDb>>;
 
@@ -50,8 +51,12 @@ describe('a flag answered through the command center’s manager', () => {
     fromRunId: string,
     createdAt: Date,
     forUser = false,
-  ) => {
-    const message = await db.seedMessage({ fromRunId, createdAt, forUser });
+  ) =>
+    agentTakes(
+      rowEntryOf(await db.seedMessage({ fromRunId, createdAt, forUser })),
+    );
+
+  const agentTakes = async (message: ThreadMessageRowEntry) => {
     const item: ItemWire = {
       id: 'row',
       runId: 'target',
@@ -94,6 +99,25 @@ describe('a flag answered through the command center’s manager', () => {
     await agentReceives('manager-elsewhere', AFTER, forUser);
 
     expect(await standingFlag()).toBe(left);
+  });
+
+  it('stands when the manager’s thread only heard that a permission ended', async () => {
+    const message = await db.seedMessage({
+      fromRunId: 'manager',
+      createdAt: AFTER,
+    });
+    await agentTakes({
+      ...rowEntryOf(message),
+      permission: {
+        words: 'вливайте сами',
+        handle: 't1',
+        givenAt: BEFORE.toISOString(),
+        until: AFTER.toISOString(),
+        ended: 'user',
+      },
+    });
+
+    expect(await standingFlag()).toBe('Turn the VPN on');
   });
 
   it('stands when the message came from another thread', async () => {

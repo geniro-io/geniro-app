@@ -36,6 +36,7 @@ import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import {
   ApprovalRegistry,
   type PendingApproval,
+  type SpokenFor,
 } from '../../agents/services/approval-registry';
 import { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import { ChatService } from '../../agents/services/chat.service';
@@ -69,7 +70,7 @@ export interface AnswerWithImages {
   /** The answer as one message with its pictures reads, for when neither was sent. */
   unsentText?: string;
   /** What the user said to the manager that passes this answer on. */
-  userWords?: string;
+  spoken?: SpokenFor;
 }
 
 export interface TakenAnswer {
@@ -126,6 +127,10 @@ export class AnswerImagesService
   onModuleInit(): void {
     this.acts.answers('answerCard', async (runId, { request, ...given }) => {
       const { allow, answer, images = [], unsentAnswer, userWords } = given;
+      const spoken =
+        userWords === undefined
+          ? undefined
+          : { userWords, ...(given.returned ? { returned: true as const } : {}) };
       if (
         answer !== undefined &&
         (images.length > 0 || userWords !== undefined)
@@ -137,7 +142,7 @@ export class AnswerImagesService
             text: answer,
             images: messageImagesSchema.parse(images),
             unsentText: unsentAnswer,
-            userWords,
+            spoken,
           },
           userWords === undefined ? 'desktop' : 'manager',
         );
@@ -162,7 +167,7 @@ export class AnswerImagesService
   answer(
     runId: string,
     requestId: string,
-    { text, images, unsentText, userWords }: AnswerWithImages,
+    { text, images, unsentText, spoken }: AnswerWithImages,
     via: VerdictVia,
   ): TakenAnswer {
     const key = `${runId}::${requestId}`;
@@ -183,7 +188,7 @@ export class AnswerImagesService
       text,
       undefined,
       via,
-      userWords,
+      spoken,
     );
     const { handedOver } = asked;
     if (handedOver === undefined) {

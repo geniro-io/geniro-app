@@ -37,6 +37,7 @@ import { ManagerStart } from './manager-start';
 import {
   rosterMonitorThreadsOf,
   rosterPullRequestGroupsOf,
+  rosterStatusesOf,
 } from './shelf-roster';
 import type { CommandCenterBoardState } from './use-command-center-board';
 import { useManagerChoice } from './use-manager-choice';
@@ -202,6 +203,10 @@ function ManagerChat({
     ),
     sameJson,
   );
+  const statuses = useKeptWhileSame(
+    useMemo(() => rosterStatusesOf(cards), [cards]),
+    sameJson,
+  );
   // Its functions forward to the latest render's code, so a kept copy whose
   // data reads the same calls what a fresh one would.
   const shelfRoster = useKeptWhileSame(
@@ -212,8 +217,11 @@ function ManagerChat({
         refreshMonitors: monitors.refresh,
         pullRequests: pullRequestGroups,
         refreshPullRequests: pullRequests.refreshIfStale,
+        permissions: { api: apis.commandCenter, statuses },
       }),
       [
+        statuses,
+        apis.commandCenter,
         monitors.groups,
         monitors.refresh,
         pullRequestGroups,

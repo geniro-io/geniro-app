@@ -18,6 +18,8 @@ export interface ChatAnswers {
   programAnswer: ExternalAnswered;
   programStop: ExternalStopped;
   threadMessage: ThreadMessageAnswer;
+  permissionEnded: { told: true };
+  questionReturns: { read: true };
   addAgent: { added: boolean };
   taskInstructions: { written: boolean; branch: string | null };
   taskBrief: { delivery: AttachBriefDelivery };

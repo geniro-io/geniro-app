@@ -36,7 +36,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   AppSettingsController: 'put changed',
   CliAuthController:
     'readNeeded reportAccountReadings checkSavedLogin logout startLogin startMcpLogin getLogin submitCode returned cancel',
-  AttentionItemsController: 'list remove',
+  AttentionItemsController: 'list',
   CommandCenterController:
     'read open setInstructions discard listNotices reportNoticeReadings dismissNotice listStarts readStart readStartGroup declineStart listPermissions endPermission',
   DiagnosticsController:
@@ -74,7 +74,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   ProjectsController: 'list create forFolder read rearm update remove',
   PullRequestFollowsController: 'due setConfig',
   SchedulesController:
-    'list create claimDue finishedWorktrees failed read update remove fireHistory runNow dismissMissed notified',
+    'list create claimDue finishedWorktrees failed update remove fireHistory runNow dismissMissed notified',
   SharesController:
     'setConfig check startSignIn signInStatus cancelSignIn revokeAll link revoke',
   SlackCompanyController: 'cancel check deleteBot join release seenTo setApp',
@@ -99,10 +99,10 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
     'list reconcile reorder listAwaitingMerge read moveStatus reportPullRequestMerged reportPrepareFailure workplace remove addAttachment attachFile uploadFile detachFile readImage readFile',
   HeldRunsController: 'list',
   LibraryExchangeController: 'options export preview import',
-  ProjectChatController: 'find list start discard',
+  ProjectChatController: 'find list start',
   ProjectInstructionSizesController: 'measure',
   TeamsController:
-    'list listUnreadable create createOfAgents measureInstructionSizes uploadAvatar getAvatar get readHealth measureFreshSessionBases readMemberHealth listProjectCliProfiles createBased saveDefinition saveChanges place places loggedChanges makeIndependent save delete getChat listChats startChat discardChat getAnalysis checkAnalysisJudge countAnalysisRuns listAnalyses analyze',
+    'list listUnreadable create createOfAgents measureInstructionSizes uploadAvatar getAvatar get readHealth measureFreshSessionBases listProjectCliProfiles createBased saveDefinition saveChanges place places makeIndependent save delete getChat listChats startChat getAnalysis checkAnalysisJudge countAnalysisRuns listAnalyses analyze',
 };
 
 interface Route {

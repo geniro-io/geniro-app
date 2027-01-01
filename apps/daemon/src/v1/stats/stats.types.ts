@@ -941,7 +941,6 @@ export const UsageBucketWireSchema = z
     ),
   })
   .meta({ id: 'UsageBucket' });
-export type UsageBucketWire = z.infer<typeof UsageBucketWireSchema>;
 
 /**
  * One slice of the period — an agent, a model, a project folder, or a thread.
@@ -1007,7 +1006,6 @@ export const GoalFiguresSchema = z
       .describe('runsWithGoals over measuredRuns; null with no measured run'),
   })
   .meta({ id: 'GoalFigures' });
-export type GoalFiguresWire = z.infer<typeof GoalFiguresSchema>;
 
 /** How a set of runs ended: each run's recorded outcome, else the one its goals derive. */
 export const ThreadOutcomeCountsSchema = z
@@ -1020,7 +1018,6 @@ export const ThreadOutcomeCountsSchema = z
     derived: z.number().describe('runs whose outcome is read from their goals'),
   })
   .meta({ id: 'ThreadOutcomeCounts' });
-export type ThreadOutcomeCountsWire = z.infer<typeof ThreadOutcomeCountsSchema>;
 
 /** One tool's finished calls. */
 export const ToolUseSchema = z
@@ -2138,7 +2135,6 @@ export const ToolUsageConfigSchema = z.object({
     .nullable()
     .describe('days of the per-call tool log kept; null keeps it forever'),
 });
-export type ToolUsageConfig = z.infer<typeof ToolUsageConfigSchema>;
 
 export const ToolUsageConfigAckSchema = z.object({
   toolCallLogRetentionDays: z.number().nullable(),

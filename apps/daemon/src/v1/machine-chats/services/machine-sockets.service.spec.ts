@@ -236,7 +236,6 @@ it('passes a sign-in change of a server to this Mac’s windows, and learns noth
   const links = new MachineLinks();
   const signIns = new AccountSignIns();
   signIns.lapsedOn('claude', null);
-  const heldBefore = signIns.signedOut();
   let told = 0;
   signIns.onChanged(() => {
     told += 1;
@@ -274,7 +273,7 @@ it('passes a sign-in change of a server to this Mac’s windows, and learns noth
   hears.get('sign_ins_changed')!();
 
   expect(told).toBe(1);
-  expect(signIns.signedOut()).toEqual(heldBefore);
+  expect(signIns.isSignedOut('claude', null)).toBe(true);
   sockets.stop();
 });
 

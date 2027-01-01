@@ -4,7 +4,6 @@ import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
-import { TAIL_BAND_SLOT } from './reading-surface';
 
 /** The open thread's rows on screen may lag the daemon's. */
 export interface TailCatchUp {
@@ -22,14 +21,10 @@ const LABELS: Record<TailCatchUp['phase'], string> = {
 /** The air the pill keeps to each edge of the transcript it hangs over. */
 const PILL_AIR_PX = 12;
 
-/**
- * Whether the transcript is a strip too short to hold `pill`, which would then
- * lie on the chat's header, or one whose larger half a phone's band would take.
- */
+/** Whether the transcript is a strip too short to hold `pill`, which would then lie on the chat's header. */
 function useShortTranscript(
   endRef: RefObject<HTMLElement | null> | undefined,
   pillRef: RefObject<HTMLElement | null>,
-  bandRef: RefObject<HTMLElement | null>,
 ): boolean {
   const [short, setShort] = useState(false);
   useLayoutEffect(() => {
@@ -40,15 +35,11 @@ function useShortTranscript(
     }
     const observer = new ResizeObserver(() => {
       const room = scroller.clientHeight;
-      const needed = Math.max(
-        pill.offsetHeight + 2 * PILL_AIR_PX,
-        2 * (bandRef.current?.offsetHeight ?? 0),
-      );
-      setShort(room > 0 && room < needed);
+      setShort(room > 0 && room < pill.offsetHeight + 2 * PILL_AIR_PX);
     });
     observer.observe(scroller);
     return () => observer.disconnect();
-  }, [endRef, pillRef, bandRef]);
+  }, [endRef, pillRef]);
   return short;
 }
 
@@ -57,12 +48,10 @@ function useShortTranscript(
  * reader is above the tail, and whether the newest rows are still being read.
  *
  * It hangs over the transcript's bottom edge from a zero-height row, so
- * nothing it shows or hides resizes the transcript under the reader. Both
- * halves share one pill, centred in the column, so they can never cover each
- * other. On a phone, where the pill is as tall as a row, the jump stands on a
- * band of its own across the transcript's foot, so rows end above it instead of
- * running under it. Over a strip a tall docked card leaves, the jump gives way
- * and what is said of the newest rows stands on the strip's edge.
+ * nothing it shows or hides resizes the transcript under the reader, and the
+ * rows run on behind it. Both halves share one pill, centred in the column, so
+ * they can never cover each other. Over a strip a tall docked card leaves, the
+ * jump gives way and what is said of the newest rows stands on the strip's edge.
  */
 export function JumpToLatest({
   visible: offered,
@@ -84,8 +73,7 @@ export function JumpToLatest({
   className?: string;
 }): React.JSX.Element {
   const pillRef = useRef<HTMLDivElement | null>(null);
-  const bandRef = useRef<HTMLDivElement | null>(null);
-  const short = useShortTranscript(endRef, pillRef, bandRef);
+  const short = useShortTranscript(endRef, pillRef);
   const visible = offered && !short;
   const shown = visible || catchUp !== null;
   const loadingOnly = !visible && catchUp?.phase === 'loading';
@@ -97,20 +85,11 @@ export function JumpToLatest({
         className,
       )}>
       <div
-        ref={bandRef}
-        data-slot={TAIL_BAND_SLOT}
-        data-shown={visible ? '' : undefined}
-        className={cn(
-          'absolute inset-x-0 bottom-0 h-[50px] bg-background sm:hidden',
-          visible ? 'pointer-events-auto' : 'invisible',
-        )}
-      />
-      <div
         ref={pillRef}
         data-slot="tail-pill"
         aria-hidden={!shown}
         className={cn(
-          'absolute left-1/2 flex h-[28px] max-w-[calc(100%-24px)] -translate-x-1/2 items-center overflow-hidden rounded-full border border-border/60 bg-card text-[12px] whitespace-nowrap text-foreground shadow-panel-lg transition-opacity duration-fast max-sm:bottom-0 max-sm:h-[46px]',
+          'absolute left-1/2 flex h-[28px] max-w-[calc(100%-24px)] -translate-x-1/2 items-center overflow-hidden rounded-full border border-border/60 bg-card text-[12px] whitespace-nowrap text-foreground shadow-panel-lg transition-opacity duration-fast max-sm:h-[46px]',
           short ? 'bottom-0' : 'bottom-3',
           shown ? 'pointer-events-auto opacity-100' : 'opacity-0',
           loadingOnly && 'animate-fade-in-late',

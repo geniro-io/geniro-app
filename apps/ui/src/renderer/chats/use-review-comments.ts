@@ -79,11 +79,6 @@ type Events = Pick<
 const NO_THREAD = '';
 const NONE: ReviewComment[] = [];
 
-/** "1 comment not sent", "3 comments not sent". */
-export function unsentCommentsPhrase(count: number): string {
-  return `${count} ${count === 1 ? 'comment' : 'comments'} not sent`;
-}
-
 const readComments = async (
   api: Api,
   runId: string,

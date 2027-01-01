@@ -998,7 +998,10 @@ describe('TasksService (in-memory sqlite)', () => {
     await service.remove(first.id);
     const third = await service.create({ projectId, title: 'third' });
 
-    const live = await taskDao.listInStatus(projectId, 'backlog');
+    const live = await taskDao.getAll({
+      projectId,
+      status: 'backlog',
+    });
     const positions = live.map((task) => task.position);
     expect(new Set(positions).size).toBe(positions.length);
     expect(third.position).toBe(2);
@@ -1013,7 +1016,10 @@ describe('TasksService (in-memory sqlite)', () => {
 
     const arriving = await service.create({ projectId, title: 'arriving' });
 
-    const backlog = await taskDao.listInStatus(projectId, 'backlog');
+    const backlog = await taskDao.getAll({
+      projectId,
+      status: 'backlog',
+    });
     const positions = backlog.map((task) => task.position);
     expect(new Set(positions).size).toBe(positions.length);
     expect(arriving.position).not.toBe(staying.position);

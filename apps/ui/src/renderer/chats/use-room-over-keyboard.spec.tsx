@@ -232,6 +232,59 @@ describe('useRoomOverKeyboard', () => {
     expect(slot('composer-lines').hasAttribute('data-no-room')).toBe(false);
   });
 
+  /** The transcript scrolled to its end, as a browser clamps it at each layout. */
+  const scrolledToEnd = (): { top: () => number; measured: () => number } => {
+    const end = 2000;
+    const lines = slot('composer-lines');
+    let top = end;
+    const layOut = (): number => {
+      top = Math.min(top, lines.hasAttribute('data-no-room') ? end - 58 : end);
+      return top;
+    };
+    Object.defineProperty(slot('transcript'), 'scrollTop', {
+      get: layOut,
+      set: (to: number) => {
+        top = to;
+        layOut();
+      },
+    });
+    let measured = 0;
+    Object.defineProperty(lines, 'offsetHeight', {
+      get: () => {
+        measured += 1;
+        layOut();
+        return heightOf(lines);
+      },
+    });
+    return { top: layOut, measured: () => measured };
+  };
+
+  it('keeps the last message in sight when a chip over the message box comes or goes', async () => {
+    mount();
+    paneBecomes(900);
+    const transcript = scrolledToEnd();
+
+    await act(async () => {
+      slot('composer-lines').append(document.createElement('span'));
+    });
+
+    expect(transcript.measured()).toBeGreaterThan(0);
+    expect(transcript.top()).toBe(2000);
+  });
+
+  it('measures nothing for a letter typed in the message box, which keeps the chat still and the letter quick', async () => {
+    mount();
+    paneBecomes(900);
+    const transcript = scrolledToEnd();
+
+    await act(async () => {
+      slot('composer-field').textContent = 'h';
+    });
+
+    expect(transcript.measured()).toBe(0);
+    expect(transcript.top()).toBe(2000);
+  });
+
   it('leaves the room to a docked card that stands open', () => {
     mount({ cardOpen: true });
 

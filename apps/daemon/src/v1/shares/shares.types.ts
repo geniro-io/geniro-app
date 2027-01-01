@@ -219,7 +219,6 @@ export type Share = z.infer<typeof ShareSchema>;
 export const ShareCheckStateSchema = z
   .enum(['signed-in', 'sign-in-required', 'check-failed', 'not-set-up'])
   .meta({ id: 'ShareCheckState' });
-export type ShareCheckState = z.infer<typeof ShareCheckStateSchema>;
 
 /** No `.meta({ id })`: the root of a response DTO (`ShareCheckResultDto`). */
 export const ShareCheckResultSchema = z.object({

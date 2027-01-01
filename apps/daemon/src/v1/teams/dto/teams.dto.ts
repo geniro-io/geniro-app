@@ -22,7 +22,6 @@ import {
   AnalysisRunsQuerySchema,
   FreshSessionBasesWireSchema,
   InstructionSizesWireSchema,
-  MemberHealthSchema,
   NodeStateWireSchema,
   OwnTeamDefinitionSchema,
   ResetWakesCancelledSchema,
@@ -43,9 +42,7 @@ import {
   TeamAvatarIdSchema,
   TeamAvatarUploadSchema,
   TeamChangesSchema,
-  TeamChatsDiscardedSchema,
   TeamHealthSchema,
-  TeamLoggedChangesSchema,
   TeamSchema,
   TeamSummarySchema,
   TeamWireSchema,
@@ -116,11 +113,6 @@ export class PlaceTeamDto extends createZodDto(
 ) {}
 
 export class TeamPlacesDto extends createZodDto(LibraryPlacesSchema) {}
-
-/** What geniro wrote into a team's own file, newest first. */
-export class TeamLoggedChangesDto extends createZodDto(
-  TeamLoggedChangesSchema,
-) {}
 
 export const saveTeamSchema = z.object({
   team: TeamSchema,
@@ -227,11 +219,6 @@ export class RunTeamDto extends createZodDto(runTeamSchema) {}
 export class StartTeamChatDto extends createZodDto(StartTeamChatSchema) {}
 
 // ── Responses ───────────────────────────────────────────────────────────────
-
-/** How many team-editing chats a discard destroyed. */
-export class TeamChatsDiscardedDto extends createZodDto(
-  TeamChatsDiscardedSchema,
-) {}
 
 /** One team definition addressed by its library slug. */
 export class TeamFileDto extends createZodDto(TeamWireSchema) {}
@@ -359,8 +346,6 @@ export const deleteTeamQuerySchema = z.object({
 export class DeleteTeamQueryDto extends createZodDto(deleteTeamQuerySchema) {}
 
 export class TeamHealthDto extends createZodDto(TeamHealthSchema) {}
-
-export class MemberHealthDto extends createZodDto(MemberHealthSchema) {}
 
 /** The judge an analysis would run as — see {@link AnalysisJudgeQuerySchema}. */
 export class AnalysisJudgeQueryDto extends createZodDto(

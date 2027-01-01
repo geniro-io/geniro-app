@@ -90,7 +90,6 @@ export type EpicPlanWire = z.infer<typeof EpicPlanWireSchema>;
 export const EpicVerdictSchema = z
   .enum(['met', 'not_met', 'not_checked'])
   .meta({ id: 'EpicVerdict' });
-export type EpicVerdict = z.infer<typeof EpicVerdictSchema>;
 
 /** The answer to one condition, by its place in the list. */
 export const EpicCheckResultSchema = z.object({

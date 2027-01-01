@@ -132,35 +132,4 @@ function Checkbox({
   );
 }
 
-/** One option of a "one of these" choice: the round mark and its label. */
-function Radio({
-  checked,
-  onSelect,
-  label,
-  disabled = false,
-  id,
-}: {
-  checked: boolean;
-  onSelect: () => void;
-  label: React.ReactNode;
-  disabled?: boolean;
-  id?: string;
-}): React.JSX.Element {
-  return (
-    <button
-      type="button"
-      role="radio"
-      id={id}
-      aria-checked={checked}
-      disabled={disabled}
-      data-slot="radio"
-      data-state={checked ? 'checked' : 'unchecked'}
-      onClick={onSelect}
-      className={cn(OPTION_CLASS, PHONE_ROW_CLASS)}>
-      <CheckIndicator checked={checked} shape="round" />
-      <span className="min-w-0 break-words">{label}</span>
-    </button>
-  );
-}
-
-export { Checkbox, CheckIndicator, Radio };
+export { Checkbox, CheckIndicator };

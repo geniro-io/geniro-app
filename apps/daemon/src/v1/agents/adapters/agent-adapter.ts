@@ -334,7 +334,7 @@ export interface AgentAdapterOptions {
 
 /**
  * Base class for a headless CLI coding-agent adapter. Owns the one shared turn
- * flow — spawn via {@link runHeadlessCli} (which strips `GENIRO_`-prefixed env,
+ * flow — spawn via {@link runCliSession} (which strips `GENIRO_`-prefixed env,
  * reassembles stdout NDJSON, and normalizes terminal outcomes) — while each
  * subclass contributes only what differs per CLI: the command, its argv, the
  * NDJSON→{@link AgentEvent} mapper, and (when the CLI needs it) a stdin payload
@@ -2181,7 +2181,7 @@ export abstract class AgentAdapter {
    *
    * The single spawn path for everything that is not a turn — subclasses never
    * reach for `execFile` themselves, exactly as they never reach for
-   * `runHeadlessCli`. It strips the daemon's `GENIRO_`-prefixed env like a
+   * `runCliSession`. It strips the daemon's `GENIRO_`-prefixed env like a
    * turn does, and registers the child for shutdown — through the caller's
    * `onSpawn` when it brings one, else itself ({@link AgentAdapterOptions.processes}).
    * Never rejects.

@@ -1,6 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
 
-import { type DaemonHandle } from '../shared/contracts';
+import type { DaemonHandle } from '../shared/contracts';
 import {
   type DisplayedPullRequest,
   type ItemDto as ChatItem,
@@ -1345,9 +1345,8 @@ const isTaskChangeReason = (value: unknown): value is TaskChangeReason =>
  * and a build of it newer than this renderer may legitimately send a status
  * this one has never heard of. Dropping the event would leave the board showing
  * a card in a column it has left. Passing it through is only safe because the
- * board draws a column for any status present in its data (`boardColumns` in
- * `tasks/use-board.ts`) and looks its presentation up through `taskStatusMeta`,
- * which answers for a value outside the union — an earlier revision of this
+ * board groups its cards by whatever status they carry and looks its
+ * presentation up through `taskStatusMeta`, which answers for a value outside the union — an earlier revision of this
  * comment promised that degradation before either existed, and an unknown
  * status crashed the card instead.
  */

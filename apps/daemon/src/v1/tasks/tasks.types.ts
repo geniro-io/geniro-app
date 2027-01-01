@@ -414,7 +414,6 @@ export const TaskBlockerSchema = z
     status: TaskStatusSchema,
   })
   .meta({ id: 'TaskBlocker' });
-export type TaskBlocker = z.infer<typeof TaskBlockerSchema>;
 
 /** The epic a card belongs to, as the card's own wire names it. */
 export const TaskParentSchema = z
@@ -977,9 +976,6 @@ export type ResolvedRunTarget =
 
 /** The AGENT arm of {@link ResolvedRunTarget}, which alone carries CLI fields. */
 export type ResolvedAgentTarget = Extract<ResolvedRunTarget, { kind: 'agent' }>;
-
-/** The TEAM arm of {@link ResolvedRunTarget}. */
-export type ResolvedTeamTarget = Extract<ResolvedRunTarget, { kind: 'team' }>;
 
 /** Why a card cannot be started as it stands: it names neither an agent nor a team. */
 export type RunTargetProblemReason = 'no-target';

@@ -342,7 +342,6 @@ export const StartGroupWorkWireSchema = z
       ),
   })
   .meta({ id: 'StartGroupWork' });
-export type StartGroupWorkWire = z.infer<typeof StartGroupWorkWireSchema>;
 
 // No `.meta({ id })` — a RESPONSE DTO ROOT.
 export const StartGroupSchema = z.object({
@@ -361,7 +360,6 @@ export const REPORTED_NOTICE_KINDS = [
   'agent-updates',
   'agent-sign-in',
 ] as const satisfies readonly (typeof SETTINGS_NOTICE_KINDS)[number][];
-export type ReportedNoticeKind = (typeof REPORTED_NOTICE_KINDS)[number];
 
 export const NOTICE_ITEMS_MAX = 200;
 export const NOTICE_ITEM_MAX_CHARS = 500;
@@ -421,7 +419,6 @@ export const ThreadDoneDismissalSchema = z
       ),
   })
   .meta({ id: 'ThreadDoneDismissal' });
-export type ThreadDoneDismissal = z.infer<typeof ThreadDoneDismissalSchema>;
 
 // No `.meta({ id })` — a RESPONSE DTO ROOT.
 export const SettingsNoticesSchema = z.object({

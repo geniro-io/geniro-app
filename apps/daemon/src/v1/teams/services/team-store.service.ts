@@ -92,9 +92,6 @@ import type { TeamLibraryEventBus } from './team-library-events.bus';
 
 export { TEAM_SUFFIX, TEAMS_DIR_NAME };
 
-/** What a library file was named before the rename; an import of one still takes its slug from the name. */
-export const LEGACY_TEAM_SUFFIX = '.geniro.yaml';
-
 /**
  * Tally a team's members by agent kind for the library summary. Only kinds
  * actually present appear, ordered by `TEAM_AGENT_KINDS` so the card badges

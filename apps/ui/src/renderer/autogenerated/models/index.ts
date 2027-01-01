@@ -25589,19 +25589,6 @@ export interface ProfileIdentityDto {
 /**
  * 
  * @export
- * @interface ProjectChatsDiscardedDto
- */
-export interface ProjectChatsDiscardedDto {
-    /**
-     * 
-     * @type {number}
-     * @memberof ProjectChatsDiscardedDto
-     */
-    deleted: number;
-}
-/**
- * 
- * @export
  * @interface ProjectCliProfiles
  */
 export interface ProjectCliProfiles {
@@ -39298,19 +39285,6 @@ export interface TeamChangesBlockTextsValue {
 /**
  * 
  * @export
- * @interface TeamChatsDiscardedDto
- */
-export interface TeamChatsDiscardedDto {
-    /**
-     * 
-     * @type {number}
-     * @memberof TeamChatsDiscardedDto
-     */
-    deleted: number;
-}
-/**
- * 
- * @export
  * @interface TeamDeletedDto
  */
 export interface TeamDeletedDto {
@@ -39911,65 +39885,6 @@ export interface TeamImprovementsDtoSuggestionsInner {
      */
     expected: string | null;
 }
-/**
- * 
- * @export
- * @interface TeamLoggedChangesDto
- */
-export interface TeamLoggedChangesDto {
-    /**
-     * 
-     * @type {Array<TeamLoggedChangesDtoChangesInner>}
-     * @memberof TeamLoggedChangesDto
-     */
-    changes: Array<TeamLoggedChangesDtoChangesInner>;
-}
-/**
- * 
- * @export
- * @interface TeamLoggedChangesDtoChangesInner
- */
-export interface TeamLoggedChangesDtoChangesInner {
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamLoggedChangesDtoChangesInner
-     */
-    changedAt: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamLoggedChangesDtoChangesInner
-     */
-    source: TeamLoggedChangesDtoChangesInnerSourceEnum;
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamLoggedChangesDtoChangesInner
-     */
-    summary: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamLoggedChangesDtoChangesInner
-     */
-    reason: string | null;
-}
-
-
-/**
- * @export
- */
-export const TeamLoggedChangesDtoChangesInnerSourceEnum = {
-    Analysis: 'analysis',
-    Builder: 'builder',
-    Chat: 'chat',
-    Restore: 'restore',
-    Migration: 'migration',
-    Lesson: 'lesson'
-} as const;
-export type TeamLoggedChangesDtoChangesInnerSourceEnum = typeof TeamLoggedChangesDtoChangesInnerSourceEnum[keyof typeof TeamLoggedChangesDtoChangesInnerSourceEnum];
-
 /**
  * 
  * @export

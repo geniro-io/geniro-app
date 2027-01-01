@@ -45,7 +45,6 @@ paths:
 - `target-select` shows a CLI this machine cannot run disabled, never hidden, and never refuses the current target.
 - That list shows five agents and five teams, the chosen one among them, then Show all; a search looks through all of them.
 - The details beside it follow the row under the pointer. A mouse on its way to them changes nothing, whatever rows it crosses; one that stops or turns away switches. A hover redraws the details alone, never the list, the chip or the page.
-- `BranchSelect` switches the checkout; `BranchValueSelect` only records a name.
 - Context windows and model parameters come from the CLI per (CLI, model), never from a table here. Choosing a model clears both everywhere they are stored. Edit a parameter with `withModelParameter`; an inline spread writes `{id: undefined}`.
 - Auto-compact bounds are twinned in `shared/contracts.ts`.
 - Approval modes come from `GET /v1/capabilities` `approvals[]`, never an allowlist of agent names. `requiresPass` and `withheld` modes are hidden; the current value is always kept.

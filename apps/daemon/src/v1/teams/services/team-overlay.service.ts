@@ -738,16 +738,6 @@ export class TeamOverlayService
     }));
   }
 
-  /** The file `projectId`'s own version of `slug` is kept in, or null while it has none. */
-  async overlayPathOf(slug: string, projectId: string): Promise<string | null> {
-    const { child } = await this.placeOf(
-      await this.store.files(),
-      slug,
-      projectId,
-    );
-    return child === null ? null : this.store.locate(child.id).path;
-  }
-
   /**
    * The team a run named `slug` in `projectId` works on: the project's own
    * one based on it, else itself. Refuses `TEAM_NOT_HERE` for a team of

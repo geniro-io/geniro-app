@@ -30,7 +30,6 @@ export const CodeAccountStateSchema = z.enum([
   'signed-out',
   'unread',
 ]);
-export type CodeAccountState = z.infer<typeof CodeAccountStateSchema>;
 
 export const GithubAccountSchema = z
   .object({

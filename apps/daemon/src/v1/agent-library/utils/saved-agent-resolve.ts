@@ -1,4 +1,3 @@
-import type { TeamMember } from '../../teams/teams.types';
 import { changedMember, settingsAsleep } from '../../teams/utils/team-overlay';
 import {
   type AgentDefinition,
@@ -57,8 +56,4 @@ export function basedAgent(
     },
     settingsAsleep: settingsAsleep(run, base.agent),
   };
-}
-
-export function memberFrom(agent: SavedAgent, id: string): TeamMember {
-  return { id, ...agent };
 }

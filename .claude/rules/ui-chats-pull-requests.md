@@ -18,7 +18,7 @@ paths:
   - "apps/ui/src/renderer/chats/use-changes-*"
   - "apps/ui/src/renderer/chats/changes-tree*"
   - "apps/ui/src/renderer/chats/use-run-work-folders*"
-  - "apps/ui/src/renderer/components/stage-graph*"
+  - "apps/ui/src/renderer/components/stage-status*"
   - "apps/ui/src/renderer/chats/screen/use-thread-changes*"
   - "apps/ui/src/main/thread-changes*"
   - "apps/ui/src/main/git-changes*"
@@ -47,7 +47,6 @@ paths:
 
 - It is the daemon's `RunDto.stages`, replaced whole by every `run_status.stages`, never folded from `stage_change` rows.
 - A move carries `expectedRev`; a `409 STAGE_PROGRESS_CHANGED` keeps the dialog open and asks again.
-- Every stage graph is the one `components/stage-graph.tsx` (React Flow + ELK, lazy); a spec awaits `__tests__/settle-stage-graphs.ts`.
 
 ## Changes: what is counted
 

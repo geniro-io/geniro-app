@@ -46,7 +46,7 @@ paths:
   - "apps/ui/src/renderer/chats/use-artifact-sharing*"
   - "apps/ui/src/renderer/chats/use-run-artifacts*"
   - "apps/ui/src/renderer/chats/shell-*"
-  - "apps/ui/src/renderer/components/stage-graph*"
+  - "apps/ui/src/renderer/components/stage-status*"
   - "apps/ui/src/renderer/components/sign-in-action*"
   - "apps/ui/src/renderer/chats/screen/use-request-card*"
   - "apps/ui/src/renderer/chats/screen/use-approval-answers*"
@@ -114,7 +114,7 @@ paths:
 ## Proposal cards
 
 - `run_team`'s start is `AgentStartCard`: one question for the whole group, a line an agent (what it does, its app, model and account), its whole task behind a press. The agent's own idea asks "Split this between 2 agents?" with **Not now**; a start the user asked for asks "Start 2 agents?" with **Decline**. It names an account other than the chat's and leaving plan mode, and a queue never holds its Start. One the user wrote past says so (cause `moved-on`), never that it expired. A change of the chat's agents stays `RunChangeCard`.
-- `propose_team`: `TeamProposalCard`. A replacement draws only what changes (user decision), an unknown field under its own name and never dropped, a cut value shown as cut; a member's private instructions never whole. A project's own changes are summed up from the card's `overlay.view`, always over the file's whole diff (`overlay.diffText`, folded as Exact file changes): the summary may leave a field or an order out, the card never does. With no view, one that does not read, or a summary that states nothing, the diff stands open alone. `stage-graph-flow.tsx` stays `lazy()` behind `StageGraph`, the only chat-reachable importer of `@xyflow/react` and `elkjs`.
+- `propose_team`: `TeamProposalCard`. A replacement draws only what changes (user decision), an unknown field under its own name and never dropped, a cut value shown as cut; a member's private instructions never whole. A project's own changes are summed up from the card's `overlay.view`, always over the file's whole diff (`overlay.diffText`, folded as Exact file changes): the summary may leave a field or an order out, the card never does. With no view, one that does not read, or a summary that states nothing, the diff stands open alone.
 - `save_plugin`: `pluginCardOf` is the twin of the daemon's `pluginCardInput`. The ticks of its agent steps go to the daemon before the answer does, and Approve waits for them (`chats/plugin-steps.tsx`, which Review draws too).
 - A plugin's message and its Start card (`chats/plugin-message-card.tsx`) are drawn from a row that holds only ids: the words are read when the card is, never folded into the transcript, a copy or a search. An answer is drawn in the place of the buttons, so a row keeps its height.
 - **Trust this folder**: one button wherever the refusal is drawn, only while the refusal is still open (`readOpenRefusals`). The words are the adapter's; the renderer never names the CLI, and a refused row offers no Retry. `WORKED_KINDS` is a twin of the daemon's.

@@ -987,9 +987,7 @@ function turnLabel(laneName: string, turn: RunWaterfallTurn): string {
 /**
  * Everything the CLI said about one turn, as rows rather than one long line.
  *
- * `turnTitle` still composes the SENTENCE the 280px sidebar card hovers with —
- * one line is all that fits there. Here there is room for a panel, and the
- * figures the daemon now lifts off claude's result line (`ttft`, the wait
+ * The figures the daemon lifts off claude's result line (`ttft`, the wait
  * before the first request, how many model calls a turn took) are the ones a
  * reader opened this view for.
  */

@@ -309,7 +309,6 @@ const teamApi = vi.hoisted(() => ({
   sendTeamRunMessage: vi.fn(),
   pressTeamAction: vi.fn(),
   dismissTeamAction: vi.fn(),
-  discardTeamChat: vi.fn(),
   startTeamChat: vi.fn(),
   resumeStalledTeamCall: vi.fn(),
   stopStalledTeamCall: vi.fn(),
@@ -2034,7 +2033,7 @@ describe('Chats — the chat browser column', () => {
     expect(panel.parentElement!.lastElementChild).toBe(panel);
   });
 
-  it('draws no browser column or globe on a paired device', async () => {
+  it('draws no browser column on a paired device', async () => {
     runtime.remote = true;
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client } = makeClient();
@@ -2042,7 +2041,6 @@ describe('Chats — the chat browser column', () => {
     await clickRun(container, 'My chat');
 
     expect(container.querySelector('[data-slot="browser-column"]')).toBeNull();
-    expect(container.querySelector('[data-slot="browser-toggle"]')).toBeNull();
   });
 });
 
@@ -4611,6 +4609,82 @@ describe('Chats transcript auto-scroll', () => {
         expect.objectContaining({ top: 4400 }),
       );
       expect(newMessagesLine(container)).toBeNull();
+    });
+
+    describe('a chat left for another screen, which iOS gives back scrolled short', () => {
+      const openAndLeave = async (readAt: number) => {
+        api.listRunItems.mockResolvedValue([
+          msg(1, 'assistant', 'read before'),
+        ]);
+        const { client, emitItem } = makeClient();
+        const container = await mount(client);
+        await clickRun(container, 'My chat');
+        const scroller = scrollerOf(container);
+        const state = { top: 3600, height: 4000, view: 400 };
+        wireScroller(scroller, state);
+        readerGoesTo(scroller, state, readAt);
+        const show = async (active: boolean): Promise<void> => {
+          await act(async () => {
+            roots
+              .at(-1)!
+              .render(
+                <Chats client={client} handle={handle} active={active} />,
+              );
+          });
+        };
+        Object.assign(state, { top: 0, height: 0, view: 0 });
+        await show(false);
+        const comeBack = async (height: number): Promise<void> => {
+          Object.assign(state, { top: 300, height, view: 400 });
+          scrollToCalls().mockClear();
+          scrollToCalls().mockImplementationOnce(({ top }: { top: number }) => {
+            state.top = Math.min(top, state.height - state.view);
+          });
+          await show(true);
+        };
+        return { container, state, emitItem, comeBack };
+      };
+
+      it('opens at its last message again, and follows what comes after', async () => {
+        const { emitItem, state, comeBack } = await openAndLeave(3600);
+
+        await comeBack(4058);
+
+        expect(scrollToCalls()).toHaveBeenCalledWith(
+          expect.objectContaining({ top: 4058 }),
+        );
+        state.top = 3658;
+        state.height = 4400;
+        await act(async () => {
+          emitItem(msg(2, 'assistant', 'came after the return'));
+        });
+        expect(scrollToCalls()).toHaveBeenLastCalledWith(
+          expect.objectContaining({ top: 4400 }),
+        );
+      });
+
+      it('keeps a reader who had scrolled up where they were', async () => {
+        const { state, comeBack } = await openAndLeave(1000);
+
+        await comeBack(4000);
+
+        expect(state.top).toBe(1000);
+        expect(scrollToCalls()).not.toHaveBeenCalled();
+      });
+
+      it('keeps a reader of the end where they were once a message came meanwhile, with the line over it', async () => {
+        const { container, state, emitItem, comeBack } =
+          await openAndLeave(3600);
+        await act(async () => {
+          emitItem(msg(2, 'assistant', 'came while away'));
+        });
+
+        await comeBack(6000);
+
+        expect(state.top).toBe(3600);
+        expect(scrollToCalls()).not.toHaveBeenCalled();
+        expect(rowAfterLine(container)).toContain('came while away');
+      });
     });
 
     it('draws a long thread in a few blocks, so a word written at its end never lays out every row', async () => {
@@ -29081,7 +29155,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
     // never act on. The new-run composer is where a branch is chosen.
     //
     // The fixture MUST opt into a repo: `getGitInfo` defaults to
-    // `isRepo: false`, and `BranchSelect` renders null for a non-repo, so the
+    // `isRepo: false`, and a branch picker renders null for a non-repo, so the
     // assertion below would hold with the chip fully restored — a false pin.
     // And the read-only branch chip is a `Chip` carrying an "On branch …"
     // title, NOT the `aria-label="Git branch"` the interactive Select uses, so
@@ -35979,6 +36053,77 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(container.querySelector('[data-slot="chat-header"]')).not.toBeNull();
   });
 
+  /** Picks one picture into the composer found under `scope`. */
+  const pickPicture = async (scope: ParentNode): Promise<void> => {
+    vi.stubGlobal('createImageBitmap', () =>
+      Promise.resolve({ width: 10, height: 10, close: () => {} }),
+    );
+    const picker = scope.querySelector<HTMLInputElement>(
+      '[data-slot="composer-attach-input"]',
+    )!;
+    Object.defineProperty(picker, 'files', {
+      configurable: true,
+      value: [new File(['x'], 'shot.png', { type: 'image/png' })],
+    });
+    await act(async () => {
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    for (
+      let attempt = 0;
+      scope.querySelector('[data-slot="staged-attachment"]') === null;
+      attempt++
+    ) {
+      if (attempt >= 100) {
+        throw new Error('the picked image never staged');
+      }
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+    }
+  };
+
+  it.each([
+    ['a phone', true],
+    ['a Mac', false],
+  ])(
+    'keeps a picked picture inside the message box on %s',
+    async (_where, narrow) => {
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+      stubNarrowMatchMedia(narrow);
+      const container = await mount(makeClient().client);
+      await clickRun(container, 'My chat');
+      await pickPicture(container);
+      const picture = container.querySelector(
+        '[data-slot="staged-attachment"]',
+      )!;
+
+      expect(picture.closest('[data-slot="composer-card"]')).not.toBeNull();
+
+      await clickEl(
+        picture.querySelector('button[aria-label="Remove shot.png"]')!,
+      );
+      expect(
+        container.querySelector('[data-slot="staged-attachment"]'),
+      ).toBeNull();
+    },
+  );
+
+  it('keeps a picture picked for a new chat inside its message box on a phone', async () => {
+    stubNarrowMatchMedia(true);
+    const container = await mount(makeClient().client);
+    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+    const setup = container.querySelector('[data-slot="new-chat-setup"]')!;
+    await pickPicture(setup);
+
+    expect(
+      setup
+        .querySelector('[data-slot="staged-attachment"]')!
+        .closest('[data-slot="composer-card"]'),
+    ).not.toBeNull();
+  });
+
   it('withholds the agents panel column at phone width', async () => {
     // A shown column adds a trailing `auto` track; at phone width the panel
     // is hosted by a drawer instead (`PanelHost`), outside the grid.
@@ -36199,7 +36344,6 @@ describe('Chats — system chats', () => {
   }
 
   beforeEach(() => {
-    teamApi.discardTeamChat.mockReset();
     teamApi.startTeamChat.mockReset();
     projectsApi.startProjectChat.mockReset();
     api.deleteChat.mockReset().mockResolvedValue({ deleted: true });
@@ -36499,7 +36643,6 @@ describe('Chats — system chats', () => {
       expect.objectContaining({ slug: 'dev-team' }),
     );
     expect(api.deleteChat).toHaveBeenCalledWith({ runId: 'builder-1' });
-    expect(teamApi.discardTeamChat).not.toHaveBeenCalled();
     expect(headerTitle(container)).toBe('Fresh team change');
   });
 

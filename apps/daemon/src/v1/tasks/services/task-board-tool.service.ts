@@ -3,7 +3,6 @@ import { dirname, extname } from 'node:path';
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
   Injectable,
-  Logger,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
@@ -195,7 +194,6 @@ const invalidCall = (reason: string): BoardAnswer =>
  */
 @Injectable()
 export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(TaskBoardToolService.name);
   private uninstall: (() => void) | null = null;
 
   constructor(

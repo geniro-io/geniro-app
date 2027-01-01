@@ -114,13 +114,6 @@ export class SchedulesController {
     return this.fires.failed(fireId, dto.reason);
   }
 
-  @Get(':scheduleId')
-  @ApiOperation({ operationId: 'readSchedule' })
-  @ZodResponse({ status: 200, type: ScheduleDto })
-  read(@Param('scheduleId') scheduleId: string): Promise<ScheduleWire> {
-    return this.schedules.read(scheduleId);
-  }
-
   @Patch(':scheduleId')
   @ApiOperation({ operationId: 'updateSchedule' })
   @ZodResponse({ status: 200, type: ScheduleDto })

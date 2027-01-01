@@ -73,7 +73,6 @@ import {
   InstructionSizesDto,
   MeasureFreshSessionBasesDto,
   MeasureInstructionSizesDto,
-  MemberHealthDto,
   MoveTeamRunStageDto,
   NodeStateDto,
   PlaceTeamDto,
@@ -97,12 +96,10 @@ import {
   StartTeamChatDto,
   TeamAvatarDataDto,
   TeamAvatarIdDto,
-  TeamChatsDiscardedDto,
   TeamDeletedDto,
   TeamFileDto,
   TeamHealthDto,
   TeamHealthQueryDto,
-  TeamLoggedChangesDto,
   TeamPlacesDto,
   TeamRemovedDto,
   TeamSummaryDto,
@@ -130,7 +127,6 @@ import type {
   AnalysisRunsCountWire,
   FreshSessionBasesWire,
   InstructionSizesWire,
-  MemberHealth,
   NodeStateWire,
   ProjectCliProfiles,
   ResetWakesCancelled,
@@ -141,7 +137,6 @@ import type {
   SetRunMemberSettingsResult,
   StageMoveResultWire,
   TeamHealth,
-  TeamLoggedChanges,
   TeamSummary,
   TeamWire,
   UnreadableTeam,
@@ -657,22 +652,6 @@ export class TeamsController {
     return this.freshSessionBases.measure({ slug, team, settings: dto });
   }
 
-  @Get(':slug/members/:memberId/health')
-  @ApiOperation({ operationId: 'readMemberHealth' })
-  @ZodResponse({ status: 200, type: MemberHealthDto })
-  readMemberHealth(
-    @Param('slug') slug: string,
-    @Param('memberId') memberId: string,
-    @Query() query: TeamHealthQueryDto,
-  ): Promise<MemberHealth> {
-    return this.health.memberHealth(
-      slug,
-      memberId,
-      query.probe === 'true',
-      query.projectId ?? null,
-    );
-  }
-
   /** The CLI profiles a project's runs use: its own, then its default team's members and pool members. */
   @Get('project-cli-profiles/:projectId')
   @ApiOperation({ operationId: 'listProjectCliProfiles' })
@@ -734,22 +713,6 @@ export class TeamsController {
   @ZodResponse({ status: 200, type: TeamPlacesDto })
   places(@Param('slug') slug: string): Promise<{ places: LibraryPlace[] }> {
     return this.library.placesOf(slug);
-  }
-
-  @Get(':slug/logged-changes')
-  @ApiOperation({ operationId: 'listTeamLoggedChanges' })
-  @ZodResponse({ status: 200, type: TeamLoggedChangesDto })
-  async loggedChanges(@Param('slug') slug: string): Promise<TeamLoggedChanges> {
-    return {
-      changes: (await this.library.changesOf(slug)).map(
-        ({ changedAt, source, summary, reason }) => ({
-          changedAt: changedAt.toISOString(),
-          source,
-          summary,
-          reason,
-        }),
-      ),
-    };
   }
 
   /** Give a based team everything it runs with now, a copy of the base's documents and memory included, so it follows it no more. */
@@ -833,18 +796,6 @@ export class TeamsController {
     @Param('runId') runId: string,
   ): Promise<RunWire> {
     return this.teamChats.reopen(slug, runId);
-  }
-
-  /**
-   * **Destructive and irreversible**: throw away the conversation about this
-   * team so the next open starts a fresh one. The team itself is
-   * untouched.
-   */
-  @Delete(':slug/chat')
-  @ApiOperation({ operationId: 'discardTeamChat' })
-  @ZodResponse({ status: 200, type: TeamChatsDiscardedDto })
-  discardChat(@Param('slug') slug: string): Promise<{ deleted: number }> {
-    return this.teamChats.discard(slug);
   }
 
   /**

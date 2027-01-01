@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 
 import { Injectable, Optional } from '@nestjs/common';
-import { NotFoundException } from '@packages/common';
 
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentMcpService } from '../../agents/services/agent-mcp.service';
@@ -19,11 +18,9 @@ import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import type { AgentKind } from '../../runs/runs.types';
 import type {
   HealthProblem,
-  MemberHealth,
   Team,
   TeamAgentPoolMember,
   TeamHealth,
-  TeamMember,
 } from '../teams.types';
 import { poolMembersOf } from '../utils/agent-pool';
 import {
@@ -32,7 +29,6 @@ import {
   healthOf,
   type McpFacts,
   type MemberFacts,
-  memberHealthOf,
   type TeamFacts,
 } from '../utils/member-health';
 import { triggerMemberId } from '../utils/team-roster';
@@ -80,36 +76,8 @@ export class TeamHealthService {
     projectId: string | null = null,
   ): Promise<TeamHealth> {
     const { team, home } = await this.teamOf(slug, projectId);
-    const facts = await this.gather(
-      team,
-      team.members,
-      probe ? 'probe' : 'known',
-      home,
-    );
+    const facts = await this.gather(team, probe ? 'probe' : 'known', home);
     return healthOf(team, slug, facts, new Date().toISOString());
-  }
-
-  async memberHealth(
-    slug: string,
-    memberId: string,
-    probe: boolean,
-    projectId: string | null = null,
-  ): Promise<MemberHealth> {
-    const { team, home } = await this.teamOf(slug, projectId);
-    const member = team.members.find((entry) => entry.id === memberId);
-    if (member === undefined) {
-      throw new NotFoundException(
-        'MEMBER_NOT_FOUND',
-        `Team '${slug}' has no member '${memberId}'`,
-      );
-    }
-    const facts = await this.gather(
-      team,
-      [member],
-      probe ? 'probe' : 'known',
-      home,
-    );
-    return memberHealthOf(memberId, facts.get(memberId) as MemberFacts, member);
   }
 
   /** The team as `projectId` runs it; without one, the library's own copy in the project it lives in. */
@@ -152,15 +120,11 @@ export class TeamHealthService {
 
   /** The problems that stop a run from starting; the cheap path only, no MCP read. */
   async blockingProblems(team: Team): Promise<HealthProblem[]> {
-    return blockingProblemsOf(
-      team,
-      await this.gather(team, team.members, 'none'),
-    );
+    return blockingProblemsOf(team, await this.gather(team, 'none'));
   }
 
   private async gather(
     team: Team,
-    members: readonly TeamMember[],
     mcp: McpMode,
     projectId: string | null = null,
   ): Promise<TeamFacts> {
@@ -172,7 +136,7 @@ export class TeamHealthService {
       listings: new Map(),
     };
     const entries = await Promise.all(
-      members.map(async (member): Promise<[string, MemberFacts]> => [
+      team.members.map(async (member): Promise<[string, MemberFacts]> => [
         member.id,
         {
           configurations: await Promise.all(

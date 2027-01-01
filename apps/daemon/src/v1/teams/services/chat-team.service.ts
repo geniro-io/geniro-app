@@ -1,5 +1,5 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
 import { HOST_NOUN } from '../../../utils/host-noun';
 import {
@@ -57,8 +57,6 @@ const CHAT_LEAD_ROLE =
  */
 @Injectable()
 export class ChatTeamService {
-  private readonly logger = new Logger(ChatTeamService.name);
-
   /**
    * A start pressed with a note grants the lead's first team turn ONE change
    * without a card (user decision): the first `add` or `update` it sends

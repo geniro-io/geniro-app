@@ -159,7 +159,7 @@ export class CommandCenterController {
     return { permissions: await this.permissions.list() };
   }
 
-  /** The user ended a permission, on any device: nothing more is answered under it. Answers what still stands. */
+  /** The user ended a permission, on any device: its threads are told. Answers what still stands. */
   @Post('permissions/:permissionId/end')
   @ApiOperation({ operationId: 'endStandingPermission' })
   @ZodResponse({ status: 201, type: StandingPermissionsDto })

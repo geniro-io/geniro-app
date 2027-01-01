@@ -13500,6 +13500,46 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
       expect(transcriptOf(container)).toContain('Engineer');
     });
 
+    it('nor does a card of the lead’s own that no words of it stand beside, while another member’s keeps its frame', async () => {
+      const asks = (seq: number, memberId: string | null): ChatItem =>
+        teamRow(seq, 'approval_request', {
+          memberId,
+          payload: {
+            id: `req-${seq}`,
+            toolName: 'Bash',
+            input: { command: `echo card-${seq}` },
+          },
+        });
+      const says = (seq: number): ChatItem =>
+        teamRow(seq, 'message', { role: 'user', payload: { text: 'go on' } });
+      teamApi.listTeamRuns.mockResolvedValue([{ ...led, status: 'cancelled' }]);
+      api.listRunItems.mockResolvedValue([
+        says(1),
+        asks(2, null),
+        says(3),
+        asks(4, 'mgr'),
+        says(5),
+        asks(6, 'eng'),
+        says(7),
+        ...[2, 4, 6].map((seq) =>
+          teamRow(seq + 6, 'unanswerable', {
+            payload: { id: `req-${seq}`, cause: 'withdrawn' },
+          }),
+        ),
+      ]);
+      const container = await open(makeClient().client);
+
+      for (const seq of [2, 4, 6]) {
+        expect(transcriptOf(container)).toContain(`card-${seq}`);
+      }
+      const framed = [
+        ...container.querySelectorAll<HTMLElement>(
+          '[data-slot="transcript"] [data-slot="sender-row"]',
+        ),
+      ].map((row) => row.textContent?.match(/card-\d/)?.[0]);
+      expect(framed).toEqual(['card-6']);
+    });
+
     it('in a thread opened by its id, before its row lands and while its team copy is out', async () => {
       const held = Promise.withResolvers<ChatRun[]>();
       teamApi.listTeamRuns.mockReturnValue(held.promise);

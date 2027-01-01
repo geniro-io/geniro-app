@@ -7,4 +7,5 @@
 ### Fixed
 
 - **Phone:** **Latest** floats over the conversation as a button of its own, with no blank strip behind it
+- **Phone:** a tap on an attached picture opens it again instead of removing it; only the **×** in its corner removes it
 - **Tasks:** **List** or **Board** stays as you picked it when you open another project or **All projects**; each device remembers its own

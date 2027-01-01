@@ -28,7 +28,7 @@ export function AttachmentStrip({
     <div
       data-gives-room=""
       className={cn(
-        'flex flex-wrap gap-2 px-3 pt-3 pointer-coarse:gap-[12px]',
+        'flex flex-wrap gap-2 px-3 pt-3 pointer-coarse:gap-[16px]',
         GIVES_ROOM_CLASS,
         className,
       )}>

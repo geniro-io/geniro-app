@@ -11,6 +11,7 @@ export function claudeAccount(
   return {
     agent: 'claude',
     account: 'Claude',
+    connectors: 'claude.ai connectors',
     prefix: 'claude.ai ',
     single: null,
     all: false,

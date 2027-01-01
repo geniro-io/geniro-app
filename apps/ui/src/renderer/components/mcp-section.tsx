@@ -556,13 +556,17 @@ function McpRow(props: RowProps): React.JSX.Element {
                 {server.target}
               </Fact>
             ) : null}
-            <Fact label="From">
-              {server.shadowsUser
-                ? 'This folder: its own ' + server.name + ' replaces yours here'
-                : account === null
-                  ? capitalized(source ?? 'the CLI')
-                  : `Your ${account.account} account`}
-            </Fact>
+            {server.offOnly ? null : (
+              <Fact label="From">
+                {server.shadowsUser
+                  ? 'This folder: its own ' +
+                    server.name +
+                    ' replaces yours here'
+                  : account === null
+                    ? capitalized(source ?? 'the CLI')
+                    : `Your ${account.account} account`}
+              </Fact>
+            )}
             {typeof server.toolCount === 'number' ? (
               <Fact label="Tools">
                 {toolsLabel(server.toolCount) + ' in the context of every turn'}
@@ -1235,10 +1239,13 @@ export function McpSection({
     a.server.name.localeCompare(b.server.name, undefined, {
       sensitivity: 'base',
     });
+  // The window is named after one account, which was never read to have these.
+  const apart = (view: (typeof shown)[number]): boolean =>
+    view.place === 'off' && view.server.offOnly === true;
   const rowsIn = (bucket: Bucket): React.JSX.Element[] =>
     [
       ...shown
-        .filter((view) => view.place === bucket)
+        .filter((view) => view.place === bucket && !apart(view))
         .map((view) => ({ server: view.server, draw: () => row(view) })),
       ...shownGeniro
         .filter((view) => view.place === bucket)
@@ -1269,6 +1276,7 @@ export function McpSection({
   const needsRows = rowsIn('needs');
   const workingRows = rowsIn('working');
   const offRows = rowsIn('off');
+  const apartRows = shown.filter(apart).map(row);
   return (
     <div
       data-slot="mcp-section"
@@ -1316,7 +1324,11 @@ export function McpSection({
         />
       ) : null}
       {searchable &&
-      needsRows.length + workingRows.length + offRows.length === 0 &&
+      needsRows.length +
+        workingRows.length +
+        offRows.length +
+        apartRows.length ===
+        0 &&
       total > 0 ? (
         <span className="text-[12.5px] text-muted-foreground max-sm:text-[13.5px]">
           No MCP server matches
@@ -1346,6 +1358,11 @@ export function McpSection({
         help="Off for this agent, in the CLI or in Geniro, or replaced by Geniro’s own in Geniro’s chats."
         rows={offRows}
       />
+      <RowGroup
+        name={OFF_FOR_EVERY_AGENT}
+        help="Geniro hasn’t seen these on this account. Turning one on turns it on for every agent whose account has it."
+        rows={apartRows}
+      />
       <AccountsUnreadable accounts={[registry?.accountConnections]} />
       {registry?.switchRefusal ? (
         <ErrorText className="text-[12.5px] max-sm:text-[13.5px]">
@@ -1361,14 +1378,14 @@ export function McpSection({
               className="flex min-h-[40px] items-center gap-[12px] pt-[6px] pr-[14px] max-sm:min-h-touch">
               <span className="flex min-w-0 flex-1 flex-col text-[12.5px] leading-[18px] max-sm:text-[13.5px]">
                 <span className="font-medium">
-                  {`All MCP servers of your ${account.account} accounts`}
+                  {`All ${account.connectors}`}
                 </span>
                 <span className="text-muted-foreground">
                   For every agent, any you connect later too
                 </span>
               </span>
               <Switch
-                aria-label={`All MCP servers of your ${account.account} accounts for every agent`}
+                aria-label={`All ${account.connectors} for every agent`}
                 checked={!account.all}
                 onCheckedChange={(on) =>
                   void onForEveryAgent(account.agent, null, on)

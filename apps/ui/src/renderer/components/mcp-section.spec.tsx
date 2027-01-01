@@ -43,6 +43,7 @@ function listing(
     disabled?: boolean;
     toolCount?: number | null;
     plugin?: string | null;
+    offOnly?: boolean;
   }[]
 ): AgentMcpListing {
   return {
@@ -60,6 +61,7 @@ function listing(
       approveUnavailableReason: s.approveUnavailableReason ?? null,
       toolCount: s.toolCount ?? null,
       plugin: s.plugin ?? null,
+      offOnly: s.offOnly,
     })),
     unavailableReason: null,
     plugins: [],
@@ -222,6 +224,69 @@ describe('McpSection — off for every agent', () => {
       null,
       true,
     );
+  });
+
+  it('keeps the keyboard in the chat’s window when the row turned on leaves it', async () => {
+    const props = (
+      ...rows: Parameters<typeof listing>
+    ): Parameters<typeof McpSection>[0] => ({
+      listing: listing(...rows),
+      loading: false,
+      onSetEnabled: vi.fn(),
+      registry: registryWith(new Map(), {
+        accountConnections: claudeAccount({ names: ['claude.ai Gmail'] }),
+        switchForEveryAgent: vi.fn(),
+      }),
+    });
+    const el = render(
+      props({ name: 'claude.ai Gmail', offOnly: true }, { name: 'codegraph' }),
+    );
+    el.setAttribute('role', 'dialog');
+    const pressed = rowOf(el, 'claude.ai Gmail').querySelector<HTMLElement>(
+      '[role="switch"]',
+    )!;
+
+    pressed.focus();
+    press(pressed);
+    press(buttonNamed(document.body, 'Turn on'));
+    await act(async () => {
+      root!.render(<McpSection {...props({ name: 'codegraph' })} />);
+    });
+
+    expect(el.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(el);
+  });
+
+  it('keeps one its account was never read to have apart, and claims no account for it', () => {
+    const el = render({
+      listing: listing(
+        { name: 'claude.ai Gmail', offOnly: true },
+        { name: 'codegraph' },
+      ),
+      loading: false,
+      registry: registryWith(new Map(), {
+        accountConnections: claudeAccount({ names: ['claude.ai Gmail'] }),
+        switchForEveryAgent: vi.fn(),
+      }),
+    });
+
+    const row = openRow(el, 'claude.ai Gmail');
+
+    expect(
+      row.closest('[data-slot="mcp-group"]')!.getAttribute('data-group'),
+    ).toBe('Off for every agent');
+    expect(row.textContent).not.toContain('Your Claude account');
+  });
+
+  it('names the one switch in a chat’s window after the connectors it turns off', () => {
+    const line = windowOf({}).el.querySelector(
+      '[data-slot="all-for-every-agent"]',
+    )!;
+
+    expect(line.textContent).toContain('All claude.ai connectors');
+    expect(
+      line.querySelector('[role="switch"]')!.getAttribute('aria-label'),
+    ).toBe('All claude.ai connectors for every agent');
   });
 
   it.each([true, false])(

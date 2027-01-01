@@ -618,7 +618,7 @@ export class AgentMcpService {
     const listed = new Set(rows.map((row) => row.name));
     const known = new Map(
       [
-        ...off.names.map(unreadServer),
+        ...off.names.map((name) => ({ ...unreadServer(name), offOnly: true })),
         ...this.knownAccountConnections(agent, configDir),
       ].map((row) => [row.name, row]),
     );

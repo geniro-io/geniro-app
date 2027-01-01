@@ -576,6 +576,8 @@ export function AppConnectionRow({
   onLinkCopy: (part: ConnectionPart, server: McpRegistryServer) => void;
 } & ConnectionActions): React.JSX.Element {
   const { name, parts } = row;
+  // Listed by no account of theirs, so nothing of it is said per account.
+  const apart = row.group === 'gone' || row.group === 'unseen';
   const shown =
     picked === null ? parts : parts.filter(({ profile }) => profile === picked);
   const lead = shown[0]!;
@@ -677,7 +679,7 @@ export function AppConnectionRow({
           }
         />
       }>
-      {row.group === 'gone' || profiles.length === 1 ? null : (
+      {apart || profiles.length === 1 ? null : (
         <div className="flex flex-col">
           {parts.map((part) => (
             <ProfileLine
@@ -789,7 +791,7 @@ export function AppConnectionRow({
             Retry
           </Button>
         ) : null}
-        {row.group === 'gone' || sameGroups.length === 0 ? null : (
+        {apart || sameGroups.length === 0 ? null : (
           <SameAs
             groups={sameGroups}
             onPick={(value) => {

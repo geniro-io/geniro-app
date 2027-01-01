@@ -46,6 +46,12 @@ export interface AccountConnectionsOff {
      */
     account: string;
     /**
+     * What the switch for every agent reaches, as the user knows it: `claude.ai connectors`
+     * @type {string}
+     * @memberof AccountConnectionsOff
+     */
+    connectors: string;
+    /**
      * 
      * @type {string}
      * @memberof AccountConnectionsOff
@@ -1765,6 +1771,12 @@ export interface AgentMcpServer {
      * @memberof AgentMcpServer
      */
     everWorked?: boolean;
+    /**
+     * Listed only because it is off for every agent: nothing read of this account names it
+     * @type {boolean}
+     * @memberof AgentMcpServer
+     */
+    offOnly?: boolean;
 }
 
 

@@ -52,6 +52,7 @@ describe('AccountConnections', () => {
       {
         agent: 'claude',
         account: 'Claude',
+        connectors: 'claude.ai connectors',
         prefix: 'claude.ai ',
         single: null,
         all: false,
@@ -61,6 +62,7 @@ describe('AccountConnections', () => {
       {
         agent: 'codex',
         account: 'ChatGPT',
+        connectors: 'Apps in ChatGPT',
         prefix: null,
         single: { name: 'codex_apps', label: 'Apps in ChatGPT' },
         all: false,

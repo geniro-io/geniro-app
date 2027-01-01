@@ -126,6 +126,7 @@ export class AccountConnections {
   offByAgent(): {
     agent: AgentKind;
     account: string;
+    connectors: string;
     prefix: string | null;
     single: { name: string; label: string } | null;
     all: boolean;
@@ -139,12 +140,13 @@ export class AccountConnections {
       if (accountConnections === null) {
         return [];
       }
-      const { account, single } = accountConnections;
+      const { account, connectors, single } = accountConnections;
       const { all, names } = this.off(agent);
       return [
         {
           agent,
           account,
+          connectors,
           prefix: single === null ? accountConnectorPrefix : null,
           single:
             single === null

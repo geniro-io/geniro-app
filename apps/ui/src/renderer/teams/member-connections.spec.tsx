@@ -1019,6 +1019,197 @@ describe('MemberConnections', () => {
       expect(page.forAll.mock.calls).toEqual([['claude', null, true]]);
     });
 
+    it('keeps one the account was never read to have out from under its name, where it can still be turned on', async () => {
+      patches = { [SLACK]: { offOnly: true } };
+      const page = await open(
+        onWork,
+        { [OWN]: { [GMAIL]: 'connected', [SLACK]: 'unknown' } },
+        null,
+        null,
+        undefined,
+        { account: { names: [SLACK] } },
+      );
+
+      expect(groupOf('profiles')!.textContent).not.toContain('Slack');
+      const apart = groupOf('unseen')!;
+      expect(
+        apart.querySelector('[data-slot="group-bar"]')!.textContent,
+      ).toContain('Off for every agent');
+      await act(async () =>
+        apart.querySelector<HTMLElement>('[aria-expanded]')!.click(),
+      );
+      await flip(page.row(SLACK));
+      await press(document.body, 'Turn on');
+
+      expect(page.forAll.mock.calls).toEqual([['claude', SLACK, true]]);
+    });
+
+    it('names the switch for all after the connectors it turns off, not after every server of the account', async () => {
+      const page = await open(
+        onWork,
+        { [OWN]: { [GMAIL]: 'connected' } },
+        null,
+        null,
+        undefined,
+        { account: {} },
+      );
+
+      await act(async () =>
+        document
+          .querySelector<HTMLElement>('[aria-label="claude.ai connectors"]')!
+          .click(),
+      );
+      const pick = [
+        ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+      ].find(({ textContent }) =>
+        textContent?.includes('Turn off all claude.ai connectors'),
+      )!;
+      await act(async () => pick.click());
+
+      expect(page.forAll.mock.calls).toEqual([['claude', null, false]]);
+      expect(
+        groupOf('profiles')!.querySelector('[data-slot="all-off"]')!
+          .textContent,
+      ).toContain('claude.ai connectors off for every agent');
+    });
+
+    it('says on a phone what is switched off, under the bar and beside the way back', async () => {
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn((query: string) => ({
+          matches: query.includes('max-width: 639px'),
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        })),
+      );
+      try {
+        const page = await open(
+          onWork,
+          { [OWN]: { [GMAIL]: 'connected' } },
+          null,
+          null,
+          undefined,
+          { account: { all: true } },
+        );
+        const line = document.querySelector('[data-slot="all-off"]')!;
+
+        expect(line.closest('[data-slot="group-bar"]')).toBeNull();
+        expect(line.textContent).toContain(
+          'claude.ai connectors off for every agent',
+        );
+        expect(document.querySelectorAll('[data-slot="all-off"]')).toHaveLength(
+          1,
+        );
+        await press(line, 'Turn all on');
+        expect(page.forAll.mock.calls).toEqual([['claude', null, true]]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('lets a long account name in the heading take a second line on a phone', async () => {
+      await open(
+        onWork,
+        { [OWN]: { [GMAIL]: 'connected' } },
+        null,
+        null,
+        undefined,
+        {
+          account: {},
+        },
+      );
+
+      const name = groupOf('profiles')!.querySelector(
+        '[data-slot="group-bar"] [title]',
+      )!;
+      // jsdom measures nothing: what cuts the name is the class.
+      expect(name.classList).not.toContain('truncate');
+    });
+
+    const focused = (): HTMLElement => document.activeElement as HTMLElement;
+    const inWindow = (): boolean =>
+      focused().closest('[role="dialog"]') !== null;
+
+    it('leaves the keyboard on the row it turned on for every agent', async () => {
+      const page = await open(
+        onWork,
+        { [OWN]: { [GMAIL]: 'unknown' } },
+        null,
+        null,
+        undefined,
+        { account: { names: [GMAIL] } },
+      );
+      const off = page
+        .row(GMAIL)
+        .querySelector<HTMLElement>('[role="switch"]')!;
+
+      off.focus();
+      await act(async () => off.click());
+      await press(document.body, 'Turn on');
+
+      expect(focused()).toBe(page.row(GMAIL).querySelector('[role="switch"]'));
+    });
+
+    it('keeps the keyboard in the window when the row it turned on leaves the list', async () => {
+      patches = { [SLACK]: { offOnly: true } };
+      const lists = { [OWN]: { [GMAIL]: 'connected', [SLACK]: 'unknown' } };
+      const page = await open(onWork, lists, null, null, undefined, {
+        account: { names: [SLACK] },
+      });
+      await act(async () =>
+        groupOf('unseen')!
+          .querySelector<HTMLElement>('[aria-expanded]')!
+          .click(),
+      );
+      const off = page
+        .row(SLACK)
+        .querySelector<HTMLElement>('[role="switch"]')!;
+
+      off.focus();
+      await act(async () => off.click());
+      delete (lists[OWN] as Servers)[SLACK];
+      await press(document.body, 'Turn on');
+      await vi.waitFor(() => expect(groupOf('unseen')).toBeNull());
+
+      expect(inWindow()).toBe(true);
+    });
+
+    it.each([
+      ['Turn all on', { all: true }],
+      ['Turn off all claude.ai connectors', {}],
+    ])(
+      'keeps the keyboard on the bar after “%s” takes its button away',
+      async (words, account) => {
+        await open(
+          onWork,
+          { [OWN]: { [GMAIL]: 'connected' } },
+          null,
+          null,
+          undefined,
+          { account },
+        );
+        const bar = groupOf('profiles')!.querySelector<HTMLElement>(
+          '[data-slot="group-bar"]',
+        )!;
+        const control = (): HTMLElement =>
+          bar.querySelector<HTMLElement>(
+            '[data-slot="all-off"] button, [aria-haspopup="menu"]',
+          )!;
+
+        control().focus();
+        await act(async () => control().click());
+        if (words.startsWith('Turn off')) {
+          await act(async () =>
+            [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+              .find(({ textContent }) => textContent?.includes(words))!
+              .click(),
+          );
+        }
+
+        expect(focused()).toBe(control());
+      },
+    );
+
     it('says why everything is off while what was switched off cannot be read', async () => {
       await open(
         onWork,

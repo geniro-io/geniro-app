@@ -91,7 +91,7 @@ export function useAccountSwitch({
         const account = accounts?.find(({ agent }) => agent === press.agent);
         const what =
           press.name === null
-            ? `all MCP servers of your ${account?.account ?? press.agent} accounts`
+            ? `all ${account?.connectors ?? 'connectors'}`
             : press.name === account?.single?.name
               ? account.single.label
               : press.name.slice(account?.prefix?.length ?? 0);

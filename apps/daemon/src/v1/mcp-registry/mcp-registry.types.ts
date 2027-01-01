@@ -274,6 +274,11 @@ export const AccountConnectionsOffSchema = z
   .object({
     agent: AgentKindSchema,
     account: z.string().describe('The account in the user’s words'),
+    connectors: z
+      .string()
+      .describe(
+        'What the switch for every agent reaches, as the user knows it: `claude.ai connectors`',
+      ),
     prefix: z
       .string()
       .nullable()

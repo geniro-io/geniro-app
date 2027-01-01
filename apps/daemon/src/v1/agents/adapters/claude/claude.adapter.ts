@@ -783,7 +783,11 @@ export class ClaudeAdapter extends AgentAdapter {
         turnToggleUnavailableReason: null,
         allowListUnavailableReason: null,
         accountConnectorPrefix: CLAUDE_AI_CONNECTOR_NAME_PREFIX,
-        accountConnections: { account: 'Claude', single: null },
+        accountConnections: {
+          account: 'Claude',
+          connectors: 'claude.ai connectors',
+          single: null,
+        },
         /**
          * Probe-verified on 2.1.226, and the reason it is a NOTE rather than
          * extra rows: the CLI's own `/mcp` panel carries a

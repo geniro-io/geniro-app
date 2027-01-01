@@ -291,7 +291,11 @@ function harness(
       mcp: {
         listingUnavailableReason: null,
         accountConnectorPrefix,
-        accountConnections: { account: 'Claude', single: null },
+        accountConnections: {
+          account: 'Claude',
+          connectors: 'claude.ai connectors',
+          single: null,
+        },
         toggleUnavailableReason,
         approveUnavailableReason,
         turnToggleUnavailableReason,
@@ -3861,6 +3865,45 @@ describe('AgentMcpService — MCP servers off for every agent', () => {
     ).toEqual(['claude.ai Gmail', 'codegraph']);
     await service.list(AgentKind.Claude, null, { refresh: true });
     expect(known()).toEqual(['claude.ai Gmail']);
+  });
+
+  it('marks the row of one this profile was never read to have, so the list can keep it apart from the account', async () => {
+    const { service, accounts } = connectors();
+    await service.list(AgentKind.Claude, null);
+    accounts.set(AgentKind.Claude, 'claude.ai Elsewhere', true);
+
+    const listing = await service.list(AgentKind.Claude, null);
+
+    expect(
+      listing.servers.map(({ name, offOnly }) => [name, offOnly ?? false]),
+    ).toEqual([
+      ['claude.ai Gmail', false],
+      ['claude.ai Slack', false],
+      ['codegraph', false],
+      ['claude.ai Elsewhere', true],
+    ]);
+  });
+
+  it('keeps the row of one this profile has under the account while it is off', async () => {
+    const { service, accounts, harvest, setNow } = connectors();
+    await service.list(AgentKind.Claude, null);
+    accounts.set(
+      AgentKind.Claude,
+      'claude.ai Gmail',
+      true,
+      service.accountConnectionsByProfile(AgentKind.Claude),
+    );
+    setNow(1_000 + 6 * 60_000);
+    harvest.record(AgentKind.Claude, '/somewhere', null, [server('codegraph')]);
+
+    const listing = await service.list(AgentKind.Claude, null, {
+      refresh: true,
+    });
+
+    expect(
+      listing.servers.find(({ name }) => name === 'claude.ai Gmail')?.offOnly ??
+        false,
+    ).toBe(false);
   });
 
   it('asks nobody to sign in to one', async () => {

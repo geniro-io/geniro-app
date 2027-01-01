@@ -11,6 +11,10 @@ interface Account {
 export class FakeGh {
   readonly accounts: Account[] = [];
   readonly calls: string[][] = [];
+  /** How long each command may take, where its caller says so. */
+  readonly limits: { command: string; timeoutMs: number | undefined }[] = [];
+  /** Every token it told. */
+  readonly read: string[] = [];
   setUpGit = 0;
   /** Tokens GitHub takes from nobody any more. */
   readonly revoked = new Set<string>();
@@ -39,11 +43,10 @@ export class FakeGh {
       };
     }
     const command = args[0] === 'api' ? 'api' : (args[1] ?? args[0]!);
+    this.limits.push({ command, timeoutMs: options.timeoutMs });
     const refused = { code: 1, stdout: '', stderr: '' };
-    const unknown = args.find(
-      (arg) =>
-        ['--no-revoke', '--no-refresh', '--no-expiring'].includes(arg) ||
-        (arg === '--json' && command === 'status'),
+    const unknown = args.find((arg) =>
+      ['--no-revoke', '--no-expiring'].includes(arg),
     );
     if (this.old && unknown !== undefined) {
       return { ...refused, stderr: `unknown flag: ${unknown}\n` };
@@ -80,19 +83,10 @@ export class FakeGh {
           return refused;
         }
         stdout = known.token;
+        this.read.push(stdout);
         break;
       case 'status':
-        if (args.includes('--json')) {
-          stdout = JSON.stringify({
-            hosts: {
-              'github.com': this.accounts.map((account) => ({
-                login: account.user,
-                active: account === this.active,
-                refreshable: account.renews === true,
-              })),
-            },
-          });
-        } else if (known === undefined) {
+        if (known === undefined) {
           return refused;
         }
         break;

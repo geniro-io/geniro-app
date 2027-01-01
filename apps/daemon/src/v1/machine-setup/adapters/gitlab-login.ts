@@ -25,12 +25,13 @@ import {
   type UnrevokedToken,
 } from '../../machines/adapters/machine-login';
 import type { HostCliAnswer, HostCliRunner } from '../utils/host-cli';
+import { SlowAnswer } from '../utils/slow-answer';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** GitLab lets a token last a year at most. */
 const LIFE_DAYS = 360;
 const RENEW_BEFORE_MS = 30 * DAY_MS;
-/** `glab auth status` asks every GitLab itself. */
+/** `glab auth status` of this Mac asks every GitLab itself. */
 const ASK_AGAIN_MS = 10 * 60_000;
 const REVOKE_AGAIN_MS = 5 * 60_000;
 
@@ -84,20 +85,13 @@ const grantSchema = z.object({
   hosts: z.array(
     z.object({
       host: hostSchema,
-      user: z.string().max(255).nullable(),
-      /**
-       * `made`: a token of this machine's own. `same`: the access token `glab`
-       * of the Mac holds. `code`: signed in on the machine, at the user's press
-       * on the Mac.
-       */
-      kind: z.enum(['made', 'same', 'code']),
       /** Null once `glab` has it: this Geniro keeps no second copy. */
       token: z.string().min(8).nullable(),
-      mark: z.string().nullable(),
+      mark: z.string(),
+      /** `glab` was not done with it, and may hold it or what was there before. */
+      half: z.boolean().default(false),
       /** What Geniro gave before, while `glab` may still hold that. */
       before: z.string().nullable().default(null),
-      /** Where its SSH answers, when that is under another name. */
-      sshHost: hostSchema.nullable().default(null),
     }),
   ),
 });
@@ -131,9 +125,6 @@ const tokenSchema = z.object({
 interface MacHost {
   host: string;
   user: string | null;
-  /** Signed in by the browser or a code: its tokens are spent by the renewal, so no copy of them can live elsewhere. */
-  renews: boolean;
-  sshHost: string | null;
 }
 
 /** No token was made; `byCode` where GitLab never will make one. */
@@ -149,9 +140,10 @@ class NotMadeError extends Error {
 /**
  * The user's GitLab servers, as `glab` of this Mac knows them. Each machine is
  * given a token of its own, made in the user's account by that `glab`, so the
- * login of the Mac is neither copied nor spent, and one machine is cut off
- * without the others. A server too old for that, or whose admin forbids it, is
- * signed in to on the machine, by a code.
+ * login of the Mac, a personal token too, is neither copied nor spent, and one
+ * machine is cut off without the others. Where a GitLab is too old for that, or
+ * its admin forbids it, the machine signs in by itself, by a code: that sign-in
+ * is its owner's, and nothing here ends it.
  */
 export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
   readonly id = 'gitlab';
@@ -162,13 +154,14 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
     account: 'GitLab',
     vendor: 'GitLab',
     endUrl: null,
-    endWhere:
-      'in GitLab under Preferences → Applications → GitLab CLI, which signs glab on your Mac out too',
+    endWhere: 'on that server with glab auth logout',
   };
   protected readonly grantSchema = grantSchema;
 
-  private statuses: { at: number; servers: readonly GitlabServer[] } | null =
-    null;
+  /** The GitLab servers `glab` of this machine is signed in to. */
+  private readonly there: SlowAnswer<readonly GitlabServer[]>;
+  /** Hosts `glab` of this machine is being given a token for. */
+  private readonly settling = new Set<string>();
   private macs: { at: number; hosts: readonly MacHost[] } | null = null;
   /** By host, why only a code signs a machine in there. */
   private readonly byCode = new Map<string, string>();
@@ -194,6 +187,10 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
     private readonly now: () => number = Date.now,
   ) {
     super(tools, async () => null);
+    this.there = new SlowAnswer(
+      async (before) => (await this.readStatus()) ?? before ?? [],
+      now,
+    );
   }
 
   /** What is given is said host by host (`hostsOf`). */
@@ -224,21 +221,23 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
 
   override async hostsOf(
     machine: MachineRef,
-    { hosts = [] }: LoginReading,
+    { blocked, hosts }: LoginReading,
     mine: boolean,
   ): Promise<HostStand[]> {
+    const there = hosts ?? [];
     const macs = await this.onMac();
     const made = (await this.made()).filter(
       (one) => one.machine === machine.id && !one.ending,
     );
-    const names = new Set([...macs, ...hosts].map(({ host }) => host));
+    const names = new Set([...macs, ...there].map(({ host }) => host));
     const stands: HostStand[] = [];
     for (const host of names) {
       stands.push(
         await this.standOf(machine, host, {
-          there: hosts.find((one) => one.host === host) ?? null,
+          there: there.find((one) => one.host === host) ?? null,
           mac: macs.find((one) => one.host === host) ?? null,
           made: made.filter((one) => one.host === host),
+          isRead: blocked === null && hosts !== null,
           mine,
         }),
       );
@@ -254,11 +253,14 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
       there,
       mac,
       made,
+      isRead,
       mine,
     }: {
       there: HostReading | null;
       mac: MacHost | null;
       made: readonly Made[];
+      /** False while there is no `glab` to say what the machine holds. */
+      isRead: boolean;
       mine: boolean;
     },
   ): Promise<HostStand> {
@@ -279,8 +281,8 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
             byCode: true,
           };
     }
-    if (standing === 'held' || standing === 'refused') {
-      // One that came in its place, or never arrived.
+    if (held !== undefined || (isRead && there === null)) {
+      // What came before it, or never arrived.
       await this.end(made.filter((one) => one !== held));
     }
     if (standing === 'held') {
@@ -291,15 +293,13 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
           why: `${host} does not answer from this server.`,
         };
       }
-      const isOurs =
-        held !== undefined ||
-        (mac?.renews === false && there?.mark === (await this.markOfMac(host)));
-      if (!isOurs && !mine) {
+      if (held === undefined && !mine) {
         return { host, state: 'in', by: 'other-mac' };
       }
-      const isStale = !isOurs || isOfAnother(held, mac) || this.endsSoon(held);
-      return mac !== null && isStale && this.mayGive(machine, host, mac, true)
-        ? { host, state: 'give' }
+      const isStale =
+        held === undefined || isOfAnother(held, mac) || this.endsSoon(held);
+      return mac !== null && isStale && this.mayGive(machine, host, true)
+        ? { host, state: 'give', isIn: true }
         : { host, state: 'in', by: 'this-mac' };
     }
     if (mac === null) {
@@ -314,16 +314,12 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
       standing === 'refused' &&
       mine &&
       !this.allowed.has(machine.id) &&
-      (mac.renews
-        ? held !== undefined
-        : there?.mark === (await this.markOfMac(host)))
+      held !== undefined
     ) {
       return {
         host,
         state: 'ended',
-        why: mac.renews
-          ? `${host} does not take the token of this server any more.`
-          : `${host} does not take the access token of this Mac any more.`,
+        why: `${host} does not take the token of this server any more.`,
         byCode: false,
       };
     }
@@ -335,8 +331,8 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
     if (stopped !== undefined) {
       return { host, state: 'failed', why: stopped };
     }
-    return this.mayGive(machine, host, mac, false)
-      ? { host, state: 'give' }
+    return this.mayGive(machine, host, false)
+      ? { host, state: 'give', isIn: false }
       : {
           host,
           state: 'failed',
@@ -348,7 +344,6 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
   private mayGive(
     machine: MachineRef,
     host: string,
-    { renews }: MacHost,
     isInUse: boolean,
   ): boolean {
     if (
@@ -358,7 +353,7 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
       return false;
     }
     const at = this.madeAt.get(keyOf(machine, host));
-    return !renews || at === undefined || this.now() - at >= DAY_MS;
+    return at === undefined || this.now() - at >= DAY_MS;
   }
 
   private endsSoon(made: Made | undefined): boolean {
@@ -372,58 +367,37 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
   ): Promise<GitlabGrant> {
     const given: GivenHost[] = [];
     const macs = await this.onMac();
-    try {
-      for (const mac of macs.filter(({ host }) => hosts.includes(host))) {
-        signal.throwIfAborted();
-        const one = await this.oneFor(machine, mac);
-        if (one !== null) {
-          given.push(one);
-        }
-      }
+    for (const mac of macs.filter(({ host }) => hosts.includes(host))) {
       signal.throwIfAborted();
-    } catch (error) {
-      await this.discard({ hosts: given });
-      throw error;
+      given.push(await this.oneFor(machine, mac));
     }
     return { hosts: given };
   }
 
-  /** Null where none came about; why is kept for `hostsOf`. */
   private async oneFor(
     machine: MachineRef,
-    { host, user, renews, sshHost }: MacHost,
-  ): Promise<GivenHost | null> {
+    { host, user }: MacHost,
+  ): Promise<GivenHost> {
     const key = keyOf(machine, host);
     try {
-      const token = renews
-        ? await this.make(machine, host, user)
-        : await this.tokenOf(host);
-      if (token === null) {
-        throw new NotMadeError(
-          `glab on this Mac holds no token for ${host}.`,
-          false,
-        );
-      }
+      const token = await this.make(machine, host, user);
       this.stopped.delete(key);
       return {
         host,
-        user,
-        kind: renews ? 'made' : 'same',
         token,
         mark: markOfSecret(token),
+        half: false,
         before: null,
-        sshHost,
       };
     } catch (error) {
-      if (!(error instanceof NotMadeError)) {
-        throw error;
+      if (error instanceof NotMadeError) {
+        if (error.byCode) {
+          this.byCode.set(host, error.message);
+        } else {
+          this.stopped.set(key, error.message);
+        }
       }
-      if (error.byCode) {
-        this.byCode.set(host, error.message);
-      } else {
-        this.stopped.set(key, error.message);
-      }
-      return null;
+      throw error;
     }
   }
 
@@ -477,12 +451,6 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
       },
     ]);
     return made.token;
-  }
-
-  /** It reached no machine, so what was made for it is ended. */
-  override async discard({ hosts }: GitlabGrant): Promise<void> {
-    const marks = new Set(hosts.map(({ mark }) => mark));
-    await this.end((await this.made()).filter(({ mark }) => marks.has(mark)));
   }
 
   override async tidy(isGone: (machineId: string) => boolean): Promise<void> {
@@ -577,17 +545,12 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
     if (read === null) {
       return this.macs?.hosts ?? [];
     }
-    const hosts: MacHost[] = [];
-    for (const { host, login, state } of read.servers) {
-      if (state !== 'signed-out') {
-        hosts.push({
-          host,
-          user: login ?? this.userBefore(host),
-          renews: (await this.setting(host, 'is_oauth2')) === 'true',
-          sshHost: read.sshHosts.get(host) ?? null,
-        });
-      }
-    }
+    const hosts = read
+      .filter(({ state }) => state !== 'signed-out')
+      .map(({ host, login }) => ({
+        host,
+        user: login ?? this.userBefore(host),
+      }));
     this.macs = { at: this.now(), hosts };
     return hosts;
   }
@@ -595,6 +558,14 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
   /** A GitLab out of reach names nobody, and its user is who it was. */
   private userBefore(host: string): string | null {
     return this.macs?.hosts.find((one) => one.host === host)?.user ?? null;
+  }
+
+  /** Its owner signed this machine in to the host just now: nobody waits to hear that from the host. */
+  signedInHere(host: string): void {
+    this.there.change((servers) => [
+      ...servers.filter((one) => one.host !== host),
+      { host, login: null, state: 'signed-in' },
+    ]);
   }
 
   override async read(): Promise<LoginReading> {
@@ -609,50 +580,47 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
     };
   }
 
-  private async readHosts(): Promise<HostReading[]> {
+  /** Null while no GitLab had the time to say who is signed in to it. */
+  private async readHosts(): Promise<HostReading[] | null> {
+    const servers = await this.there.read();
+    if (servers === null) {
+      return null;
+    }
     const given = this.grantHeld()?.hosts ?? [];
-    const servers = await this.serversThere();
     const readings: HostReading[] = [];
     for (const host of new Set(
       [...given, ...servers].map(({ host }) => host),
     )) {
+      // What `glab` holds meanwhile is not settled yet.
+      const wasSettling = this.settling.has(host);
       const token = await this.tokenOf(host);
-      if (token === null) {
+      const isSettling = wasSettling || this.settling.has(host);
+      if (token === null && !isSettling) {
         continue;
       }
-      const mark = markOfSecret(token);
+      const mark = token === null ? null : markOfSecret(token);
       const entry = given.find((one) => one.host === host) ?? null;
       const state = servers.find((one) => one.host === host)?.state;
       const isOurs = isGiven(mark, entry);
       const refused = state === 'signed-out';
+      const isHalf = entry?.half === true && mark === entry.mark;
       readings.push({
         host,
-        standing: isOurs
-          ? refused
-            ? 'refused'
-            : 'held'
-          : refused
-            ? 'ended'
-            : 'own',
-        mark: isOurs ? mark : null,
+        standing:
+          isSettling || isHalf
+            ? 'missing'
+            : isOurs
+              ? refused
+                ? 'refused'
+                : 'held'
+              : refused
+                ? 'ended'
+                : 'own',
+        mark: isOurs && !isSettling ? mark : null,
         answers: state !== 'unread',
       });
     }
     return readings;
-  }
-
-  private async serversThere(): Promise<readonly GitlabServer[]> {
-    if (
-      this.statuses === null ||
-      this.now() - this.statuses.at >= ASK_AGAIN_MS
-    ) {
-      const read = await this.readStatus();
-      this.statuses = {
-        at: this.now(),
-        servers: read?.servers ?? this.statuses?.servers ?? [],
-      };
-    }
-    return this.statuses.servers;
   }
 
   protected markOf(): string | null {
@@ -669,119 +637,95 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
     return this.own.install();
   }
 
-  /** Joins what is held already: a Mac gives the hosts that lack something alone. */
+  /** Joins what is held already, one host after another: one that breaks off leaves the others as they are. */
   protected override async settle({
     hosts,
   }: GitlabGrant): Promise<GitlabGrant> {
+    for (const given of hosts) {
+      this.settling.add(given.host);
+      try {
+        await this.settleOne(given);
+      } finally {
+        this.changedHere(given.host);
+        this.settling.delete(given.host);
+      }
+    }
+    return { hosts: this.trace()?.hosts ?? [] };
+  }
+
+  private async settleOne({ host, token }: GivenHost): Promise<void> {
+    if (token === null) {
+      throw new Error('nothing was given');
+    }
+    registerSecret(token, 'GitLab token');
     const held = this.trace()?.hosts ?? [];
-    for (const { host, kind } of hosts) {
-      const token = await this.tokenOf(host);
-      const entry = held.find((one) => one.host === host) ?? null;
-      if (
-        kind !== 'code' &&
-        token !== null &&
-        !isGiven(markOfSecret(token), entry)
-      ) {
-        throw new OwnSignInError();
-      }
+    const now = await this.tokenOf(host);
+    const before = now === null ? null : markOfSecret(now);
+    if (
+      before !== null &&
+      !isGiven(before, held.find((one) => one.host === host) ?? null)
+    ) {
+      throw new OwnSignInError();
     }
-    const next = [
-      ...held.filter(({ host }) => !hosts.some((one) => one.host === host)),
-      ...hosts.map((one) => ({
-        ...one,
-        token: null,
-        before: held.find(({ host }) => host === one.host)?.mark ?? null,
-      })),
-    ];
-    // Before `glab` has them: whatever breaks off from here on, it is known whose they are.
-    await this.keep({ hosts: next });
-    for (const { host, token, sshHost } of hosts) {
-      if (token !== null) {
-        registerSecret(token, 'GitLab token');
-        await this.must(
-          ['auth', 'login', '--hostname', host, '--stdin', ...GLAB_FOR_GIT],
-          `${token}\n`,
-        );
-      }
-      if (sshHost !== null) {
-        await this.must(['config', 'set', 'ssh_host', sshHost, '--host', host]);
-      }
-    }
-    this.statuses = null;
-    return { hosts: next.map((one) => ({ ...one, before: null })) };
+    const keep = (half: boolean): Promise<void> =>
+      this.keep({
+        hosts: [
+          ...held.filter((one) => one.host !== host),
+          {
+            host,
+            token: null,
+            mark: markOfSecret(token),
+            half,
+            before: half ? before : null,
+          },
+        ],
+      });
+    // Before `glab` has it: whatever breaks off from here on, it is known whose it is.
+    await keep(true);
+    await this.must(
+      ['auth', 'login', '--hostname', host, '--stdin', ...GLAB_FOR_GIT],
+      `${token}\n`,
+    );
+    await keep(false);
   }
 
-  /** A session of this machine's own is ended at its GitLab; a token is ended by the Mac that made it. */
-  protected override async revoke({ hosts }: GitlabGrant): Promise<void> {
-    for (const { host } of hosts.filter(({ kind }) => kind === 'code')) {
-      const token = await this.tokenOf(host);
-      if (
-        token === null ||
-        (await this.setting(host, 'is_oauth2')) !== 'true'
-      ) {
-        continue;
-      }
-      const { status } = await this.api(
-        host,
-        'POST',
-        `https://${host}/oauth/revoke`,
-        {
-          token,
-          client_id: await this.setting(host, 'oauth2_issuing_client_id'),
-        },
-      );
-      if (status !== 200) {
-        throw new Error(`${host} did not confirm the end of the sign-in`);
-      }
-    }
-  }
-
-  /** Off this machine alone; what its owner signed in to there stays. */
+  /** Off this machine alone, and only the very token that was given: what its owner signed in to there stays. */
   protected override async erase({ hosts }: GitlabGrant): Promise<void> {
     for (const entry of hosts) {
       const token = await this.tokenOf(entry.host);
-      const isOurs =
-        token !== null &&
-        (entry.kind === 'code' || isGiven(markOfSecret(token), entry));
-      if (isOurs) {
+      if (token !== null && isGiven(markOfSecret(token), entry)) {
         await this.must(['auth', 'logout', '--hostname', entry.host]);
       }
+      this.changedHere(entry.host);
     }
-    this.statuses = null;
   }
 
-  private async markOfMac(host: string): Promise<string | null> {
-    const token = await this.tokenOf(host);
-    return token === null ? null : markOfSecret(token);
+  /** What was known of the host is of the sign-in before. */
+  private changedHere(host: string): void {
+    this.there.change((servers) => servers.filter((one) => one.host !== host));
   }
 
   /** What `glab` of this computer holds for the host, without asking GitLab. */
   private async tokenOf(host: string): Promise<string | null> {
-    const token = await this.setting(host, 'token');
-    if (token !== null) {
-      registerSecret(token, 'GitLab token');
-    }
-    return token;
-  }
-
-  private async setting(host: string, key: string): Promise<string | null> {
     const { code, stdout } = await this.ask([
       'config',
       'get',
-      key,
+      'token',
       '--host',
       host,
     ]);
     if (code !== 0) {
       throw new Error(`glab did not say what it holds for ${host}`);
     }
-    return stdout.trim() || null;
+    const token = stdout.trim();
+    if (token === '') {
+      return null;
+    }
+    registerSecret(token, 'GitLab token');
+    return token;
   }
 
-  private async readStatus(): Promise<{
-    servers: GitlabServer[];
-    sshHosts: Map<string, string>;
-  } | null> {
+  private async readStatus(): Promise<GitlabServer[] | null> {
     const answer = await this.glab?.([
       'auth',
       'status',
@@ -796,23 +740,14 @@ export class GitlabMachineLogin extends MachineLogin<GitlabGrant> {
     if (!Array.isArray(servers)) {
       return null;
     }
-    const sshHosts = new Map<string, string>();
-    const signedIn = new Set<string>();
-    for (const row of rowsOf(answer.stdout)) {
-      const host = String(row.host).toLowerCase();
-      if (row.token_source !== 'none') {
-        signedIn.add(host);
-      }
-      if (hostSchema.safeParse(row.ssh_host).success) {
-        sshHosts.set(host, String(row.ssh_host));
-      }
-    }
-    return {
-      servers: servers.filter(
-        ({ host }) => signedIn.has(host) && hostSchema.safeParse(host).success,
-      ),
-      sshHosts,
-    };
+    const signedIn = new Set(
+      rowsOf(answer.stdout)
+        .filter((row) => row.token_source !== 'none')
+        .map((row) => String(row.host).toLowerCase()),
+    );
+    return servers.filter(
+      ({ host }) => signedIn.has(host) && hostSchema.safeParse(host).success,
+    );
   }
 
   /** One call of GitLab's API under the login of `glab`; the body goes by stdin. */
@@ -883,12 +818,8 @@ function isOfAnother(
   return one !== null && other !== null && one !== other;
 }
 
-function isGiven(mark: string, entry: GivenHost | null): boolean {
-  return (
-    entry !== null &&
-    entry.kind !== 'code' &&
-    (mark === entry.mark || mark === entry.before)
-  );
+function isGiven(mark: string | null, entry: GivenHost | null): boolean {
+  return mark !== null && (mark === entry?.mark || mark === entry?.before);
 }
 
 function notMade(host: string, status: number | null): NotMadeError {

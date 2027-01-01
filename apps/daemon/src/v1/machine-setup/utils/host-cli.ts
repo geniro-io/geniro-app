@@ -21,6 +21,8 @@ export interface HostCliOptions {
   signal?: AbortSignal;
   onOutput?: (line: string) => void;
   env?: Record<string, string>;
+  /** For a command that waits for a person. */
+  timeoutMs?: number;
   /** Out of reach of the Keychain, where `gh` keeps the login of this Mac whatever folder it is told to use. */
   withoutKeychain?: true;
 }
@@ -40,7 +42,11 @@ export function hostCliRunner(
   program: () => string,
   processes: ProcessRegistry,
 ): HostCliRunner {
-  return (args, stdin, { withoutKeychain, env, ...options } = {}) => {
+  return (
+    args,
+    stdin,
+    { withoutKeychain, env, timeoutMs = TIMEOUT_MS, ...options } = {},
+  ) => {
     const line = [program(), ...args];
     const [command = '', ...rest] =
       withoutKeychain && process.platform === 'darwin'
@@ -59,7 +65,7 @@ export function hostCliRunner(
         GLAB_CHECK_UPDATE: 'false',
         ...env,
       },
-      timeoutMs: TIMEOUT_MS,
+      timeoutMs,
       endGroupOnExit: true,
       processes,
     });

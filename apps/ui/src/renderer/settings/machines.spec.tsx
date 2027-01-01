@@ -130,8 +130,8 @@ const VENDORS = [
     id: 'github',
     account: 'GitHub',
     vendor: 'GitHub',
-    endUrl: 'https://github.com/settings/applications',
-    endWhere: 'in GitHub under Settings → Applications',
+    endUrl: null,
+    endWhere: 'on that server with gh auth logout --hostname github.com',
   },
 ];
 const pressMachineSetup = vi.fn(async () => undefined);
@@ -244,10 +244,32 @@ describe('Settings → Machines', () => {
 
     expect(removeMachine).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain('erased there');
-    expect(document.body.textContent).toContain('Its chats stay.');
+    expect(document.body.textContent).toContain(
+      'Its chats stay, and so does every sign-in made on the server itself.',
+    );
     await press('Remove');
     expect(removeMachine).toHaveBeenCalledWith('m-1');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('names the sign-ins made on the server itself before it removes it, and the command that ends them', async () => {
+    setups = [
+      setupOf([
+        gitlabRow({
+          hosts: [
+            { host: 'gitlab.com', state: 'in', from: 'this-mac', why: null },
+            { host: 'git.a.test', state: 'in', from: 'server', why: null },
+          ],
+        }),
+      ]),
+    ];
+    await show();
+    await choose('Remove');
+    const said = document.querySelector(
+      '[data-slot="machine-own-sign-ins"]',
+    )!.textContent;
+    expect(said).toContain('glab auth logout --hostname git.a.test');
+    expect(said).not.toContain('gitlab.com');
   });
 
   it('never calls a server that still trusts this Mac removed, and gives the command that ends it', async () => {
@@ -328,8 +350,10 @@ describe('Settings → Machines', () => {
     expect(codex!.textContent).toContain(
       'ChatGPT was erased from Dev server. OpenAI did not confirm that the sign-in ended. End it in ChatGPT under Settings',
     );
-    expect(github!.querySelector('a')!.getAttribute('href')).toBe(
-      'https://github.com/settings/applications',
+    // To end the whole app at GitHub would sign this Mac out too.
+    expect(github!.querySelector('a')).toBeNull();
+    expect(github!.textContent).toContain(
+      'on that server with gh auth logout --hostname github.com',
     );
     await press('Done');
     expect(forgetUnendedSignIn).toHaveBeenCalledWith('r-1');
@@ -644,9 +668,24 @@ describe('Settings → Machines', () => {
           gitlabRow(
             {
               hosts: [
-                { host: 'gitlab.com', state: 'in', why: null },
-                { host: 'a.test', state: 'failed', why: 'a.test is silent.' },
-                { host: WORK, state: 'code', why: 'It needs a code.' },
+                {
+                  host: 'gitlab.com',
+                  state: 'in',
+                  from: 'this-mac',
+                  why: null,
+                },
+                {
+                  host: 'a.test',
+                  state: 'failed',
+                  from: null,
+                  why: 'a.test is silent.',
+                },
+                {
+                  host: WORK,
+                  state: 'code',
+                  from: null,
+                  why: 'It needs a code.',
+                },
               ],
             },
             {
@@ -671,13 +710,15 @@ describe('Settings → Machines', () => {
     it('names the GitLab servers only where there is more to say than gitlab.com', async () => {
       await windowOf(setupOf([...steps(5), gitlabRow()]));
       expect(text('gitlab')).toContain(
-        'Taken from this Mac, for private code and merge requests',
+        'Signed in, for private code and merge requests',
       );
       expect(text('gitlab')).not.toContain('gitlab.com');
       await windowOf(
         setupOf([
           ...steps(5),
-          gitlabRow({ hosts: [{ host: WORK, state: 'in', why: null }] }),
+          gitlabRow({
+            hosts: [{ host: WORK, state: 'in', from: 'this-mac', why: null }],
+          }),
         ]),
       );
       expect(text('gitlab')).toContain(WORK);

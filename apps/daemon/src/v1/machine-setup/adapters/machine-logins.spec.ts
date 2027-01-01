@@ -8,7 +8,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { ClaudeMachineLogin } from '../../agents/adapters/claude/claude-machine-login';
 import { CodexMachineLogin } from '../../agents/adapters/codex/codex-machine-login';
@@ -245,30 +245,6 @@ describe('the GitHub sign-in', () => {
     gh = new FakeGh();
   });
 
-  it('tells whose it is, so that a server takes it back from that account alone', async () => {
-    gh.signIn('ann', GITHUB_TOKEN);
-    const given = await (
-      await machine()
-    ).grant({ id: 'm', geniroId: 'g' }, {} as never);
-    expect(given).toMatchObject(grant as object);
-  });
-
-  it('is of the account chosen in Settings, whichever gh works as, or of none', async () => {
-    gh.signIn('ann', GITHUB_TOKEN);
-    gh.signIn('bob', 'gho_bob_active');
-    onTestFinished(() => void (chosen.login = null));
-    chosen.login = 'ann';
-    const mac = await machine();
-    const given = await mac.grant({ id: 'm', geniroId: 'g' }, {} as never);
-    expect(given).toMatchObject({ token: GITHUB_TOKEN, user: 'ann' });
-    expect(await mac.offer()).toMatchObject({
-      kind: 'ready',
-      mark: markOfSecret(GITHUB_TOKEN),
-    });
-    chosen.login = 'cid';
-    expect(await mac.offer()).toMatchObject({ kind: 'ask' });
-  });
-
   describe('made once for the servers alone', () => {
     const MINE = 'gho_ann_for_the_servers';
     const shown: SignInCode[] = [];
@@ -386,12 +362,48 @@ describe('the GitHub sign-in', () => {
       });
     });
 
-    it('is the login of the Mac itself where that one lasts, by a gh that cannot say so too', async () => {
-      gh.signIn('ann', GITHUB_TOKEN);
-      expect(await grantFor('one')).toMatchObject({ token: GITHUB_TOKEN });
-      gh.old = true;
-      expect(await grantFor('two')).toMatchObject({ token: GITHUB_TOKEN });
-      expect(gh.apart).toEqual([]);
+    it.each([
+      ['that lasts', false, false],
+      ['it renews', true, false],
+      ['of a gh too old to say which', false, true],
+    ])('is never the login of the Mac, one %s', async (_, renews, old) => {
+      gh.signIn('ann', GITHUB_TOKEN, renews);
+      gh.old = old;
+      const mac = await machine();
+      expect(await mac.offer()).toMatchObject({ kind: 'ask' });
+      const ended = new AbortController();
+      await expect(
+        grantFor('one', {
+          ...asked(ended.signal),
+          code: () => ended.abort(new Error('given up')),
+        }),
+      ).rejects.toThrow('given up');
+
+      gh.typed = { user: 'ann', token: MINE };
+      expect(JSON.stringify(await grantFor('one'))).not.toContain(GITHUB_TOKEN);
+      expect(gh.read).not.toContain(GITHUB_TOKEN);
+    });
+
+    it('is of the account chosen in Settings, whichever gh works as', async () => {
+      onTestFinished(() => void (chosen.login = null));
+      gh.typed = { user: 'ann', token: MINE };
+      await grantFor('one');
+      chosen.login = 'bob';
+      expect(await (await machine()).offer()).toMatchObject({ kind: 'ask' });
+      chosen.login = 'Ann';
+      expect(await (await machine()).offer()).toMatchObject({ kind: 'ready' });
+    });
+
+    it('is waited for as long as GitHub takes the code, where a command is not', async () => {
+      gh.typed = { user: 'ann', token: MINE };
+      await grantFor('one');
+      const limits = new Map(
+        gh.limits.map(({ command, timeoutMs }) => [command, timeoutMs]),
+      );
+      expect(limits.get('login')).toBeGreaterThan(
+        (shown[0]!.minutes + 5) * 60_000,
+      );
+      expect(limits.get('token')).toBeUndefined();
     });
   });
 
@@ -469,6 +481,28 @@ describe('the GitHub sign-in', () => {
     expect((await login.read()).standing).toBe('own');
     expect(await login.forget()).toBe('ended');
     expect(gh.accounts).toEqual([own]);
+  });
+
+  it('is read without waiting for a GitHub that is slow there, and taken back the same', async () => {
+    const login = await machine();
+    await login.accept(grant);
+    const answered = Promise.withResolvers<void>();
+    gh.after = async (command) => {
+      if (command === 'status') {
+        await answered.promise;
+      }
+    };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const reading = login.read();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await reading).standing).toBe('held');
+      expect(await login.forget()).toBe('ended');
+    } finally {
+      vi.useRealTimers();
+      answered.resolve();
+    }
+    expect(gh.accounts).toEqual([]);
   });
 
   it('goes to gh through stdin and is kept nowhere else', async () => {

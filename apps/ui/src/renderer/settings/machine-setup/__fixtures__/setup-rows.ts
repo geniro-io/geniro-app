@@ -138,7 +138,7 @@ export function gitlabRow(
   rest: Partial<SetupRow> = {},
 ): SetupRow {
   const hosts = signIn.hosts ?? [
-    { host: 'gitlab.com', state: 'in', why: null },
+    { host: 'gitlab.com', state: 'in', from: 'this-mac', why: null },
   ];
   return githubRow(
     {

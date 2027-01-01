@@ -68,8 +68,8 @@ export function playMac(folder, openAi) {
   writeFileSync(
     glabConfig,
     JSON.stringify({
-      'gitlab.com': { token: ownGitlab, is_oauth2: 'true' },
-      'git.stand.test': { token: ownGitlab, is_oauth2: 'true' },
+      'gitlab.com': { token: ownGitlab },
+      'git.stand.test': { token: ownGitlab },
     }),
   );
   writeFileSync(at('open.mjs'), OPEN(at('pages')));
@@ -81,14 +81,14 @@ export function playMac(folder, openAi) {
     at('glab'),
     `#!/bin/sh\nFAKE_GLAB_HOME='${at('glab-home')}' exec '${process.execPath}' '${FAKE_GLAB}' "$@"\n`,
   );
-  // As `gh` is since 2.108: its login lasts for hours, so a server needs one of its own.
+  // A login that lasts for good, as `gh` made them before 2.108: a server gets one of its own all the same.
   program(
     at('gh'),
     `#!/bin/sh
 apart=$GH_CONFIG_DIR
 case "$1 $2" in
   "--version "*) echo "gh version 2.108.0 (stand)" ;;
-  "auth status") echo '{"hosts":{"github.com":[{"login":"stand","active":true,"refreshable":true}]}}' ;;
+  "auth status") echo '{"hosts":{"github.com":[{"login":"stand","active":true,"refreshable":false}]}}' ;;
   "auth token") if [ -n "$apart" ]; then cat "$apart/hosts.yml"; else echo '${ownGithub}'; fi ;;
   "auth login")
     [ -n "$apart" ] || { echo "it would take the place of the login of the Mac" >&2; exit 1; }

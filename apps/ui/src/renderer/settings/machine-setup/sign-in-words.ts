@@ -137,10 +137,7 @@ export function captionOf(row: SignInRow): Caption {
       return from === 'other-mac'
         ? { words: 'From another Mac', tone: 'ok' }
         : {
-            words:
-              agent === null && from === 'this-mac'
-                ? 'Taken from this Mac'
-                : 'Signed in',
+            words: 'Signed in',
             rest: reachOf(row),
             tone: 'ok',
           };

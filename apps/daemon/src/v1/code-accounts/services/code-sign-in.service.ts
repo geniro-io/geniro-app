@@ -67,12 +67,18 @@ export class CodeSignInService {
   private readonly runs = new Map<string, SignInRun>();
   /** By server, the last token sign-in there: the next one starts from what it left. */
   private readonly tokenSignIns = new Map<string, Promise<unknown>>();
+  private readonly gitlabListeners = new Set<(server: string) => void>();
 
   constructor(
     private readonly tools: CodeToolsService,
     private readonly accounts: CodeAccountsService,
     private readonly github: GithubAccountService,
   ) {}
+
+  /** Told each GitLab server `glab` of this computer was signed in to here. */
+  onGitlabSignedIn(listener: (server: string) => void): void {
+    this.gitlabListeners.add(listener);
+  }
 
   async start(target: StartCodeSignIn): Promise<CodeSignInSession> {
     const server = target.host === 'github' ? GITHUB_HOST : target.server;
@@ -193,6 +199,7 @@ export class CodeSignInService {
       ? servers.find(({ host }) => host === server)?.state
       : undefined;
     if (state === 'signed-in') {
+      this.tellGitlab(server);
       return { ok: true, message: null };
     }
     if (state === 'signed-out') {
@@ -266,7 +273,14 @@ export class CodeSignInService {
       this.end(run, 'done', left);
       return;
     }
+    this.tellGitlab(server);
     this.end(run, 'done', null);
+  }
+
+  private tellGitlab(server: string): void {
+    for (const listener of this.gitlabListeners) {
+      listener(server);
+    }
   }
 
   /**

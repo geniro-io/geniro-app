@@ -12,6 +12,7 @@ import { secretsPlaceOf } from '../agents/utils/secrets-place';
 import { AuthModule } from '../auth/auth.module';
 import { CodeAccountsModule } from '../code-accounts/code-accounts.module';
 import type { CodeToolName } from '../code-accounts/code-accounts.types';
+import { CodeSignInService } from '../code-accounts/services/code-sign-in.service';
 import { CodeToolsService } from '../code-accounts/services/code-tools.service';
 import { GithubAccountService } from '../code-accounts/services/github-account.service';
 import { ServerGlab } from '../code-accounts/services/server-glab.service';
@@ -73,12 +74,14 @@ const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
         GithubAccountService,
         CodeToolsService,
         ServerGlab,
+        CodeSignInService,
       ],
       useFactory: (
         processes: ProcessRegistry,
         accounts: GithubAccountService,
         tools: CodeToolsService,
         serverGlab: ServerGlab,
+        signIns: CodeSignInService,
       ): MachineLogin<unknown>[] => {
         const place = {
           place: secretsPlaceOf(processes),
@@ -92,6 +95,12 @@ const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
                 () => vendorProgram(name, tools.find(name) ?? name) ?? name,
                 processes,
               );
+        const gitlab = new GitlabMachineLogin(
+          place,
+          runner('glab'),
+          serverGlab,
+        );
+        signIns.onGitlabSignedIn((server) => gitlab.signedInHere(server));
         return [
           new GithubMachineLogin(
             place,
@@ -99,7 +108,7 @@ const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
             () => accounts.defaultLogin(),
             join(environment.userDataDir, 'sign-in-for-servers'),
           ),
-          new GitlabMachineLogin(place, runner('glab'), serverGlab),
+          gitlab,
         ];
       },
     },

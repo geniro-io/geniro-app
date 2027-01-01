@@ -70,8 +70,8 @@ export interface LoginReading {
   /** The Geniro whose sign-in this machine holds. */
   from: string | null;
   blocked: LoginBlock | null;
-  /** Each host by itself, for a sign-in made host by host. */
-  hosts?: HostReading[];
+  /** Each host by itself, for a sign-in made host by host; null while none of them had the time to answer. */
+  hosts?: HostReading[] | null;
 }
 
 export interface HostReading {
@@ -85,14 +85,14 @@ export interface HostReading {
 /**
  * What is to be done about one host for a machine.
  * - `in`: signed in, by what a Mac gave or on the machine itself.
- * - `give`: this Mac signs it in now, with no press.
+ * - `give`: this Mac signs it in now, with no press; `isIn` while it still works by what was given before.
  * - `code`: only by a code typed for that machine.
  * - `ended`: it was signed in; `byCode` where only a code brings it back.
  * - `failed`: it did not come about, and is tried again on a press.
  */
 export type HostStand =
   | { host: string; state: 'in'; by: 'this-mac' | 'other-mac' | 'server' }
-  | { host: string; state: 'give' }
+  | { host: string; state: 'give'; isIn: boolean }
   | { host: string; state: 'code'; why: string }
   | { host: string; state: 'ended'; why: string; byCode: boolean }
   | { host: string; state: 'failed'; why: string };

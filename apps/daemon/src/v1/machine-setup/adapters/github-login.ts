@@ -29,6 +29,7 @@ import type {
   HostCliOptions,
   HostCliRunner,
 } from '../utils/host-cli';
+import { SlowAnswer } from '../utils/slow-answer';
 
 const GITHUB = 'github.com';
 const HOST = ['--hostname', GITHUB];
@@ -40,8 +41,8 @@ const TOKEN_REFUSED = /HTTP 401/u;
 const SHORT_LIVED = /expiring refreshable token/iu;
 /** How long GitHub takes a one-time code. */
 const CODE_MINUTES = 15;
-/** `gh auth status` asks GitHub itself. */
-const ASK_AGAIN_MS = 10 * 60_000;
+/** Past the whole life of the code, which `gh` has to ask for first. */
+const SIGN_IN_TIMEOUT_MS = (CODE_MINUTES + 10) * 60_000;
 
 const grantSchema = z.object({
   /** Null once `gh` has it: this Geniro keeps no second copy. */
@@ -62,25 +63,11 @@ const madeSchema = z.array(
 );
 type MadeAccount = z.infer<typeof madeSchema>[number];
 
-const statusSchema = z.object({
-  hosts: z.record(
-    z.string(),
-    z.array(
-      z.object({
-        login: z.string().optional(),
-        active: z.boolean().optional(),
-        refreshable: z.boolean().optional(),
-      }),
-    ),
-  ),
-});
-
 /**
  * One token for every machine, of the account chosen in Settings, else of any.
- * A lasting one of this Mac's own `gh` is handed on as it is. Since 2.108 `gh`
- * holds one for eight hours and renews it by spending the one before, so no
- * copy of that can live elsewhere: then the user signs in once more, for the
- * machines alone, and that token is kept apart from `gh` and never renewed.
+ * The user signs in for the machines alone, once, and that token is kept apart
+ * from `gh` of this Mac and never renewed. The login of the Mac itself goes to
+ * no machine, whatever kind it is.
  */
 export class GithubMachineLogin extends MachineLogin<GithubGrant> {
   readonly id = 'github';
@@ -90,8 +77,8 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
   readonly vendor = {
     account: 'GitHub',
     vendor: 'GitHub',
-    endUrl: 'https://github.com/settings/applications',
-    endWhere: 'in GitHub under Settings → Applications → Authorized OAuth Apps',
+    endUrl: null,
+    endWhere: 'on that server with gh auth logout --hostname github.com',
   };
   protected readonly grantSchema = grantSchema;
 
@@ -104,46 +91,37 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
     private readonly signInFolder: string,
     now: () => number = Date.now,
   ) {
-    let asked: { at: number; works: boolean | null } | null = null;
-    super(tools, async () => {
-      if (asked === null || now() - asked.at >= ASK_AGAIN_MS) {
-        const answer = await gh?.(['auth', 'status', ...HOST]);
-        asked = {
-          at: now(),
-          works:
-            answer?.code === undefined || answer.code === null
-              ? null
-              : answer.code === 0,
-        };
-      }
-      return asked.works;
-    });
-    this.askAgain = () => {
-      asked = null;
-    };
+    const works = new SlowAnswer<boolean | null>(async () => {
+      const answer = await gh?.(['auth', 'status', ...HOST]);
+      return answer === undefined || answer.code === null
+        ? null
+        : answer.code === 0;
+    }, now);
+    super(tools, () => works.read());
+    this.askAgain = () => works.change(() => null);
   }
 
   private readonly askAgain: () => void;
 
   async offer(): Promise<LoginOffer> {
-    const chosen = await this.chosen();
-    const made = await this.madeFor(chosen);
+    const made = await this.madeFor(await this.chosen());
     if (made !== null) {
-      return ready(made.token);
+      return { kind: 'ready', mark: markOfSecret(made.token), until: null };
     }
-    const mac = await this.token(chosen);
-    if (typeof mac === 'string') {
-      return (await this.lasts(mac, chosen)) ? ready(mac) : SIGN_IN_ONCE;
-    }
-    return mac.noCli ? { kind: 'unavailable', ...mac.block } : SIGN_IN_ONCE;
+    return (await this.hasGh())
+      ? { kind: 'ask', button: 'Sign in', why: null }
+      : {
+          kind: 'unavailable',
+          reason:
+            'GitHub CLI is not on this Mac, and the sign-in for your servers is made with it.',
+          fix: 'brew install gh',
+        };
   }
 
   async grant(_machine: MachineRef, ask: SignInAsk): Promise<GithubGrant> {
     const chosen = await this.chosen();
     const { user, token } =
-      (await this.madeFor(chosen)) ??
-      (await this.lastingOfMac(chosen)) ??
-      (await this.signIn(chosen, ask));
+      (await this.madeFor(chosen)) ?? (await this.signIn(chosen, ask));
     return {
       token,
       mark: markOfSecret(token),
@@ -202,60 +180,6 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
       this.given.write(this.id, encoded(next(await this.made()))),
     );
   }
-
-  private async lastingOfMac(
-    chosen: string | null,
-  ): Promise<MadeAccount | null> {
-    const token = await this.token(chosen);
-    if (typeof token !== 'string') {
-      if (token.noCli) {
-        throw new Error(token.block.reason);
-      }
-      return null;
-    }
-    if (!(await this.lasts(token, chosen))) {
-      return null;
-    }
-    if (chosen !== null) {
-      return { user: chosen, token };
-    }
-    const answer = await this.gh?.(['api', ...HOST, 'user', '--jq', '.login']);
-    if (answer?.code !== 0) {
-      throw new Error(
-        'GitHub did not say whose sign-in this Mac has. Try again, or run gh auth status.',
-      );
-    }
-    return { user: answer.stdout.trim(), token };
-  }
-
-  /** Whether a token of this Mac's `gh` goes on by itself; asked once for each. */
-  private async lasts(token: string, chosen: string | null): Promise<boolean> {
-    const mark = markOfSecret(token);
-    if (this.known?.mark !== mark) {
-      const { code, stdout } = await this.askLocal([
-        'auth',
-        'status',
-        ...HOST,
-        '--json',
-        'hosts',
-      ]);
-      // A `gh` without `--json` knows no token that ends.
-      const entry =
-        code === 0
-          ? statusSchema
-              .parse(JSON.parse(stdout))
-              .hosts[GITHUB]?.find(({ login, active }) =>
-                chosen === null
-                  ? active === true
-                  : isSameUser(login ?? '', chosen),
-              )
-          : undefined;
-      this.known = { mark, lasts: entry?.refreshable !== true };
-    }
-    return this.known.lasts;
-  }
-
-  private known: { mark: string; lasts: boolean } | null = null;
 
   /**
    * By `gh` itself, in a folder of its own and out of reach of the Keychain:
@@ -325,6 +249,7 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
     let shown = false;
     const options: HostCliOptions = {
       ...apart,
+      timeoutMs: SIGN_IN_TIMEOUT_MS,
       signal: ask.signal,
       onOutput: (raw) => {
         const line = plainTerminalText(raw);
@@ -359,16 +284,6 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
     return said;
   }
 
-  /** Reads what `gh` of this Mac holds without having it renewed. */
-  private async askLocal(args: string[]): Promise<HostCliAnswer> {
-    const answer = await this.gh?.([...args, '--no-refresh']);
-    return (
-      (answer !== undefined && !UNKNOWN_FLAG.test(answer.stderr)
-        ? answer
-        : await this.gh?.(args)) ?? NO_ANSWER
-    );
-  }
-
   /** The account `gh` works by there is one Geniro did not sign in to. */
   protected override async ownSignIn(): Promise<boolean> {
     const mark = await this.markThere();
@@ -394,14 +309,17 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
   }
 
   protected override async blockedBy(): Promise<LoginBlock | null> {
-    const answer = await this.gh?.(['--version']);
-    return answer?.code === 0
+    return (await this.hasGh())
       ? null
       : {
           reason:
             'GitHub CLI is not installed there, so private code and pull requests are out of reach.',
           fix: 'sudo apt-get install -y gh',
         };
+  }
+
+  private async hasGh(): Promise<boolean> {
+    return (await this.gh?.(['--version']))?.code === 0;
   }
 
   protected override async settle({
@@ -493,38 +411,6 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
       throw new Error(`gh ${args.slice(0, 2).join(' ')} did not work there`);
     }
   }
-
-  private async token(
-    login: string | null,
-  ): Promise<string | { noCli: boolean; block: LoginBlock }> {
-    const answer = await this.askLocal([
-      'auth',
-      'token',
-      ...HOST,
-      ...(login === null ? [] : ['--user', login]),
-    ]);
-    const token = answer.stdout.trim();
-    if (answer.code === 0 && token !== '') {
-      registerSecret(token, 'GitHub token');
-      return token;
-    }
-    return {
-      noCli: answer === NO_ANSWER || answer.spawnError !== undefined,
-      block: {
-        reason:
-          'GitHub CLI is not on this Mac, and the sign-in for your servers is made with it.',
-        fix: 'brew install gh',
-      },
-    };
-  }
-}
-
-const NO_ANSWER: HostCliAnswer = { code: null, stdout: '', stderr: '' };
-
-const SIGN_IN_ONCE: LoginOffer = { kind: 'ask', button: 'Sign in', why: null };
-
-function ready(token: string): LoginOffer {
-  return { kind: 'ready', mark: markOfSecret(token), until: null };
 }
 
 function isSameUser(one: string, other: string): boolean {

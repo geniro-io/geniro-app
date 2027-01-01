@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import type { MachineView } from '../../shared/machines';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { gitlabRow, setupOf } from './machine-setup/__fixtures__/setup-rows';
 import { Machines } from './machines';
 
 const MACHINES: MachineView[] = [
@@ -33,6 +34,25 @@ const MACHINES: MachineView[] = [
   },
 ];
 
+const SETUP_API = {
+  readMachineSetups: async () => ({
+    machines: [
+      setupOf([
+        gitlabRow({
+          hosts: [
+            { host: 'gitlab.com', state: 'in', from: 'this-mac', why: null },
+            { host: 'git.acme.dev', state: 'in', from: 'server', why: null },
+          ],
+        }),
+      ]),
+    ],
+    vendors: [],
+    unrevoked: [],
+  }),
+  pressMachineSetup: async () => undefined,
+  giveMachineSetupCode: async () => undefined,
+} as unknown as React.ComponentProps<typeof Machines>['api'];
+
 function Listed({
   list,
   remote = false,
@@ -55,7 +75,7 @@ function Listed({
   });
   return (
     <div className="max-w-[720px] p-4">
-      <Machines remote={remote} />
+      <Machines remote={remote} api={SETUP_API} />
     </div>
   );
 }
@@ -68,6 +88,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/** Removing the first names the GitLab it is signed in to by itself. */
 export const Two: Story = { args: { list: MACHINES } };
 /** One takes this Mac's version now, one could not start it. Removing either names what this Mac did not get. */
 export const Updates: Story = {

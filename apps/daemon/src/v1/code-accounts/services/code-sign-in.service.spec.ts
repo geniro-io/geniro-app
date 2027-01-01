@@ -262,6 +262,20 @@ describe('CodeSignInService: a one-time code', () => {
     expect(line.includes('--git-protocol https')).toBe(windowless);
   });
 
+  it('tells of a GitLab server once it is signed in to, and of none that refused', async () => {
+    const told: [number, string][] = [];
+    for (const code of [1, 0]) {
+      const service = fakeAccounts(fakeTools(() => ({ code })).tools).signIns;
+      service.onGitlabSignedIn((server) => void told.push([code, server]));
+      const { id } = await service.start({
+        host: 'gitlab',
+        server: 'gitlab.com',
+      });
+      await settled(service, id);
+    }
+    expect(told).toEqual([[0, 'gitlab.com']]);
+  });
+
   it('says that an older GitLab server signs in with a token instead', async () => {
     const { tools } = fakeTools((call) => {
       call.onOutput?.(

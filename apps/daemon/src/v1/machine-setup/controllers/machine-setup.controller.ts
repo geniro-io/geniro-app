@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Param,
   Post,
@@ -11,6 +12,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
+import { cameViaRemote } from '../../../auth/remote-marker';
 import {
   MachineSetupsDto,
   SetupCodeDto,
@@ -29,8 +31,9 @@ export class MachineSetupController {
   @Get()
   @ApiOperation({ operationId: 'readMachineSetups' })
   @ZodResponse({ status: 200, type: MachineSetupsDto })
-  read(): MachineSetups {
-    return this.setup.read();
+  read(@Headers() headers: Record<string, string>): MachineSetups {
+    const setups = this.setup.read();
+    return cameViaRemote(headers) ? forPairedDevice(setups) : setups;
   }
 
   @Post(':machineId/press')
@@ -54,4 +57,19 @@ export class MachineSetupController {
   ): Promise<void> {
     return this.setup.giveCode(machineId, body);
   }
+}
+
+/** A sign-in begun on the Mac is finished there: whoever has its page or its code could finish it as somebody else. */
+function forPairedDevice(setups: MachineSetups): MachineSetups {
+  return {
+    ...setups,
+    machines: setups.machines.map((machine) => ({
+      ...machine,
+      rows: machine.rows.map((row) =>
+        row.signIn === null || row.signIn.inChat !== null
+          ? row
+          : { ...row, page: null, signIn: { ...row.signIn, code: null } },
+      ),
+    })),
+  };
 }

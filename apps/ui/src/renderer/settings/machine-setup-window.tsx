@@ -262,7 +262,12 @@ export function SetupWindow({
       <Dialog
         open
         onClose={onClose}
-        title={<span className="block truncate text-[14px]">{title}</span>}
+        title={
+          // Whole: no hover names a server cut short here.
+          <span className="block text-[14px] leading-[20px] wrap-anywhere">
+            {title}
+          </span>
+        }
         label={title}
         initialFocus={sheet}
         fullScreen

@@ -106,7 +106,6 @@ interface Login {
   token: string;
   /** Signed in by a browser or a code, so its tokens are spent by the renewal. */
   renews: boolean;
-  sshHost?: string;
 }
 
 /** `glab` of one computer. */
@@ -115,6 +114,12 @@ export class FakeGlab {
   readonly calls: string[][] = [];
   /** Commands that fail, by their first two words. */
   readonly broken = new Set<string>();
+  /** A host `auth login` breaks off for, with what was there before left. */
+  breaksFor: string | null = null;
+  /** What `auth status` waits for. */
+  statusAfter: Promise<void> | null = null;
+  /** Everything it was given by stdin. */
+  readonly given: string[] = [];
   setUpGit = 0;
 
   constructor(private readonly gitlab: FakeGitlab) {}
@@ -129,6 +134,7 @@ export class FakeGlab {
     const after = (flag: string): string => args[args.indexOf(flag) + 1]!;
     switch (command) {
       case 'auth status':
+        await this.statusAfter;
         return ok(
           JSON.stringify({
             hosts: [
@@ -150,19 +156,15 @@ export class FakeGlab {
         );
       case 'config get': {
         const login = this.logins.get(after('--host'));
-        switch (args[2]) {
-          case 'token':
-            return ok(login === undefined ? '' : `${login.token}\n`);
-          case 'is_oauth2':
-            return ok(login?.renews === true ? 'true\n' : '');
-          default:
-            return ok(login?.renews === true ? 'a-client\n' : '');
-        }
+        return ok(
+          args[2] === 'token' && login !== undefined ? `${login.token}\n` : '',
+        );
       }
-      case 'config set':
-        this.logins.get(after('--host'))!.sshHost = args[3]!;
-        return ok();
       case 'auth login':
+        this.given.push(stdin!);
+        if (this.breaksFor === after('--hostname')) {
+          return { code: 1, stdout: '', stderr: 'it broke' };
+        }
         this.logins.set(after('--hostname'), {
           token: stdin!.trim(),
           renews: false,
@@ -194,13 +196,9 @@ export class FakeGlab {
     }
   };
 
-  private rowOf(host: string, { token, sshHost }: Login): object {
+  private rowOf(host: string, { token }: Login): object {
     const user = this.gitlab.userOf(token);
-    const row = {
-      host,
-      token_source: 'config',
-      ...(sshHost === undefined ? {} : { ssh_host: sshHost }),
-    };
+    const row = { host, token_source: 'config' };
     if (this.gitlab.silent.has(host)) {
       return { ...row, state: 'failed', error: 'dial tcp: i/o timeout' };
     }

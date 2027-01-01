@@ -45,6 +45,11 @@ import { glabRelease } from './utils/glab-release';
     CodeSignInService,
     GithubAccountService,
   ],
-  exports: [GithubAccountService, CodeToolsService, ServerGlab],
+  exports: [
+    GithubAccountService,
+    CodeSignInService,
+    CodeToolsService,
+    ServerGlab,
+  ],
 })
 export class CodeAccountsModule {}

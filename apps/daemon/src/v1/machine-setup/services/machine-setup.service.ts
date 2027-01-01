@@ -129,9 +129,9 @@ interface Setup {
   waits: Map<string, AbortController>;
   /** What takes the code of the page to the CLI there, by row, while it is asked for. */
   codes: Map<string, (code: string) => Promise<void>>;
-  /** Why a sign-in did not come about, by row, until the next press. */
+  /** Why a sign-in did not come about, by row or by `partOf` it, until the next press. */
   problems: Map<string, string>;
-  /** What this Mac has and could not hand over: tried again on a press, not each minute. */
+  /** What this Mac has and could not hand over, by the same: tried again on a press, not each minute. */
   stuck: Set<string>;
   /** Why a CLI is not there, by its kind. */
   notInstalled: Map<AgentKind, string>;
@@ -241,7 +241,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       this.leave(machineId, setup, shown);
       return;
     }
-    setup.stuck.delete(row);
+    dropOf(row, setup.stuck);
     if (kind === 'retry') {
       if (link !== null) {
         this.logins
@@ -249,7 +249,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
           .find((login) => idOf(login) === row)
           ?.login?.tryAgain(refOf(link));
       }
-      setup.problems.delete(row);
+      dropOf(row, setup.problems);
       this.show(setup, {
         ...shown,
         state: 'working',
@@ -353,7 +353,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     if (signIn.standing === 'ended') {
       this.seen.note(machineId, id, 'left');
     }
-    setup.problems.delete(id);
+    dropOf(id, setup.problems);
     this.show(setup, {
       ...shown,
       note: null,
@@ -704,6 +704,10 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
     const { standing, mark, from, blocked } = reading;
+    if (reading.hosts === null) {
+      // Its hosts had no time to answer the machine: the next look asks again.
+      return;
+    }
     const seen = this.seen.of(link.id, id);
     const hosts =
       (await known.login?.hostsOf(
@@ -985,7 +989,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  /** One line for a sign-in to several hosts: what this Mac can give goes, and the line says how each stands. */
+  /** One line for a sign-in to several hosts: what this Mac can give goes, each host by itself, and the line says how each stands. */
   private async signInHosts(
     link: OpenLink,
     setup: Setup,
@@ -1041,36 +1045,64 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
     const missing = hosts.flatMap(({ host, state }) =>
-      state === 'give' ? [host] : [],
+      state === 'give' && !setup.stuck.has(partOf(id, host)) ? [host] : [],
     );
-    let stands = hosts;
-    if (missing.length > 0 && !isStuck) {
-      begin('Signing in');
-      const wait = new AbortController();
-      setup.waits.set(id, wait);
-      try {
-        const grant = await this.inTurn(id, wait.signal, () =>
-          login.grant(refOf(link), {
-            signal: wait.signal,
-            renew: false,
-            hosts: missing,
-            open: NEVER_ASKED,
-            waits: NEVER_ASKED,
-            code: NEVER_ASKED,
-          }),
-        );
-        await this.handOver(link, login, term, grant, wait.signal);
-        setup.problems.delete(id);
-      } catch (error) {
-        setup.stuck.add(id);
-        setup.problems.set(id, wordsOf(error));
-        this.requireOpen(link, error);
-      } finally {
-        setup.waits.delete(id);
-      }
-      stands = (await this.standsNow(link, login)) ?? stands;
+    // Meanwhile a press may have begun a sign-in by a code.
+    if (setup.waits.has(id)) {
+      return;
     }
-    this.showHosts(link.id, setup, known, stands);
+    if (missing.length === 0) {
+      this.showHosts(link.id, setup, known, hosts);
+      return;
+    }
+    begin('Signing in');
+    const wait = new AbortController();
+    setup.waits.set(id, wait);
+    try {
+      for (const host of missing) {
+        await this.giveHost(link, setup, login, { term, host, wait });
+      }
+    } finally {
+      setup.waits.delete(id);
+    }
+    this.showHosts(
+      link.id,
+      setup,
+      known,
+      (await this.standsNow(link, login)) ?? hosts,
+    );
+  }
+
+  /** What goes wrong with one host is said of it alone. */
+  private async giveHost(
+    link: OpenLink,
+    setup: Setup,
+    login: MachineLogin<unknown>,
+    {
+      term,
+      host,
+      wait: { signal },
+    }: { term: string; host: string; wait: AbortController },
+  ): Promise<void> {
+    const part = partOf(login.id, host);
+    try {
+      const grant = await this.inTurn(login.id, signal, () =>
+        login.grant(refOf(link), {
+          signal,
+          renew: false,
+          hosts: [host],
+          open: NEVER_ASKED,
+          waits: NEVER_ASKED,
+          code: NEVER_ASKED,
+        }),
+      );
+      await this.handOver(link, login, term, grant, signal);
+      setup.problems.delete(part);
+    } catch (error) {
+      setup.stuck.add(part);
+      setup.problems.set(part, wordsOf(error));
+      this.requireOpen(link, error);
+    }
   }
 
   /** How the hosts stand once something was done about them. */
@@ -1080,7 +1112,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
   ): Promise<HostStand[] | null> {
     const { logins } = await this.ask(link);
     const reading = logins.find(({ id }) => id === login.id);
-    return reading === undefined
+    return reading === undefined || reading.hosts === null
       ? null
       : login.hostsOf(
           refOf(link),
@@ -1097,21 +1129,23 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     stands: readonly HostStand[],
   ): void {
     const { id } = known.login;
-    const why = setup.problems.get(id) ?? null;
     const hosts = stands.map((stand): SignInHost => {
-      switch (stand.state) {
-        case 'in':
-          return { host: stand.host, state: 'in', why: null };
-        case 'give':
-          return { host: stand.host, state: 'failed', why };
-        case 'failed':
-          // What went wrong just now says more than that the host is not signed in to.
-          return { host: stand.host, state: 'failed', why: why ?? stand.why };
-        default:
-          return { host: stand.host, state: stand.state, why: stand.why };
+      const { host } = stand;
+      const from = signedInBy(stand);
+      if (from !== null) {
+        return { host, state: 'in', from, why: null };
       }
+      // What went wrong just now says more than that the host is not signed in to.
+      const why =
+        setup.problems.get(partOf(id, host)) ??
+        ('why' in stand ? stand.why : null);
+      const state =
+        stand.state === 'code' || stand.state === 'ended'
+          ? stand.state
+          : 'failed';
+      return { host, state, from, why };
     });
-    const signedIn = stands.filter(({ state }) => state === 'in');
+    const signedIn = hosts.filter(({ state }) => state === 'in');
     const out = hosts.filter(({ state }) => state !== 'in');
     const isLeft = this.seen.of(machineId, id) === 'left';
     const standing: SignInStanding =
@@ -1133,7 +1167,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       ...byCode.map((host) => ({ ...SIGN_IN, host })),
       ...(out.length === 0
         ? stands.flatMap((stand) =>
-            stand.state === 'in' && stand.by === 'this-mac'
+            signedInBy(stand) === 'this-mac'
               ? [{ ...SIGN_IN_THERE, host: stand.host }]
               : [],
           )
@@ -1141,7 +1175,10 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     ];
     const problem =
       standing === 'off' && !isLeft
-        ? (out.find(({ state }) => state === 'failed')?.why ?? why)
+        ? (out.find(
+            ({ host, state }) =>
+              state === 'failed' || setup.problems.has(partOf(id, host)),
+          )?.why ?? null)
         : null;
     this.show(
       setup,
@@ -1161,7 +1198,10 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
           standing,
           problem,
           hosts,
-          from: whoSignedIn(signedIn),
+          from:
+            signedIn.find(({ from }) => from === 'this-mac')?.from ??
+            signedIn[0]?.from ??
+            null,
         },
       ),
     );
@@ -1188,21 +1228,23 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       { standing: 'opening' },
     );
     try {
-      await this.waiting(setup, begun, async (ask) => {
-        await this.throughHostCode(link, host, ask);
-        const { term } = await this.ask(link);
-        const grant = {
-          hosts: [{ host, user: null, kind: 'code', token: null, mark: null }],
-        };
-        await this.handOver(link, login, term, grant, ask.signal);
-      });
+      const done = await this.waiting(setup, begun, (ask) =>
+        this.throughHostCode(link, host, ask),
+      );
+      if (done) {
+        setup.problems.delete(partOf(id, host));
+      }
     } catch (error) {
-      setup.problems.set(id, wordsOf(error));
+      setup.problems.set(partOf(id, host), wordsOf(error));
     }
-    const stands = await this.standsNow(link, login).catch(() => null);
-    if (stands !== null) {
-      this.showHosts(link.id, setup, known, stands);
-    }
+    this.show(
+      setup,
+      this.rowOf(
+        known,
+        { state: 'working', note: 'Signing in' },
+        { standing: 'giving' },
+      ),
+    );
     this.start(link.id, 'logins');
   }
 
@@ -1770,11 +1812,27 @@ const NEVER_ASKED = (): never => {
   throw new Error('This sign-in is given without a question.');
 };
 
-function whoSignedIn(stands: readonly HostStand[]): SetupSignIn['from'] {
-  const by = stands.flatMap((stand) =>
-    stand.state === 'in' ? [stand.by] : [],
-  );
-  return by.find((who) => who === 'this-mac') ?? by[0] ?? null;
+/** Who signed the machine in to the host, or null where it is not. */
+function signedInBy(stand: HostStand): SetupSignIn['from'] {
+  return stand.state === 'in'
+    ? stand.by
+    : stand.state === 'give' && stand.isIn
+      ? 'this-mac'
+      : null;
+}
+
+/** What is kept of one host in a row that stands for several. */
+function partOf(row: string, host: string): string {
+  return `${row} ${host}`;
+}
+
+/** Of the row and of every part of it. */
+function dropOf(row: string, kept: Set<string> | Map<string, unknown>): void {
+  for (const key of kept.keys()) {
+    if (key === row || key.startsWith(partOf(row, ''))) {
+      kept.delete(key);
+    }
+  }
 }
 
 /** The page a machine says its host takes the code on, once it is that host's own. */

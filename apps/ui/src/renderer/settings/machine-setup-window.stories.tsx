@@ -203,6 +203,7 @@ export const HostsOffered: Story = {
             {
               host: WORK,
               state: 'code',
+              from: null,
               why: `${WORK} needs a sign-in of its own on each server.`,
             },
           ],
@@ -222,10 +223,11 @@ export const GitlabInPart: Story = {
       gitlabRow(
         {
           hosts: [
-            { host: 'gitlab.com', state: 'in', why: null },
+            { host: 'gitlab.com', state: 'in', from: 'this-mac', why: null },
             {
               host: WORK,
               state: 'failed',
+              from: null,
               why: `${WORK} does not answer from this server.`,
             },
           ],
@@ -246,8 +248,8 @@ export const GitlabOfSeveral: Story = {
       githubRow({ standing: 'giving', from: null }),
       gitlabRow({
         hosts: [
-          { host: 'gitlab.com', state: 'in', why: null },
-          { host: WORK, state: 'in', why: null },
+          { host: 'gitlab.com', state: 'in', from: 'this-mac', why: null },
+          { host: WORK, state: 'in', from: 'this-mac', why: null },
         ],
       }),
     ]),
@@ -273,6 +275,7 @@ export const GitlabEnded: Story = {
             {
               host: 'gitlab.com',
               state: 'ended',
+              from: null,
               why: 'gitlab.com does not take the token of this server any more.',
             },
           ],
@@ -322,6 +325,17 @@ export const GlabNotThere: Story = {
   },
 };
 export const Phone: Story = { args: { remote: true } };
+export const PhoneLongName: Story = {
+  args: {
+    remote: true,
+    machine: {
+      name: 'Johannesburg replication server with a very long name',
+      status: 'ready',
+      problem: null,
+      fix: null,
+    },
+  },
+};
 export const PhoneGitlabInPart: Story = {
   args: { ...GitlabInPart.args, remote: true },
 };

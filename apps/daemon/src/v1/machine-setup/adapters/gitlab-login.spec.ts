@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import { redactSecrets } from '../../diagnostics/utils/redact';
@@ -60,9 +60,15 @@ class Server {
     const missing = (await this.stands()).flatMap(({ host, state }) =>
       state === 'give' ? [host] : [],
     );
-    if (missing.length > 0) {
-      const grant = await macLogin.grant(this.ref, ask(missing));
-      await this.login.accept(grant, undefined, 'this-mac');
+    for (const host of missing) {
+      const grant = await macLogin
+        .grant(this.ref, ask([host]))
+        .catch(() => null);
+      if (grant !== null) {
+        await this.login
+          .accept(grant, undefined, 'this-mac')
+          .catch(() => undefined);
+      }
     }
     return Object.fromEntries(
       (await this.stands()).map((stand) => [stand.host, stand]),
@@ -203,23 +209,33 @@ describe('a server and the GitLab of the user', () => {
     expect(gitlab.tokens).toMatchObject([{ until: '2027-04-01' }]);
   });
 
-  it('is given the access token of a Mac signed in by one, under the name its SSH answers by', async () => {
-    mac.logins.clear();
-    mac.logins.set(WORK, {
-      token: 'glpat-ann-of-the-mac',
-      renews: false,
-      sshHost: 'ssh.work.test',
-    });
-    const server = new Server('one');
-    expect(await server.round()).toEqual({
-      [WORK]: { host: WORK, state: 'in', by: 'this-mac' },
-    });
-    expect(server.glab.logins.get(WORK)).toMatchObject({
-      token: 'glpat-ann-of-the-mac',
-      sshHost: 'ssh.work.test',
-    });
-    expect(gitlab.tokens).toEqual([]);
-  });
+  it.each([
+    ['makes one for it', null],
+    ['makes none', { status: 403, body: '{"message":"403 Forbidden"}' }],
+  ])(
+    'is never given the personal token of the Mac, where its GitLab %s',
+    async (_, refusal) => {
+      const personal = 'glpat-ann-of-the-mac';
+      mac.logins.clear();
+      mac.logins.set(WORK, { token: personal, renews: false });
+      if (refusal !== null) {
+        gitlab.refuses.set(WORK, refusal);
+      }
+      const server = new Server('one');
+      const grant = await macLogin
+        .grant(new Server('two').ref, ask([WORK]))
+        .catch(() => null);
+      expect(JSON.stringify(grant)).not.toContain(personal);
+
+      const stands = await server.round();
+      expect(stands[WORK]).toMatchObject({
+        state: refusal === null ? 'in' : 'code',
+      });
+      expect(server.glab.logins.get(WORK)?.token).not.toBe(personal);
+      expect(JSON.stringify([...server.glab.given])).not.toContain(personal);
+      expect(mac.logins.get(WORK)!.token).toBe(personal);
+    },
+  );
 
   it('goes on where another GitLab does not answer', async () => {
     mac.logins.set(WORK, { token: 'glo-ann-at-work', renews: true });
@@ -329,43 +345,49 @@ describe('a server and the GitLab of the user', () => {
 });
 
 describe('what was made for a server', () => {
-  it('is revoked when the server never took it', async () => {
-    const grant = await macLogin.grant(
-      { id: 'one', geniroId: 'one-0000-0000' },
-      ask([COM]),
-    );
+  it('is revoked once the server says that it never got it', async () => {
+    const server = new Server('one');
+    await macLogin.grant(server.ref, ask([COM]));
     expect(gitlab.tokens).toHaveLength(1);
-    await macLogin.discard(grant);
+    await server.stands();
     expect(gitlab.tokens).toEqual([]);
     expect(macLogin.unrevoked()).toEqual([]);
   });
 
-  it('is revoked when its owner gives up between two servers of GitLab', async () => {
+  it('is not taken for lost while the server has no glab to ask', async () => {
+    const server = new Server('one');
+    await server.round();
+    server.hasGlab = false;
+    await server.stands();
+    expect(gitlab.tokens).toHaveLength(1);
+  });
+
+  it('leaves the host that works as it is when the next one breaks off, and the token before it until a new one is in use', async () => {
     mac.logins.set(WORK, { token: 'glo-ann-at-work', renews: true });
-    const ended = new AbortController();
-    const made = mac.run;
-    const login = new GitlabMachineLogin(
-      {
-        place: { secretsFile: join(macFolder, 'secrets.json') },
-        windowless: false,
-      },
-      async (args, ...rest) => {
-        const answer = await made(args, ...rest);
-        if (args.includes('POST')) {
-          ended.abort(new Error('given up'));
-        }
-        return answer;
-      },
-      { fits: async () => true, install: async () => undefined },
-      () => clock,
+    const server = new Server('one');
+    await server.round();
+    const before = server.glab.logins.get(WORK)!.token;
+    clock += 335 * DAY_MS;
+    server.glab.breaksFor = WORK;
+
+    const stands = await server.round();
+
+    expect(stands[COM]).toMatchObject({ state: 'in' });
+    expect(stands[WORK]).toMatchObject({ state: 'in' });
+    const held = [COM, WORK].map((host) => server.glab.logins.get(host)!.token);
+    expect(held[1]).toBe(before);
+    expect(gitlab.tokens.map(({ token }) => token).toSorted()).toEqual(
+      held.toSorted(),
     );
-    await expect(
-      login.grant(
-        { id: 'one', geniroId: 'one-0000-0000' },
-        { ...ask([COM, WORK]), signal: ended.signal },
-      ),
-    ).rejects.toThrow('given up');
-    expect(gitlab.tokens).toEqual([]);
+    for (const token of held) {
+      expect(gitlab.refused.has(token)).toBe(false);
+    }
+
+    server.glab.breaksFor = null;
+    clock += 2 * DAY_MS;
+    await server.round();
+    expect(server.glab.logins.get(WORK)!.token).not.toBe(before);
+    expect(gitlab.refused.has(before)).toBe(true);
   });
 
   it('is revoked with a server that answers nobody, over a restart, and the login of the Mac stays', async () => {
@@ -414,20 +436,6 @@ describe('what was made for a server', () => {
 });
 
 describe('what a server does with it', () => {
-  const byCode: GitlabGrant = {
-    hosts: [
-      {
-        host: COM,
-        user: null,
-        kind: 'code',
-        token: null,
-        mark: null,
-        before: null,
-        sshHost: null,
-      },
-    ],
-  };
-
   it('erases what it was given when it is taken back, and nothing else', async () => {
     const server = new Server('one');
     await server.round();
@@ -437,13 +445,77 @@ describe('what a server does with it', () => {
     expect(gitlab.endedSessions).toEqual([]);
   });
 
-  it('ends a session made there by a code, at its GitLab too', async () => {
+  it.each([
+    ['a code', { token: 'glo-ann-on-one', renews: true }],
+    ['a personal token', { token: 'glpat-bob-own', renews: false }],
+    ['another account', { token: 'glo-bob-on-one', renews: true }],
+  ])(
+    'leaves a sign-in of its owner to the same host, by %s, and says of none that it ended',
+    async (_, own) => {
+      const server = new Server('one');
+      await server.round();
+      server.glab.logins.set(COM, own);
+      expect((await server.round())[COM]).toMatchObject({ by: 'server' });
+      const { length } = gitlab.asked;
+
+      expect(await server.login.forget()).toBe('ended');
+
+      expect(server.glab.logins.get(COM)).toEqual(own);
+      // A session renews itself as it is used, so what stands there is not known to be what was: nothing of it is sent.
+      expect(gitlab.asked).toHaveLength(length);
+      expect(gitlab.endedSessions).toEqual([]);
+    },
+  );
+
+  it('answers, and is taken back, without waiting for a GitLab that is slow', async () => {
     const server = new Server('one');
-    server.glab.logins.set(COM, { token: 'glo-ann-on-one', renews: true });
-    await server.login.accept(byCode, undefined, 'this-mac');
-    expect(await server.login.forget()).toBe('ended');
-    expect(gitlab.endedSessions).toEqual(['glo-ann-on-one']);
+    await server.round();
+    const answered = Promise.withResolvers<void>();
+    server.glab.statusAfter = answered.promise;
+    clock += 11 * 60_000;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const reading = server.login.read();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await reading).hosts).toMatchObject([
+        { host: COM, standing: 'held' },
+      ]);
+      expect(await server.login.forget()).toBe('ended');
+    } finally {
+      vi.useRealTimers();
+      answered.resolve();
+    }
     expect([...server.glab.logins]).toEqual([]);
+  });
+
+  it('says that it does not know yet, and not that nobody signed in, until the first answer', async () => {
+    const server = new Server('one');
+    server.glab.logins.set(COM, { token: 'glpat-bob-own', renews: false });
+    const answered = Promise.withResolvers<void>();
+    server.glab.statusAfter = answered.promise;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const reading = server.login.read();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await reading).hosts).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      answered.resolve();
+    }
+    await vi.waitFor(async () =>
+      expect((await server.login.read()).hosts).toMatchObject([
+        { host: COM, standing: 'own' },
+      ]),
+    );
+  });
+
+  it('is known to be signed in by itself at once, not at the next look at every GitLab', async () => {
+    gitlab.refuses.set(COM, { status: 403, body: '{}' });
+    const server = new Server('one');
+    expect((await server.round())[COM]).toMatchObject({ state: 'code' });
+    server.glab.logins.set(COM, { token: 'glo-ann-on-one', renews: true });
+    server.login.signedInHere(COM);
+    expect((await server.round())[COM]).toMatchObject({ by: 'server' });
   });
 
   it('knows whose it is though it was stopped before glab had it', async () => {
@@ -474,12 +546,10 @@ function grantOf(token: string): GitlabGrant {
     hosts: [
       {
         host: COM,
-        user: 'ann',
-        kind: 'made',
         token,
         mark: markOfSecret(token),
+        half: false,
         before: null,
-        sshHost: null,
       },
     ],
   };

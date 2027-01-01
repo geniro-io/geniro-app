@@ -17764,11 +17764,11 @@ export interface LoginsThereDtoLoginsInner {
      */
     blocked: LoginsThereDtoLoginsInnerBlocked | null;
     /**
-     * For a sign-in that stands for several hosts
+     * 
      * @type {Array<LoginsThereDtoLoginsInnerHostsInner>}
      * @memberof LoginsThereDtoLoginsInner
      */
-    hosts?: Array<LoginsThereDtoLoginsInnerHostsInner>;
+    hosts?: Array<LoginsThereDtoLoginsInnerHostsInner> | null;
 }
 
 
@@ -34363,6 +34363,12 @@ export interface SignInHost {
      * @type {string}
      * @memberof SignInHost
      */
+    from: SignInHostFromEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInHost
+     */
     why: string | null;
 }
 
@@ -34377,6 +34383,16 @@ export const SignInHostStateEnum = {
     Failed: 'failed'
 } as const;
 export type SignInHostStateEnum = typeof SignInHostStateEnum[keyof typeof SignInHostStateEnum];
+
+/**
+ * @export
+ */
+export const SignInHostFromEnum = {
+    ThisMac: 'this-mac',
+    OtherMac: 'other-mac',
+    Server: 'server'
+} as const;
+export type SignInHostFromEnum = typeof SignInHostFromEnum[keyof typeof SignInHostFromEnum];
 
 /**
  * 

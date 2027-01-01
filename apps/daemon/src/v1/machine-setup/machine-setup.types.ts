@@ -74,6 +74,12 @@ export const SignInHostSchema = z
       .describe(
         '`code`: it needs a one-time code typed for this machine. `ended`: it was signed in to',
       ),
+    from: z
+      .enum(['this-mac', 'other-mac', 'server'])
+      .nullable()
+      .describe(
+        'Who signed it in; a sign-in of the `server` itself is never ended by Geniro',
+      ),
     why: z.string().nullable(),
   })
   .meta({ id: 'SignInHost' });
@@ -253,8 +259,10 @@ export const LoginsThereSchema = z.object({
               .describe('False while the host gives this machine no answer'),
           }),
         )
-        .optional()
-        .describe('For a sign-in that stands for several hosts'),
+        .nullish()
+        .describe(
+          'For a sign-in that stands for several hosts; null while none of them had the time to answer',
+        ),
     }),
   ),
 });

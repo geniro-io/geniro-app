@@ -4,8 +4,8 @@
  * it asks:
  *
  *   glab auth login --hostname <h> --stdin | --device    | logout | status --all --output json
- *   glab config get <key> --host <h>                     | set ssh_host
- *   glab api --method POST user/personal_access_tokens | DELETE personal_access_tokens/<id> | POST …/oauth/revoke
+ *   glab config get <key> --host <h>
+ *   glab api --method POST user/personal_access_tokens | DELETE personal_access_tokens/<id>
  *
  * Its logins stand in `~/.config/glab-cli/config.yml`, as the real one's do. The
  * Mac stand names a folder of its own instead (`FAKE_GLAB_HOME`, set by
@@ -38,7 +38,7 @@ const readJson = (file, none) =>
   existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : none;
 /** JSON is YAML. */
 const logins = readJson(CONFIG, {});
-const gitlab = readJson(GITLAB, { made: 0, tokens: [], ended: [] });
+const gitlab = readJson(GITLAB, { made: 0, tokens: [] });
 
 function save(file, value) {
   mkdirSync(HOME, { recursive: true });
@@ -81,11 +81,7 @@ async function auth() {
           await sleep(300);
         }
         rmSync(typed);
-        logins[host] = {
-          token: 'stand-gitlab-session-of-a-server',
-          is_oauth2: 'true',
-          oauth2_issuing_client_id: 'stand-client',
-        };
+        logins[host] = { token: 'stand-gitlab-session-of-a-server' };
       }
       save(CONFIG, logins);
       if (args.includes('--setup-git-credential-helper')) {
@@ -104,11 +100,6 @@ async function auth() {
 
 function config() {
   const host = flag('--host');
-  if (verb === 'set') {
-    logins[host] = { ...logins[host], [rest[0]]: rest[1] };
-    save(CONFIG, logins);
-    return;
-  }
   process.stdout.write(`${logins[host]?.[rest[0]] ?? ''}\n`);
 }
 
@@ -147,10 +138,6 @@ function api() {
     gitlab.tokens = gitlab.tokens.filter((one) => one.id !== id);
     save(GITLAB, gitlab);
     answer(known ? 204 : 404, null);
-  } else if (path === `https://${host}/oauth/revoke`) {
-    gitlab.ended.push(host);
-    save(GITLAB, gitlab);
-    answer(200, {});
   } else {
     answer(404, { message: '404 Not Found' });
   }

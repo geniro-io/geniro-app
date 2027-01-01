@@ -72,11 +72,12 @@ class HostsLogin extends MachineLogin<z.infer<typeof grantSchema>> {
   });
   override async hostsOf(
     _machine: MachineRef,
-    { hosts = [] }: LoginReading,
+    { hosts }: LoginReading,
   ): Promise<HostStand[]> {
-    return [...new Set([...this.onMac, ...hosts.map(({ host }) => host)])].map(
+    const known = hosts ?? [];
+    return [...new Set([...this.onMac, ...known.map(({ host }) => host)])].map(
       (host): HostStand => {
-        const there = hosts.find((one) => one.host === host);
+        const there = known.find((one) => one.host === host);
         if (there?.standing === 'held' || there?.standing === 'own') {
           return {
             host,
@@ -89,7 +90,7 @@ class HostsLogin extends MachineLogin<z.infer<typeof grantSchema>> {
         }
         return this.byCode.has(host)
           ? { host, state: 'code', why: 'It needs a code.' }
-          : { host, state: 'give' };
+          : { host, state: 'give', isIn: false };
       },
     );
   }
@@ -112,7 +113,9 @@ class HostsLogin extends MachineLogin<z.infer<typeof grantSchema>> {
 
 /** The Geniro of a server, as far as one sign-in goes. */
 class Server {
-  hosts: HostReading[] = [];
+  hosts: HostReading[] | null = [];
+  /** Hosts whose sign-in breaks off there. */
+  readonly broken = new Set<string>();
   hasGlab = true;
   isOld = false;
   equipped = 0;
@@ -171,6 +174,9 @@ class Server {
     if (method === 'PUT') {
       const { grant } = body as { grant: z.infer<typeof grantSchema> };
       for (const { host } of grant.hosts) {
+        if (this.broken.has(host)) {
+          throw new Error(`glab auth login did not work for ${host}`);
+        }
         this.signIn(host, 'held');
       }
       return null;
@@ -187,7 +193,7 @@ class Server {
 
   signIn(host: string, standing: HostReading['standing']): void {
     this.hosts = [
-      ...this.hosts.filter((one) => one.host !== host),
+      ...(this.hosts ?? []).filter((one) => one.host !== host),
       { host, standing, mark: null, answers: true },
     ];
   }
@@ -275,12 +281,48 @@ describe('a sign-in of several hosts on its line of the setup', () => {
         standing: 'in',
         from: 'this-mac',
         hosts: [
-          { host: COM, state: 'in', why: null },
-          { host: WORK, state: 'code', why: 'It needs a code.' },
+          { host: COM, state: 'in', from: 'this-mac', why: null },
+          {
+            host: WORK,
+            state: 'code',
+            from: null,
+            why: 'It needs a code.',
+          },
         ],
       },
     });
     expect(browser).not.toHaveBeenCalled();
+  });
+
+  it('gives each host by itself, so that one that breaks off takes nothing from the other', async () => {
+    login.byCode.clear();
+    server.broken.add(WORK);
+    await start();
+    expect(login.granted).toEqual([[COM], [WORK]]);
+    expect(row()!.signIn!.hosts).toEqual([
+      { host: COM, state: 'in', from: 'this-mac', why: null },
+      {
+        host: WORK,
+        state: 'failed',
+        from: null,
+        why: `glab auth login did not work for ${WORK}`,
+      },
+    ]);
+
+    server.broken.clear();
+    setup.press('one', { row: 'gitlab', kind: 'retry' });
+    await vi.waitFor(() => expect(row()!.state).toBe('done'));
+    expect(login.granted).toEqual([[COM], [WORK], [WORK]]);
+  });
+
+  it('gives nothing while the server cannot say yet which hosts it is signed in to', async () => {
+    server.hosts = null;
+    await start();
+    expect(login.granted).toEqual([]);
+    expect(row()).toMatchObject({
+      state: 'waiting',
+      signIn: { standing: 'waits' },
+    });
   });
 
   it('has no line where neither the Mac nor the server knows a host, not for a moment', async () => {
@@ -329,13 +371,20 @@ describe('a sign-in of several hosts on its line of the setup', () => {
       { target: { host: 'gitlab', server: WORK } },
     ]);
 
+    server.signIn(WORK, 'own');
     server.session.status = 'done';
     await vi.waitFor(() =>
       expect(row()).toMatchObject({
         state: 'done',
-        signIn: { standing: 'in', code: null },
+        signIn: {
+          standing: 'in',
+          code: null,
+          hosts: [{ from: 'this-mac' }, { host: WORK, from: 'server' }],
+        },
       }),
     );
+    // It is the server's own: Geniro keeps no word of it that could end it later.
+    expect(login.granted).toEqual([[COM]]);
   });
 
   it('stands as before once the user gives up, and the server is told', async () => {

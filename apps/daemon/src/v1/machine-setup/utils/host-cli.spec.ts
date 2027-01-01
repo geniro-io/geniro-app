@@ -79,3 +79,34 @@ it.runIf(process.platform === 'darwin')(
     expect(kept.stdout).toBe('security ended with 126\n');
   },
 );
+
+it('gives a person the time their sign-in takes, past the limit of a command', async () => {
+  const dir = tempDir('host-cli-');
+  const [asked, typed] = [join(dir, 'asked'), join(dir, 'typed')];
+  const gh = join(dir, 'gh');
+  writeFileSync(
+    gh,
+    `#!/bin/sh\ntrap 'echo cut; exit 1' TERM\ntouch '${asked}'\nuntil [ -e '${typed}' ]; do sleep 0.05; done\necho signed in\n`,
+    { mode: 0o755 },
+  );
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const answer = hostCliRunner('gh', () => gh, new ProcessRegistry())(
+      ['auth', 'login'],
+      undefined,
+      { timeoutMs: 25 * 60_000 },
+    );
+    while (!existsSync(asked)) {
+      await nextTurn();
+    }
+    vi.advanceTimersByTime(11 * 60_000);
+    writeFileSync(typed, '');
+
+    await expect(answer).resolves.toMatchObject({
+      code: 0,
+      stdout: 'signed in\n',
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});

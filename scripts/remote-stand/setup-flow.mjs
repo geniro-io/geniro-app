@@ -615,10 +615,12 @@ true`,
     {},
   );
   assert.equal((await vendor.played()).revoked, 1);
-  assert.equal(await first.there('cat ~/.config/glab-cli/config.yml'), '{}');
   assert.deepEqual(
-    JSON.parse(await first.there('cat ~/.config/glab-cli/gitlab.json')).ended,
+    Object.keys(
+      JSON.parse(await first.there('cat ~/.config/glab-cli/config.yml')),
+    ),
     ['git.stand.test'],
+    'a sign-in made on the server itself is its own, and stays',
   );
   await until(
     'its GitLab token to be revoked',

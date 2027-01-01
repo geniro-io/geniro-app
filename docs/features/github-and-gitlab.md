@@ -1,6 +1,6 @@
 # 🐙 GitHub and GitLab accounts
 
-Agents open pull requests from your own account. Geniro uses the logins that GitHub's `gh` and GitLab's `glab` keep on your Mac: it stores none of its own, except what it makes for [a server of yours](machines.md): one GitHub sign-in for all of them, and a GitLab token for each ([more](../own-server.md#3-it-sets-itself-up)).
+Agents open pull requests from your own account. Geniro uses the logins that GitHub's `gh` and GitLab's `glab` keep on your Mac: it stores none of its own, except what it makes for [a server of yours](machines.md): one GitHub sign-in for all of them, and a GitLab token for each. None of them gets a login of your Mac ([more](../own-server.md#3-it-sets-itself-up)).
 
 - **Sign in without a terminal.** Setup's second step, **Connect your code**, and **Settings → Integrations** sign you in the same way. Press **Sign in** and Geniro shows a one-time code; **Copy code and open GitHub** copies it and opens the page that asks for it. The account appears by itself once GitHub has accepted the code. **Cancel** ends a sign-in, and one nobody finishes ends after 15 minutes.
 - **What you already have is there.** Accounts you signed in to in Terminal show by themselves, also when you come back to the window after signing in there. **Later** and **Continue** go past the step without a sign-in.

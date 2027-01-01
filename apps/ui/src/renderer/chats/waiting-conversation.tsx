@@ -21,13 +21,19 @@ export function WaitingConversation({
         className,
       )}
       {...props}>
-      <Skeleton variant="block" className="h-[44px] w-[62%] shrink-0 self-end" />
+      <Skeleton
+        variant="block"
+        className="h-[44px] w-[62%] shrink-0 self-end"
+      />
       <div className="flex shrink-0 flex-col gap-[10px]">
         <Skeleton className="w-[92%]" />
         <Skeleton className="w-full" />
         <Skeleton className="w-[54%]" />
       </div>
-      <Skeleton variant="block" className="h-[44px] w-[44%] shrink-0 self-end" />
+      <Skeleton
+        variant="block"
+        className="h-[44px] w-[44%] shrink-0 self-end"
+      />
       <div className="flex shrink-0 flex-col gap-[10px]">
         <Skeleton className="w-full" />
         <Skeleton className="w-[78%]" />

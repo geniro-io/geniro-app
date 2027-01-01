@@ -375,9 +375,7 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
 
   if (phone) {
     return (
-      <header
-        data-slot="chat-header"
-        className={PHONE_HEADER_CLASS}>
+      <header data-slot="chat-header" className={PHONE_HEADER_CLASS}>
         {backButton}
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-w-0 items-center gap-[6px]">

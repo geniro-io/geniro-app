@@ -146,13 +146,12 @@ function useAskedStarts(
 /**
  * One question for every chat a turn of the Manager's asked to start. Start
  * begins all of them, the cross beside one puts that one aside, and a note
- * goes to the Manager with either answer.
+ * goes out with either answer as the user's own message, never quoted here.
  */
 export function ThreadStartsCard({
   asked,
   verdict,
   verdictTime = null,
-  note = null,
   expired,
   memoryKey,
   fold,
@@ -161,7 +160,6 @@ export function ThreadStartsCard({
   asked: AskedStarts;
   verdict: boolean | null;
   verdictTime?: string | null;
-  note?: string | null;
   expired: boolean;
   memoryKey?: string;
   fold?: CardFold;
@@ -288,12 +286,7 @@ export function ThreadStartsCard({
               placeholder="Add a note"
             />
           ) : (
-            <CardVerdict
-              outcome={verdict}
-              verb={verb}
-              time={verdictTime}
-              note={note}
-            />
+            <CardVerdict outcome={verdict} verb={verb} time={verdictTime} />
           )}
         </div>
       )}

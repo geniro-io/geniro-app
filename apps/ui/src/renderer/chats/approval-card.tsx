@@ -2607,7 +2607,6 @@ function ApprovalCardBody({
         asked={starts}
         verdict={verdict}
         verdictTime={verdictTime}
-        note={answer}
         expired={expired}
         memoryKey={requestId ?? undefined}
         fold={fold}

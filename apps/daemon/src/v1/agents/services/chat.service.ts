@@ -363,7 +363,7 @@ import {
   threadMessagesRow,
 } from '../utils/thread-message-text';
 import { toolActivityLabel } from '../utils/tool-activity-label';
-import { isGeniroWritten, retypedAt } from '../utils/typed-words';
+import { isGeniroWritten, newestTyped, retypedAt } from '../utils/typed-words';
 import {
   ANSWERABILITY_KINDS,
   unanswerablePayload,
@@ -2739,13 +2739,24 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         message:
           typedAt === undefined
             ? `The agent was not told your answer on the card: ${reason}. Send it a message to go on.`
-            : `Your note was not sent: ${reason}. You wrote: “${text}”`,
+            : `The agent did not get your note: ${reason}.${(await this.standsInThread(runId, typedAt)) ? '' : ` You wrote: “${text}”`}`,
       },
     ).catch((err: unknown) => {
       this.logger.error(
-        `run ${runId} could not say that a verdict was not told: ${err instanceof Error ? err.message : String(err)}`,
+        `run ${runId} could not say that a card's reply was not told: ${err instanceof Error ? err.message : String(err)}`,
       );
     });
+  }
+
+  /** Whether the message typed at `typedAt` was written before its turn failed to start. */
+  private async standsInThread(
+    runId: string,
+    typedAt: string,
+  ): Promise<boolean> {
+    const newest = newestTyped(
+      await this.itemDao.newestUserMessages(runId, 1, this.em.fork()),
+    );
+    return newest?.typedAt === Date.parse(typedAt);
   }
 
   /**

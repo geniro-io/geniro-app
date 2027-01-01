@@ -7493,7 +7493,7 @@ describe('ChatService', () => {
         ]);
       });
 
-      it('sends a note typed on a card as the user’s own message, alone in the thread though Geniro’s words go with it', async () => {
+      it('sends a note typed on a Start card as the user’s own message in a turn of its own, ahead of the verdict on another card', async () => {
         const { service, cursor, itemDao } = setup();
         const run = await chat(service, cursor);
         await service.sendMessage(run.id, 'meanwhile, rename the reviewer');
@@ -7506,22 +7506,66 @@ describe('ChatService', () => {
           true,
           'start with the tests',
         );
+        const promptOf = (at: number): string =>
+          (cursor.start.mock.calls[at]![0] as AgentTurnInput).prompt;
         await settle(cursor);
         await vi.waitFor(() =>
           expect(cursor.start.mock.calls.length).toBe(turnsBefore + 1),
         );
+        expect(promptOf(turnsBefore)).toContain('start with the tests');
+        expect(promptOf(turnsBefore)).not.toContain('Saved');
+        await settle(cursor);
+        await vi.waitFor(() =>
+          expect(cursor.start.mock.calls.length).toBe(turnsBefore + 2),
+        );
+        expect(promptOf(turnsBefore + 1)).toContain('Saved');
 
-        const said = itemDao.items.findLast((item) => item.kind === 'message')!;
-        const payload = JSON.parse(said.payload) as Record<string, unknown>;
-        expect(payload).toMatchObject({
-          text: 'start with the tests',
-          typedAt: expect.any(String),
-        });
-        expect(payload).not.toHaveProperty('byGeniro');
-        expect(
-          (cursor.start.mock.calls.at(-1)![0] as AgentTurnInput).prompt,
-        ).toContain('Saved\n\nstart with the tests');
+        const said = itemDao.items
+          .filter((item) => item.kind === 'message')
+          .map((item) => JSON.parse(item.payload) as Record<string, unknown>)
+          .filter(({ text }) => String(text).includes('start with the tests'));
+        expect(said).toEqual([
+          expect.objectContaining({
+            text: 'start with the tests',
+            typedAt: expect.any(String) as string,
+          }),
+        ]);
+        expect(said[0]).not.toHaveProperty('byGeniro');
       });
+
+      it.each([
+        ['its folder is gone', 'folder', 1],
+        ['its CLI does not start', 'spawn', 0],
+      ] as const)(
+        'keeps the words of a note in the chat exactly once when %s',
+        async (_why, fails, quoted) => {
+          const { service, cursor, itemDao, runDao } = setup();
+          const run = await chat(service, cursor);
+          if (fails === 'folder') {
+            runDao.runs.get(run.id)!.cwd = '/gone/for/good';
+          } else {
+            cursor.start.mockImplementationOnce(() => {
+              throw new Error('spawn failed');
+            });
+          }
+
+          await service.deliverOwnedCardNote(
+            run.id,
+            'card-1',
+            true,
+            'tests first',
+          );
+
+          const drawn = itemDao.items.filter(
+            ({ kind, payload }) =>
+              kind !== 'approval_verdict' && payload.includes('tests first'),
+          );
+          expect(drawn).toHaveLength(1);
+          expect(drawn.filter(({ kind }) => kind === 'system')).toHaveLength(
+            quoted,
+          );
+        },
+      );
 
       it('releases a held verdict when the turn it waited behind fails to start', async () => {
         const { service, cursor } = setup();

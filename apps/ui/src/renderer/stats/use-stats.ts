@@ -94,7 +94,7 @@ export function useStats(
    */
   client?: DaemonClient | null,
 ): StatsState {
-  const [opened] = useState(() => lastReadings.get(apis)?.[period] ?? null);
+  const [openedOn] = useState(() => lastReadings.get(apis)?.[period] ?? null);
   const live = useLiveDaemonRead(
     apis,
     period,
@@ -115,5 +115,5 @@ export function useStats(
     },
     { client, keepOnKeyChange: true },
   );
-  return { ...live, data: live.data ?? opened };
+  return { ...live, data: live.data ?? openedOn };
 }

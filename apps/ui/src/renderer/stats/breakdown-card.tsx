@@ -139,21 +139,21 @@ function columnsOf(
 /** The name widths of the rows that stand in while the first read is on its way. */
 const WAITING_NAMES = ['w-[92px]', 'w-[64px]', 'w-[108px]', 'w-[76px]'];
 
-const WAITING_FIGURE: Record<string, string> = {
+const WAITING_FIGURE_WIDTHS: Record<string, string> = {
   Spent: 'w-[52px]',
   Tokens: 'w-[44px]',
   Replies: 'w-[28px]',
   Worked: 'w-[48px]',
 };
 
-function Wait({ className }: { className: string }): React.JSX.Element {
+function WaitingBar({ className }: { className: string }): React.JSX.Element {
   return <Skeleton className={cn('animate-fade-in-late', className)} />;
 }
 
 function WaitingShare(): React.JSX.Element {
   return (
     <span className="flex items-center gap-[8px]">
-      <Wait className="h-[6px] min-w-0 grow rounded-[3px]" />
+      <WaitingBar className="h-[6px] min-w-0 grow rounded-[3px]" />
       <span className="w-[38px] shrink-0" />
     </span>
   );
@@ -166,11 +166,11 @@ function waitingColumns(header: string): readonly FigureColumn<string>[] {
     ...(column.align === undefined ? {} : { align: column.align }),
     cell: (nameWidth: string) =>
       index === 0 ? (
-        <Wait className={nameWidth} />
+        <WaitingBar className={nameWidth} />
       ) : column.header === 'Share' ? (
         <WaitingShare />
       ) : (
-        <Wait className={cn('ml-auto', WAITING_FIGURE[column.header])} />
+        <WaitingBar className={cn('ml-auto', WAITING_FIGURE_WIDTHS[column.header])} />
       ),
   }));
 }
@@ -184,8 +184,8 @@ function PhoneWaitingRows(): React.JSX.Element {
           <div className="flex w-full items-center gap-[10px] py-[10px]">
             <span className="flex min-w-0 flex-1 flex-col gap-[6px]">
               <Row gap={2} className="h-[1lh] text-[15px]">
-                <Wait className={width} />
-                <Wait className="ml-auto w-[56px]" />
+                <WaitingBar className={width} />
+                <WaitingBar className="ml-auto w-[56px]" />
               </Row>
               <span className="flex h-[1lh] flex-col justify-center text-[13px]">
                 <WaitingShare />

@@ -40,6 +40,7 @@ const api = {
 let takeWindow: TakeTasksApi;
 const added = vi.fn();
 const openConnections = vi.fn();
+const openIntegrations = vi.fn();
 const openTask = vi.fn();
 const connect = vi.fn();
 const mount = mountIntoDocument();
@@ -73,6 +74,7 @@ function Page({
           take.close();
         }}
         onOpenConnections={openConnections}
+        onOpenIntegrations={openIntegrations}
         onConnect={remote ? undefined : connect}
       />
     </>
@@ -685,6 +687,18 @@ describe('the Take tasks window', () => {
     expect(button('Connect Jira')).toBeUndefined();
   });
 
+  it('sends a Mac to Integrations for a tracker that is not signed in', async () => {
+    api.listTrackerConnections.mockResolvedValue({
+      connections: [{ ...LINEAR, status: 'needs_sign_in' }],
+    });
+    await open();
+    await settle();
+
+    await press(button('Open Integrations'));
+    expect(openIntegrations).toHaveBeenCalledExactlyOnceWith('linear');
+    expect(dialog()).toBeNull();
+  });
+
   it('sends a phone to the Mac for a tracker that is not signed in, without asking it', async () => {
     api.listTrackerConnections.mockResolvedValue({
       connections: [{ ...LINEAR, status: 'needs_sign_in' }],
@@ -694,7 +708,7 @@ describe('the Take tasks window', () => {
 
     expect(dialog()?.textContent).toContain('Linear isn’t connected');
     expect(dialog()?.textContent).toContain('Sign in to Linear on your Mac');
-    expect(button('Open MCP servers')).toBeUndefined();
+    expect(button('Open Integrations')).toBeUndefined();
     expect(api.listTrackerIssues).not.toHaveBeenCalled();
   });
 

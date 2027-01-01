@@ -25,6 +25,7 @@ const line = (
     onRefresh={() => undefined}
     onUnlink={() => undefined}
     onOpenConnections={() => undefined}
+    onOpenIntegrations={() => undefined}
   />
 );
 

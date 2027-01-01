@@ -20,6 +20,7 @@ export function TrackerLine({
   onRefresh,
   onUnlink,
   onOpenConnections,
+  onOpenIntegrations,
 }: {
   tracker: TaskTracker;
   busy: boolean;
@@ -28,8 +29,19 @@ export function TrackerLine({
   onRefresh: () => void;
   onUnlink: () => void;
   onOpenConnections?: () => void;
+  onOpenIntegrations?: (kind: TaskTracker['kind']) => void;
 }): React.JSX.Element {
   const name = trackerName(tracker.kind);
+  const fix =
+    unavailable?.remedy === 'connections' && onOpenConnections !== undefined
+      ? { words: 'Open MCP servers', onPress: onOpenConnections }
+      : unavailable?.remedy === 'integrations' &&
+          onOpenIntegrations !== undefined
+        ? {
+            words: 'Open Integrations',
+            onPress: () => onOpenIntegrations(tracker.kind),
+          }
+        : null;
   const status = trackerStatusWord(tracker);
   const key = (
     <span className="min-w-0 truncate font-medium text-foreground">
@@ -126,14 +138,13 @@ export function TrackerLine({
             {unavailable.detail === null ? null : ` · ${unavailable.detail}`} ·
             Updated {age}
           </span>
-          {onOpenConnections === undefined ||
-          unavailable.remedy !== 'connections' ? null : (
+          {fix === null ? null : (
             <Button
               variant="link"
               size="sm"
               className="px-0"
-              onClick={onOpenConnections}>
-              Open MCP servers
+              onClick={fix.onPress}>
+              {fix.words}
             </Button>
           )}
         </p>

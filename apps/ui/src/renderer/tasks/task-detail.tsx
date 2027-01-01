@@ -29,6 +29,7 @@ import type {
 import {
   AskAction,
   type ChatsApi,
+  type IssueTrackerKind,
   type SavedAgentWire,
   type TaskBlocker,
   type TaskDto,
@@ -154,6 +155,7 @@ export interface TaskTrackerActions {
   /** Rejects when the link stayed. */
   onUnlink: () => Promise<void>;
   onOpenConnections?: () => void;
+  onOpenIntegrations?: (kind: IssueTrackerKind) => void;
 }
 
 /** What inside a rendered description has a press of its own. */
@@ -1427,6 +1429,9 @@ export function TaskDetail({
           {...(linked.onOpenConnections === undefined
             ? {}
             : { onOpenConnections: linked.onOpenConnections })}
+          {...(linked.onOpenIntegrations === undefined
+            ? {}
+            : { onOpenIntegrations: linked.onOpenIntegrations })}
         />
       )}
       <TaskNeedLine

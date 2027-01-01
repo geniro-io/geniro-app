@@ -338,6 +338,7 @@ interface BoardOptions {
   cameFrom?: CameFrom;
   mcpServers?: McpRegistryServer[];
   onOpenConnections?: () => void;
+  onOpenIntegrations?: (kind: string) => void;
   remote?: boolean;
   /** The project chosen for the section before the page opened. */
   chosen?: string;
@@ -3324,19 +3325,19 @@ describe('tasks linked to Linear or Jira', () => {
 
   it('says the tracker is not connected on the task’s page without asking it', async () => {
     mocks.reconcileTasks.mockResolvedValue([aLinkedTask()]);
-    const onOpenConnections = vi.fn();
+    const onOpenIntegrations = vi.fn();
     const el = await board({
       mcpServers: [
         aRegistryServer({ tracker: 'linear', status: 'needs_sign_in' }),
       ],
-      onOpenConnections,
+      onOpenIntegrations,
       remote: false,
     });
     await press(cardNode(el));
     expect(cardPage(el)?.textContent).toContain('Linear isn’t connected');
 
-    await pressButton('Open MCP servers', cardPage(el)!);
-    expect(onOpenConnections).toHaveBeenCalledOnce();
+    await pressButton('Open Integrations', cardPage(el)!);
+    expect(onOpenIntegrations).toHaveBeenCalledExactlyOnceWith('linear');
     expect(mocks.refreshTrackerCards).not.toHaveBeenCalled();
   });
 
@@ -3372,13 +3373,13 @@ describe('tasks linked to Linear or Jira', () => {
     });
   });
 
-  it('leads a phone from an empty board to MCP servers while no tracker was added', async () => {
+  it('leads a phone from an empty board to Integrations while no tracker was added', async () => {
     stubPhoneViewport();
     mocks.reconcileTasks.mockResolvedValue([]);
-    const onOpenConnections = vi.fn();
-    const el = await board({ onOpenConnections, remote: true });
+    const onOpenIntegrations = vi.fn();
+    const el = await board({ onOpenIntegrations, remote: true });
     await pressButton('Take tasks from Linear or Jira', el);
-    expect(onOpenConnections).toHaveBeenCalledOnce();
+    expect(onOpenIntegrations).toHaveBeenCalledExactlyOnceWith('linear');
   });
 });
 

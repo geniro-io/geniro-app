@@ -284,7 +284,14 @@ vi.mock('./daemon-client', () => ({
     onFirstConnect(): () => void {
       return () => {};
     }
-    onMcpRegistryChanged(): () => void {
+    readonly mcpChangedListeners: ((event: {
+      scope: string | null;
+      reason: string;
+    }) => void)[] = [];
+    onMcpRegistryChanged(
+      listener: (event: { scope: string | null; reason: string }) => void,
+    ): () => void {
+      this.mcpChangedListeners.push(listener);
       return () => {};
     }
     onMemoryChanged(): () => void {
@@ -5351,6 +5358,48 @@ describe('App — Settings → Integrations and the teams it starts', () => {
     await waitUntil(() => scrolledTo.includes('integrations.github'));
     await press('Back to the project');
     expect(location.hash).toBe('#/projects/p1');
+  });
+
+  it('opens Integrations at Linear from an empty board, and leads back to it', async () => {
+    await launch('#/tasks', 'none', [], {
+      '/v1/projects': [aProject({ id: 'p1', name: 'One' })],
+      '/v1/tasks/reconcile': [],
+      '/v1/mcp-registry/overview': {
+        servers: [],
+        projects: [{ id: 'p1', name: 'One', disabled: [] }],
+        trackers: [],
+        redirectUri: null,
+      },
+    });
+    await press('Take tasks from Linear or Jira');
+    expect(location.hash).toBe('#/settings/integrations');
+    await waitUntil(() => scrolledTo.includes('integrations.linear'));
+    await press('Back to Tasks');
+    expect(location.hash).toBe('#/tasks');
+  });
+
+  it('reads the MCP servers at once for a change made while Integrations is on show', async () => {
+    await launch('#/settings/integrations', 'none', []);
+    const reads = (): number =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([input]) =>
+          String(input instanceof Request ? input.url : input).includes(
+            '/v1/mcp-registry/overview',
+          ),
+        ).length;
+    await waitUntil(() => reads() > 0);
+    const before = reads();
+    const client = [...daemonClients.live].at(-1) as {
+      mcpChangedListeners: ((event: object) => void)[];
+    };
+    await act(async () => {
+      client.mcpChangedListeners.forEach((listener) =>
+        listener({ scope: 'global', reason: 'changed' }),
+      );
+    });
+    await flush();
+    expect(reads()).toBeGreaterThan(before);
   });
 
   it('leads back to the page of the team it was opened from, after a visit to another team', async () => {

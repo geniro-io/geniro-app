@@ -164,9 +164,10 @@ export function ShellPages({
     mcpAddRequest,
     setMcpAddRequest,
     addMcpByHand,
-    mcpConnectRequest,
-    setMcpConnectRequest,
+    trackerConnectRequest,
+    setTrackerConnectRequest,
     connectTracker,
+    openTracker,
   } = startParts;
   const { runOnboardingAgain, countWorking } = daemonParts;
   const {
@@ -381,6 +382,7 @@ export function ShellPages({
                 mcpServers={mcpOverview.servers ?? undefined}
                 mcpProjects={mcpOverview.projects ?? undefined}
                 onOpenConnections={() => openView('mcp')}
+                onOpenIntegrations={openTracker}
                 onConnectTracker={connectTracker}
               />
             ) : null}
@@ -502,8 +504,6 @@ export function ShellPages({
                 homeSignal={homeSignals.mcp ?? 0}
                 addRequest={mcpAddRequest}
                 onAddRequestDone={() => setMcpAddRequest(null)}
-                connectRequest={mcpConnectRequest}
-                onConnectRequestDone={() => setMcpConnectRequest(null)}
               />
             </SectionPage>
           ) : null}
@@ -523,6 +523,11 @@ export function ShellPages({
                 suggestedReplies={suggestedReplies}
                 backgroundJobs={backgroundJobs.data}
                 onOpenThread={openThreadFromPage}
+                mcpOverview={mcpOverview}
+                trackerConnectRequest={trackerConnectRequest}
+                onTrackerConnectRequestDone={() =>
+                  setTrackerConnectRequest(null)
+                }
                 section={settingsSection}
                 opensAt={settingOpensAt}
                 onOpenedAt={() => setSettingOpensAt(null)}

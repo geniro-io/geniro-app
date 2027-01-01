@@ -1,6 +1,7 @@
 ### Improved
 
 - **Phone:** on Tasks, **Take tasks from Linear or Jira** now stands under **⋯** at the top right, by its full name, in place of the bare icon in the toolbar
+- **Phone:** a notice with **Undo** stands at the bottom of the screen, over the button that makes a new task, project or chat
 
 ### Fixed
 

@@ -32,7 +32,6 @@ import {
   callNumber,
   RESTART_CONTINUED_KEY,
 } from '../../agents/utils/call-seed';
-import { callTitleFromMessage } from '../../agents/utils/call-title';
 import { quotedCommand } from '../../agents/utils/command-text';
 import { originFields } from '../../agents/utils/row-origin';
 import { callEndStatus } from '../../agents/utils/run-state-folds';
@@ -2173,9 +2172,6 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         message: args.message,
         ...(args.thread !== undefined ? { thread: args.thread } : {}),
         title: args.title,
-        ...(args.title === callTitleFromMessage(args.message)
-          ? { titleFromMessage: true as const }
-          : {}),
         ...(selected.plan !== null ? { member: selected.plan.member } : {}),
         ...(folder !== null ? { folder } : {}),
         ...(args.again !== undefined ? { retryOf: args.again.callId } : {}),

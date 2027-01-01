@@ -118,7 +118,7 @@ export class Memory extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   forgetBatchId: string | null = null;
 
-  /** Whether the text opens with a stated limit; null until the sweep has read it. */
+  /** Whether its writer called it a rule agents must keep; null when nobody said. */
   @Property({ type: 'boolean', nullable: true })
   statesRule: boolean | null = null;
 

@@ -9213,7 +9213,7 @@ export interface DigestSignals {
      * @type {number}
      * @memberof DigestSignals
      */
-    corrections: number;
+    corrections?: number;
     /**
      * 
      * @type {number}

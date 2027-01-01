@@ -58,6 +58,7 @@ import { newestItemAt } from '../utils/run-activity';
 import { BUMP_QUESTION_KINDS, BUMP_TURN_END_KINDS } from '../utils/run-bump';
 import { LESSONS_PURPOSES } from '../utils/system-analysis-filter';
 import type { ToolUsageGroup } from '../utils/tool-usage';
+import { isGeniroWritten } from '../utils/typed-words';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import {
   CHAT_WALL_CLOCK_ROW_KINDS,
@@ -68,11 +69,7 @@ import {
 
 type SaidField = 'name' | 'text';
 
-type PushBackRow = Pick<Item, 'seq' | 'kind' | 'role' | 'payload'>;
-
-/** A row {@link ItemDao.pushBackRowsOf} reads; a turn's end comes without its payload. */
-type StoredPushBack = Pick<ChatTextDatabase['items'], 'run_id' | 'seq'> &
-  Partial<Pick<ChatTextDatabase['items'], 'payload'>>;
+type VerdictRow = Pick<Item, 'seq' | 'kind' | 'role' | 'payload'>;
 
 /**
  * The SIDEBAR PREVIEW's one exclusion: a message a DELEGATE wrote.
@@ -363,6 +360,9 @@ function inSeqOrder<T extends Pick<Item, 'runId' | 'seq'>>(rows: T[]): T[] {
 
 /** Spine rows read per statement; the event loop turns between windows. */
 const SPINE_WINDOW_ROWS = 5_000;
+
+/** How far back {@link ItemDao.userMessageBefore} looks past rows Geniro wrote itself. */
+const USER_MESSAGES_BEFORE = 10;
 
 /** How many seqs of a run one statement of a whole-run read covers. */
 const SEQS_PER_READ = 2_000;
@@ -2679,53 +2679,33 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
-   * What a user's push-back and a declined approval are read from, per run in
-   * seq order: the run's user messages and approval verdicts, and every
-   * finished turn without its payload. No tool row or agent text leaves the
-   * database. Read off the event loop, since a run's messages lie scattered over
-   * the whole file; the caller bounds how many runs one call reads.
+   * Each run's approval verdicts, in seq order. Read off the event loop, since
+   * a run's rows lie scattered over the whole file; the caller bounds how many
+   * runs one call reads.
    */
-  async pushBackRowsOf(
+  async approvalVerdictsOf(
     runIds: readonly string[],
     txEm?: EntityManager,
-  ): Promise<Map<string, PushBackRow[]>> {
+  ): Promise<Map<string, VerdictRow[]>> {
     const em = txEm ?? this.em.fork();
-    const ofKind = (kind: ItemKind) =>
+    const [verdicts = []] = await readAllOffThread<
+      Pick<ChatTextDatabase['items'], 'run_id' | 'seq' | 'payload'>
+    >(em, [
       em
         .getKysely<ChatTextDatabase>({ convertValues: false })
         .selectFrom('items')
         .where('run_id', 'in', [...runIds])
-        .where('kind', '=', kind)
-        .where('deleted_at', 'is', null);
-    const [said = [], verdicts = [], turns = []] =
-      await readAllOffThread<StoredPushBack>(em, [
-        ofKind('message')
-          .where('role', '=', 'user')
-          .select(['run_id', 'seq', 'payload']),
-        ofKind('approval_verdict').select(['run_id', 'seq', 'payload']),
-        ofKind('turn_complete').select(['run_id', 'seq']),
-      ]);
-    const byRun = new Map<string, PushBackRow[]>();
-    const add = (
-      rows: readonly StoredPushBack[],
-      kind: ItemKind,
-      role: Item['role'],
-    ): void => {
-      for (const { run_id: runId, seq, payload = '{}' } of rows) {
-        const row = { seq, kind, role, payload };
-        const held = byRun.get(runId);
-        if (held === undefined) {
-          byRun.set(runId, [row]);
-        } else {
-          held.push(row);
-        }
-      }
-    };
-    add(said, 'message', 'user');
-    add(verdicts, 'approval_verdict', null);
-    add(turns, 'turn_complete', null);
-    for (const rows of byRun.values()) {
-      rows.sort((a, b) => a.seq - b.seq);
+        .where('kind', '=', 'approval_verdict')
+        .where('deleted_at', 'is', null)
+        .select(['run_id', 'seq', 'payload'])
+        .orderBy('run_id')
+        .orderBy('seq'),
+    ]);
+    const byRun = new Map<string, VerdictRow[]>();
+    for (const { run_id: runId, seq, payload } of verdicts) {
+      const rows = byRun.get(runId) ?? [];
+      rows.push({ seq, kind: 'approval_verdict', role: null, payload });
+      byRun.set(runId, rows);
     }
     return byRun;
   }
@@ -2955,6 +2935,38 @@ export class ItemDao extends BaseDao<Item> {
         disableIdentityMap: true,
       },
     );
+  }
+
+  /**
+   * The newest thing the user said after `afterSeq` and at or before
+   * `throughSeq`: in the run's own flow, or to the callee of `callId`. A row
+   * Geniro wrote for a pressed card is no word of theirs.
+   */
+  async userMessageBefore(
+    runId: string,
+    range: { afterSeq: number; throughSeq: number; callId: string | null },
+    txEm?: EntityManager,
+  ): Promise<Pick<Item, 'seq' | 'payload'> | null> {
+    const rows = await this.getRepo(txEm).find(
+      {
+        runId,
+        kind: 'message',
+        role: 'user',
+        seq: { $gt: range.afterSeq, $lte: range.throughSeq },
+        $or: [
+          { inCall: '' },
+          { inCall: null },
+          ...(range.callId === null ? [] : [{ inCall: range.callId }]),
+        ],
+      },
+      {
+        orderBy: { seq: 'desc' },
+        limit: USER_MESSAGES_BEFORE,
+        fields: ['seq', 'payload'],
+        disableIdentityMap: true,
+      },
+    );
+    return rows.find((row) => !isGeniroWritten(row)) ?? null;
   }
 
   /** The user messages these `deliveryId`s were given to, oldest first. */

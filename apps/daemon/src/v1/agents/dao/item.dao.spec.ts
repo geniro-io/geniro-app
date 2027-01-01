@@ -2415,33 +2415,33 @@ describe('ItemDao (in-memory sqlite)', () => {
     ]);
   });
 
-  it("reads each run's push-back rows apart and in seq order, without agent text or a turn's payload", async () => {
-    await dao.create({
-      runId: 'run-a',
-      seq: 3,
-      kind: 'message',
-      role: 'user',
-      payload: '{"text":"no"}',
-    });
-    await insert('run-a', 2, 'turn_complete', '{"usage":{}}');
+  it("reads each run's approval verdicts apart and in seq order, and no other row", async () => {
     await insert('run-a', 1);
     await insert('run-a', 4, 'approval_verdict', '{"allow":false}');
+    await insert('run-a', 2, 'approval_verdict', '{"allow":true}');
     await insert('run-b', 1, 'turn_complete', '{}');
 
-    const rows = await dao.pushBackRowsOf(['run-a', 'run-b', 'run-c']);
+    const rows = await dao.approvalVerdictsOf(['run-a', 'run-b']);
 
-    expect(rows.get('run-a')).toEqual([
-      { seq: 2, kind: 'turn_complete', role: null, payload: '{}' },
-      { seq: 3, kind: 'message', role: 'user', payload: '{"text":"no"}' },
-      {
-        seq: 4,
-        kind: 'approval_verdict',
-        role: null,
-        payload: '{"allow":false}',
-      },
+    expect([...rows]).toEqual([
+      [
+        'run-a',
+        [
+          {
+            seq: 2,
+            kind: 'approval_verdict',
+            role: null,
+            payload: '{"allow":true}',
+          },
+          {
+            seq: 4,
+            kind: 'approval_verdict',
+            role: null,
+            payload: '{"allow":false}',
+          },
+        ],
+      ],
     ]);
-    expect(rows.get('run-b')).toHaveLength(1);
-    expect(rows.has('run-c')).toBe(false);
   });
 
   describe('existingSeqs', () => {

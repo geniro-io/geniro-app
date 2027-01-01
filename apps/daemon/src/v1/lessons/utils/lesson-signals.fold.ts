@@ -19,6 +19,12 @@ export interface LessonSignalGoal {
   seq: number;
 }
 
+/** A disagreement an agent flagged, at the row that shows it. */
+export interface LessonSignalDisagreement {
+  text: string;
+  seq: number;
+}
+
 export const UNMET_GOAL_STATUSES: ReadonlySet<GoalStatus> = new Set([
   'not_achieved',
   'dropped',
@@ -26,8 +32,6 @@ export const UNMET_GOAL_STATUSES: ReadonlySet<GoalStatus> = new Set([
 
 /** The item kinds the fold reads; a caller may page only these. */
 export const LESSON_SIGNAL_ITEM_KINDS: ItemKind[] = [
-  'message',
-  'turn_complete',
   'tool_call',
   'tool_result',
   'approval_verdict',
@@ -40,19 +44,12 @@ export const LESSON_SIGNAL_ITEM_KINDS: ItemKind[] = [
 const EXCERPT_MAX_CHARS = 200;
 
 /**
- * Words that open a user's push-back on what the agent just did — a prefilter
- * only: the reflection judges whether the message really corrects anything.
- */
-const CORRECTION_CUES =
-  /(^|[\s,.!?:;«"'(])(no|nope|wrong|incorrect|don't|do not|didn't|doesn't|stop|instead|actually|again|still|not what|why did|broke|broken|fails?|failing|не|нет|неправильно|неверно|опять|снова|всё ещё|все еще|вместо|зачем|почему|сломал|сломано|не работает|не надо|не нужно)(?=$|[\s,.!?:;»"')])/iu;
-
-/**
  * The learning signals in one stretch of a thread, oldest first — what a
  * reflection is offered on and what its brief points it at. Model-free: it
  * reads only what the items state.
  *
- * - `user_correction`: a user message after an agent's finished turn that
- *   opens with push-back.
+ * - `user_correction`: a disagreement of the user's the agent flagged with
+ *   `flag_issue`, which judged the message as it answered it.
  * - `approval_refused`: an approval the user declined.
  * - `error_then_success`: a failed tool result whose tool later succeeded.
  * - `outcome_failed`: a recorded outcome of `failed` or `partial`.
@@ -65,13 +62,13 @@ const CORRECTION_CUES =
 export function foldLessonSignals(
   items: readonly LessonSignalItem[],
   options: {
-    afterFinishedTurn?: boolean;
     unmetGoals?: readonly LessonSignalGoal[];
+    disagreements?: readonly LessonSignalDisagreement[];
   } = {},
 ): LessonSignal[] {
-  const fold = new LessonSignalFold(options.afterFinishedTurn);
+  const fold = new LessonSignalFold();
   fold.add(items);
-  return fold.finish(options.unmetGoals);
+  return fold.finish(options.unmetGoals, options.disagreements);
 }
 
 /** {@link foldLessonSignals} fed a page at a time, so a long stretch is never held whole. */
@@ -83,45 +80,18 @@ export class LessonSignalFold {
   >();
   private readonly callNames = new Map<string, string>();
 
-  constructor(
-    /** The stretch starts after a reflected one, which ended on a finished turn. */
-    private agentFinished = false,
-  ) {}
-
   /** The stretch's next items, in seq order. */
   add(items: readonly LessonSignalItem[]): void {
     const { signals, failedTools, callNames } = this;
     for (const item of items) {
       const payload = parsePayload(item.payload);
       switch (item.kind) {
-        case 'turn_complete':
-          this.agentFinished = true;
-          break;
         case 'tool_call': {
           const id = stringField(payload, 'id');
           const name = stringField(payload, 'name');
           if (id !== null && name !== null) {
             callNames.set(id, name);
           }
-          break;
-        }
-        case 'message': {
-          if (item.role !== 'user') {
-            break;
-          }
-          const text = stringField(payload, 'text');
-          if (
-            this.agentFinished &&
-            text !== null &&
-            CORRECTION_CUES.test(text)
-          ) {
-            signals.push({
-              kind: 'user_correction',
-              seq: item.seq,
-              excerpt: excerpt(text),
-            });
-          }
-          this.agentFinished = false;
           break;
         }
         case 'approval_verdict':
@@ -208,9 +178,15 @@ export class LessonSignalFold {
     }
   }
 
-  /** The stretch's signals, its unmet goals among them, oldest first. */
-  finish(unmetGoals: readonly LessonSignalGoal[] = []): LessonSignal[] {
+  /** The stretch's signals, its unmet goals and flagged disagreements among them, oldest first. */
+  finish(
+    unmetGoals: readonly LessonSignalGoal[] = [],
+    disagreements: readonly LessonSignalDisagreement[] = [],
+  ): LessonSignal[] {
     const { signals } = this;
+    for (const { seq, text } of disagreements) {
+      signals.push({ kind: 'user_correction', seq, excerpt: excerpt(text) });
+    }
     for (const goal of unmetGoals) {
       signals.push({
         kind: 'goal_unmet',

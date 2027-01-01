@@ -1396,7 +1396,7 @@ export type InstructionReview = z.infer<typeof InstructionReviewSchema>;
 
 export const MAX_TOOL_FAILURES_LEFT = 40;
 
-/** A failed tool call a thread analysis files no item for, and why that is right. */
+/** What a thread analysis did about a failed tool call, in its own word. */
 export const ToolFailureLeftSchema = z.object({
   tool: z
     .string()
@@ -1409,10 +1409,13 @@ export const ToolFailureLeftSchema = z.object({
     .min(0)
     .describe('The failed call, as view=failures names it'),
   why: z
-    .enum(['made_good', 'nothing_left', 'no_tool_project'])
+    .enum(['filed', 'made_good', 'nothing_left', 'no_tool_project'])
     .describe(
-      'made_good: a later call carried the part the retry left out (laterSeq); nothing_left: the call was never made again because nothing it asked for still needed doing — not for a retry that dropped input; no_tool_project: no local project holds the tool, so the fix is said in your reply',
+      'filed: an external item (X-) on this card fixes the tool (item); made_good: a later call carried the part the retry left out (laterSeq); nothing_left: the call was never made again because nothing it asked for still needed doing — not for a retry that dropped input; no_tool_project: no local project holds the tool, so the fix is said in your reply. One filed or no_tool_project entry answers for every failed call of its tool',
     ),
+  item: RecommendationIdSchema.optional().describe(
+    'filed: the id of that item',
+  ),
   laterSeq: z
     .number()
     .int()
@@ -1451,7 +1454,7 @@ export const RecommendationsReportSchema = z.object({
     .max(MAX_TOOL_FAILURES_LEFT)
     .optional()
     .describe(
-      "A thread analysis: each failed call of geniro's own tools a refusal left undone that no external item (X-) names, and why",
+      "A thread analysis: each failed call of geniro's own tools a refusal left undone, and what became of it",
     ),
 });
 export type RecommendationsReport = z.infer<typeof RecommendationsReportSchema>;
@@ -7607,7 +7610,7 @@ export type PullRequestLifecycleRead =
 export interface PullRequestDoneMark {
   seq: number;
   at: string;
-  source: 'record_outcome' | 'done_check' | 'delivery_report';
+  source: 'record_outcome';
   memberId: string | null;
 }
 
@@ -12968,8 +12971,6 @@ export interface CallStartedPayload {
   /** The call this one continues; absent for a fresh call. */
   thread?: string;
   title: string;
-  /** The title was written from `message` (`callTitleFromMessage`), so readers write it again under the rule they hold. */
-  titleFromMessage?: true;
   /**
    * The callee pool member the call STARTS on; absent without a pool. A
    * hand-on can move it — the `call_result` row's `member` is the final one.

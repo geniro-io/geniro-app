@@ -39,7 +39,6 @@ import {
   confinedPath,
   pathsOf,
   referencedPathsOf,
-  statesRule,
   storedPaths,
 } from '../utils/memory-references';
 import { DAY_MS, usageDay } from '../utils/memory-usage-day';
@@ -63,8 +62,8 @@ const REFERENCE_WINDOW = 50;
 /**
  * The cleanup list's reads (`GET /v1/memories/review*`): which entries are
  * cold, kept or forgotten, with their usage summed over every row, and the
- * marks behind its warnings — whether an entry states a limit, and whether
- * the repo paths it names still exist. Writes stay in `MemoryService`.
+ * marks behind its warnings — whether its writer called an entry a rule, and
+ * whether the repo paths it names still exist. Writes stay in `MemoryService`.
  */
 @Injectable()
 export class MemoryReviewService {
@@ -224,32 +223,26 @@ export class MemoryReviewService {
   }
 
   /**
-   * Read every entry the marks predate for a stated limit and the paths it
-   * names. Off the ready path, in breaths; never throws.
+   * Read every entry older than the path column for the paths it names. Off
+   * the ready path, in breaths; never throws.
    */
   async sweepQuietly(): Promise<void> {
     try {
       const em = this.em.fork();
-      const seen = new Set<string>();
+      let after = 0;
       for (;;) {
-        const rows = await this.memories.unmarked(SWEEP_BATCH, em);
-        const fresh = rows.filter((row) => !seen.has(row.id));
-        if (fresh.length === 0) {
+        const rows = await this.memories.unmarked(after, SWEEP_BATCH, em);
+        const last = rows.at(-1);
+        if (last === undefined) {
           return;
         }
-        for (const row of fresh) {
-          seen.add(row.id);
-          await this.memories.mark(
-            row,
-            {
-              statesRule: statesRule(row.title, row.body),
-              referencedPaths: storedPaths(
-                referencedPathsOf(row.title, row.body),
-              ),
-            },
-            em,
-          );
+        for (const row of rows) {
+          const paths = storedPaths(referencedPathsOf(row.title, row.body));
+          if (paths !== null) {
+            await this.memories.markPaths(row, paths, em);
+          }
         }
+        after = last.handle;
         await setTimeout(SWEEP_PAUSE_MS);
       }
     } catch (err) {

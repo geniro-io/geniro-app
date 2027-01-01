@@ -139,11 +139,12 @@ export class AnswerForUserService {
       return refused('INVALID_ANSWER', composed.problem);
     }
     const said = await this.words.saidInOpenTurn(chatRunId);
-    const quoted = said.flatMap((words) => {
+    const since = said.filter(
+      ({ saidAt }) => saidAt > request.askedAt.getTime(),
+    );
+    const quoted = since.flatMap((words) => {
       const at = wordsWithin(words.text, input.user_words);
-      return at !== null && words.saidAt > request.askedAt.getTime()
-        ? [{ words, at }]
-        : [];
+      return at === null ? [] : [{ words, at }];
     });
     const quote = quoted[0];
     if (quote === undefined) {
@@ -152,6 +153,17 @@ export class AnswerForUserService {
         said.some(({ text }) => wordsWithin(text, input.user_words) !== null)
           ? 'The user said that before the thread asked. Ask them.'
           : 'Those words are not in what the user wrote to you this turn. Quote them exactly, or ask the user.',
+      );
+    }
+    const unsaid = input.answers.find(
+      ({ text }) =>
+        (text ?? '') !== '' &&
+        !since.some((words) => wordsWithin(words.text, text!) !== null),
+    );
+    if (unsaid !== undefined) {
+      return refused(
+        'NOT_USERS_WORDS',
+        `The \`text\` of question ${unsaid.question} is not in what the user wrote after the thread asked. Copy their words exactly, or leave it out.`,
       );
     }
     if (this.alreadySpent(chatRunId, thread, request, quote)) {

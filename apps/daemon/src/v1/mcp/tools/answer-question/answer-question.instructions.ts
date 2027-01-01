@@ -7,7 +7,7 @@ import {
 export function answerQuestionInstructions(): string {
   return (
     `Answer a thread's open question with what the user just told you, as if they had pressed the card. ${HOST_READ_COMMAND_CENTER_TOOL} lists each open question with its \`request\` and its options in the thread's own words, which also say which one it recommends, if any. ` +
-    "Pass every question's answer and, in user_words, the user's own words copied exactly: you never decide for them. " +
+    "Pass every question's answer and, in user_words, the user's own words copied exactly: you never decide for them. An answer's `text` is such a quote too, never your own wording. " +
     'Geniro checks only that they wrote those words after the question was asked; what the words mean is yours to judge, in any language, and nothing stops a wrong answer after you. ' +
     'So ask them first with your own question tool, and send nothing yet, in two cases. ' +
     "One: the answer makes the thread do what cannot simply be taken back or what reaches other people or a shared place: merge, push to a shared branch, delete or drop, publish, release, deploy, send, pay, cancel. A merge counts even though it can be reverted, and a plain yes to the thread's question is not enough. " +

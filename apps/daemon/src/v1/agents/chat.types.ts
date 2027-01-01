@@ -13573,7 +13573,7 @@ export const AnswerQuestionSchema = z.object({
           .max(MAX_ANSWER_LENGTH)
           .nullish()
           .describe(
-            "The user's own answer when it is none of the options, or what they added to one.",
+            "The user's own answer when it is none of the options, or what they added to one, copied exactly from what they wrote: never your wording, a translation or a summary.",
           ),
       }),
     )

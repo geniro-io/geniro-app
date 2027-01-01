@@ -6,3 +6,4 @@
 ### Fixed
 
 - The manager sees an option as recommended however the chat words it
+- An answer the manager passes on holds only words you wrote, also when it adds to one of the options

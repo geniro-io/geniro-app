@@ -306,6 +306,24 @@ describe('AnswerForUserService', () => {
       await refusal(answer(), 'NOT_USERS_WORDS');
     });
 
+    it.each([
+      ['the user never wrote', 'and delete the orders table too', 5],
+      ['the user wrote before the thread asked', 'only on weekdays', 0],
+    ])('for an answer in text %s', async (_, text, minute) => {
+      await userSays('only on weekdays', minute);
+      await asks('card-1', [BACKOFF]);
+      await userSays('take exponential');
+
+      await refusal(
+        answer({
+          answers: [
+            { question: 1, choose: ['Exponential (Recommended)'], text },
+          ],
+        }),
+        'NOT_USERS_WORDS',
+      );
+    });
+
     it('for words the user put on another thread’s own card', async () => {
       await asks('card-1', [BACKOFF]);
       await userSays('hm');

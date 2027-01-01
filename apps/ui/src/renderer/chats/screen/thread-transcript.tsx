@@ -42,6 +42,7 @@ import {
   PANELS_NO_ROOM_CLASS,
   TRANSCRIPT_NO_ROOM_CLASS,
 } from '../use-room-over-keyboard';
+import { WaitingConversation } from '../waiting-conversation';
 import { WaitingMessagesStrip } from '../waiting-messages-strip';
 import { AnsweringContext } from '../work-asks';
 import type { ChatsScreen } from './chats-screen';
@@ -129,7 +130,7 @@ export function ThreadTranscript({
     active,
     onDismissDecision,
   } = screen;
-  const { isHosted, apis, compactComposer } = shell;
+  const { isHosted, apis, compactComposer, phoneViewport } = shell;
   const { attachments } = composerDrafts;
   const { collapseToolSteps, transcriptEndRef, aboveTail } = place;
   const {
@@ -281,7 +282,11 @@ export function ThreadTranscript({
                     pane has no scroll to give. REPORTED as "it cannot load
                     messages" over a team whose newest page folded into ONE
                     call card — "Scroll up" above nothing to scroll. */}
-            {threadOpening ? (
+            {threadOpening && phoneViewport ? (
+              <WaitingConversation data-slot="thread-loading">
+                Loading conversation…
+              </WaitingConversation>
+            ) : threadOpening ? (
               <div
                 data-slot="thread-loading"
                 role="status"

@@ -34,7 +34,7 @@ import { BottomTabBar } from './components/bottom-tab-bar';
 import { MainMenu } from './components/main-menu';
 import { McpMigrationDialog } from './components/mcp-migration-dialog';
 import { sectionOf } from './components/nav-rail';
-import { StartupScreen } from './components/startup-screen';
+import { StartupPage, StartupScreen } from './components/startup-screen';
 import { cn } from './components/ui/utils';
 import { ReconnectContext } from './components/use-retried-read';
 import { WindowDragStrip } from './components/window-drag-strip';
@@ -178,7 +178,7 @@ export function App(): React.JSX.Element {
     return (
       <>
         <WindowDragStrip />
-        <StartupScreen
+        <StartupPage
           since={waitingSince}
           reason={statusError}
           unreachable={remote}

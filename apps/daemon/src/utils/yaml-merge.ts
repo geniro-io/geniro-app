@@ -180,3 +180,62 @@ export function serializeYaml(
   }
   return new Document(plain).toString();
 }
+
+/** The text as YAML. A value like `*.example.com` without quotes is an alias, which fails only as it is read out. */
+export function yamlValue(
+  text: string,
+): { ok: true; value: unknown } | { ok: false; error: string } {
+  const doc = parseDocument(text);
+  if (doc.errors.length > 0) {
+    return { ok: false, error: doc.errors[0]!.message };
+  }
+  try {
+    return { ok: true, value: doc.toJS() };
+  } catch (error) {
+    return {
+      ok: false,
+      error: `${(error as Error).message}; a value that starts with * needs quotes, as in "*.example.com"`,
+    };
+  }
+}
+
+/**
+ * `value` as YAML with its keys in `order`, merged into `existing` when that
+ * is a readable YAML map, so the user's comments on untouched keys survive.
+ * Keys `value` leaves out are removed.
+ */
+export function orderedYamlText(
+  value: object,
+  order: readonly string[],
+  existing?: string | null,
+): string {
+  const plain = JSON.parse(JSON.stringify(value)) as Plain;
+  const ordered: Plain = {};
+  for (const key of order) {
+    if (plain[key] !== undefined) {
+      ordered[key] = plain[key];
+    }
+  }
+  if (existing) {
+    const doc = parseDocument(existing);
+    const read = yamlValue(existing);
+    if (read.ok && isMap(doc.contents)) {
+      const current = read.value as Plain;
+      for (const key of Object.keys(current)) {
+        if (ordered[key] === undefined) {
+          doc.delete(key);
+        }
+      }
+      for (const key of order) {
+        if (
+          ordered[key] !== undefined &&
+          JSON.stringify(current[key]) !== JSON.stringify(ordered[key])
+        ) {
+          doc.set(key, ordered[key]);
+        }
+      }
+      return doc.toString();
+    }
+  }
+  return new Document(ordered).toString();
+}

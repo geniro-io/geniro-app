@@ -104,7 +104,7 @@ import {
 } from '../../agents/dao/call-context.dao';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { NodeStateDao } from '../../agents/dao/node-state.dao';
-import type { RunDao } from '../../agents/dao/run.dao';
+import { RunDao } from '../../agents/dao/run.dao';
 import type { WallTurnDao } from '../../agents/dao/wall-turn.dao';
 import { FakeContextWindowStore } from '../../agents/services/__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from '../../agents/services/__tests__/fake-delegate-spend-store';
@@ -315,8 +315,10 @@ class FakeRunDao {
    */
   statusGate: { status: string; gate: Promise<void> } | null = null;
   private n = 0;
+  private readonly leaving = new Set<string>();
+  asGone = RunDao.prototype.asGone.bind(this as unknown as RunDao);
   async getById(id: string): Promise<Run | null> {
-    return this.runs.get(id) ?? null;
+    return this.leaving.has(id) ? null : (this.runs.get(id) ?? null);
   }
   async noteAttended(run: Run, attended: boolean): Promise<void> {
     run.attended = attended;
@@ -21808,7 +21810,7 @@ describe('TeamExecutorService — deleting a team run', () => {
     // The filter-disabling variant, never the plain `hardDelete` that hydrates
     // through `deletedAt: null` and would silently skip a soft-deleted row.
     expect(ctx.runDao.hardDeleted).toEqual([{ id: run.id }]);
-    expect(ctx.itemDao.hardDeleted).toEqual([{ runId: run.id }]);
+    expect(ctx.itemDao.hardDeleted.at(-1)).toEqual({ runId: run.id });
     expect(ctx.nodeDao.hardDeleted).toEqual([{ runId: run.id }]);
     expect(ctx.callContextDao.hardDeleted).toEqual([{ runId: run.id }]);
   });
@@ -21926,6 +21928,30 @@ describe('TeamExecutorService — deleting a team run', () => {
     expect(ctx.itemDao.items).toEqual([]);
     expect(ctx.runDao.runs.get(run.id)).toBeUndefined();
     expect(ctx.registry.has(run.id)).toBe(false);
+  });
+
+  it('refuses a second delete and a message while a team run is being deleted', async () => {
+    const ctx = setup();
+    const run = await finishedRun(ctx);
+    let releasePurge = (): void => {};
+    ctx.runDao.purgeGate = new Promise<void>((resolve) => {
+      releasePurge = resolve;
+    });
+    const deleting = ctx.service.deleteRun(run.id);
+    await drain();
+
+    for (const act of [
+      () => ctx.service.deleteRun(run.id),
+      () => ctx.service.sendMessage(run.id, 'still there?'),
+    ]) {
+      await expect(act(), String(act)).rejects.toMatchObject({
+        errorCode: 'RUN_NOT_FOUND',
+      });
+    }
+
+    expect(ctx.itemDao.items).toEqual([]);
+    releasePurge();
+    expect(await deleting).toEqual({ deleted: true });
   });
 
   it('refuses to delete a CHAT run through the team route', async () => {
@@ -28511,6 +28537,50 @@ describe('TeamExecutorService — work still out when a process ends', () => {
     );
     expect(row?.memberId).toBe('a');
     expect(payloadOf(row!)).toMatchObject({ callId: 'call-1' });
+  });
+
+  const ENDED = {
+    text: 'the user ended their permission',
+    row: {
+      severity: 'info' as const,
+      message: 'The user ended their permission.',
+      woke: false,
+    },
+  };
+
+  it('tells a member at work that the user’s permission is over while its lead has no turn', async () => {
+    const { service, claude, callBroker, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'bg',
+      team: CALL_TEAM,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'merge it',
+      agent: 'callee',
+      message: 'merge once the checks are green',
+      mode: 'async',
+    });
+    await drain();
+    const [lead, callee] = claude.starts;
+    completeTurn(lead!, 'The member merges it once the checks are green.');
+    await drain();
+
+    service.tellWorkingMembers(run.id, ENDED);
+    await drain();
+
+    expect(callee!.sendUserMessage).toHaveBeenCalledWith({
+      text: ENDED.text,
+      images: [],
+      deliveryId: expect.any(String),
+    });
+    expect(
+      rowsOf(itemDao, run.id)
+        .filter((i) => payloadOf(i).message === ENDED.row.message)
+        .map((i) => [i.kind, i.memberId, payloadOf(i).callId]),
+    ).toEqual([['system', 'callee', 'call-1']]);
   });
 
   it('records a message_agent message undelivered, not as a user row, when the callee’s turn drops it', async () => {

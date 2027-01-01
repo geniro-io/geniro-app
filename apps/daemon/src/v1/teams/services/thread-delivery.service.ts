@@ -466,7 +466,8 @@ export class ThreadDeliveryService implements OnModuleInit {
   /**
    * Tell the thread that what the user allowed it is over: inside its running
    * turn, behind the answer to a question it stands on, else with its next
-   * turn. It opens none.
+   * turn. It opens none. The members at work are told too, each in its own
+   * turn: a lead waiting for an async call has none to pass the word on in.
    */
   async tellPermissionEnded(
     from: HostWakeOwner,
@@ -474,13 +475,20 @@ export class ThreadDeliveryService implements OnModuleInit {
     permission: ThreadPermission,
     ended: PermissionOver,
   ): Promise<void> {
-    await this.inbox.permissionEnded(
+    const told = await this.inbox.permissionEnded(
       from,
       runId,
       permission,
       ended,
       this.acts.isElsewhere(runId),
     );
+    if (told !== null) {
+      const word = [rowEntryOf(told)];
+      this.executor.tellWorkingMembers(runId, {
+        text: threadMessagesPrompt(word),
+        row: threadMessagesRow(word),
+      });
+    }
     await this.joinEnds(runId);
   }
 
@@ -523,15 +531,16 @@ export class ThreadDeliveryService implements OnModuleInit {
     runId: string,
     ends: readonly ThreadMessage[],
   ): Promise<void> {
-    for (const { id, fromRunId, permission, permissionEnded } of ends) {
-      if (permission !== null && permissionEnded !== null) {
+    for (const end of ends) {
+      const { permission } = rowEntryOf(end);
+      if (permission !== undefined && end.permissionEnded !== null) {
         await this.acts.ask(runId, {
           kind: 'permissionEnded',
-          managerRunId: fromRunId,
-          permission: JSON.parse(permission) as ThreadPermission,
-          ended: permissionEnded,
+          managerRunId: end.fromRunId,
+          permission,
+          ended: end.permissionEnded,
         });
-        await this.inbox.markDelivered(runId, [id], null);
+        await this.inbox.markDelivered(runId, [end.id], null);
       }
     }
   }

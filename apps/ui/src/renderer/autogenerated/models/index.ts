@@ -4400,6 +4400,12 @@ export interface AskedOfChatDtoAskOneOf5Permission {
      * @memberof AskedOfChatDtoAskOneOf5Permission
      */
     until: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5Permission
+     */
+    endedAt?: string;
 }
 /**
  * 

@@ -17,6 +17,7 @@ function line(over: Partial<StatusLine> = {}): StatusLine {
     pullRequest: null,
     lastActivityAt: NOW - 3 * MINUTE,
     awaitingReply: false,
+    permission: null,
     ...over,
   };
 }

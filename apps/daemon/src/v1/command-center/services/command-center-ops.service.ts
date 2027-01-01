@@ -266,6 +266,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
                 permission: {
                   status: 'given',
                   until: given.until.toISOString(),
+                  leftOut: given.leftOut,
                 },
               }
             : {}),

@@ -61,6 +61,24 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
     return (await this.count({ id, ...STANDS }, this.em.fork())) > 0;
   }
 
+  /** The newest permission of each of these threads: the one that stands, or the last one the user lost to an end at `endedSince` or later. */
+  async newestOf(
+    threadRunIds: readonly string[],
+    endedSince: Date,
+  ): Promise<Map<string, StandingPermission>> {
+    const rows = await this.getRepo(this.em.fork()).find(
+      {
+        threadRunId: { $in: [...threadRunIds] },
+        $or: [
+          STANDS,
+          { endedBy: { $in: ['user', 'time'] }, endedAt: { $gte: endedSince } },
+        ],
+      },
+      OLDEST_FIRST,
+    );
+    return new Map(rows.map((row) => [row.threadRunId, row]));
+  }
+
   /** What ran out by `now` and was told to nobody yet. */
   listRunOut(now: Date): Promise<StandingPermission[]> {
     return this.getRepo(this.em.fork()).find(

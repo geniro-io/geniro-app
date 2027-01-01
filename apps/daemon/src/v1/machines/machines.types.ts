@@ -60,7 +60,9 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('permissionEnded'),
     managerRunId: z.string().min(1).max(200),
-    permission: permissionSchema,
+    permission: permissionSchema.extend({
+      endedAt: z.iso.datetime().optional(),
+    }),
     ended: z.enum(['user', 'time']),
   }),
   /** A question goes back to its agent next, which reads in it what the user allowed. */

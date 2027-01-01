@@ -490,6 +490,20 @@ describe('a permission the user gave the manager', () => {
     });
   });
 
+  it('goes out with the newest words when a long task typed just before it does not fit, and says so', async () => {
+    await userTypes('Новое задание. '.padEnd(THREAD_MESSAGE_MAX_CHARS, '.'));
+    await userTypes(WORDS);
+
+    await expect(tell(GIVE)).resolves.toMatchObject({
+      permission: { status: 'given', leftOut: 1 },
+    });
+
+    const { words } = sent[0]!.permission!;
+    expect(words.endsWith(WORDS)).toBe(true);
+    expect(words).not.toContain('Новое задание');
+    expect(words.length).toBeGreaterThan(WORDS.length);
+  });
+
   it('allows nothing with a message alone', async () => {
     await userTypes(WORDS);
     await tell(undefined);

@@ -22,6 +22,7 @@ import type { TeamMember } from '../../teams/teams.types';
 import { commandCenterDb } from '../__tests__/command-center-db';
 import type { StartCommandCenterChatInput } from '../command-center.types';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
+import { StandingPermissionDao } from '../dao/standing-permission.dao';
 import { UserItemDao } from '../dao/user-item.dao';
 import { managerFolderPath } from '../utils/manager-folder';
 import type { CommandCenterService } from './command-center.service';
@@ -48,6 +49,7 @@ describe('CommandCenterChatService', () => {
     followSavedAgent: Mock;
     deleteCommandCenterChats: ReturnType<typeof vi.fn>;
     moveChatFolder: Mock;
+    useCommandCenter: Mock;
   };
   let board: {
     activeThreads: ReturnType<typeof vi.fn>;
@@ -95,6 +97,7 @@ describe('CommandCenterChatService', () => {
       followSavedAgent: vi.fn(() => Promise.resolve(null)),
       deleteCommandCenterChats: vi.fn(() => Promise.resolve({ deleted: 2 })),
       moveChatFolder: vi.fn(() => Promise.resolve(false)),
+      useCommandCenter: vi.fn(),
     };
     board = {
       activeThreads: vi.fn(() =>
@@ -129,6 +132,7 @@ describe('CommandCenterChatService', () => {
       {
         turnNote: async () => null,
       } as unknown as CommandCenterStartGroupsService,
+      new StandingPermissionDao(db.em),
     );
   });
 
@@ -486,6 +490,62 @@ describe('CommandCenterChatService', () => {
         left: false,
       });
     });
+  });
+
+  it('tells the manager with every turn until when a thread may go on without the user, and since when it may not', async () => {
+    const runs = ['thread-1', 'thread-2', 'thread-3'].map(
+      (id) =>
+        ({ id, pullRequests: [], lastActivityAt: null }) as unknown as RunWire,
+    );
+    const permissions = new StandingPermissionDao(db.em);
+    const give = (threadRunId: string, expiresAt: Date) =>
+      permissions.create({
+        groupId: 'group',
+        managerRunId: MANAGER,
+        threadRunId,
+        handle: 't1',
+        words: 'go on without me',
+        wordsRowId: 'row',
+        expiresAt,
+      });
+    const later = new Date(Date.now() + 3_600_000);
+    const takenBack = new Date(Date.now() - 60_000);
+    await give('thread-1', later);
+    await permissions.end(
+      (await give('thread-2', later)).id,
+      'user',
+      takenBack,
+    );
+    await permissions.end(
+      (await give('thread-3', later)).id,
+      'withdrawn',
+      takenBack,
+    );
+    Object.assign(board, {
+      activeThreads: async () => ({ managerRunId: MANAGER, runs }),
+      managerRunId: async () => MANAGER,
+      cardsOf: async () =>
+        runs.map((run) => ({
+          run,
+          column: 'working',
+          contact: { awaitingReply: false },
+        })),
+    });
+    Object.assign(service, { groups: { turnNote: async () => null } });
+    service.onModuleInit();
+    const [{ statusSuffix }] = chats.useCommandCenter.mock.calls[0] as [
+      { statusSuffix: (chatRunId: string) => Promise<string> },
+    ];
+
+    const lines = (await statusSuffix(MANAGER)).split('\n');
+    const [allowed, ended, never] = (await handlesOf()).map(({ handle }) =>
+      lines.find((line) => line.startsWith(`- ${handle} `)),
+    );
+
+    expect(allowed).toContain(later.toISOString());
+    expect(ended).toContain(takenBack.toISOString());
+    expect(never).not.toContain('permission');
+    service.onModuleDestroy();
   });
 
   describe('rosterThreads', () => {

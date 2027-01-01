@@ -96,8 +96,32 @@ type RunProjectRow = Pick<Run, (typeof PROJECT_COLUMNS)[number]>;
 
 @Injectable()
 export class RunDao extends BaseDao<Run> {
+  private readonly leaving = new Set<string>();
+
   constructor(em: EntityManager) {
     super(em, Run);
+  }
+
+  /** Null, too, for a run {@link asGone} is deleting. */
+  override async getById(
+    id: string,
+    txEm?: EntityManager,
+  ): Promise<Run | null> {
+    return this.leaving.has(id) ? null : super.getById(id, txEm);
+  }
+
+  /**
+   * Deletes a run's rows through `work`. They go in parts with the daemon
+   * answering in between, so the run reads as already deleted meanwhile, and
+   * every action on it is refused before it writes anything.
+   */
+  async asGone<T>(runId: string, work: () => Promise<T>): Promise<T> {
+    this.leaving.add(runId);
+    try {
+      return await work();
+    } finally {
+      this.leaving.delete(runId);
+    }
   }
 
   /**
@@ -2490,6 +2514,9 @@ export class RunDao extends BaseDao<Run> {
     at: Date,
     txEm?: EntityManager,
   ): Promise<boolean> {
+    if (this.leaving.has(runId)) {
+      return false;
+    }
     const em = txEm ?? this.em.fork();
     const moved = await em.nativeUpdate(
       Run,
@@ -2509,6 +2536,9 @@ export class RunDao extends BaseDao<Run> {
     seq: number,
     txEm?: EntityManager,
   ): Promise<boolean> {
+    if (this.leaving.has(runId)) {
+      return false;
+    }
     const em = txEm ?? this.em.fork();
     const moved = await em.nativeUpdate(
       Run,
@@ -2532,6 +2562,9 @@ export class RunDao extends BaseDao<Run> {
     notes: string | null,
     txEm?: EntityManager,
   ): Promise<boolean> {
+    if (this.leaving.has(runId)) {
+      return false;
+    }
     const em = txEm ?? this.em.fork();
     const written = await em.nativeUpdate(
       Run,

@@ -638,6 +638,41 @@ describe('ThreadInboxService — a permission of the user', () => {
     expect(rest).toEqual([]);
   });
 
+  it('ended says since when: the moment the user took it back, or the time it was given until', async () => {
+    const message = await give(STANDS);
+    await db.service.markDelivered('target', [message.id]);
+    at(7);
+    await db.service.permissionEnded(from, 'target', STANDS, 'user');
+    const again = await give(STANDS);
+    await db.service.markDelivered('target', [again.id]);
+    at(9);
+    const ranOut = permission(new Date(T0.getTime() + 8).toISOString());
+    await db.service.permissionEnded(from, 'target', ranOut, 'time');
+
+    const taken = await db.service.takeForTurn('target');
+    expect(taken.map(({ permission: over }) => over?.endedAt)).toEqual([
+      new Date(T0.getTime() + 7).toISOString(),
+      ranOut.until,
+    ]);
+  });
+
+  it('ended in another Geniro says the moment it was ended there, however late that is heard', async () => {
+    const message = await give(STANDS);
+    await db.service.markDelivered('target', [message.id]);
+    const endedAt = new Date(T0.getTime() + 1).toISOString();
+    at(7);
+    await db.service.permissionEnded(
+      from,
+      'target',
+      { ...STANDS, endedAt },
+      'user',
+    );
+
+    await expect(db.service.takeForTurn('target')).resolves.toMatchObject([
+      { permission: { endedAt } },
+    ]);
+  });
+
   it('ended after the thread read it is told with its next turn, and opens none', async () => {
     const message = await give(STANDS);
     await db.service.markDelivered('target', [message.id]);

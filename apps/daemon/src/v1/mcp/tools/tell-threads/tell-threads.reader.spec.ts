@@ -209,7 +209,11 @@ describe('tellThreadsResultText', () => {
         { ...SENT.sent[0]!, outcome: 'unknown', code: 'MACHINE_ANSWER_LOST' },
       ],
       unresolved: [],
-      permission: { status: 'given', until: '2027-01-01T09:19:00.000Z' },
+      permission: {
+        status: 'given',
+        until: '2027-01-01T09:19:00.000Z',
+        leftOut: 0,
+      },
     });
     expect(text).toContain('No word from t1');
     expect(text).toContain('not confirmed, and it ends nothing');

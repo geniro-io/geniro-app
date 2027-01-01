@@ -20,6 +20,7 @@ import {
   CustomInstructionsSchema,
   type HostQuestion,
   type HostQuestionOutcome,
+  type HostRowWire,
   type HostToolFailure,
   PendingOwnedCardSchema,
   type PersistedResetWake,
@@ -2124,7 +2125,16 @@ export const ALWAYS_LOADED_TOOL_META = {
   'anthropic/alwaysLoad': true,
 } as const;
 
-/** What became of a caller's message into one running call. */
+/** Geniro's own word to an agent: what it reads, and the row the transcript keeps of it. */
+export interface HostWord {
+  text: string;
+  row: HostRowWire;
+}
+
+/** A message into one open call: the caller's own, which has no row, or a {@link HostWord}. */
+export type CallMessage = HostWord | { text: string; row: null };
+
+/** What became of a message into one running call. */
 export type CalleeMessageOutcome =
   | {
       delivered: true;
@@ -3564,6 +3574,8 @@ export interface RunCallCapability {
    * the prompt in flight dropped the step it was on.
    */
   messageCallee(callId: string, text: string): CalleeMessageOutcome;
+  /** Owe the next turn of call conversation `conversationId` a line its open turn did not read. */
+  oweNote?(conversationId: string, text: string): void;
   /** Persist one transcript item on the run's serialized write chain. */
   persistItem(
     memberId: string | null,

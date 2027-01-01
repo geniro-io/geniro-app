@@ -6720,6 +6720,12 @@ export interface CommandCenterCardRun {
      * @type {string}
      * @memberof CommandCenterCardRun
      */
+    leadMemberId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
     cwd: string | null;
     /**
      * 
@@ -26385,6 +26391,12 @@ export interface RunDto {
      * @type {string}
      * @memberof RunDto
      */
+    leadMemberId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
     cwd: string | null;
     /**
      * 
@@ -38991,6 +39003,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     teamHash: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    leadMemberId: string | null;
     /**
      * 
      * @type {string}

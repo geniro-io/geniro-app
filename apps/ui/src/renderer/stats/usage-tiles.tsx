@@ -19,6 +19,13 @@ import type { StatsPeriodId } from './use-stats';
 
 type HeroMetricId = (typeof HERO_METRIC_IDS)[number];
 
+const HERO_CAPTION: Record<HeroMetricId, string> = {
+  cost: 'Spent',
+  time: 'Worked',
+  threads: 'Chats',
+  pullRequests: 'Pull requests',
+};
+
 interface Tile {
   caption: string;
   value: string | null;
@@ -58,7 +65,7 @@ function tilesOf(
     activity.pullRequests === 0 ? zeroText : perDay(activity.pullRequests);
   return {
     cost: {
-      caption: 'Spent',
+      caption: HERO_CAPTION.cost,
       value:
         totals.costUsd === null
           ? null
@@ -74,7 +81,7 @@ function tilesOf(
       help: estimate === undefined ? undefined : <p>{estimate}</p>,
     },
     time: {
-      caption: 'Worked',
+      caption: HERO_CAPTION.time,
       value: totals.workedMs === null ? null : formatDuration(totals.workedMs),
       sub:
         activity.avgWorkedMs === null
@@ -94,7 +101,7 @@ function tilesOf(
       ),
     },
     threads: {
-      caption: 'Chats',
+      caption: HERO_CAPTION.threads,
       value: formatCount(activity.threadsCreated),
       sub:
         activity.threadsCreated === 0
@@ -109,7 +116,7 @@ function tilesOf(
       ),
     },
     pullRequests: {
-      caption: 'Pull requests',
+      caption: HERO_CAPTION.pullRequests,
       value: formatCount(activity.pullRequests),
       sub: lines ?? pullRequestsPerDay,
       reason: null,
@@ -139,6 +146,8 @@ function tilesOf(
   };
 }
 
+const HERO_GRID = 'grid grid-cols-2 gap-[10px] sm:grid-cols-4';
+
 /** The four leading figures; a press on one draws it in the chart below. */
 export function UsageTiles({
   data,
@@ -149,7 +158,8 @@ export function UsageTiles({
   phone,
   agentLabelOf,
 }: {
-  data: UsageStatsDto;
+  /** Null while the first read is on its way. */
+  data: UsageStatsDto | null;
   period: StatsPeriodId;
   points: readonly DayPoint[];
   metric: DailyMetricId;
@@ -157,11 +167,18 @@ export function UsageTiles({
   phone: boolean;
   agentLabelOf: (kind: string) => string;
 }): React.JSX.Element {
+  if (data === null) {
+    return (
+      <div data-slot="stats-hero" className={HERO_GRID}>
+        {HERO_METRIC_IDS.map((id) => (
+          <KpiTile key={id} caption={HERO_CAPTION[id]} value={null} loading />
+        ))}
+      </div>
+    );
+  }
   const tiles = tilesOf(data, period, points.length, agentLabelOf);
   return (
-    <div
-      data-slot="stats-hero"
-      className="grid grid-cols-2 gap-[10px] sm:grid-cols-4">
+    <div data-slot="stats-hero" className={HERO_GRID}>
       {HERO_METRIC_IDS.map((id, index) => {
         const tile = tiles[id];
         const rightColumn = phone ? index % 2 === 1 : index >= 2;

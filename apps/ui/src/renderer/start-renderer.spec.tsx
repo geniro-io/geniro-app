@@ -6,6 +6,7 @@ import {
   describe,
   expect,
   it,
+  type Mock,
   type MockInstance,
   onTestFinished,
   vi,
@@ -13,6 +14,7 @@ import {
 
 import { DEFAULT_THEME_PREFERENCE } from '../shared/themes';
 import { PairingScreen } from './components/pairing-screen';
+import { StartupPage } from './components/startup-screen';
 import type * as remoteSessionModule from './remote/remote-session';
 import { startRenderer } from './start-renderer';
 import { setThemePreference } from './theme/apply-theme';
@@ -87,6 +89,16 @@ function elementOf(node: unknown, type: unknown): RenderedElement | null {
 
 function containsType(node: unknown, type: unknown): boolean {
   return elementOf(node, type) !== null;
+}
+
+/** Waits past the startup screen a phone draws before its Mac answered. */
+async function pastStartup(render: Mock): Promise<void> {
+  await vi.waitFor(() => {
+    expect(render).toHaveBeenCalled();
+    expect(containsType(render.mock.calls.at(-1)?.[0], StartupPage)).toBe(
+      false,
+    );
+  });
 }
 
 function stubMatchMedia(dark: boolean): void {
@@ -266,7 +278,7 @@ describe('startRenderer', () => {
     });
 
     startRenderer();
-    await vi.waitFor(() => expect(render).toHaveBeenCalled());
+    await pastStartup(render);
     expect(containsType(render.mock.calls.at(-1)?.[0], PairingScreen)).toBe(
       false,
     );
@@ -291,7 +303,7 @@ describe('startRenderer', () => {
       });
       startRenderer();
       expect(window.location.href).not.toContain('pair');
-      await vi.waitFor(() => expect(render).toHaveBeenCalled());
+      await pastStartup(render);
       return () =>
         elementOf(render.mock.calls.at(-1)?.[0], PairingScreen)?.props
           .scannedKey;
@@ -303,7 +315,7 @@ describe('startRenderer', () => {
       expect(shown()).toBe('first-scan');
     });
 
-    it('waits for a Mac that has not said yet whether the phone is signed in', async () => {
+    it('waits, on a screen that says so, for a Mac that has not said yet whether the phone is signed in', async () => {
       const { promise, resolve } = Promise.withResolvers<string>();
       mocks.remote = true;
       mocks.pairingAnswer = promise;
@@ -319,10 +331,11 @@ describe('startRenderer', () => {
       await vi.waitFor(() =>
         expect(window.location.href).not.toContain('pair'),
       );
-      expect(render).not.toHaveBeenCalled();
+      expect(render).toHaveBeenCalledOnce();
+      expect(containsType(render.mock.calls[0]?.[0], StartupPage)).toBe(true);
       resolve('unpaired');
 
-      await vi.waitFor(() => expect(render).toHaveBeenCalled());
+      await pastStartup(render);
       expect(
         elementOf(render.mock.calls.at(-1)?.[0], PairingScreen)?.props
           .scannedKey,
@@ -376,7 +389,7 @@ describe('startRenderer', () => {
       });
 
       startRenderer();
-      await vi.waitFor(() => expect(render).toHaveBeenCalled());
+      await pastStartup(render);
 
       const shown = render.mock.calls.at(-1)?.[0];
       expect(containsType(shown, PairingScreen)).toBe(asksForCode);

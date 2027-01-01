@@ -130,6 +130,109 @@ describe('installRemoteBridge', () => {
     });
   });
 
+  it('leaves the connections to the chat while the Mac checks its agents and pull requests', async () => {
+    const sent: {
+      channel: string;
+      args: unknown[];
+      answer: (value: unknown) => void;
+      lose: () => void;
+    }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((resolve, reject) => {
+            sent.push({
+              ...(JSON.parse(init.body as string) as {
+                channel: string;
+                args: unknown[];
+              }),
+              answer: (value) => resolve(jsonResponse(200, { value })),
+              lose: () => reject(new TypeError('Load failed')),
+            });
+          }),
+      ),
+    );
+    const settle = (): Promise<void> =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    const of = (channel: string): typeof sent =>
+      sent.filter((call) => call.channel === channel);
+    installRemoteBridge();
+    const pullRequest = (number: number) => ({
+      owner: 'o',
+      repo: 'r',
+      number,
+      url: `https://github.com/o/r/pull/${number}`,
+    });
+
+    const held = window.geniro.detectClis({ maxAgeMs: 60_000 });
+    const lost = held.catch(() => 'lost');
+    const fresh = window.geniro.detectClis();
+    const freshToo = window.geniro.detectClis();
+    const background = { background: true };
+    void window.geniro.getPullRequestsByRef([pullRequest(1)], background);
+    void window.geniro.getPullRequestsByRef([pullRequest(2)], background);
+    void window.geniro.getSettings();
+    await settle();
+
+    expect(of(IPC.detectClis).map(({ args }) => args)).toEqual([
+      [{ maxAgeMs: 60_000 }],
+    ]);
+    expect(of(IPC.getPullRequestsByRef)).toHaveLength(1);
+    expect(of(IPC.getSettings)).toHaveLength(1);
+
+    of(IPC.detectClis)[0]!.lose();
+    expect(await lost).toBe('lost');
+    await settle();
+    expect(of(IPC.detectClis)).toHaveLength(2);
+    of(IPC.detectClis)[1]!.answer(['claude']);
+    expect(await Promise.all([fresh, freshToo])).toEqual([
+      ['claude'],
+      ['claude'],
+    ]);
+    expect(of(IPC.detectClis)).toHaveLength(2);
+
+    of(IPC.getPullRequestsByRef)[0]!.answer([]);
+    await settle();
+    expect(of(IPC.getPullRequestsByRef)).toHaveLength(2);
+    of(IPC.getPullRequestsByRef)[1]!.answer([]);
+    await settle();
+  });
+
+  it('reads the pull requests an archive waits for while the chat list’s own read is still out', async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            answers.push((value) => resolve(jsonResponse(200, { value })));
+          }),
+      ),
+    );
+    installRemoteBridge();
+    const refOf = (number: number) => ({
+      owner: 'o',
+      repo: 'r',
+      number,
+      url: `https://github.com/o/r/pull/${number}`,
+    });
+
+    const listed = window.geniro.getPullRequestsByRef([refOf(1)], {
+      background: true,
+    });
+    const archived = window.geniro.getPullRequestsByRef([refOf(2)]);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    // A press is sent at once, a background read a tick later.
+    answers[0]!(['the archived chat']);
+
+    expect(await archived).toEqual(['the archived chat']);
+    answers[1]!(['the list']);
+    expect(await listed).toEqual(['the list']);
+  });
+
   it('points the daemon a Retry brought up at the GATEWAY, never at the Mac’s loopback', async () => {
     // Main blanks the credential and address before the reply leaves the Mac;
     // used as it came, the phone would dial `:0` on itself.

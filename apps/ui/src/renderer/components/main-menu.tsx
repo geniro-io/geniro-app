@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useReportOverlayOpen } from './browser-occlusion';
-import { MenuToggle, NavMenu } from './nav-menu';
+import { MenuLogo, MenuToggle, NavMenu } from './nav-menu';
 import {
   type AppView,
   type NavCounts,
@@ -50,7 +50,7 @@ export interface MainMenuProps {
   details?: NavDetails;
   /** Keeps the menu open beside the page, or folds it to the rail. */
   onToggle: () => void;
-  /** No title bar holds the menu's button, so it stands at the menu's foot. */
+  /** No title bar is drawn: the logo heads the menu and its button stands at the foot. */
   footToggle?: boolean;
 }
 
@@ -200,6 +200,7 @@ function RailMenu({
           onNavigate={onNavigate}
           counts={counts}
           details={details}
+          head={footToggle ? <MenuLogo wide={false} /> : undefined}
           foot={toggle(false)}
         />
       </div>
@@ -228,6 +229,7 @@ function RailMenu({
             onNavigate={go}
             counts={counts}
             details={details}
+            head={footToggle ? <MenuLogo wide /> : undefined}
             foot={toggle(true)}
           />
         </div>
@@ -252,6 +254,7 @@ function WideMenu({
       onNavigate={onNavigate}
       counts={counts}
       details={details}
+      head={footToggle === true ? <MenuLogo wide /> : undefined}
       foot={
         footToggle === true ? (
           <MenuToggle wide named onToggle={onToggle} place="foot" />

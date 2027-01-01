@@ -11,7 +11,7 @@ import { ItemDao } from '../dao/item.dao';
 import { storedCardQuestions } from '../utils/card-questions';
 import { asArray, asRecord, parseJsonColumn } from '../utils/json-util';
 import { isGeniroWritten, newestTyped, typedAt } from '../utils/typed-words';
-import { isBareAssent, withoutQuotes, wordsWithin } from '../utils/users-words';
+import { withoutQuotes, wordsWithin } from '../utils/users-words';
 
 /** How many of the chat's newest rows of each kind are read for the user's words. */
 const WORDS_LOOKBACK = 100;
@@ -231,8 +231,8 @@ export class UsersWordsService {
   /**
    * Where the user asked for something in `quote`: in what a person typed in
    * this chat's open turn, or in the turn whose question their answer opened it
-   * with. Words already `spent`, a bare yes, a quoted line, and words the agent
-   * itself wrote on the card they answered prove nothing.
+   * with. Words already `spent`, a quoted line, and words the agent itself wrote
+   * on the card they answered prove nothing.
    */
   async asked(
     chatRunId: string,
@@ -240,9 +240,6 @@ export class UsersWordsService {
     quote: string,
     spent: readonly QuotedWords[],
   ): Promise<QuotedWords | null> {
-    if (isBareAssent(quote)) {
-      return null;
-    }
     for (const { rowId, text, card } of await this.typedForRequest(
       chatRunId,
       lead,

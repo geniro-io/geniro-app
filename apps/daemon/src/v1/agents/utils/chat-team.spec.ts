@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Run } from '../../runs/entity/run.entity';
-import { chatTeamSizeOf, readTeamDepartures } from './chat-team';
+import {
+  chatTeamSizeOf,
+  leadMemberIdOf,
+  readTeamDepartures,
+} from './chat-team';
 
 const snapshot = (ids: string[]): string =>
   JSON.stringify({ members: ids.map((id) => ({ id })) });
@@ -40,6 +44,33 @@ describe('readTeamDepartures', () => {
         ]),
       ),
     ).toEqual([{ memberId: 'qa', leftAt: '2026-11-25T10:00:00.000Z' }]);
+  });
+});
+
+describe('leadMemberIdOf', () => {
+  const led = (member: string): { teamSnapshot: string } => ({
+    teamSnapshot: JSON.stringify({
+      members: [{ id: 'dev' }, { id: 'manager' }],
+      triggers: [{ kind: 'first-message', member }],
+    }),
+  });
+
+  it('names the member the first message goes to', () => {
+    expect(leadMemberIdOf(led('manager'))).toBe('manager');
+  });
+
+  it('names nobody when the trigger’s member is not in the team', () => {
+    expect(leadMemberIdOf(led('gone'))).toBeNull();
+  });
+
+  it('names nobody for a chat, a copy that is not JSON and a copy kept as a node graph', () => {
+    expect(leadMemberIdOf({ teamSnapshot: null })).toBeNull();
+    expect(leadMemberIdOf({ teamSnapshot: '{not json' })).toBeNull();
+    expect(
+      leadMemberIdOf({
+        teamSnapshot: JSON.stringify({ nodes: [{ id: 'dev' }], edges: [] }),
+      }),
+    ).toBeNull();
   });
 });
 

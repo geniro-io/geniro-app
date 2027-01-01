@@ -77,6 +77,7 @@ paths:
 
 - A clean-up is the daemon's job: the page polls `GET /v1/storage/job` one request at a time, never the measuring `GET /v1/storage`. Compact is scheduled and the page restarts the daemon, which compacts before it serves anything. Main asks again right before that restart and refuses it while any agent works; the marker then waits for the next start, and the page says so for as long as it holds the other clean-ups. Desktop only.
 - Archived chats are deleted with the daemon's own cutoff posted back verbatim (`archivedBefore`): the page never computes a date and deletes what it showed.
+- Worktrees are listed at once and counted after everything else is on screen. Until each has a size (`bytes: null`) no total or bar reads as whole, and a count that failed, or read a worktree only in part, is never a size. The total's card keeps one height from the count to its end: in a narrow window its state holds room for two lines (`min-h-[2lh]`), and its legend names a part that is still to be counted.
 - A part past `STORAGE_LARGE_BYTES` / `STORAGE_VERY_LARGE_BYTES` says Large or Very large in words (user decision); only what destroys something is red.
 
 ## Memory and lessons

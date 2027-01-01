@@ -1,9 +1,10 @@
 import type { Team, TeamMember } from '../teams.types';
 
 /** The member that handles the first message, or null for a team without a usable trigger. */
-export function triggerMemberId(
-  team: Pick<Team, 'members' | 'triggers'>,
-): string | null {
+export function triggerMemberId(team: {
+  members: readonly Pick<TeamMember, 'id'>[];
+  triggers: readonly Pick<Team['triggers'][number], 'member'>[];
+}): string | null {
   const id = team.triggers[0]?.member;
   return id !== undefined && team.members.some((member) => member.id === id)
     ? id

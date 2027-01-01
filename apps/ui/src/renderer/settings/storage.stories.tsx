@@ -143,6 +143,16 @@ export const CleanUpRunning: Story = {
   },
 };
 
+/** Before the first measurement answers: the page with bars where figures go. */
+export const Measuring: Story = {
+  args: {
+    api: {
+      ...client(USAGE),
+      getStorageUsage: () => new Promise<StorageUsageDto>(() => {}),
+    },
+  },
+};
+
 /** Nothing archived: the row with the period picker is not drawn. */
 export const NothingArchived: Story = {
   args: {

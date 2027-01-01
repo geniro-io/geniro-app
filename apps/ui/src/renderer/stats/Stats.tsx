@@ -19,7 +19,6 @@ import { shortenPath } from '../chats/directory-select';
 import { useProjectColors } from '../command-center/project-colors';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
-import { KpiTile } from '../components/kpi-tile';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import {
   PAGE_BODY_SCROLL,
@@ -27,7 +26,6 @@ import {
   WIDE_PAGE_COLUMN,
 } from '../components/page-header';
 import { Button } from '../components/ui/button';
-import { Skeleton } from '../components/ui/skeleton';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -232,8 +230,6 @@ export function Stats({
               message={error}
               onRetry={reload}
             />
-          ) : !data ? (
-            <StatsSkeleton />
           ) : (
             <div
               data-slot="stats-figures"
@@ -248,7 +244,7 @@ export function Stats({
                   period={shownPeriod}
                   points={points}
                   metric={
-                    metric === 'lines' && data.activity.linesAdded === null
+                    metric === 'lines' && data?.activity.linesAdded === null
                       ? 'pullRequests'
                       : metric
                   }
@@ -256,17 +252,21 @@ export function Stats({
                   onPeriod={setPeriod}
                   onOpenPage={openPage}
                   phone={phone}
-                  dimensions={dimensionsOf(
-                    data,
-                    teamNames,
-                    projects,
-                    identities,
-                    projectColors,
-                  )}
+                  dimensions={
+                    data
+                      ? dimensionsOf(
+                          data,
+                          teamNames,
+                          projects,
+                          identities,
+                          projectColors,
+                        )
+                      : null
+                  }
                   agentLabelOf={(kind) => agentShortName(identities, kind)}
                 />
               </div>
-              {page === null ? null : (
+              {page === null || !data ? null : (
                 <UsagePage page={page} data={data} points={points} />
               )}
             </div>
@@ -277,27 +277,6 @@ export function Stats({
           className={cn(WIDE_PAGE_COLUMN, PAGE_FOOT_BANNER_SLOT_CLASS)}
         />
       </div>
-    </div>
-  );
-}
-
-function StatsSkeleton(): React.JSX.Element {
-  return (
-    <div
-      data-slot="stats-skeleton"
-      className="flex flex-col gap-[18px] max-sm:gap-[12px]">
-      <div className="grid grid-cols-2 gap-[10px] sm:grid-cols-4">
-        {['Spent', 'Worked', 'Chats', 'Pull requests'].map((caption) => (
-          <KpiTile key={caption} caption={caption} value="" loading />
-        ))}
-      </div>
-      <div className="relative">
-        <Skeleton variant="block" className="h-[258px]" />
-        <LoadingState className="absolute inset-0">
-          Loading your usage…
-        </LoadingState>
-      </div>
-      <Skeleton variant="block" className="h-[240px]" />
     </div>
   );
 }
@@ -361,6 +340,14 @@ function dimensionsOf(
   };
 }
 
+function nothingRan({ totals, activity }: UsageStatsDto): boolean {
+  return (
+    totals.turns === 0 &&
+    activity.threadsCreated === 0 &&
+    activity.pullRequests === 0
+  );
+}
+
 function Overview({
   data,
   period,
@@ -373,7 +360,8 @@ function Overview({
   dimensions,
   agentLabelOf,
 }: {
-  data: UsageStatsDto;
+  /** Null while the first read is on its way: every block stands, without its figures. */
+  data: UsageStatsDto | null;
   period: StatsPeriodId;
   points: ReturnType<typeof toDayPoints>;
   metric: DailyMetricId;
@@ -381,15 +369,10 @@ function Overview({
   onPeriod: (period: StatsPeriodId) => void;
   onOpenPage: (page: UsagePageId) => void;
   phone: boolean;
-  dimensions: Record<DimensionId, DimensionSpec>;
+  dimensions: Record<DimensionId, DimensionSpec> | null;
   agentLabelOf: (kind: string) => string;
 }): React.JSX.Element {
-  const { totals, activity } = data;
-  const nothingRan =
-    totals.turns === 0 &&
-    activity.threadsCreated === 0 &&
-    activity.pullRequests === 0;
-  if (nothingRan) {
+  if (data !== null && nothingRan(data)) {
     const pages = USAGE_PAGES.filter((page) => usagePageHasFigures(page, data));
     return (
       <>
@@ -437,10 +420,10 @@ function Overview({
         agentLabelOf={agentLabelOf}
       />
       <DailyChartCard
-        days={points}
+        days={data === null ? null : points}
         metric={metric}
         onMetric={onMetric}
-        linesMeasured={activity.linesAdded !== null}
+        linesMeasured={data !== null && data.activity.linesAdded !== null}
       />
       <BreakdownCard dimensions={dimensions} phone={phone} />
       <UsageDetailRows

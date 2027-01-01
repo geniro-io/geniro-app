@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { DataState, LoadFailed } from './load-state';
+import {
+  DataState,
+  LoadFailed,
+  LoadingState,
+  SLOW_LOAD_MS,
+} from './load-state';
 import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 
 (
@@ -40,6 +45,32 @@ function render(
   });
   return container;
 }
+
+describe('LoadingState on a long wait', () => {
+  it('says the wait is a long one after a while, and counts again when drawn anew', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    ({ root, container } = openRoot());
+    const draw = (attempt: string): void => {
+      act(() => {
+        root!.render(
+          <LoadingState key={attempt} slow="Still loading.">
+            Loading…
+          </LoadingState>,
+        );
+      });
+    };
+    draw('first');
+
+    act(() => void vi.advanceTimersByTime(SLOW_LOAD_MS - 1));
+    expect(container.textContent).toBe('Loading…');
+    act(() => void vi.advanceTimersByTime(1));
+    expect(container.textContent).toBe('Still loading.');
+
+    draw('after Retry');
+    expect(container.textContent).toBe('Loading…');
+  });
+});
 
 describe('LoadFailed Retry on a phone', () => {
   it.each(['block', 'inline'] as const)(

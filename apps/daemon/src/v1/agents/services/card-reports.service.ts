@@ -34,12 +34,8 @@ export class CardReportsService {
     string,
     { report: CardReport; at: number }
   >();
-  private readonly listeners = new Set<(report: CardReport) => void>();
 
   report(report: CardReport): void {
-    for (const listener of this.listeners) {
-      listener(report);
-    }
     const resolve = this.waiting.get(report.requestId);
     if (resolve !== undefined) {
       this.waiting.delete(report.requestId);

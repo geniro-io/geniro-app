@@ -141,6 +141,12 @@ export function pullRequestOutcomeKey(row: PullRequestIdentity): string {
   return pullRequestKey(row).toLowerCase();
 }
 
+/** One key per repository across both hosts: GitHub `acme/web` and GitLab `acme/web` are two. */
+export function pullRequestRepositoryKey(row: PullRequestIdentity): string {
+  const ref = pullRequestRefOf(row);
+  return `${ref.kind}:${ref.host}/${ref.path}`.toLowerCase();
+}
+
 /** `#87` or `!42`; with `withRepo`, `web#87` or `web!42`, for a thread across repositories. */
 export function pullRequestLabel(
   row: PullRequestIdentity,

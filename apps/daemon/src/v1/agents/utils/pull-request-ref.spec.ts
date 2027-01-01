@@ -7,6 +7,7 @@ import {
   pullRequestOutcomeKey,
   type PullRequestRef,
   pullRequestRefOf,
+  pullRequestRepositoryKey,
   storedRefFields,
 } from './pull-request-ref';
 
@@ -85,6 +86,21 @@ describe('parsePullRequestUrl', () => {
       expect(pullRequestKey({ ...ref, url })).toBe(key);
       expect(pullRequestLabel({ ...ref, url })).toBe(label);
     }
+  });
+});
+
+describe('pullRequestRepositoryKey', () => {
+  it('names a GitHub and a GitLab repository with the same path apart', () => {
+    const github = parsePullRequestUrl('https://github.com/acme/web/pull/1');
+    const gitlab = parsePullRequestUrl(
+      'https://gitlab.com/Acme/Web/-/merge_requests/2',
+    );
+    expect(github && pullRequestRepositoryKey(github)).toBe(
+      'github:github.com/acme/web',
+    );
+    expect(gitlab && pullRequestRepositoryKey(gitlab)).toBe(
+      'gitlab:gitlab.com/acme/web',
+    );
   });
 });
 

@@ -44,7 +44,7 @@ function nextStepOf(answer: TellThreadsAnswer): string {
     .join(', ');
   if (answer.permission?.status === 'given') {
     lines.push(
-      `${delivered} may go on without the user until ${answer.permission.until}: each got the user's whole message and decides what it covers; what it does not cover still comes to the user as a question. The user sees and ends it above the message box.`,
+      `${delivered} may go on without the user until ${answer.permission.until}: each got the user's whole message and decides what it covers; what it does not cover still comes to the user as a question. A question one of them stood on went back to it: do not answer it, and do not ask the user about it. The user sees and ends it above the message box.`,
     );
   } else if (answer.permission?.status === 'ended') {
     lines.push(

@@ -26018,9 +26018,14 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     await act(async () => {
       box(container).dispatchEvent(event);
     });
-    await vi.waitFor(() =>
-      expect(button(container, 'Remove shot.png')).not.toBeNull(),
-    );
+    // The thumbnail shows before the read is over, and a press made meanwhile
+    // is refused: wait for Send to be free too.
+    await vi.waitFor(() => {
+      expect(button(container, 'Remove shot.png')).not.toBeNull();
+      expect(button(container, 'Send')?.getAttribute('aria-disabled')).not.toBe(
+        'true',
+      );
+    });
   };
 
   it.each([

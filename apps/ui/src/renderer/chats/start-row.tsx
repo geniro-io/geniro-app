@@ -26,7 +26,8 @@ export function ServerTag({ name }: { name: string }): React.JSX.Element {
       title={`Works on ${name}`}
       icon={<Server />}
       className={cn('max-w-[160px] min-w-0 shrink', TAG_ON_ROW)}>
-      <span className="truncate">{name}</span>
+      {/* The tag's own line is no taller than its letters, and a cut line clips their tails. */}
+      <span className="truncate leading-[16px]">{name}</span>
     </Tag>
   );
 }

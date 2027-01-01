@@ -308,7 +308,8 @@ function WorkRowView({
         className={cn(
           'block min-w-0 text-[13px] leading-5 whitespace-normal wrap-anywhere max-sm:text-[14px]',
           reading.ended ? 'text-foreground' : 'text-muted-foreground',
-          folded.open
+          // What a start waits for has no other place on the row to be read whole.
+          folded.open || reading.state === 'starting'
             ? null
             : !reading.ended && reading.state !== 'failed-start'
               ? 'line-clamp-1'

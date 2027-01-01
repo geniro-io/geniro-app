@@ -565,7 +565,12 @@ export const PERMISSION_MAX_MS = 7 * 24 * HOUR_MS;
 export const PERMISSION_END_TOLD_MS = 24 * HOUR_MS;
 
 export type PermissionEnd =
-  PermissionOver | 'replaced' | 'withdrawn' | 'archived' | 'deleted';
+  | PermissionOver
+  | 'replaced'
+  | 'withdrawn'
+  | 'archived'
+  | 'deleted'
+  | 'removed';
 
 export const StandingPermissionSchema = z
   .object({
@@ -577,12 +582,15 @@ export const StandingPermissionSchema = z
       z.object({
         runId: z.string(),
         title: z.string(),
-        waitsFor: z
+        state: z
+          .enum(['stands', 'unconfirmed', 'ending', 'out-of-reach'])
+          .describe(
+            '`unconfirmed`: nobody knows yet whether the thread got it. `ending`: it was ended, and the machine has not taken the word, so the thread may still go by it. `out-of-reach`: the machine was taken out of Geniro first, and only its time ends it there',
+          ),
+        machine: z
           .string()
           .nullable()
-          .describe(
-            'It was ended, and the machine named here has not taken the word: until then the thread may still go by it',
-          ),
+          .describe('The machine the thread runs on; null for this one'),
       }),
     ),
   })

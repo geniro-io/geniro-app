@@ -12,14 +12,16 @@ import { ManagerPermissionChip } from './permission-chip';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const HOUR = 60 * 60_000;
-const permission = (over: Partial<StandingPermission> = {}) => ({
+const permission = (
+  over: Partial<StandingPermission> = {},
+): StandingPermission => ({
   id: 'p1',
   words: 'Пускай вмержат сами',
   givenAt: new Date(Date.now() - HOUR).toISOString(),
   until: new Date(Date.now() + HOUR).toISOString(),
   threads: [
-    { runId: 'a', title: 'Billing', waitsFor: null as string | null },
-    { runId: 'b', title: 'Docs', waitsFor: null as string | null },
+    { runId: 'a', title: 'Billing', state: 'stands', machine: null },
+    { runId: 'b', title: 'Docs', state: 'stands', machine: null },
   ],
   ...over,
 });
@@ -128,7 +130,9 @@ describe('the chip of what the user allowed chats', () => {
     const [billing] = permission().threads;
     api.listStandingPermissions.mockResolvedValue({
       permissions: [
-        permission({ threads: [{ ...billing!, waitsFor: 'Dev server' }] }),
+        permission({
+          threads: [{ ...billing!, state: 'ending', machine: 'Dev server' }],
+        }),
       ],
     });
     await draw();
@@ -142,6 +146,45 @@ describe('the chip of what the user allowed chats', () => {
       permissionId: 'p1',
       endPermissionDto: { runId: 'a' },
     });
+  });
+
+  it('does not say that chats go on while nobody knows whether one has it', async () => {
+    const [billing] = permission().threads;
+    api.listStandingPermissions.mockResolvedValue({
+      permissions: [
+        permission({
+          threads: [
+            { ...billing!, state: 'unconfirmed', machine: 'Dev server' },
+          ],
+        }),
+      ],
+    });
+    await draw();
+    expect(chip()!.textContent).toBe('Permissionnot confirmed');
+    await act(async () => chip()!.click());
+    expect(
+      document.querySelector('[data-slot=permission-waits]')?.textContent,
+    ).toContain('the chat may not have it');
+  });
+
+  it('says that one may still stand on a server taken out of Geniro, and offers no press that reaches nobody', async () => {
+    const [billing] = permission().threads;
+    api.listStandingPermissions.mockResolvedValue({
+      permissions: [
+        permission({
+          threads: [
+            { ...billing!, state: 'out-of-reach', machine: 'Dev server' },
+          ],
+        }),
+      ],
+    });
+    await draw();
+    expect(chip()!.textContent).toBe('Permissionmay still stand');
+    await act(async () => chip()!.click());
+    const panel = document.querySelector('[data-slot=permission]')!;
+    expect(panel.textContent).toContain('May still stand there');
+    expect(panel.textContent).not.toContain('End permission');
+    expect(panel.querySelector('[aria-label*="permission for"]')).toBeNull();
   });
 
   it('says that it still stands when the daemon did not take the press', async () => {

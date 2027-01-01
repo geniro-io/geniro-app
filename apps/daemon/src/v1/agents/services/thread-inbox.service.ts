@@ -11,15 +11,16 @@ import { redactSecrets } from '../../diagnostics/utils/redact';
 import { MachineAnswerLost } from '../../machines/services/machine-client.service';
 import type { Run } from '../../runs/entity/run.entity';
 import type { ThreadMessage } from '../../runs/entity/thread-message.entity';
-import type {
-  HostWakeOwner,
-  PermissionOver,
-  ThreadContact,
-  ThreadMessageReason,
-  ThreadMessageReply,
-  ThreadMessageRowEntry,
-  ThreadPermission,
-  WaitingMessageWire,
+import {
+  type HostWakeOwner,
+  type PermissionOver,
+  SINGLE_AGENT_NODE,
+  type ThreadContact,
+  type ThreadMessageReason,
+  type ThreadMessageReply,
+  type ThreadMessageRowEntry,
+  type ThreadPermission,
+  type WaitingMessageWire,
 } from '../chat.types';
 import { RunDao } from '../dao/run.dao';
 import { ThreadMessageDao } from '../dao/thread-message.dao';
@@ -106,7 +107,8 @@ export class ThreadInboxService {
     // Written first: the reply may come before the send is answered.
     const row = await this.messages.create(
       {
-        ...(await this.rowOf(draft, em, false)),
+        // What the thread may do is kept where it runs, and nowhere else.
+        ...(await this.rowOf({ ...draft, permission: undefined }, em, false)),
         status: 'delivered',
         deliveredAt: new Date(),
       },
@@ -117,7 +119,7 @@ export class ThreadInboxService {
       this.announceSent(row);
       return answer;
     } catch (error) {
-      // The thread may have it all the same, and work by what it allows.
+      // The thread may have it all the same.
       if (error instanceof MachineAnswerLost) {
         this.announceSent(row);
       } else {
@@ -134,6 +136,13 @@ export class ThreadInboxService {
 
   private async acceptNow(draft: ThreadMessageDraft): Promise<ThreadMessage> {
     const em = this.em.fork();
+    const taken =
+      draft.permission === undefined
+        ? null
+        : await this.takenAlready(draft.toRunId, draft.permission, em);
+    if (taken !== null) {
+      return taken;
+    }
     const fromRunId = draft.from.runId;
     if (draft.toRunId === fromRunId) {
       throw new BadRequestException(
@@ -203,13 +212,13 @@ export class ThreadInboxService {
         `that thread already has ${THREAD_INBOX_MAX_WAITING} messages waiting`,
       );
     }
-    if (draft.permission !== undefined) {
-      await this.messages.dropUnreadPermissions(draft.toRunId, em);
-    }
-    const row = await this.messages.create(
-      await this.rowOf(draft, em, target.home === null),
-      em,
-    );
+    const fields = await this.rowOf(draft, em, target.home === null);
+    const row = await em.transactional(async (tx) => {
+      if (draft.permission !== undefined) {
+        await this.messages.dropUnreadPermissions(draft.toRunId, tx);
+      }
+      return this.messages.create(fields, tx);
+    });
     this.bus.publishThreadMessagesChanged(draft.toRunId);
     this.announceSent(row);
     return row;
@@ -253,32 +262,173 @@ export class ThreadInboxService {
   }
 
   /**
-   * What the user allowed this thread is over: no message says it any more, and
-   * the thread is owed the word, unless it never knew of the permission. The
-   * word may come late, and a permission given since stands on.
+   * The message that gave this permission, when the thread has it: asked again
+   * after the answer was lost. A Geniro's permissions are taken in the order it
+   * gave them, so one that comes late is refused: it was ended, or a later one
+   * stands or stood in its place.
    */
-  async permissionEnded(
-    from: HostWakeOwner,
+  private async takenAlready(
     toRunId: string,
     permission: ThreadPermission,
-    ended: PermissionOver,
+    em: EntityManager,
   ): Promise<ThreadMessage | null> {
-    return (await this.messages.dropPermissions(toRunId, permission.givenAt))
-      ? this.messages.create({
-          fromRunId: from.runId,
-          // The manager that gave it may run in another Geniro.
-          fromElsewhere:
-            (await this.runDao.getById(from.runId, this.em.fork())) === null,
-          fromTitle: MANAGER_TITLE,
-          fromMember: null,
-          fromSessionKey: hostWakeSessionKey(from),
-          toRunId,
-          text: PERMISSION_ENDED_TEXT[ended],
-          wake: true,
-          permission: JSON.stringify(permission),
-          permissionEnded: ended,
-        })
-      : null;
+    const heard = (await this.permissionsOf(toRunId, em)).filter((one) =>
+      isSameGiver(one.permission, permission),
+    );
+    const held = heard.find(
+      (one) => !one.isEnd && givenAt(one.permission) === givenAt(permission),
+    );
+    if (held !== undefined) {
+      return held.row;
+    }
+    if (heard.some((one) => givenAt(one.permission) >= givenAt(permission))) {
+      throw new ConflictException(
+        'PERMISSION_OVER',
+        'what the user allowed here was ended or replaced before this came',
+      );
+    }
+    return null;
+  }
+
+  private async permissionsOf(
+    toRunId: string | null,
+    em?: EntityManager,
+  ): Promise<KeptPermission[]> {
+    return (await this.messages.listPermissions(toRunId, em)).map((row) => ({
+      row,
+      permission: JSON.parse(row.permission!) as ThreadPermission,
+      isEnd: row.permissionEnded !== null,
+    }));
+  }
+
+  /**
+   * What its giver allowed this thread is over, up to this permission, with
+   * whatever it had replaced. The word of it is kept whether or not the
+   * permission had come, so that one still on its way is refused. `word` is what
+   * the thread is owed, null when it never knew.
+   */
+  endPermission(
+    toRunId: string,
+    {
+      managerRunId,
+      permission,
+      ended,
+    }: {
+      managerRunId: string;
+      permission: ThreadPermission;
+      ended: PermissionOver;
+    },
+  ): Promise<{ endedAt: string; word: ThreadMessage | null }> {
+    return this.accepting.run(toRunId, () =>
+      this.em.fork().transactional(async (em) => {
+        const kept = await this.permissionsOf(toRunId, em);
+        const held = kept.filter(({ isEnd }) => !isEnd);
+        const isMeant = (one: KeptPermission): boolean =>
+          isSameGiver(one.permission, permission) &&
+          givenAt(one.permission) <= givenAt(permission);
+        const last = held.findLast(isMeant);
+        const over = held.filter(
+          (one) =>
+            isMeant(one) ||
+            (last !== undefined &&
+              !isSameGiver(one.permission, permission) &&
+              one.row.createdAt <= last.row.createdAt),
+        );
+        const before = kept.find(
+          (one) =>
+            one.isEnd &&
+            isSameGiver(one.permission, permission) &&
+            givenAt(one.permission) >= givenAt(permission),
+        );
+        if (over.length === 0 && before?.permission.endedAt !== undefined) {
+          return { endedAt: before.permission.endedAt, word: null };
+        }
+        const endedAt =
+          ended === 'time' ? permission.until : new Date().toISOString();
+        const isKnown =
+          over.length === held.length &&
+          over.some(
+            ({ row }) => row.status === 'delivered' || row.permissionRead,
+          );
+        await this.messages.dropPermissions(
+          over.map(({ row }) => row.id),
+          em,
+        );
+        const word = await this.messages.create(
+          {
+            ...(await this.endOf(toRunId, managerRunId, em)),
+            text: PERMISSION_ENDED_TEXT[ended],
+            status: isKnown ? 'waiting' : 'cancelled',
+            permission: JSON.stringify({
+              ...permission,
+              words: last?.permission.words ?? permission.words,
+              endedAt,
+            }),
+            permissionEnded: ended,
+          },
+          em,
+        );
+        return { endedAt, word: isKnown ? word : null };
+      }),
+    );
+  }
+
+  /** Whether the thread has this permission. One it does not have is not taken later either. */
+  permissionHeld(
+    toRunId: string,
+    managerRunId: string,
+    permission: ThreadPermission,
+  ): Promise<boolean> {
+    return this.accepting.run(toRunId, async () => {
+      const em = this.em.fork();
+      try {
+        if ((await this.takenAlready(toRunId, permission, em)) !== null) {
+          return true;
+        }
+      } catch (error) {
+        if (error instanceof ConflictException) {
+          return false;
+        }
+        throw error;
+      }
+      await this.messages.create(
+        {
+          ...(await this.endOf(toRunId, managerRunId, em)),
+          text: PERMISSION_ENDED_TEXT.user,
+          status: 'cancelled',
+          permission: JSON.stringify({
+            ...permission,
+            endedAt: new Date().toISOString(),
+          }),
+          permissionEnded: 'user',
+        },
+        em,
+      );
+      return false;
+    });
+  }
+
+  private async endOf(
+    toRunId: string,
+    managerRunId: string,
+    em: EntityManager,
+  ): Promise<Partial<ThreadMessage>> {
+    return {
+      toRunId,
+      fromRunId: managerRunId,
+      // The manager that gave it may run in another Geniro.
+      fromElsewhere: (await this.runDao.getById(managerRunId, em)) === null,
+      fromTitle: MANAGER_TITLE,
+      fromMember: null,
+      fromSessionKey: hostWakeSessionKey({
+        target: 'chat',
+        runId: managerRunId,
+        memberId: SINGLE_AGENT_NODE,
+        conversationId: null,
+        caller: SINGLE_AGENT_NODE,
+      }),
+      wake: true,
+    };
   }
 
   /** The thread read what it may do in a question given back to it, ahead of the message. */
@@ -286,22 +436,23 @@ export class ThreadInboxService {
     return this.messages.markPermissionRead(toRunId);
   }
 
-  /** What the user of another Geniro allows threads here, by thread: the manager that passed it on, and the words. */
-  async allowedFromElsewhere(): Promise<
+  /** What threads here may do, the newest of each of them that `which` takes. */
+  async heldPermissions(
+    which: (permission: ThreadPermission) => boolean,
+  ): Promise<
     { runId: string; managerRunId: string; permission: ThreadPermission }[]
   > {
-    return (await this.messages.listAllowing()).flatMap(
-      ({ toRunId, fromRunId, fromElsewhere, permission }) =>
-        fromElsewhere && permission !== null
-          ? [
-              {
-                runId: toRunId,
-                managerRunId: fromRunId,
-                permission: JSON.parse(permission) as ThreadPermission,
-              },
-            ]
-          : [],
+    const held = (await this.permissionsOf(null)).filter(
+      ({ isEnd, permission }) => !isEnd && which(permission),
     );
+    return [
+      ...new Map(
+        held.map(({ row, permission }) => [
+          `${row.toRunId} ${permission.from ?? ''}`,
+          { runId: row.toRunId, managerRunId: row.fromRunId, permission },
+        ]),
+      ).values(),
+    ];
   }
 
   listWaitingEnds(runId: string): Promise<ThreadMessage[]> {
@@ -607,6 +758,22 @@ export class ThreadInboxService {
   }
 }
 
+interface KeptPermission {
+  row: ThreadMessage;
+  permission: ThreadPermission;
+  /** The word that it is over, not what gave it. */
+  isEnd: boolean;
+}
+
+const givenAt = (permission: ThreadPermission): number =>
+  Date.parse(permission.givenAt);
+
+/** One kept before its giver was is this Geniro's own, which asks by its id now. */
+const isSameGiver = (
+  kept: ThreadPermission,
+  asked: ThreadPermission,
+): boolean => kept.from === undefined || kept.from === asked.from;
+
 function permissionIn(row: ThreadMessage): ThreadPermission | null {
   if (!row.permission) {
     return null;
@@ -616,7 +783,6 @@ function permissionIn(row: ThreadMessage): ThreadPermission | null {
     return {
       ...permission,
       ended: row.permissionEnded,
-      // Said already by the Geniro it was ended in, which may be heard of late.
       endedAt:
         permission.endedAt ??
         (row.permissionEnded === 'time'

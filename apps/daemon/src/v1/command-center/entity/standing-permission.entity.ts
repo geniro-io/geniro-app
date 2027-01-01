@@ -45,7 +45,18 @@ export class StandingPermission extends TimestampsEntity {
   @Property({ type: DateTimeType })
   expiresAt!: Date;
 
-  /** When it was to end, and by whom; it stands until the thread's Geniro took the word. */
+  /** The machine the thread runs on, and its name then: both outlive a copy of the chat and the machine in the list. Null for this Geniro. */
+  @Property({ type: 'string', nullable: true })
+  machineId: string | null = null;
+
+  @Property({ type: 'text', nullable: true })
+  machineName: string | null = null;
+
+  /** Nobody knows yet whether the thread's Geniro took it. */
+  @Property({ type: 'boolean', default: false })
+  unconfirmed: boolean = false;
+
+  /** When it was asked to end, and by whom. It ends when the thread's Geniro took the word, or by its time. */
   @Property({ type: DateTimeType, nullable: true })
   endAskedAt: Date | null = null;
 

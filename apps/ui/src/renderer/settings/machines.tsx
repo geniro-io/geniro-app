@@ -750,7 +750,7 @@ function leftBehind(
   const retry = `geniro devices remove ${access.by === 'geniro-key' ? access.keyId : id}`;
   if (accessCommand !== null) {
     parts.push({
-      text: `${name} did not answer, so it still ${access.by === 'geniro-key' ? 'trusts the key of this Mac' : 'has this Mac signed in'}${signInsLeft ? ' and keeps the sign-ins it was given' : ''}. Run this there:`,
+      text: `${name} did not answer, so it still ${access.by === 'geniro-key' ? 'trusts the key of this Mac' : 'has this Mac signed in'}${signInsLeft ? ' and keeps the sign-ins it was given' : ''}. What you allowed its chats ahead of time also stands there until its time runs out. Run this there to end it all:`,
       command: accessCommand,
     });
   } else if (signInsLeft) {

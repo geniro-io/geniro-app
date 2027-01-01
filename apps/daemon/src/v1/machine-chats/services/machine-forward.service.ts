@@ -75,6 +75,7 @@ export class MachineForwardService implements OnModuleInit {
   onModuleInit(): void {
     this.acts.use({
       ask: (runId, ask) => this.ask(runId, ask),
+      askAt: (machineId, runId, ask) => this.askAt(machineId, runId, ask),
       act: (runId, act) => this.byItself(runId, act),
       file: (runId, path) => this.fetch(runId, path),
     });
@@ -283,6 +284,30 @@ export class MachineForwardService implements OnModuleInit {
     return saidOf(answer);
   }
 
+  /** What may be asked again at any time, and needs no copy of the chat here. */
+  private async askAt(
+    machineId: string,
+    runId: string,
+    ask: ChatAsk,
+  ): Promise<unknown> {
+    const link = this.links.require(machineId);
+    try {
+      return saidOf(
+        await this.client.json(link, {
+          method: 'POST',
+          path: `/v1/machine-exchange/chats/${runId}/ask`,
+          body: { id: randomUUID(), ask },
+          guest: false,
+        }),
+      );
+    } catch (error) {
+      if (error instanceof MachineRefusal) {
+        throw isGone(error) ? goneFrom(link.name) : asHttp(error);
+      }
+      throw error;
+    }
+  }
+
   /** What the machine lets go of its disk for this chat, in a folder of its own here. */
   private async fetch(runId: string, path: string): Promise<HeldFile> {
     const link = await this.linkOf(runId);
@@ -382,10 +407,7 @@ export class MachineForwardService implements OnModuleInit {
 
   private async gone(runId: string, name: string): Promise<ConflictException> {
     await this.copies.catchUp(runId, true);
-    return new ConflictException(
-      'MACHINE_CHAT_GONE',
-      `This chat was deleted on ${name}. What is here can only be read`,
-    );
+    return goneFrom(name);
   }
 
   /** Every text the body gives an agent, by the names the routes use. */
@@ -453,6 +475,13 @@ function beginsWork({ method, path }: ChatRequest): boolean {
 
 function saidOf(answer: unknown): unknown {
   return fieldOf(answer, 'said');
+}
+
+function goneFrom(name: string): ConflictException {
+  return new ConflictException(
+    'MACHINE_CHAT_GONE',
+    `This chat was deleted on ${name}. What is here can only be read`,
+  );
 }
 
 function isGone({ status, code }: MachineRefusal): boolean {

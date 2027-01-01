@@ -64,13 +64,14 @@ export class MachinesController {
     return this.links.places();
   }
 
-  /** Brings the two in step now, their chats too, and answers once they are or cannot be. */
+  /** Before the machine is taken out of Geniro: what its chats were allowed ends, the two are brought in step, their chats too, and it answers once that is done or cannot be. */
   @Post(':machineId/look')
   @UseGuards(DesktopOnlyGuard)
   @HttpCode(204)
   @ApiOperation({ operationId: 'lookAtMachine' })
   async look(@Param('machineId') machineId: string): Promise<void> {
     await Promise.all([
+      this.links.part(machineId),
       this.sync.again(machineId),
       this.sockets.catchUp(machineId),
     ]);

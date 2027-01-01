@@ -55,14 +55,30 @@ const endsThis = (
   ending.permissionId === permissionId &&
   ending.runId === runId;
 
+type PermissionThread = StandingPermission['threads'][number];
+
+function standingWords(
+  state: Exclude<PermissionThread['state'], 'stands'>,
+  machine: string,
+): string {
+  switch (state) {
+    case 'unconfirmed':
+      return `Not confirmed: the chat may not have it. Waits for ${machine} to answer.`;
+    case 'ending':
+      return `Not ended yet. Waits for ${machine} to answer.`;
+    case 'out-of-reach':
+      return `May still stand there: ${machine} was removed before it heard that this ended.`;
+  }
+}
+
 function PermissionThreadRow({
-  thread: { runId, title, waitsFor },
+  thread: { runId, title, state, machine },
   status,
   busy,
   onOpen,
   onEnd,
 }: {
-  thread: StandingPermission['threads'][number];
+  thread: PermissionThread;
   status: ThreadStatusReading | null;
   busy: boolean;
   onOpen?: () => void;
@@ -87,34 +103,36 @@ function PermissionThreadRow({
         className="flex min-w-0 items-center rounded-sm text-left text-[length:inherit] text-foreground transition-colors duration-fast is-hover:text-muted-foreground focus-outline max-sm:min-h-touch">
         <span className="flex min-w-0 flex-col">
           <span className="truncate">{title}</span>
-          {waitsFor === null ? null : (
+          {state === 'stands' ? null : (
             <span
               data-slot="permission-waits"
               className="font-normal text-muted-foreground wrap-anywhere">
-              Not ended yet. Waits for {waitsFor} to answer.
+              {standingWords(state, machine ?? 'its computer')}
             </span>
           )}
         </span>
       </button>
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        busy={busy}
-        aria-label={
-          waitsFor === null
-            ? `End permission for ${title}`
-            : `Try again to end permission for ${title}`
-        }
-        title={waitsFor === null ? 'End for this chat' : 'Try again'}
-        onClick={onEnd}
-        className={cn(PHONE_TOUCH_REACH_CLASS, 'text-muted-foreground')}>
-        {waitsFor === null ? (
-          <X aria-hidden="true" />
-        ) : (
-          <RotateCw aria-hidden="true" />
-        )}
-      </Button>
+      {state === 'out-of-reach' ? null : (
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          busy={busy}
+          aria-label={
+            state === 'ending'
+              ? `Try again to end permission for ${title}`
+              : `End permission for ${title}`
+          }
+          title={state === 'ending' ? 'Try again' : 'End for this chat'}
+          onClick={onEnd}
+          className={cn(PHONE_TOUCH_REACH_CLASS, 'text-muted-foreground')}>
+          {state === 'ending' ? (
+            <RotateCw aria-hidden="true" />
+          ) : (
+            <X aria-hidden="true" />
+          )}
+        </Button>
+      )}
     </li>
   );
 }
@@ -144,12 +162,30 @@ export function PermissionChip({
     return null;
   }
   const until = untilWords(last.until, now);
+  const states = standing.flatMap(({ threads }) =>
+    threads.map(({ state }) => state),
+  );
+  const unsettled = states.includes('stands')
+    ? null
+    : states.includes('ending')
+      ? 'not ended yet'
+      : states.includes('out-of-reach')
+        ? 'may still stand'
+        : 'not confirmed';
   return (
     <HoverPopover
       slot="standing-permission"
       openOn="click"
-      label={`Your permission until ${until}`}
-      title={`Chats go on without you until ${until}`}
+      label={
+        unsettled === null
+          ? `Your permission until ${until}`
+          : `Your permission: ${unsettled}`
+      }
+      title={
+        unsettled === null
+          ? `Chats go on without you until ${until}`
+          : `Your permission: ${unsettled}`
+      }
       panelLabel={PANEL_TITLE}
       sheetTitle={
         <span className="flex items-baseline justify-between gap-[10px] border-b border-border pb-[10px]">
@@ -169,8 +205,12 @@ export function PermissionChip({
           <KeyRound aria-hidden="true" className="size-3.5 shrink-0" />
           <span className={SHELF_LABEL_CLASS}>Permission</span>
           <span className="text-muted-foreground tabular-nums">
-            <span className={SHELF_LABEL_CLASS}>until </span>
-            {until}
+            {unsettled ?? (
+              <>
+                <span className={SHELF_LABEL_CLASS}>until </span>
+                {until}
+              </>
+            )}
           </span>
         </>
       }>
@@ -182,6 +222,9 @@ export function PermissionChip({
           )}>
           {standing.map((permission) => {
             const ends = untilWords(permission.until, now);
+            const reachable = permission.threads.filter(
+              ({ state }) => state !== 'out-of-reach',
+            );
             const failed =
               ending?.permissionId === permission.id ? ending.error : null;
             return (
@@ -229,30 +272,32 @@ export function PermissionChip({
                       />
                     ))}
                   </ul>
-                  <div
-                    className={cn(
-                      'border-t border-border bg-card pt-[10px] pb-[2px] max-sm:pb-[8px]',
-                      standing.length === 1 &&
-                        'sticky -bottom-2 -mb-2 pb-2 max-sm:bottom-0 max-sm:mb-0',
-                    )}>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      busy={endsThis(ending, permission.id, null)}
-                      onClick={() => onEnd(permission.id, null)}
-                      className="max-sm:w-full">
-                      {permission.threads.every(
-                        ({ waitsFor }) => waitsFor !== null,
-                      )
-                        ? 'Try again'
-                        : 'End permission'}
-                    </Button>
-                    {failed === null ? null : (
-                      <ErrorText className="mt-[8px] text-[12.5px]">
-                        Not ended: {failed}
-                      </ErrorText>
-                    )}
-                  </div>
+                  {reachable.length === 0 && failed === null ? null : (
+                    <div
+                      className={cn(
+                        'border-t border-border bg-card pt-[10px] pb-[2px] max-sm:pb-[8px]',
+                        standing.length === 1 &&
+                          'sticky -bottom-2 -mb-2 pb-2 max-sm:bottom-0 max-sm:mb-0',
+                      )}>
+                      {reachable.length === 0 ? null : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          busy={endsThis(ending, permission.id, null)}
+                          onClick={() => onEnd(permission.id, null)}
+                          className="max-sm:w-full">
+                          {reachable.every(({ state }) => state === 'ending')
+                            ? 'Try again'
+                            : 'End permission'}
+                        </Button>
+                      )}
+                      {failed === null ? null : (
+                        <ErrorText className="mt-[8px] text-[12.5px]">
+                          Not ended: {failed}
+                        </ErrorText>
+                      )}
+                    </div>
+                  )}
                 </div>
               </section>
             );

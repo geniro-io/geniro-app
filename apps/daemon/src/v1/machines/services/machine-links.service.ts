@@ -28,6 +28,7 @@ export class MachineLinks {
   /** Machines that answer, in a language about chats this daemon does not speak. */
   private readonly apart = new Set<string>();
   private readonly listeners = new Set<() => void>();
+  private readonly partings: ((machineId: string) => Promise<void>)[] = [];
 
   set({ machines, gitIdentity, codeDoor }: MachineLinksConfig): void {
     const before = this.git;
@@ -63,6 +64,15 @@ export class MachineLinks {
   onChanged(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** What is to be said to a machine while it still can be: the user is about to take it out of Geniro. */
+  beforeLeaving(say: (machineId: string) => Promise<void>): void {
+    this.partings.push(say);
+  }
+
+  async part(machineId: string): Promise<void> {
+    await Promise.all(this.partings.map((say) => say(machineId)));
   }
 
   all(): readonly MachineLink[] {

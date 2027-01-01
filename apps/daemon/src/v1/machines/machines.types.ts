@@ -13,6 +13,7 @@ const askedText = z.string().min(1).max(200_000);
 const messageId = z.uuid();
 /** A `ThreadPermission`. */
 const permissionSchema = z.object({
+  from: z.string().min(1).max(200).optional(),
   words: askedText,
   handle: z.string().max(100),
   givenAt: z.iso.datetime(),
@@ -60,10 +61,15 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('permissionEnded'),
     managerRunId: z.string().min(1).max(200),
-    permission: permissionSchema.extend({
-      endedAt: z.iso.datetime().optional(),
-    }),
-    ended: z.enum(['user', 'time']),
+    permission: permissionSchema.describe(
+      'It and what its giver allowed the thread before it are over',
+    ),
+  }),
+  /** Whether a permission whose message got no answer came. If not, it is not taken later either. */
+  z.object({
+    kind: z.literal('permissionHeld'),
+    managerRunId: z.string().min(1).max(200),
+    permission: permissionSchema,
   }),
   /** A question goes back to its agent next, which reads in it what the user allowed. */
   z.object({ kind: z.literal('questionReturns') }),

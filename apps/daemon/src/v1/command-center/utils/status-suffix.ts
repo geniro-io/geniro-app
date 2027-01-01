@@ -16,7 +16,8 @@ export interface StatusLine {
   silentSince?: number | null;
   /** Until when the user lets it go on without them, or since when they no longer do. */
   permission:
-    | { until: string }
+    /** `unconfirmed`: nobody knows yet whether it got there. */
+    | { until: string; unconfirmed?: boolean }
     /** `unheard`: its machine did not take the word yet. */
     | { endedAt: string; unheard?: boolean }
     | null;
@@ -26,11 +27,14 @@ function permissionWords(permission: StatusLine['permission']): string | null {
   if (permission === null) {
     return null;
   }
-  return 'until' in permission
-    ? `may go on without the user until ${permission.until}`
-    : permission.unheard === true
-      ? `the user ended its permission at ${permission.endedAt}, but its computer has not heard yet: it may still go by it`
-      : `the user's permission ended at ${permission.endedAt}`;
+  if ('until' in permission) {
+    return permission.unconfirmed === true
+      ? `the user let it go on until ${permission.until}, but its computer has not said that this arrived: it may not go by it`
+      : `may go on without the user until ${permission.until}`;
+  }
+  return permission.unheard === true
+    ? `the user ended its permission at ${permission.endedAt}, but its computer has not heard yet: it may still go by it`
+    : `the user's permission ended at ${permission.endedAt}`;
 }
 
 const COLUMN_WORDS: Record<CommandCenterColumn, string> = {

@@ -3,11 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
 import { ThreadMessage } from '../../runs/entity/thread-message.entity';
-import type {
-  ThreadContact,
-  ThreadMessageReason,
-  ThreadPermission,
-} from '../chat.types';
+import type { ThreadContact, ThreadMessageReason } from '../chat.types';
 
 /** What a turn still owes and a wake may open one for. */
 const OWED = {
@@ -247,42 +243,30 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
       );
   }
 
-  /**
-   * No message of the thread says any more what was allowed at `givenAt` or
-   * before it. True when the thread knew of it and nothing later stands.
-   */
-  async dropPermissions(toRunId: string, givenAt: string): Promise<boolean> {
-    const em = this.em.fork();
-    const allowing = await this.getRepo(em).find(
-      { toRunId, ...ALLOWS },
-      { disableIdentityMap: true },
-    );
-    const over = allowing.filter(
-      ({ permission }) =>
-        Date.parse((JSON.parse(permission!) as ThreadPermission).givenAt) <=
-        Date.parse(givenAt),
-    );
-    await em.nativeUpdate(
-      ThreadMessage,
-      { id: { $in: over.map(({ id }) => id) } },
-      { permission: null },
-    );
-    return (
-      over.length === allowing.length &&
-      over.some(
-        ({ status, permissionRead }) =>
-          status === 'delivered' || permissionRead,
-      )
+  /** What carries a permission or the word that one is over, as it arrived: of this thread, or of every one. */
+  async listPermissions(
+    toRunId: string | null,
+    txEm?: EntityManager,
+  ): Promise<ThreadMessage[]> {
+    return this.getRepo(txEm ?? this.em.fork()).find(
+      { permission: { $ne: null }, ...(toRunId === null ? {} : { toRunId }) },
+      {
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        disableIdentityMap: true,
+      },
     );
   }
 
-  /** The newest message of each thread that still says what the user allowed it. */
-  async listAllowing(): Promise<ThreadMessage[]> {
-    const rows = await this.getRepo(this.em.fork()).find(ALLOWS, {
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      disableIdentityMap: true,
-    });
-    return [...new Map(rows.map((row) => [row.toRunId, row])).values()];
+  /** These messages say no more what was allowed. */
+  async dropPermissions(
+    ids: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await (txEm ?? this.em.fork()).nativeUpdate(
+      ThreadMessage,
+      { id: { $in: [...ids] } },
+      { permission: null },
+    );
   }
 
   /** The newest permission the thread knows of, null once it was ended. */

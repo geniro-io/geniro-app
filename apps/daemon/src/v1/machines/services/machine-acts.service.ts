@@ -18,7 +18,9 @@ export interface ChatAnswers {
   programAnswer: ExternalAnswered;
   programStop: ExternalStopped;
   threadMessage: ThreadMessageAnswer;
-  permissionEnded: { told: true };
+  /** Since when, by the clock of the machine the chat runs on. */
+  permissionEnded: { endedAt: string };
+  permissionHeld: { held: boolean };
   questionReturns: { read: true };
   addAgent: { added: boolean };
   taskInstructions: { written: boolean; branch: string | null };
@@ -61,6 +63,7 @@ export interface HeldFile {
 
 interface WayThere {
   ask: (runId: string, ask: ChatAsk) => Promise<unknown>;
+  askAt: (machineId: string, runId: string, ask: ChatAsk) => Promise<unknown>;
   act: (runId: string, act: MachineAct) => Promise<void>;
   file: (runId: string, path: string) => Promise<HeldFile>;
 }
@@ -79,14 +82,15 @@ export class MachineActs {
   private readonly doers = new Map<Kind, Doer<Kind>>();
   private there: WayThere = {
     ask: nothingReaches,
+    askAt: nothingReaches,
     act: nothingReaches,
     file: nothingReaches,
   };
 
   constructor(private readonly runs: MachineRuns) {}
 
-  use(there: WayThere): void {
-    this.there = there;
+  use(there: Partial<WayThere>): void {
+    this.there = { ...this.there, ...there };
   }
 
   answers<Of extends Kind>(kind: Of, doer: Doer<Of>): void {
@@ -104,6 +108,17 @@ export class MachineActs {
     return (await (this.runs.has(runId)
       ? this.there.ask(runId, ask)
       : this.perform(runId, ask))) as ChatAnswers[Of];
+  }
+
+  /** Of a chat whose place is known though no copy of it may be left here; null for this Geniro. */
+  async askAt<Of extends Kind>(
+    machineId: string | null,
+    runId: string,
+    ask: ChatAskOf<Of>,
+  ): Promise<ChatAnswers[Of]> {
+    return (await (machineId === null
+      ? this.perform(runId, ask)
+      : this.there.askAt(machineId, runId, ask))) as ChatAnswers[Of];
   }
 
   /** Done here, for this Geniro or for the one that keeps a copy of the chat. */

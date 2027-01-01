@@ -9,9 +9,10 @@ const HOUR = 60 * 60_000;
 function thread(
   runId: string,
   title: string,
-  waitsFor: string | null = null,
+  state: StandingPermission['threads'][number]['state'] = 'stands',
+  machine: string | null = null,
 ): StandingPermission['threads'][number] {
-  return { runId, title, waitsFor };
+  return { runId, title, state, machine };
 }
 
 function permission(
@@ -45,7 +46,7 @@ const meta = {
   play: async ({ canvasElement }) => {
     await userEvent.click(
       within(canvasElement).getByRole('button', {
-        name: /^Your permission until/,
+        name: /^Your permission/,
       }),
     );
   },
@@ -58,7 +59,34 @@ export const Standing: Story = {};
 
 export const OneWaitsForItsServer: Story = {
   args: {
-    permissions: [permission([{ ...BILLING, waitsFor: 'Dev server' }, DOCS])],
+    permissions: [
+      permission([
+        { ...BILLING, state: 'ending', machine: 'Dev server' },
+        DOCS,
+      ]),
+    ],
+  },
+};
+
+export const NotConfirmed: Story = {
+  args: {
+    permissions: [
+      permission([{ ...BILLING, state: 'unconfirmed', machine: 'Dev server' }]),
+    ],
+  },
+};
+
+export const ServerRemoved: Story = {
+  args: {
+    permissions: [
+      permission([
+        {
+          ...BILLING,
+          state: 'out-of-reach',
+          machine: 'build-runner-frankfurt-02.internal.example.com',
+        },
+      ]),
+    ],
   },
 };
 
@@ -70,6 +98,7 @@ export const AllWait: Story = {
           thread(
             'long',
             'Move the nightly import of supplier price lists onto the new queue',
+            'ending',
             'build-runner-frankfurt-02.internal.example.com',
           ),
         ],

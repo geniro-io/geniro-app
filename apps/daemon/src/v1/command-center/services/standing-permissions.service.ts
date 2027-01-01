@@ -15,9 +15,7 @@ import {
 import type { Subscription } from 'rxjs';
 
 import {
-  type PermissionOver,
   type PermissionRefusal,
-  SINGLE_AGENT_NODE,
   type ThreadPermission,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -27,6 +25,7 @@ import {
   ApprovalRegistry,
   type PendingApproval,
 } from '../../agents/services/approval-registry';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { UserQuestionBroker } from '../../agents/services/user-question.broker';
@@ -43,7 +42,11 @@ import {
   UNTITLED_THREAD,
 } from '../../agents/utils/thread-message-text';
 import { redactSecrets } from '../../diagnostics/utils/redact';
-import { MachineActs } from '../../machines/services/machine-acts.service';
+import type { ChatAskOf } from '../../machines/machines.types';
+import {
+  type ChatAnswers,
+  MachineActs,
+} from '../../machines/services/machine-acts.service';
 import { MachineLinks } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { AnswerImagesService } from '../../teams/services/answer-images.service';
@@ -75,11 +78,12 @@ export interface RefusedPermission {
 
 /** One thread's permission, while the message that carries it is sent. */
 export interface GivenPermission {
-  id: string;
-  threadRunId: string;
+  row: StandingPermission;
   permission: ThreadPermission;
 }
 
+/** One that is not in the list here any more, and goes on where it runs. */
+const REMOVED_CHAT = 'A chat removed here';
 const TIMER_MAX_MS = 2 ** 31 - 1;
 /** How long a press waits to hear that its threads were told; the telling goes on. */
 const ANSWER_WAIT_MS = 5_000;
@@ -99,6 +103,8 @@ export class StandingPermissionsService
   private readonly subscriptions: Subscription[] = [];
   private expiry: NodeJS.Timeout | null = null;
   private again: NodeJS.Timeout | null = null;
+  /** Given, and the send has not ended: only it knows yet whether they arrive. */
+  private readonly onItsWay = new Set<string>();
   private stopListening: (() => void) | null = null;
 
   constructor(
@@ -118,6 +124,7 @@ export class StandingPermissionsService
     private readonly acts: MachineActs,
     private readonly machines: MachineRuns,
     private readonly links: MachineLinks,
+    private readonly profile: ProfileIdentityService,
   ) {
     this.acts.answers('questionReturns', async (runId) => {
       this.questions.forgetRunAnswers(runId);
@@ -127,16 +134,19 @@ export class StandingPermissionsService
   }
 
   onModuleInit(): void {
-    this.stopListening = this.links.onChanged(() => void this.onMachines());
+    this.stopListening = this.links.onChanged(() => {
+      // What of a machine cannot be told any more reads so at once.
+      this.events.publishChanged([], 'permission');
+      void this.reconcile();
+    });
+    this.links.beforeLeaving((machineId) => this.endOn(machineId));
     this.subscriptions.push(
       this.agents.allChanged().subscribe((runs) => {
         for (const run of runs) {
           if (run.archivedAt !== null) {
             void this.quietly(run.id, async () => {
               await this.close(
-                await this.dao.listStanding(new Date(), {
-                  threadRunIds: [run.id],
-                }),
+                await this.dao.listOpen({ threadRunIds: [run.id] }),
                 'archived',
               );
             });
@@ -158,13 +168,34 @@ export class StandingPermissionsService
     }
   }
 
-  /** What ran out while nothing was running is told now, and the next end is waited for. */
+  /**
+   * What ran out is over at its time, heard of or not: the Geniro its thread
+   * runs on ends it by its own clock. What nobody confirmed may have replaced an
+   * earlier one before that, so the earlier is asked about.
+   */
   async endRunOut(): Promise<void> {
     await this.quietly('permissions', async () => {
-      await this.close(await this.dao.listRunOut(new Date()), 'time');
+      const over = await this.ended(
+        await this.dao.listRunOut(new Date()),
+        ({ expiresAt }) => ({ by: 'time', at: expiresAt }),
+      );
+      for (const row of over.filter(({ unconfirmed }) => unconfirmed)) {
+        await this.dao.doubtBefore(row);
+      }
+      this.publish(over);
+      await this.tellManagers(
+        over.filter(({ endAskedBy }) => endAskedBy === null),
+        'time',
+      );
+      await this.tellManagers(
+        over.filter(
+          ({ endAskedBy }) => endAskedBy === 'user' || endAskedBy === 'removed',
+        ),
+        'time-unheard',
+      );
       await this.waitForNext();
     });
-    await this.tellEnds();
+    await this.reconcile();
   }
 
   /** The user's own message of this turn, and until when what it allows holds. */
@@ -206,10 +237,10 @@ export class StandingPermissionsService
           '`until` must be ahead and at most 7 days away. Leave it out for 12 hours.',
       };
     }
-    const same = (
-      await this.dao.listStanding(new Date(), { managerRunId })
-    ).find(
+    const same = (await this.dao.listOpen({ managerRunId })).find(
       (row) =>
+        row.endAskedAt === null &&
+        row.expiresAt.getTime() > now &&
         row.wordsRowId === said.rowId &&
         (ends === null || row.expiresAt.getTime() === ends),
     );
@@ -227,7 +258,8 @@ export class StandingPermissionsService
     thread: { runId: string; handle: string },
     { groupId, words, wordsRowId, until }: CheckedPermission,
   ): Promise<GivenPermission> {
-    const row = await this.dao.create({
+    const machineId = this.machines.machineOf(thread.runId);
+    const row = await this.dao.give({
       groupId,
       words,
       wordsRowId,
@@ -235,53 +267,51 @@ export class StandingPermissionsService
       threadRunId: thread.runId,
       handle: thread.handle,
       expiresAt: until,
+      machineId,
+      machineName: machineId === null ? null : this.links.nameOf(machineId),
     });
-    return {
-      id: row.id,
-      threadRunId: thread.runId,
-      permission: threadPermissionOf(row),
-    };
+    this.onItsWay.add(row.id);
+    return { row, permission: await this.permissionOf(row) };
   }
 
   /**
    * The thread took the message: what it was allowed before is replaced, and a
    * question it stands on goes back to it, since it may no longer need the user.
+   * False when the user ended it meanwhile.
    */
-  async settle({
-    id,
-    threadRunId,
-    permission,
-  }: GivenPermission): Promise<void> {
-    await this.quietly(threadRunId, async () => {
-      const standing = await this.dao.listStanding(new Date(), {
-        threadRunIds: [threadRunId],
-      });
-      await this.drop(
-        standing.filter((row) => row.id !== id),
-        'replaced',
-      );
-      this.events.publishChanged([threadRunId], 'permission');
+  async settle({ row, permission }: GivenPermission): Promise<boolean> {
+    this.onItsWay.delete(row.id);
+    let stands = false;
+    await this.quietly(row.threadRunId, async () => {
+      await this.dao.confirm(row);
+      stands = await this.dao.stands(row.id);
+      this.publish([row]);
       await this.waitForNext();
-      if (await this.returnOpen(id, threadRunId, permission)) {
-        await this.delivery.deliverBehindAnswer(threadRunId);
+      if (
+        stands &&
+        (await this.returnOpen(row.id, row.threadRunId, permission))
+      ) {
+        await this.delivery.deliverBehindAnswer(row.threadRunId);
       }
     });
+    return stands;
   }
 
   /**
    * Nobody knows whether the thread took the message. It may work by what it was
-   * allowed before as well, so both stand until either is ended.
+   * allowed before as well, so both stand until its Geniro says which.
    */
-  async leaveUnconfirmed({ threadRunId }: GivenPermission): Promise<void> {
-    await this.quietly(threadRunId, async () => {
-      this.events.publishChanged([threadRunId], 'permission');
-      await this.waitForNext();
-    });
+  async leaveUnconfirmed({ row }: GivenPermission): Promise<void> {
+    this.onItsWay.delete(row.id);
+    this.publish([row]);
+    await this.quietly(row.threadRunId, () => this.waitForNext());
+    void this.reconcile([row.threadRunId]);
   }
 
   /** The thread did not take the message, so it was given nothing. */
-  async withdraw({ id }: GivenPermission): Promise<void> {
-    await this.dao.end(id, 'withdrawn', new Date());
+  async withdraw({ row }: GivenPermission): Promise<void> {
+    this.onItsWay.delete(row.id);
+    await this.dao.end(row.id, 'withdrawn', new Date());
   }
 
   /** One line in the manager's chat: how many threads go on without the user, and until when. */
@@ -298,7 +328,7 @@ export class StandingPermissionsService
   }
 
   async list(): Promise<StandingPermissionWire[]> {
-    const rows = await this.dao.listStanding(new Date());
+    const rows = await this.dao.listOpen();
     const titles = await this.titlesOf(rows);
     const groups = new Map<string, StandingPermissionWire>();
     for (const row of rows) {
@@ -313,13 +343,34 @@ export class StandingPermissionsService
       if (!group.threads.some(({ runId }) => runId === row.threadRunId)) {
         group.threads.push({
           runId: row.threadRunId,
-          title: titles.get(row.threadRunId) ?? UNTITLED_THREAD,
-          waitsFor: row.endAskedAt === null ? null : this.placeOf(row),
+          title: titleIn(titles, row.threadRunId),
+          state: this.stateOf(row),
+          machine:
+            (row.machineId === null
+              ? null
+              : this.links.nameOf(row.machineId)) ?? row.machineName,
         });
       }
       groups.set(row.groupId, group);
     }
     return [...groups.values()];
+  }
+
+  private stateOf(
+    row: StandingPermission,
+  ): StandingPermissionWire['threads'][number]['state'] {
+    if (this.isOutOfReach(row)) {
+      return 'out-of-reach';
+    }
+    if (row.endAskedAt !== null) {
+      return 'ending';
+    }
+    return row.unconfirmed ? 'unconfirmed' : 'stands';
+  }
+
+  /** Its thread is on a machine the user took out of Geniro: nothing here is heard there. */
+  private isOutOfReach({ machineId }: StandingPermission): boolean {
+    return machineId !== null && this.links.isRemoved(machineId);
   }
 
   /** The user's End permission, whole or for one thread; one that stands no more is no error. */
@@ -331,7 +382,7 @@ export class StandingPermissionsService
       );
     }
     await this.close(
-      (await this.dao.listStanding(new Date())).filter(
+      (await this.dao.listOpen()).filter(
         (row) =>
           row.groupId === groupId &&
           (threadRunId === undefined || row.threadRunId === threadRunId),
@@ -344,30 +395,22 @@ export class StandingPermissionsService
   async endForThreads(
     threadRunIds: readonly string[],
   ): Promise<ReadonlySet<string>> {
-    await this.close(
-      await this.dao.listStanding(new Date(), { threadRunIds }),
-      'user',
-    );
+    await this.close(await this.dao.listOpen({ threadRunIds }), 'user');
     return new Set(
-      (await this.dao.listOwedEnds(threadRunIds)).map((row) => row.threadRunId),
-    );
-  }
-
-  private placeOf({ threadRunId }: StandingPermission): string {
-    const machineId = this.machines.machineOf(threadRunId);
-    return (
-      (machineId === null ? null : this.links.nameOf(machineId)) ??
-      'its computer'
+      (await this.dao.listOpen({ threadRunIds }))
+        .filter(({ endAskedAt }) => endAskedAt !== null)
+        .map((row) => row.threadRunId),
     );
   }
 
   /** Until when each of these threads may go on without the user. */
   async untilOf(threadRunIds: readonly string[]): Promise<Map<string, string>> {
     return new Map(
-      (await this.dao.listStanding(new Date(), { threadRunIds })).map((row) => [
-        row.threadRunId,
-        row.expiresAt.toISOString(),
-      ]),
+      (await this.dao.listOpen({ threadRunIds }))
+        .filter(
+          ({ endAskedAt, unconfirmed }) => endAskedAt === null && !unconfirmed,
+        )
+        .map((row) => [row.threadRunId, row.expiresAt.toISOString()]),
     );
   }
 
@@ -410,7 +453,7 @@ export class StandingPermissionsService
     }
     await this.acts.ask(runId, { kind: 'questionReturns' });
     // The user may have ended it while a machine was asked.
-    if (!(await this.dao.allows(id))) {
+    if (!(await this.dao.stands(id))) {
       return false;
     }
     try {
@@ -438,140 +481,161 @@ export class StandingPermissionsService
     }
   }
 
-  /** Over at once: what came after it reached the thread, or there is no thread to tell. */
-  private async drop(
-    rows: readonly StandingPermission[],
-    by: 'replaced' | 'deleted',
-  ): Promise<void> {
-    const ended = await this.ended(rows, () => ({ by, at: new Date() }));
-    this.events.publishChanged(
-      ended.map(({ threadRunId }) => threadRunId),
-      'permission',
-    );
-  }
-
   /**
-   * A permission is over once the Geniro its thread runs on took the word. Until
-   * then it stands in the list, is said to nobody as ended, and is asked again.
+   * The user wants these over, with what was given to their threads before them.
+   * They are once the Geniro each thread runs on took the word; until then they
+   * are in the list as ending, and nobody is told that they ended.
    */
   private async close(
     rows: readonly StandingPermission[],
-    by: Exclude<PermissionEnd, 'replaced' | 'withdrawn'>,
+    by: 'user' | 'archived' | 'deleted' | 'removed',
   ): Promise<void> {
     if (rows.length === 0) {
       return;
     }
-    for (const row of await this.withOlder(rows)) {
-      await this.dao.askEnd(row.id, by, new Date());
+    for (const row of rows) {
+      await this.dao.askEnd(row, by);
     }
-    const threads = [...new Set(rows.map(({ threadRunId }) => threadRunId))];
-    this.events.publishChanged(threads, 'permission');
-    await atMost(ANSWER_WAIT_MS, this.tellEnds(threads));
+    this.publish(rows);
+    await atMost(
+      ANSWER_WAIT_MS,
+      this.reconcile(rows.map(({ threadRunId }) => threadRunId)),
+    );
   }
 
-  /** With what stands from before them for the same threads: a thread told of an end drops that too. */
-  private async withOlder(
-    rows: readonly StandingPermission[],
-  ): Promise<StandingPermission[]> {
-    const standing = await this.dao.listStanding(new Date(), {
-      threadRunIds: rows.map(({ threadRunId }) => threadRunId),
-    });
-    return [
-      ...rows,
-      ...standing.filter((older) =>
-        rows.some(
-          (row) =>
-            row.threadRunId === older.threadRunId &&
-            row.createdAt >= older.createdAt,
+  /** Before the machine leaves the list, while it can still be told. */
+  private async endOn(machineId: string): Promise<void> {
+    await this.quietly(machineId, async () => {
+      await this.close(
+        (await this.dao.listOpen()).filter(
+          (row) => row.machineId === machineId,
         ),
-      ),
-    ];
-  }
-
-  /** Every end still owed, or that of these threads. A machine that does not answer holds up no other. */
-  private async tellEnds(threadRunIds?: readonly string[]): Promise<void> {
-    await this.quietly('permissions', async () => {
-      const places = new Map<string | null, StandingPermission[]>();
-      for (const row of await this.dao.listOwedEnds(threadRunIds)) {
-        const place = this.machines.machineOf(row.threadRunId);
-        places.set(place, [...(places.get(place) ?? []), row]);
-      }
-      await Promise.all(
-        [...places].map(([place, rows]) => this.tellEndsAt(place, rows)),
+        'removed',
       );
     });
   }
 
-  private async tellEndsAt(
+  /**
+   * What is not settled is asked of the Geniro its thread runs on, which alone
+   * knows: of every thread, or of these. Each ask may be repeated at any time. A
+   * machine that does not answer holds up no other.
+   */
+  private async reconcile(threadRunIds?: readonly string[]): Promise<void> {
+    await this.quietly('permissions', async () => {
+      const places = new Map<string | null, Map<string, StandingPermission>>();
+      for (const row of await this.dao.listOpen({ threadRunIds })) {
+        const isOwed =
+          row.endAskedAt !== null ||
+          (row.unconfirmed && !this.onItsWay.has(row.id));
+        if (isOwed && !this.isOutOfReach(row)) {
+          const threads =
+            places.get(row.machineId) ?? new Map<string, StandingPermission>();
+          // The end of the newest takes the earlier along.
+          threads.set(row.endAskedAt === null ? row.id : row.threadRunId, row);
+          places.set(row.machineId, threads);
+        }
+      }
+      await Promise.all(
+        [...places].map(([machineId, rows]) =>
+          this.reconcileAt(machineId, [...rows.values()]),
+        ),
+      );
+    });
+  }
+
+  private async reconcileAt(
     machineId: string | null,
     rows: readonly StandingPermission[],
   ): Promise<void> {
-    const newest = [
-      ...new Map(rows.map((row) => [row.threadRunId, row])).values(),
-    ];
-    const told = new Set<string>();
+    const over: StandingPermission[] = [];
+    let isHeard = true;
     await Promise.all(
-      newest.map(async (row) => {
-        if (await this.isTold(row)) {
-          told.add(row.threadRunId);
+      rows.map(async (row) => {
+        try {
+          over.push(
+            ...(await (row.endAskedAt === null
+              ? this.askWhetherHeld(row)
+              : this.askToEnd(row))),
+          );
+        } catch (error) {
+          isHeard = false;
+          this.logger.warn(
+            `the permission of ${row.threadRunId} is not settled yet: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
       }),
     );
-    const ended = await this.ended(
-      rows.filter(({ threadRunId }) => told.has(threadRunId)),
-      ({ endAskedBy, endAskedAt }) => ({ by: endAskedBy!, at: endAskedAt! }),
+    this.publish(rows);
+    await this.tellManagers(
+      over.filter(({ endAskedBy }) => endAskedBy === 'user'),
+      'user',
     );
-    for (const { managerRunId } of ended.filter(
-      ({ endAskedBy }) => endAskedBy === 'deleted',
-    )) {
-      await this.dao.deleteOf(managerRunId);
-    }
-    if (ended.length > 0) {
-      this.events.publishChanged([...told], 'permission');
-      const over = newest.filter((row) =>
-        ended.some(({ id }) => id === row.id),
-      );
-      for (const by of ['user', 'time'] as const) {
-        await this.tellManagers(
-          over.filter(({ endAskedBy }) => endAskedBy === by),
-          by,
-        );
-      }
-    }
-    const answers = machineId === null || this.links.open(machineId) !== null;
-    if (told.size < newest.length && answers) {
+    await this.tellManagers(
+      over.filter(({ endAskedBy }) => endAskedBy === null),
+      'withdrawn',
+    );
+    if (
+      !isHeard &&
+      (machineId === null || this.links.open(machineId) !== null)
+    ) {
       this.askAgainSoon();
     }
   }
 
-  private async isTold(row: StandingPermission): Promise<boolean> {
-    const ended = row.endAskedBy === 'time' ? 'time' : 'user';
-    try {
-      await this.acts.ask(row.threadRunId, {
-        kind: 'permissionEnded',
-        managerRunId: row.managerRunId,
-        permission: {
-          ...threadPermissionOf(row),
-          endedAt: (ended === 'time'
-            ? row.expiresAt
-            : row.endAskedAt!
-          ).toISOString(),
-        },
-        ended,
-      });
-      return true;
-    } catch (error) {
-      if (
-        error instanceof BaseException &&
-        error.errorCode === 'MACHINE_CHAT_GONE'
-      ) {
-        return true;
-      }
-      this.logger.warn(
-        `${row.threadRunId} was not told yet that its permission is over: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      return false;
+  /** Answers the newest it ended, once. */
+  private async askToEnd(
+    row: StandingPermission,
+  ): Promise<StandingPermission[]> {
+    const endedAt = await this.askOwner(row, 'permissionEnded').then(
+      (answer) => new Date(answer.endedAt),
+      (error: unknown) => {
+        if (isChatGone(error)) {
+          return new Date();
+        }
+        throw error;
+      },
+    );
+    const owed = (
+      await this.dao.listOpen({ threadRunIds: [row.threadRunId] })
+    ).filter(
+      (one) => one.endAskedAt !== null && one.createdAt <= row.createdAt,
+    );
+    const ended = await this.ended(owed, ({ endAskedBy }) => ({
+      by: endAskedBy!,
+      at: endedAt,
+    }));
+    return ended.slice(-1);
+  }
+
+  /** Answers it when the thread turned out not to have it. */
+  private async askWhetherHeld(
+    row: StandingPermission,
+  ): Promise<StandingPermission[]> {
+    const isHeld = await this.askOwner(row, 'permissionHeld').then(
+      ({ held }) => held,
+      (error: unknown) => {
+        if (isChatGone(error)) {
+          return false;
+        }
+        throw error;
+      },
+    );
+    if (isHeld) {
+      await this.dao.confirm(row);
+      return [];
     }
+    return this.ended([row], () => ({ by: 'withdrawn', at: new Date() }));
+  }
+
+  private async askOwner<Kind extends 'permissionEnded' | 'permissionHeld'>(
+    row: StandingPermission,
+    kind: Kind,
+  ): Promise<ChatAnswers[Kind]> {
+    return this.acts.askAt<Kind>(row.machineId, row.threadRunId, {
+      kind,
+      managerRunId: row.managerRunId,
+      permission: await this.permissionOf(row),
+    } as ChatAskOf<Kind>);
   }
 
   private async ended(
@@ -584,51 +648,76 @@ export class StandingPermissionsService
       if (await this.dao.end(row.id, by, at)) {
         ended.push(row);
       }
+      if (row.endAskedBy === 'deleted') {
+        await this.dao.hardDeleteById(row.id);
+      }
     }
     return ended;
+  }
+
+  private publish(rows: readonly StandingPermission[]): void {
+    if (rows.length > 0) {
+      this.events.publishChanged(
+        [...new Set(rows.map(({ threadRunId }) => threadRunId))],
+        'permission',
+      );
+    }
+  }
+
+  private async permissionOf(
+    row: StandingPermission,
+  ): Promise<ThreadPermission> {
+    return {
+      from: await this.profile.ownId(),
+      words: row.words,
+      handle: row.handle,
+      givenAt: row.createdAt.toISOString(),
+      until: row.expiresAt.toISOString(),
+    };
   }
 
   private askAgainSoon(): void {
     this.again ??= setTimeout(() => {
       this.again = null;
-      void this.tellEnds();
+      void this.reconcile();
     }, ASK_AGAIN_MS).unref();
-  }
-
-  /** A machine answers again, or the user took one out of Geniro: nothing here reaches the chats of that one any more. */
-  private async onMachines(): Promise<void> {
-    await this.quietly('permissions', async () => {
-      await this.drop(
-        (await this.dao.listUnended()).filter(({ threadRunId }) => {
-          const machineId = this.machines.machineOf(threadRunId);
-          return machineId !== null && this.links.isRemoved(machineId);
-        }),
-        'deleted',
-      );
-    });
-    await this.tellEnds();
   }
 
   private async tellManagers(
     rows: readonly StandingPermission[],
-    by: PermissionOver,
+    what: 'user' | 'time' | 'time-unheard' | 'withdrawn',
   ): Promise<void> {
     const titles = await this.titlesOf(rows);
     for (const managerRunId of new Set(rows.map((row) => row.managerRunId))) {
       const ended = rows.filter((row) => row.managerRunId === managerRunId);
       const title =
-        ended.length === 1
-          ? (titles.get(ended[0]!.threadRunId) ?? UNTITLED_THREAD)
-          : null;
+        ended.length === 1 ? titleIn(titles, ended[0]!.threadRunId) : null;
       const whose =
         title === null ? chatsWord(ended.length) : `the chat "${title}"`;
+      const fields = { threads: ended.length, title };
+      const [words, permissionEnded] = {
+        user: [
+          `You ended your permission for ${whose}.`,
+          { ...fields, by: 'user' as const },
+        ] as const,
+        time: [
+          `Your permission for ${whose} ran out.`,
+          { ...fields, by: 'time' as const },
+        ] as const,
+        'time-unheard': [
+          `Your permission for ${whose} ran out. The server did not hear before that you had ended it.`,
+          { ...fields, by: 'time' as const, unheard: true as const },
+        ] as const,
+        withdrawn: [
+          `Your permission does not stand for ${whose}: the server does not have it. Say it again if it still should.`,
+          undefined,
+        ] as const,
+      }[what];
       await this.quietly(managerRunId, async () => {
         await this.notices.info(
           managerRunId,
-          by === 'user'
-            ? `You ended your permission for ${whose}.`
-            : `Your permission for ${whose} ran out.`,
-          { permissionEnded: { threads: ended.length, title, by } },
+          words,
+          permissionEnded === undefined ? undefined : { permissionEnded },
         );
       });
     }
@@ -668,13 +757,22 @@ export class StandingPermissionsService
     }
   }
 
-  /** A deleted manager's chat takes its permissions with it, a deleted thread its own. */
+  /**
+   * A deleted manager's chat takes its permissions with it. A thread deleted
+   * here alone, with its copy, goes on where it runs, so it is told; one of this
+   * Geniro is gone with all it was allowed.
+   */
   private async forget(runId: string): Promise<void> {
+    const rows = await this.dao.listOpen();
     await this.close(
-      await this.dao.listStanding(new Date(), { managerRunId: runId }),
+      rows.filter(
+        (row) =>
+          row.managerRunId === runId ||
+          (row.threadRunId === runId && row.machineId !== null),
+      ),
       'deleted',
     );
-    await this.dao.deleteOf(runId);
+    await this.dao.deleteGone(runId);
   }
 
   private async quietly(
@@ -705,11 +803,17 @@ function chatsWord(count: number): string {
   return count === 1 ? '1 chat' : `${count} chats`;
 }
 
-function threadPermissionOf(row: StandingPermission): ThreadPermission {
-  return {
-    words: row.words,
-    handle: row.handle,
-    givenAt: row.createdAt.toISOString(),
-    until: row.expiresAt.toISOString(),
-  };
+function titleIn(
+  titles: ReadonlyMap<string, string | null>,
+  runId: string,
+): string {
+  return titles.has(runId)
+    ? (titles.get(runId) ?? UNTITLED_THREAD)
+    : REMOVED_CHAT;
+}
+
+function isChatGone(error: unknown): boolean {
+  return (
+    error instanceof BaseException && error.errorCode === 'MACHINE_CHAT_GONE'
+  );
 }

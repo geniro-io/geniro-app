@@ -4,17 +4,21 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import {
   Injectable,
   Logger,
+  type OnModuleDestroy,
   type OnModuleInit,
   Optional,
 } from '@nestjs/common';
-import { BadRequestException, ConflictException } from '@packages/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 
 import {
   type DeliveredWaitingMessageWire,
   type HostRowWire,
   type HostWake,
   type HostWakeOwner,
-  type PermissionOver,
   type RowOrigin,
   type RunAwaiting,
   SINGLE_AGENT_NODE,
@@ -79,6 +83,8 @@ import {
   type ThreadMessageJoinAnswer,
 } from './team-executor.service';
 
+const TIMER_MAX_MS = 2 ** 31 - 1;
+
 interface RouteTerms {
   mayJoin: boolean;
   /** A boot sending again what a wake was already spent on. */
@@ -110,11 +116,12 @@ function titleOf(run: Run): string {
  * `TeamExecutorService`. Routing is serialized per thread.
  */
 @Injectable()
-export class ThreadDeliveryService implements OnModuleInit {
+export class ThreadDeliveryService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ThreadDeliveryService.name);
   private readonly routing = new KeyedChain();
   /** Team runs whose lead was woken and has not ended that turn yet. */
   private readonly wakingLeads = new Set<string>();
+  private runOut: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly em: EntityManager,
@@ -145,20 +152,28 @@ export class ThreadDeliveryService implements OnModuleInit {
     );
     this.acts.answers(
       'permissionEnded',
-      async (toRunId, { managerRunId, permission, ended }) => {
-        await this.tellPermissionEnded(
-          {
-            target: 'chat',
-            runId: managerRunId,
-            memberId: SINGLE_AGENT_NODE,
-            conversationId: null,
-            caller: SINGLE_AGENT_NODE,
-          },
-          toRunId,
+      async (runId, { managerRunId, permission }) => {
+        await this.requireThread(runId);
+        const { endedAt, word } = await this.inbox.endPermission(runId, {
+          managerRunId,
           permission,
-          ended,
-        );
-        return { told: true };
+          ended: 'user',
+        });
+        await this.tellPermissionEnded(runId, word);
+        return { endedAt };
+      },
+    );
+    this.acts.answers(
+      'permissionHeld',
+      async (runId, { managerRunId, permission }) => {
+        await this.requireThread(runId);
+        return {
+          held: await this.inbox.permissionHeld(
+            runId,
+            managerRunId,
+            permission,
+          ),
+        };
       },
     );
   }
@@ -182,6 +197,10 @@ export class ThreadDeliveryService implements OnModuleInit {
     this.approvals.onAnswered((runId, { handedOver }) => {
       void this.tellEndsBehind(runId, handedOver);
     });
+  }
+
+  onModuleDestroy(): void {
+    clearTimeout(this.runOut ?? undefined);
   }
 
   /**
@@ -412,15 +431,20 @@ export class ThreadDeliveryService implements OnModuleInit {
         replyCreditUntil === null ? null : new Date(replyCreditUntil),
       permission,
     });
+    if (permission !== undefined) {
+      void this.endRunOutPermissions();
+    }
     // It is in the mailbox by now, whatever came of telling the thread: no refusal.
     const { outcome, reason } = await this.routing
-      .run(toRunId, () =>
-        this.route(toRunId, [accepted], {
-          mayJoin: true,
-          resending: false,
-          pressed: permission !== undefined,
-          forUser,
-        }),
+      .run(toRunId, (): Promise<Routed> =>
+        accepted.status === 'waiting'
+          ? this.route(toRunId, [accepted], {
+              mayJoin: true,
+              resending: false,
+              pressed: permission !== undefined,
+              forUser,
+            })
+          : Promise.resolve({ outcome: 'joined', reason: null }),
       )
       .catch((err: unknown): Routed => {
         this.logger.error(
@@ -460,32 +484,79 @@ export class ThreadDeliveryService implements OnModuleInit {
     await this.release(runId, { mayJoin: true });
   }
 
+  private async requireThread(runId: string): Promise<void> {
+    if ((await this.runDao.getById(runId, this.em.fork())) === null) {
+      throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
+    }
+  }
+
+  /**
+   * What the user allowed a thread here ends at its time by this Geniro's own
+   * clock: the one that gave it may be asleep.
+   */
+  async endRunOutPermissions(): Promise<void> {
+    const runsOut = (permission: ThreadPermission): number =>
+      Date.parse(permission.until);
+    try {
+      const now = Date.now();
+      for (const { runId, ...over } of await this.inbox.heldPermissions(
+        (permission) => runsOut(permission) <= now,
+      )) {
+        const { word } = await this.inbox.endPermission(runId, {
+          ...over,
+          ended: 'time',
+        });
+        await this.tellPermissionEnded(runId, word);
+      }
+      const held = await this.inbox.heldPermissions(() => true);
+      clearTimeout(this.runOut ?? undefined);
+      this.runOut =
+        held.length === 0
+          ? null
+          : setTimeout(
+              () => void this.endRunOutPermissions(),
+              Math.min(
+                Math.max(
+                  Math.min(
+                    ...held.map(({ permission }) => runsOut(permission)),
+                  ) - Date.now(),
+                  0,
+                ),
+                TIMER_MAX_MS,
+              ),
+            ).unref();
+    } catch (err) {
+      this.logger.error(
+        `permissions whose time ran out: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
   /**
    * Tell the thread that what the user allowed it is over: inside its running
    * turn, behind the answer to a question it stands on, else with its next
    * turn. It opens none. The members at work are told too, each in its own
    * turn: a lead waiting for an async call has none to pass the word on in.
+   * It is over whether or not they can be told now: the word waits for them.
    */
   async tellPermissionEnded(
-    from: HostWakeOwner,
     runId: string,
-    permission: ThreadPermission,
-    ended: PermissionOver,
+    word: ThreadMessage | null,
   ): Promise<void> {
-    const told = await this.inbox.permissionEnded(
-      from,
-      runId,
-      permission,
-      ended,
-    );
-    if (told !== null) {
-      const word = [rowEntryOf(told)];
-      this.executor.tellWorkingMembers(runId, {
-        text: threadMessagesPrompt(word),
-        row: threadMessagesRow(word),
-      });
+    try {
+      if (word !== null) {
+        const said = [rowEntryOf(word)];
+        this.executor.tellWorkingMembers(runId, {
+          text: threadMessagesPrompt(said),
+          row: threadMessagesRow(said),
+        });
+      }
+      await this.joinEnds(runId);
+    } catch (err) {
+      this.logger.error(
+        `run ${runId} could not be told now that its permission is over: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
-    await this.joinEnds(runId);
   }
 
   private async tellEndsBehind(

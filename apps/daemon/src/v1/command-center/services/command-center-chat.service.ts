@@ -55,26 +55,27 @@ function copyOf(agent: TeamMember): RunAgentCopy {
   };
 }
 
+/** Of a thread's permissions, oldest first, what it goes by as far as anybody here knows. */
 function permissionStateOf(
-  row: StandingPermission | undefined,
+  rows: readonly StandingPermission[],
   now: number,
 ): StatusLine['permission'] {
-  if (row === undefined) {
-    return null;
+  const open = rows.filter(
+    ({ endedAt, expiresAt }) => endedAt === null && expiresAt.getTime() > now,
+  );
+  const row = open.findLast(({ unconfirmed }) => !unconfirmed) ?? open.at(-1);
+  if (row !== undefined) {
+    return row.endAskedAt === null
+      ? {
+          until: row.expiresAt.toISOString(),
+          ...(row.unconfirmed ? { unconfirmed: true } : {}),
+        }
+      : { endedAt: row.endAskedAt.toISOString(), unheard: true };
   }
-  const { endedAt, endAskedAt, expiresAt } = row;
-  if (endedAt === null && endAskedAt !== null && expiresAt.getTime() > now) {
-    return { endedAt: endAskedAt.toISOString(), unheard: true };
-  }
-  if (endedAt === null && expiresAt.getTime() > now) {
-    return { until: expiresAt.toISOString() };
-  }
-  return {
-    endedAt: (endedAt !== null && endedAt < expiresAt
-      ? endedAt
-      : expiresAt
-    ).toISOString(),
-  };
+  const last = rows.at(-1);
+  return last === undefined
+    ? null
+    : { endedAt: (last.endedAt ?? last.expiresAt).toISOString() };
 }
 
 /** One roster row with the thread it names, as it stands now. */
@@ -406,7 +407,7 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     const now = Date.now();
     const [cards, permissions] = await Promise.all([
       this.board.cardsOf(managerRunId, runs, now),
-      this.permissions.newestOf(
+      this.permissions.listOf(
         runs.map(({ id }) => id),
         new Date(now - PERMISSION_END_TOLD_MS),
       ),
@@ -431,7 +432,12 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
             lastActivityAt: last === null ? null : Date.parse(last),
             awaitingReply: card.contact.awaitingReply,
             silentSince: since === null ? null : Date.parse(since),
-            permission: permissionStateOf(permissions.get(card.run.id), now),
+            permission: permissionStateOf(
+              permissions.filter(
+                ({ threadRunId }) => threadRunId === card.run.id,
+              ),
+              now,
+            ),
           },
         ];
       }),

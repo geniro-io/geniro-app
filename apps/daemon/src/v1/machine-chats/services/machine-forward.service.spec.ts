@@ -105,7 +105,7 @@ describe('the settings a card puts on a chat of the machine', () => {
   it('are recorded here only once the machine said it set them', async () => {
     const cardSet = vi.fn(async () => undefined);
     const json = vi.fn(async () => ({ said: { set: true } }));
-    let there!: Parameters<MachineActs['use']>[0];
+    let there!: Required<Parameters<MachineActs['use']>[0]>;
     new MachineForwardService(
       { open: () => ({ id: 'dev', name: 'Dev server' }) } as never,
       { json } as never,
@@ -152,7 +152,7 @@ describe('an ask the machine may have done', () => {
       .fn<() => Promise<unknown>>()
       .mockRejectedValueOnce(new MachineAnswerLost('Dev server'))
       .mockRejectedValueOnce(again);
-    let there!: Parameters<MachineActs['use']>[0];
+    let there!: Required<Parameters<MachineActs['use']>[0]>;
     new MachineForwardService(
       { open: () => ({ id: 'dev', name: 'Dev server' }) } as never,
       { json } as never,

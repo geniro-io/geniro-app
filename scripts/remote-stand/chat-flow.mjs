@@ -16,7 +16,8 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 
 import {
@@ -46,7 +47,7 @@ const script = (name, ...args) =>
   ).trim();
 
 function macApp() {
-  const { launchId } = JSON.parse(
+  const { launchId, daemonJson } = JSON.parse(
     script('boot.mjs', WORKTREE, '--built', '--fresh', '--remote-access'),
   );
   const page = (code) => JSON.parse(script('cdp.mjs', launchId, 'eval', code));
@@ -54,11 +55,20 @@ function macApp() {
   return {
     launchId,
     page,
+    sql: (statement) => {
+      const database = new DatabaseSync(join(dirname(daemonJson), 'geniro.db'));
+      try {
+        return database.prepare(statement).all();
+      } finally {
+        database.close();
+      }
+    },
     ask: async (method, path, body) => {
       const response = await fetch(`http://${host}:${port}${path}`, {
         method,
         headers: {
           authorization: `Bearer ${token}`,
+          accept: 'application/json, text/event-stream',
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -526,6 +536,136 @@ return JSON.stringify([card, told, page]);`;
   assert.equal((await mac.ask('DELETE', `/v1/chats/${id}`)).status, 200);
   assert.deepEqual(await thereRows(id), []);
   assert.equal(await rowOf(id), undefined);
+
+  const manager = await mac.ask('POST', '/v1/command-center/chat', {
+    agentKind: 'claude',
+  });
+  assert.equal(manager.status, 201, JSON.stringify(manager.body));
+  /** The user lets a new chat there go on without them, through the manager. */
+  const allowed = async (words, location) => {
+    const { body: chat } = await mac.ask('POST', '/v1/chats', {
+      runId: randomUUID(),
+      agentKind: 'claude',
+      cwd: folder,
+      approval: 'auto',
+      location,
+    });
+    assert.equal((await say(chat.id, '@@ say Ready.')).status, 201);
+    await settled(chat.id);
+    await say(manager.body.id, words);
+    await until(
+      'the manager to hear it',
+      async () =>
+        JSON.stringify(await rowsHere(manager.body.id)).includes(words) &&
+        mac.sql(`select status from runs where id = '${manager.body.id}'`)[0]
+          .status === 'failed',
+    );
+    // Its agent app here fails at once, and words are passed on in an open turn alone.
+    mac.sql(
+      `delete from items where run_id = '${manager.body.id}' and kind in ('turn_complete', 'turn_cancelled', 'error')`,
+    );
+    const told = await mac.ask('POST', `/v1/mcp/${manager.body.id}/agent`, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'tell_threads',
+        arguments: {
+          to: [chat.id],
+          message: '@@ say Going on.',
+          expect_reply: false,
+          permission: { give: true },
+        },
+      },
+    });
+    assert.match(
+      JSON.stringify(told.body),
+      /may go on without the user/,
+      JSON.stringify(told.body),
+    );
+    await settled(chat.id);
+    assert.deepEqual(await marksThere(chat.id), [null]);
+    return chat.id;
+  };
+  /** How each permission of the chat ended, as the server's own database holds it: null for one that stands. */
+  const marksThere = async (runId) =>
+    JSON.parse(
+      (await there(
+        `sqlite3 -readonly -json ~/.local/share/geniro/geniro.db "select permission_ended from thread_messages where to_run_id = '${runId}' and permission is not null"`,
+      )) || '[]',
+    ).map((row) => row.permission_ended);
+  const standsHere = async (runId) =>
+    (await mac.ask('GET', '/v1/command-center/permissions')).body.permissions
+      .flatMap(({ threads }) => threads)
+      .filter((thread) => thread.runId === runId)
+      .map(({ state }) => state);
+  const permissionOf = async (runId) =>
+    (
+      await mac.ask('GET', '/v1/command-center/permissions')
+    ).body.permissions.find(({ threads }) =>
+      threads.some((thread) => thread.runId === runId),
+    );
+
+  step('what a chat there was allowed ends once the server hears of it');
+  const silent = await allowed('The first may merge', place.location);
+  await there('sudo systemctl stop geniro');
+  await placeIn('no-answer');
+  const { id: permissionId } = await permissionOf(silent);
+  await mac.ask('POST', `/v1/command-center/permissions/${permissionId}/end`, {
+    runId: silent,
+  });
+  assert.deepEqual(await standsHere(silent), ['ending']);
+  assert.deepEqual(await marksThere(silent), [null]);
+  await there('sudo systemctl start geniro');
+  await placeIn('ready');
+  await until(
+    'the end to arrive',
+    async () => (await standsHere(silent)).length === 0,
+  );
+  assert.deepEqual(await marksThere(silent), ['user']);
+
+  step('and with the server taken out of the app');
+  const removed = await allowed('The second may merge', place.location);
+  const machineOf = (location) => location.slice('machine:'.length);
+  const remove = (location) =>
+    mac.page(
+      `window.geniro.removeMachine(${JSON.stringify(machineOf(location))})`,
+    );
+  assert.equal(remove(place.location).accessCommand, null);
+  assert.deepEqual(await marksThere(removed), ['user']);
+  assert.deepEqual(await standsHere(removed), []);
+
+  const addAgain = async () => {
+    const again = mac.page(
+      `window.geniro.addMachine(${JSON.stringify({ line: await line(), address: null })})`,
+    );
+    assert.ok(again.ok, again.problem);
+    return until('the server to name its agent apps again', async () => {
+      const [found] = (await mac.ask('GET', '/v1/machines')).body.machines;
+      return (
+        found?.state === 'ready' && found.agents.includes('claude') && found
+      );
+    });
+  };
+
+  step('and with the Mac taken out of the server');
+  const again = await addAgain();
+  const unpaired = await allowed('The third may merge', again.location);
+  const devices = await there('geniro devices --json');
+  const [, keyId] = /"keyId":\s*"([^"]+)"/.exec(devices) ?? [];
+  assert.ok(keyId, devices);
+  await there(`geniro devices remove ${keyId} --json`);
+  assert.deepEqual(await marksThere(unpaired), ['user']);
+  remove(again.location);
+
+  step('one a silent server kept is named until its time, not called over');
+  const last = await addAgain();
+  const kept = await allowed('The fourth may merge', last.location);
+  await there('sudo systemctl stop geniro');
+  await placeIn('no-answer');
+  assert.notEqual(remove(last.location).accessCommand, null);
+  assert.deepEqual(await standsHere(kept), ['out-of-reach']);
+  assert.deepEqual(await marksThere(kept), [null]);
 }
 
 try {

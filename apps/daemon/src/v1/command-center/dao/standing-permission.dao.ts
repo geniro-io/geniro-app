@@ -1,4 +1,4 @@
-import type { FindOptions } from '@mikro-orm/core';
+import type { FilterQuery, FindOptions } from '@mikro-orm/core';
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
@@ -6,9 +6,9 @@ import { BaseDao } from '@packages/mikroorm';
 import type { PermissionEnd } from '../command-center.types';
 import { StandingPermission } from '../entity/standing-permission.entity';
 
-const STANDS = { endedAt: null } as const;
-/** Stands, and nobody asked for its end. */
-const ALLOWS = { ...STANDS, endAskedAt: null } as const;
+const OPEN = { endedAt: null } as const;
+/** Arrived, and nobody asked for its end. */
+const STANDS = { ...OPEN, endAskedAt: null, unconfirmed: false } as const;
 const OLDEST_FIRST: FindOptions<StandingPermission> = {
   orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   disableIdentityMap: true,
@@ -21,7 +21,8 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
     super(em, StandingPermission);
   }
 
-  async create(
+  /** Given later than any other of its thread, whatever the clock did: the thread takes them in that order. */
+  async give(
     fields: Pick<
       StandingPermission,
       | 'groupId'
@@ -31,89 +32,70 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
       | 'words'
       | 'wordsRowId'
       | 'expiresAt'
+      | 'machineId'
+      | 'machineName'
     >,
   ): Promise<StandingPermission> {
-    const em = this.em.fork();
-    const row = this.getRepo(em).create(fields, { partial: true });
-    await em.flush();
-    return row;
+    return this.em.fork().transactional(async (em) => {
+      const last = (
+        await this.find({ threadRunId: fields.threadRunId }, em)
+      ).at(-1);
+      return this.create(
+        {
+          ...fields,
+          unconfirmed: true,
+          createdAt: new Date(
+            Math.max(Date.now(), (last?.createdAt.getTime() ?? 0) + 1),
+          ),
+        },
+        em,
+      );
+    });
   }
 
-  /** What stands at `now`, oldest first: of these threads, or of every one. */
-  listStanding(
-    now: Date,
+  /** What is not over, oldest first, with what is not confirmed and what is asked to end. */
+  listOpen(
     of: { threadRunIds?: readonly string[]; managerRunId?: string } = {},
   ): Promise<StandingPermission[]> {
-    return this.getRepo(this.em.fork()).find(
-      {
-        ...STANDS,
-        expiresAt: { $gt: now },
-        ...(of.threadRunIds === undefined
-          ? {}
-          : { threadRunId: { $in: [...of.threadRunIds] } }),
-        ...(of.managerRunId === undefined
-          ? {}
-          : { managerRunId: of.managerRunId }),
-      },
-      OLDEST_FIRST,
-    );
+    return this.find({
+      ...OPEN,
+      ...(of.threadRunIds === undefined
+        ? {}
+        : { threadRunId: { $in: [...of.threadRunIds] } }),
+      ...(of.managerRunId === undefined
+        ? {}
+        : { managerRunId: of.managerRunId }),
+    });
   }
 
-  async allows(id: string): Promise<boolean> {
-    return (await this.count({ id, ...ALLOWS }, this.em.fork())) > 0;
+  async stands(id: string): Promise<boolean> {
+    return (await this.count({ id, ...STANDS }, this.em.fork())) > 0;
   }
 
-  /** The newest permission of each of these threads: the one that stands, or the last one the user lost to an end at `endedSince` or later. */
-  async newestOf(
+  /** What is not over of these threads, and what the user lost there to an end at `endedSince` or later. */
+  listOf(
     threadRunIds: readonly string[],
     endedSince: Date,
-  ): Promise<Map<string, StandingPermission>> {
-    const rows = await this.getRepo(this.em.fork()).find(
-      {
-        threadRunId: { $in: [...threadRunIds] },
-        $or: [
-          STANDS,
-          { endedBy: { $in: ['user', 'time'] }, endedAt: { $gte: endedSince } },
-        ],
-      },
-      OLDEST_FIRST,
-    );
-    return new Map(rows.map((row) => [row.threadRunId, row]));
-  }
-
-  listUnended(): Promise<StandingPermission[]> {
-    return this.getRepo(this.em.fork()).find(STANDS, OLDEST_FIRST);
-  }
-
-  /** The ends their threads were not told of yet, oldest first: of these threads, or of every one. */
-  listOwedEnds(
-    threadRunIds?: readonly string[],
   ): Promise<StandingPermission[]> {
-    return this.getRepo(this.em.fork()).find(
-      {
-        ...STANDS,
-        endAskedAt: { $ne: null },
-        ...(threadRunIds === undefined
-          ? {}
-          : { threadRunId: { $in: [...threadRunIds] } }),
-      },
-      OLDEST_FIRST,
-    );
+    return this.find({
+      threadRunId: { $in: [...threadRunIds] },
+      $or: [
+        OPEN,
+        { endedBy: { $in: ['user', 'time'] }, endedAt: { $gte: endedSince } },
+      ],
+    });
   }
 
-  /** What ran out by `now` and was told to nobody yet. */
+  /** What ran out by `now`. */
   listRunOut(now: Date): Promise<StandingPermission[]> {
-    return this.getRepo(this.em.fork()).find(
-      { ...ALLOWS, expiresAt: { $lte: now } },
-      OLDEST_FIRST,
-    );
+    return this.find({ ...OPEN, expiresAt: { $lte: now } });
   }
 
   async nextExpiry(): Promise<Date | null> {
     return (
       (
         await this.getRepo(this.em.fork()).findOne(
-          { ...ALLOWS },
+          { ...OPEN },
           { orderBy: { expiresAt: 'asc' }, disableIdentityMap: true },
         )
       )?.expiresAt ?? null
@@ -130,11 +112,43 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
     );
   }
 
-  /** The first to ask says since when and why. */
-  async askEnd(id: string, by: PermissionEnd, at: Date): Promise<void> {
+  /** Its thread has it: false when it is over already. What was given there before is replaced. */
+  async confirm({
+    id,
+    threadRunId,
+    createdAt,
+  }: Pick<
+    StandingPermission,
+    'id' | 'threadRunId' | 'createdAt'
+  >): Promise<boolean> {
+    return this.em.fork().transactional(async (em) => {
+      const repo = this.getRepo(em);
+      await repo.nativeUpdate(
+        { threadRunId, createdAt: { $lt: createdAt }, ...OPEN },
+        { endedBy: 'replaced', endedAt: new Date() },
+      );
+      return (
+        (await repo.nativeUpdate({ id, ...OPEN }, { unconfirmed: false })) > 0
+      );
+    });
+  }
+
+  /** It and what was given to its thread before it are to end. The first to ask says since when and why. */
+  async askEnd(
+    {
+      threadRunId,
+      createdAt,
+    }: Pick<StandingPermission, 'threadRunId' | 'createdAt'>,
+    by: PermissionEnd,
+  ): Promise<void> {
     await this.getRepo(this.em.fork()).nativeUpdate(
-      { id, ...ALLOWS },
-      { endAskedBy: by, endAskedAt: at },
+      {
+        threadRunId,
+        createdAt: { $lte: createdAt },
+        ...OPEN,
+        endAskedAt: null,
+      },
+      { endAskedBy: by, endAskedAt: new Date() },
     );
   }
 
@@ -146,19 +160,38 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
   ): Promise<boolean> {
     return (
       (await this.getRepo(this.em.fork()).nativeUpdate(
-        { id, ...STANDS },
+        { id, ...OPEN },
         { endedBy, endedAt },
       )) > 0
     );
   }
 
-  /** All but an end its thread is still to be told of. */
-  async deleteOf(runId: string): Promise<void> {
+  /** One after it, which nobody confirmed, ran out: it may have replaced these. */
+  async doubtBefore({
+    threadRunId,
+    createdAt,
+  }: Pick<StandingPermission, 'threadRunId' | 'createdAt'>): Promise<void> {
+    await this.getRepo(this.em.fork()).nativeUpdate(
+      { threadRunId, createdAt: { $lt: createdAt }, ...OPEN },
+      { unconfirmed: true },
+    );
+  }
+
+  /** All of a deleted manager or thread but what its thread, on another machine, is still to be told. */
+  async deleteGone(runId: string): Promise<void> {
     await this.getRepo(this.em.fork()).nativeDelete({
       $or: [
         { managerRunId: runId, endedAt: { $ne: null } },
-        { threadRunId: runId },
+        { threadRunId: runId, endedAt: { $ne: null } },
+        { threadRunId: runId, machineId: null },
       ],
     });
+  }
+
+  private find(
+    where: FilterQuery<StandingPermission>,
+    em = this.em.fork(),
+  ): Promise<StandingPermission[]> {
+    return this.getRepo(em).find(where, OLDEST_FIRST);
   }
 }

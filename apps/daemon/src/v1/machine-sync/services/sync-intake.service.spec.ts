@@ -5,11 +5,10 @@ import { BadRequestException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as environments from '../../../environments';
-import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import { threadInboxDb } from '../../agents/__tests__/thread-inbox-db';
 import type { SyncedPart } from '../../machines/adapters/synced-part';
-import type { ChatAsk } from '../../machines/machines.types';
-import type { MachineActs } from '../../machines/services/machine-acts.service';
-import type { RunHomes } from '../../machines/services/run-homes.registry';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { putServer } from '../../mcp-registry/__tests__/mcp-registry-fixtures';
 import { Memory } from '../../memory/entity/memory.entity';
 import { Run } from '../../runs/entity/run.entity';
@@ -39,36 +38,27 @@ vi.mock('../../../environments', async (importOriginal) => {
 let mac: Geniro;
 let server: Geniro;
 let intake: SyncIntake;
-let allowed: { runId: string; home: string }[];
-let ended: string[];
+let threads: Awaited<ReturnType<typeof threadInboxDb>>;
+let failing: boolean;
 
 beforeEach(async () => {
   env.windowless = true;
-  allowed = [];
-  ended = [];
+  failing = false;
+  threads = await threadInboxDb();
+  const acts = new MachineActs(new MachineRuns());
+  acts.answers('permissionEnded', async (runId, asked) => {
+    if (failing) {
+      throw new Error('the disk is full');
+    }
+    return threads.service.endPermission(runId, { ...asked, ended: 'user' });
+  });
   mac = await geniro();
   server = await geniro();
   intake = new SyncIntake(
     [server.memoryPart, server.mcpPart] as SyncedPart<unknown, unknown>[],
     server.stores,
-    {
-      of: (runId: string) => ({
-        geniroId: allowed.find((given) => given.runId === runId)?.home,
-      }),
-    } as unknown as RunHomes,
-    {
-      allowedFromElsewhere: async () =>
-        allowed.map(({ runId }) => ({
-          runId,
-          managerRunId: 'manager',
-          permission: { words: 'Merge it yourselves' },
-        })),
-    } as unknown as ThreadInboxService,
-    {
-      perform: async (runId: string, { kind }: ChatAsk) => {
-        ended.push(`${kind} ${runId}`);
-      },
-    } as unknown as MachineActs,
+    threads.service,
+    acts,
   );
   await mac.memory.save(
     { kind: 'user' },
@@ -88,6 +78,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await mac.close();
   await server.close();
+  await threads.orm.close(true);
 });
 
 /** What a Mac gives through its requests, let in by `access`. */
@@ -134,18 +125,63 @@ describe('what Macs share with a machine', () => {
     expect(server.stores.known()).toEqual([]);
   });
 
-  it('goes with what its user allowed the chats of that Mac, and not those of another', async () => {
+  describe('whose user allowed chats here ahead of time', () => {
     const [one, two] = [randomUUID(), randomUUID()];
-    await share(one, 'key-of-one');
-    await share(two, 'key-of-two');
-    allowed = [
-      { runId: 'chat-of-one', home: one },
-      { runId: 'chat-of-two', home: two },
-    ];
+    const allowing = async () =>
+      (await threads.service.heldPermissions(() => true)).map(
+        ({ runId }) => runId,
+      );
 
-    await intake.erase('key-of-one');
+    beforeEach(async () => {
+      await share(one, 'key-of-one');
+      await share(two, 'key-of-two');
+      for (const [runId, from, home] of [
+        ['started-by-one', one, one],
+        ['own-of-the-server', one, null],
+        ['started-by-two', two, two],
+      ] as const) {
+        await threads.seedRun(runId, {
+          home:
+            home === null
+              ? null
+              : JSON.stringify({ geniroId: home, projectId: null }),
+        });
+        await threads.service.accept({
+          from: {
+            target: 'chat',
+            runId: 'manager',
+            memberId: 'agent',
+            conversationId: null,
+            caller: 'agent',
+          },
+          fromMember: null,
+          toRunId: runId,
+          text: 'Go on',
+          permission: {
+            from,
+            words: 'Merge it yourselves',
+            handle: 't1',
+            givenAt: new Date().toISOString(),
+            until: new Date(Date.now() + 60_000).toISOString(),
+          },
+        });
+      }
+    });
 
-    expect(ended).toEqual(['permissionEnded chat-of-one']);
+    it('ends all of that, and nothing another Mac allowed', async () => {
+      await intake.erase('key-of-one');
+      await expect(allowing()).resolves.toEqual(['started-by-two']);
+    });
+
+    it('is not called removed while that could not be ended, and may be removed again', async () => {
+      failing = true;
+      await expect(intake.erase('key-of-one')).rejects.toThrow('disk is full');
+      await expect(allowing()).resolves.toHaveLength(3);
+
+      failing = false;
+      await intake.erase('key-of-one');
+      await expect(allowing()).resolves.toEqual(['started-by-two']);
+    });
   });
 
   it('takes nothing more from a Mac that was taken out while it was giving', async () => {

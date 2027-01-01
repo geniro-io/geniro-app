@@ -41,11 +41,21 @@ describe('readSystemRowView', () => {
       expect(
         readSystemRowView({
           ...row,
-          permissionEnded: { threads: 1, title: 'Billing', by },
+          permissionEnded: {
+            threads: 1,
+            title: 'Billing',
+            by,
+            unheard: by === 'time',
+          },
         }),
       ).toEqual({
         kind: 'permission-ended',
-        ended: { threads: 1, title: 'Billing', by },
+        ended: {
+          threads: 1,
+          title: 'Billing',
+          by,
+          unheard: by === 'time',
+        },
       });
     },
   );

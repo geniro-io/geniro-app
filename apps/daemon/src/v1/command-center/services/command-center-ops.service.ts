@@ -206,6 +206,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       ]),
     );
     const sent: TellThreadsAnswer['sent'] = [];
+    let standing = 0;
     const seen = new Set<string>();
     for (const { to, thread } of resolved) {
       if (seen.has(thread.runId)) {
@@ -224,7 +225,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       if (watched !== undefined) {
         await this.roster.setWatch(managerRunId, [thread.runId], watched);
       }
-      const row = await this.sendOne(
+      const { stands, ...row } = await this.sendOne(
         managerRunId,
         to,
         thread,
@@ -233,6 +234,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         given,
       );
       sent.push(row);
+      standing += stands ? 1 : 0;
       const before = marksBefore.get(thread.runId);
       if (row.outcome === 'refused' && before !== undefined) {
         await this.roster.replaceMarks(
@@ -248,11 +250,8 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       }
     }
     const reachedAny = sent.some((row) => row.outcome !== 'refused');
-    const confirmed = sent.filter(
-      (row) => row.outcome !== 'refused' && row.outcome !== 'unknown',
-    ).length;
-    if (given !== null && confirmed > 0) {
-      await this.permissions.announce(managerRunId, given, confirmed);
+    if (given !== null && standing > 0) {
+      await this.permissions.announce(managerRunId, given, standing);
     }
     return {
       sent,
@@ -308,7 +307,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     text: string,
     replyCreditUntil: Date | null,
     permission: CheckedPermission | null,
-  ): Promise<TellThreadsAnswer['sent'][number]> {
+  ): Promise<TellThreadsAnswer['sent'][number] & { stands: boolean }> {
     const given =
       permission === null
         ? null
@@ -327,10 +326,8 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         replyCreditUntil,
         ...(given === null ? {} : { permission: given.permission }),
       });
-      if (given !== null) {
-        await this.permissions.settle(given);
-      }
       return {
+        stands: given !== null && (await this.permissions.settle(given)),
         to,
         runId: thread.runId,
         title: answer.title,
@@ -345,6 +342,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
           : this.permissions.withdraw(given));
       }
       return {
+        stands: false,
         to,
         runId: thread.runId,
         title: thread.title,

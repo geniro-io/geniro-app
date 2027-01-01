@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
@@ -9,7 +9,6 @@ import { environment } from '../../../environments';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import type { SyncedPart } from '../../machines/adapters/synced-part';
 import { MachineActs } from '../../machines/services/machine-acts.service';
-import { RunHomes } from '../../machines/services/run-homes.registry';
 import type { SyncErased } from '../machine-sync.types';
 import { HomeStores } from './home-stores.service';
 import { SYNCED_PARTS } from './machine-sync.service';
@@ -26,7 +25,6 @@ const takenOut = (): ConflictException =>
 /** The machine's side: what a Mac that sends its chats here is told and gives. */
 @Injectable()
 export class SyncIntake {
-  private readonly logger = new Logger(SyncIntake.name);
   /** Each Mac's requests, one after another: a give is judged by what the look before it said. */
   private readonly turns = new Map<string, Promise<unknown>>();
   /** Accesses taken back since the start; each line for a Mac has an id of its own, so none comes back. */
@@ -38,7 +36,6 @@ export class SyncIntake {
     @Inject(SYNCED_PARTS)
     private readonly parts: readonly SyncedPart<unknown, unknown>[],
     private readonly homes: HomeStores,
-    private readonly runs: RunHomes,
     private readonly inbox: ThreadInboxService,
     private readonly acts: MachineActs,
   ) {}
@@ -124,27 +121,16 @@ export class SyncIntake {
     return erased;
   }
 
-  /** Nobody is left to take back what the user of that Mac allowed its chats here. */
+  /**
+   * Nobody is left to take back what the user of that Mac allowed chats here.
+   * One that could not be ended stops the removal, which then says so and may
+   * be run again.
+   */
   private async endPermissions(home: string): Promise<void> {
-    for (const given of await this.inbox.allowedFromElsewhere()) {
-      if (this.runs.of(given.runId)?.geniroId !== home) {
-        continue;
-      }
-      await this.acts
-        .perform(given.runId, {
-          kind: 'permissionEnded',
-          managerRunId: given.managerRunId,
-          permission: {
-            ...given.permission,
-            endedAt: new Date().toISOString(),
-          },
-          ended: 'user',
-        })
-        .catch((error: unknown) => {
-          this.logger.error(
-            `${given.runId} was not told that its permission is over: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        });
+    for (const { runId, ...given } of await this.inbox.heldPermissions(
+      ({ from }) => from === home,
+    )) {
+      await this.acts.perform(runId, { kind: 'permissionEnded', ...given });
     }
   }
 

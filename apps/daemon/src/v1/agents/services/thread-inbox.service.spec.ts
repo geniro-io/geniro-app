@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
-import { MachineAnswerLost } from '../../machines/services/machine-client.service';
 import { threadInboxDb } from '../__tests__/thread-inbox-db';
-import type { HostWakeOwner, ThreadPermission } from '../chat.types';
+import type {
+  HostWakeOwner,
+  PermissionOver,
+  ThreadPermission,
+} from '../chat.types';
 import { ThreadMessageDao } from '../dao/thread-message.dao';
 import { THREAD_INBOX_MAX_WAITING } from '../utils/thread-message-text';
 
@@ -518,6 +521,12 @@ describe('ThreadInboxService — a permission of the user', () => {
     conversationId: null,
     caller: 'agent',
   };
+  const end = (given: ThreadPermission, ended: PermissionOver = 'user') =>
+    db.service.endPermission('target', {
+      managerRunId: 'manager',
+      permission: given,
+      ended,
+    });
   const give = (given: ThreadPermission) =>
     db.service.accept({
       from,
@@ -543,7 +552,11 @@ describe('ThreadInboxService — a permission of the user', () => {
   it('replaced before the thread read it reaches it once, as the newest says, though the agent’s words are the same', async () => {
     await give({ ...STANDS, words: 'вливайте всё' });
     at(1);
-    await give({ ...STANDS, words: 'всё, кроме миграции' });
+    await give({
+      ...STANDS,
+      givenAt: '2026-12-31T21:20:00.000Z',
+      words: 'всё, кроме миграции',
+    });
 
     const taken = await db.service.takeForTurn('target');
     expect(taken.map(({ permission: given }) => given?.words)).toEqual([
@@ -578,123 +591,132 @@ describe('ThreadInboxService — a permission of the user', () => {
       };
       const message = await give(newer);
 
-      await expect(
-        db.service.permissionEnded(from, 'target', STANDS, 'user'),
-      ).resolves.toBeNull();
+      await expect(end(STANDS)).resolves.toMatchObject({ word: null });
       await expect(db.service.takeForTurn('target')).resolves.toMatchObject([
         { permission: { words: newer.words } },
       ]);
       await db.service.markDelivered('target', [message.id]);
       await expect(reminded()).resolves.toContain(newer.words);
 
-      await db.service.permissionEnded(from, 'target', newer, 'user');
+      await end(newer);
       await expect(reminded()).resolves.toBeNull();
     });
 
     it('is not said again once it was ended', async () => {
-      await db.service.permissionEnded(from, 'target', STANDS, 'user');
+      await end(STANDS);
 
       await expect(reminded()).resolves.toBeNull();
     });
   });
 
-  it.each([
-    [
-      'may have got it is known to have it',
-      new MachineAnswerLost('Dev server'),
-      true,
-    ],
-    ['refused it is not', new Error('no such thread'), false],
-  ])('a thread of a server that %s', async (_, failure, known) => {
-    await expect(
-      db.service.sendElsewhere(
-        {
-          from,
-          fromMember: null,
-          toRunId: 'target',
-          text: 'go on',
-          permission: STANDS,
-        },
-        () => Promise.reject(failure),
-      ),
-    ).rejects.toThrow(failure);
-    const end = await db.service.permissionEnded(
-      from,
-      'target',
-      STANDS,
-      'user',
+  it('sent to a thread of a server is kept there alone', async () => {
+    await db.service.sendElsewhere(
+      {
+        from,
+        fromMember: null,
+        toRunId: 'target',
+        text: 'go on',
+        permission: STANDS,
+      },
+      async () => 'sent',
     );
-    expect(end !== null).toBe(known);
+    await expect(db.service.heldPermissions(() => true)).resolves.toEqual([]);
+  });
+
+  it('comes once, however often the send is repeated', async () => {
+    const message = await give(STANDS);
+    await expect(give(STANDS)).resolves.toMatchObject({ id: message.id });
+    await expect(db.service.takeForTurn('target')).resolves.toHaveLength(1);
+  });
+
+  describe('that comes late', () => {
+    const LATER = { ...STANDS, givenAt: '2026-12-31T22:00:00.000Z' };
+    const isRefused = (given: ThreadPermission) =>
+      expect(give(given)).rejects.toMatchObject({
+        errorCode: 'PERMISSION_OVER',
+      });
+
+    it('is refused after its own end, which the thread is not told of', async () => {
+      await expect(end(STANDS)).resolves.toMatchObject({ word: null });
+      await isRefused(STANDS);
+      await expect(db.service.takeForTurn('target')).resolves.toEqual([]);
+      await give(LATER);
+    });
+
+    it('is refused after a later one of its user came', async () => {
+      await give(LATER);
+      await isRefused(STANDS);
+      await expect(db.service.takeForTurn('target')).resolves.toHaveLength(1);
+    });
+
+    it('is refused once its Geniro was told that it had not come', async () => {
+      await give(STANDS);
+      await expect(
+        db.service.permissionHeld('target', 'manager', STANDS),
+      ).resolves.toBe(true);
+      await expect(
+        db.service.permissionHeld('target', 'manager', LATER),
+      ).resolves.toBe(false);
+      await isRefused(LATER);
+      await expect(
+        db.service.permissionHeld('target', 'manager', STANDS),
+      ).resolves.toBe(true);
+    });
+
+    it('is taken though the clock of another Geniro was ahead', async () => {
+      await give({ ...LATER, from: 'another' });
+      await give({ ...STANDS, from: 'this-one' });
+      await end({ ...LATER, from: 'another' });
+      await expect(
+        db.service.heldPermissions(() => true),
+      ).resolves.toMatchObject([{ permission: { from: 'this-one' } }]);
+    });
+  });
+
+  it('ends with what it replaced, whichever Geniro gave that', async () => {
+    await give({ ...STANDS, from: 'another' });
+    at(1);
+    await give({ ...STANDS, from: 'this-one' });
+    await end({ ...STANDS, from: 'this-one' });
+    await expect(db.service.heldPermissions(() => true)).resolves.toEqual([]);
+  });
+
+  it('kept before its giver was is ended by this Geniro', async () => {
+    await give(STANDS);
+    await end({ ...STANDS, from: 'this-one' });
+    await expect(db.service.heldPermissions(() => true)).resolves.toEqual([]);
   });
 
   it('ended before the thread read it is gone from the message, and no more is said', async () => {
     await give(STANDS);
 
-    await expect(
-      db.service.permissionEnded(from, 'target', STANDS, 'user'),
-    ).resolves.toBeNull();
+    await expect(end(STANDS)).resolves.toMatchObject({ word: null });
     const [message, ...rest] = await db.service.takeForTurn('target');
     expect(message).not.toHaveProperty('permission');
     expect(rest).toEqual([]);
   });
 
-  it('ended says since when: the moment the user took it back, or the time it was given until', async () => {
+  it('ended says since when by the clock here, the same however often it is asked, or the time it was given until', async () => {
     const message = await give(STANDS);
     await db.service.markDelivered('target', [message.id]);
     at(7);
-    await db.service.permissionEnded(from, 'target', STANDS, 'user');
-    const again = await give(STANDS);
+    const endedAt = new Date(T0.getTime() + 7).toISOString();
+    await expect(end(STANDS)).resolves.toMatchObject({ endedAt });
+    at(8);
+    await expect(end(STANDS)).resolves.toEqual({ endedAt, word: null });
+    const ranOut = {
+      ...permission(new Date(T0.getTime() + 8).toISOString()),
+      givenAt: '2026-12-31T22:00:00.000Z',
+    };
+    const again = await give(ranOut);
     await db.service.markDelivered('target', [again.id]);
     at(9);
-    const ranOut = permission(new Date(T0.getTime() + 8).toISOString());
-    await db.service.permissionEnded(from, 'target', ranOut, 'time');
+    await end(ranOut, 'time');
 
     const taken = await db.service.takeForTurn('target');
     expect(taken.map(({ permission: over }) => over?.endedAt)).toEqual([
-      new Date(T0.getTime() + 7).toISOString(),
+      endedAt,
       ranOut.until,
-    ]);
-  });
-
-  it('of another Geniro’s user is listed by the newest its thread has, until it is ended', async () => {
-    await expect(db.service.allowedFromElsewhere()).resolves.toEqual([]);
-    const elsewhere = { ...from, runId: 'manager-elsewhere' };
-    const newer = {
-      ...STANDS,
-      givenAt: new Date(T0.getTime() + 5).toISOString(),
-    };
-    for (const permission of [STANDS, newer]) {
-      await db.service.accept({
-        from: elsewhere,
-        fromMember: null,
-        toRunId: 'target',
-        text: 'go on',
-        permission,
-      });
-      at(5);
-    }
-    await expect(db.service.allowedFromElsewhere()).resolves.toEqual([
-      { runId: 'target', managerRunId: 'manager-elsewhere', permission: newer },
-    ]);
-
-    await db.service.permissionEnded(elsewhere, 'target', newer, 'user');
-    await expect(db.service.allowedFromElsewhere()).resolves.toEqual([]);
-  });
-
-  it('ended in another Geniro says the moment it was ended there, however late that is heard', async () => {
-    const message = await give(STANDS);
-    await db.service.markDelivered('target', [message.id]);
-    const endedAt = new Date(T0.getTime() + 1).toISOString();
-    at(7);
-    await db.service.permissionEnded(
-      from,
-      'target',
-      { ...STANDS, endedAt },
-      'user',
-    );
-
-    await expect(db.service.takeForTurn('target')).resolves.toMatchObject([
-      { permission: { endedAt } },
     ]);
   });
 
@@ -702,12 +724,7 @@ describe('ThreadInboxService — a permission of the user', () => {
     const message = await give(STANDS);
     await db.service.markDelivered('target', [message.id]);
 
-    const note = (await db.service.permissionEnded(
-      from,
-      'target',
-      STANDS,
-      'time',
-    ))!;
+    const note = (await end(STANDS, 'time')).word!;
 
     expect(await db.service.listOwed('target')).toEqual([]);
     expect(await db.service.listWaiting('target')).toEqual([]);

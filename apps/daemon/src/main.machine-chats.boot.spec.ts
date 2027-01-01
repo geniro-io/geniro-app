@@ -2168,7 +2168,7 @@ describe('a chat of this Mac on the user’s server', () => {
       body.permissions as {
         id: string;
         words: string;
-        threads: { runId: string; waitsFor: string | null }[];
+        threads: { runId: string; state: string; machine: string | null }[];
       }[]
     ).filter(({ threads }) => threads.some((one) => one.runId === runId));
   };
@@ -2185,7 +2185,12 @@ describe('a chat of this Mac on the user’s server', () => {
       runId,
     ).filter((row) => row.permission !== null && row.permission_ended === null);
   /** The user says it to the manager, who passes it on as their permission. */
-  const permits = async (managerId: string, words: string, runId: string) => {
+  const permits = async (
+    managerId: string,
+    words: string,
+    runId: string,
+    forMs?: number,
+  ) => {
     expect((await say(managerId, words)).status).toBe(201);
     const isOver = (status?: string) =>
       itemsOf('mac', managerId).some(({ payload }) =>
@@ -2210,7 +2215,12 @@ describe('a chat of this Mac on the user’s server', () => {
           to: [runId],
           message: 'Go on by yourself.',
           expect_reply: false,
-          permission: { give: true },
+          permission: {
+            give: true,
+            ...(forMs === undefined
+              ? {}
+              : { until: new Date(Date.now() + forMs).toISOString() }),
+          },
         }),
       );
   };
@@ -2234,7 +2244,7 @@ describe('a chat of this Mac on the user’s server', () => {
     const [permission] = await standingFor(runId);
     await endFor(permission!.id, runId);
     expect(await standingFor(runId)).toMatchObject([
-      { threads: [{ waitsFor: 'Dev server' }] },
+      { threads: [{ state: 'ending', machine: 'Dev server' }] },
     ]);
     expect(saidEnded(manager.body.id)).toBe(false);
 
@@ -2269,20 +2279,98 @@ describe('a chat of this Mac on the user’s server', () => {
     ]);
     expect(allowedThere(runId)).toHaveLength(1);
 
-    await push('no-answer');
-    await endFor(standing[0]!.id, runId);
-    expect(await standingFor(runId)).toMatchObject([
-      { threads: [{ waitsFor: 'Dev server' }] },
-      { threads: [{ waitsFor: null }] },
+    expect(standing.map(({ threads }) => threads[0]!.state)).toEqual([
+      'stands',
+      'unconfirmed',
     ]);
+
+    await push('no-answer');
     gateway.mend();
     await push();
-    await vi.waitFor(() => expect(allowedThere(runId)).toEqual([]));
+    // It never came, so what the thread works by stands, and it alone.
     await vi.waitFor(async () =>
-      expect(await standingFor(runId)).toHaveLength(1),
+      expect(await standingFor(runId)).toMatchObject([
+        {
+          words: expect.stringContaining(words[0]!),
+          threads: [{ state: 'stands' }],
+        },
+      ]),
     );
+    expect(
+      itemsOf('mac', manager.body.id).some(({ payload }) =>
+        payload.includes('Your permission does not stand'),
+      ),
+    ).toBe(true);
+    await endFor(standing[0]!.id, runId);
+    await vi.waitFor(() => expect(allowedThere(runId)).toEqual([]));
+    expect(await standingFor(runId)).toEqual([]);
     await settled(runId);
   });
+
+  it('ends a permission on the server when this Mac is taken out of it, and before the server is taken out of this Mac', async () => {
+    const manager = await ask(mac, 'POST', '/v1/command-center/chat', {
+      agentKind: 'claude',
+    });
+    const allow = async (words: string) => {
+      const runId = await start('Hello');
+      await settled(runId);
+      await (
+        await permits(manager.body.id, words, runId)
+      )();
+      await vi.waitFor(() => expect(allowedThere(runId)).toHaveLength(1));
+      await settled(runId);
+      return runId;
+    };
+    const first = await allow('The first may merge');
+    const look = await ask(
+      mac,
+      'POST',
+      '/v1/machines/dev-server/look',
+      undefined,
+    );
+    expect(look.status).toBe(204);
+    expect(allowedThere(first)).toEqual([]);
+    expect(await standingFor(first)).toEqual([]);
+
+    const second = await allow('The second may merge');
+    const erased = await ask(
+      server,
+      'DELETE',
+      '/v1/machine-sync/homes',
+      undefined,
+      { 'x-geniro-main': server.info.mainToken },
+    );
+    expect(erased.status, JSON.stringify(erased.body)).toBe(200);
+    expect(allowedThere(second)).toEqual([]);
+  });
+
+  it(
+    'ends a permission on the server at its time with this Mac away, by the clock there',
+    withHeartbeatLimit(15_000, async () => {
+      const manager = await ask(mac, 'POST', '/v1/command-center/chat', {
+        agentKind: 'claude',
+      });
+      const runId = await start('Hello');
+      await settled(runId);
+      const pass = await permits(manager.body.id, 'For a moment', runId, 3_000);
+      await pass();
+      await vi.waitFor(() => expect(allowedThere(runId)).toHaveLength(1));
+      gateway.cut();
+      await push('no-answer');
+
+      await vi.waitFor(() => expect(allowedThere(runId)).toEqual([]));
+      expect(
+        rowsOf<{ permission_ended: string | null }>(
+          'server',
+          'thread_messages',
+          runId,
+        ).map((row) => row.permission_ended),
+      ).toContain('time');
+      gateway.mend();
+      await push();
+      await settled(runId);
+    }),
+  );
 
   it('tells the manager of a finish it never saw start: a chat there done before and done again', async () => {
     const finish = (summary: string) =>

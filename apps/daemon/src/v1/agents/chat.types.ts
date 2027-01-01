@@ -8892,6 +8892,8 @@ export interface HostRowWire {
     threads: number;
     title: string | null;
     by: PermissionOver;
+    /** The user had ended it, and its thread's machine did not hear before the time ran out. */
+    unheard?: boolean;
   };
   /** What happened to the run's goals: a check's result, or an agent's change of one. */
   goalEvent?: GoalEventRow;
@@ -13427,6 +13429,8 @@ export type PermissionOver = 'user' | 'time';
 
 /** What the user allowed a thread, as the thread reads it: their own message, whole. */
 export interface ThreadPermission {
+  /** The Geniro whose user gave it. Absent on one kept before this was. */
+  from?: string;
   words: string;
   /** The thread's handle in the manager's roster, by which the message may name it. */
   handle: string;

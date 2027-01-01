@@ -36,7 +36,7 @@ function nextStepOf(answer: TellThreadsAnswer): string {
   }
   if (unknown.length > 0) {
     lines.push(
-      `No word from ${unknown.map((row) => row.to).join(', ')}: the computer that thread runs on went silent before it said whether the message arrived, so the thread may have it. Tell the user so.${answer.permission?.status === 'given' ? ` So what the user allowed now is not confirmed, and it ends nothing they allowed before: such a thread may still work by the earlier permission. Both stay above the message box, this one until ${answer.permission.until}. Tell the user that, and never that the earlier one is over or replaced. If their new words take something back, offer to end it all (\`permission\` with \`end\`): the thread hears that as soon as its computer answers.` : ''}`,
+      `No word from ${unknown.map((row) => row.to).join(', ')}: the computer that thread runs on went silent before it said whether the message arrived, so the thread may have it. Tell the user so.${answer.permission?.status === 'given' ? ` So what the user allowed now is not confirmed, and it ends nothing they allowed before: such a thread may still work by the earlier permission. Both stay above the message box, this one (until ${answer.permission.until}) as not confirmed, until Geniro hears from that computer which of them stands. Tell the user that, and never that the earlier one is over or replaced. If their new words take something back, offer to end it all (\`permission\` with \`end\`): the thread hears that as soon as its computer answers.` : ''}`,
     );
   }
   if (waiting.length > 0) {
@@ -61,7 +61,7 @@ function nextStepOf(answer: TellThreadsAnswer): string {
     const { waiting: untold } = answer.permission;
     if (untold.length > 0) {
       lines.push(
-        `Not over yet for ${untold.join(', ')}: the computer that thread runs on did not take the word, so its agents may still go by the permission, and merge. It stays above the message box as ending, and Geniro tells that computer as soon as it answers. Tell the user so, and never that it is over there.`,
+        `Not over yet for ${untold.join(', ')}: the computer that thread runs on did not take the word, so its agents may still go by the permission, and merge. It stays above the message box as not ended, with what it waits for, until that computer hears or its time runs out. Tell the user so, and never that it is over there.`,
       );
     }
     lines.push(

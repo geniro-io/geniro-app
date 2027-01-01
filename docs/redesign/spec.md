@@ -487,7 +487,7 @@ What the owner decided:
 The team's defaults, which the owner was told about and has not decided:
 
 - **Width:** the menu stands open beside the page from a 1200px window up, in Chats too, and starts as the 64px rail below that. The choice is remembered for each of the two apart.
-- **Button:** after the window's buttons, and at the foot of the menu in a browser. It keeps the menu open or folds it at either width.
+- **Button:** after the logo in the window strip, over the menu's right edge (2027-01-01, below), and at the foot of the menu in a browser. It keeps the menu open or folds it at either width.
 - **⌘B** hides the page's own column in Chats and Settings, as before, and folds the menu everywhere else.
 - **Settings** stands at the foot of the menu.
 - **Mouse** (owner, 2026-12-30, replacing opening on a mouse at rest): a mouse opens nothing over the page; it lights a tile and a press goes to its section. The menu over the page closes on Esc, on a press outside or on a resize.
@@ -495,6 +495,14 @@ The team's defaults, which the owner was told about and has not decided:
 - **Counts** stand once: on the page's row, and on a folded section for what it hides.
 - **Keyboard:** Tab walks every row, Enter and Space press, → opens a section, ← folds it, and ← on a page goes to its section.
 - **Tabs in the header** (owner, 2026-12-30): every page of Tasks and Agents also draws its section's pages as tabs under its header, at every width and whether the menu is folded or not. A task's, an initiative's, a schedule's, a team's or a document's page keeps its breadcrumb and has no tabs.
+
+### Follow-up 2027-01-01 — the logo stands over the menu (user decision)
+
+The owner asked for the logo out of the menu, always in sight, and the menu's button moved; picked the window strip out of two drawn (the other put the button at the menu's foot).
+
+- **Mac:** the logo stands in the window strip right after the window buttons, and the menu's button beside it, over the menu's right edge. Every page shows it, with the menu open or folded; full screen moves it to the strip's left edge. It is no button: the strip stays the window's drag handle, and the button keeps ⌘B.
+- **Browser and tablet from 640px** (no strip there): the logo heads the menu, smaller over the folded rail; the button stays at the menu's foot.
+- **Phone:** no logo, as before.
 
 ### Follow-up 2026-12-30 — the Run task window is one field (user decision)
 
@@ -969,7 +977,7 @@ The card drafts listed 42 unclear or contradictory points. Twelve were put to th
 | Part | Question | Decision |
 | --- | --- | --- |
 | 1 Frame | The ⌘K field promises chats, teams and tasks | Chats only: the field opens the existing chat search and reads "Search chats…". Search over teams and tasks is a later card |
-| 1 Frame | Where the logo lives | At the head of the whole menu, kept open beside the page or over it (user, 2026-12-30); not in the folded rail, which starts with Chats. Differs from `shots/step-7/menu-*.png`, which draw none. The logo stays on startup, onboarding and pairing |
+| 1 Frame | Where the logo lives | In the window strip after the window buttons, on every page; in a browser over the menu, and over the folded rail too (user, 2027-01-01, below; it replaces 2026-12-30, the head of the whole menu and none in the rail). Differs from `shots/step-7/menu-*.png`, which draw none. The logo stays on startup, onboarding and pairing |
 | 1 Frame | What the phone's More holds | Scheduled, Projects, Knowledge, MCP servers, Stats, Settings |
 | 1 Frame | A title bar on phone and tablet | None in a browser (phone, tablet): the page header carries the title, the waiting count sits on the Chats tab and the nav rail. The Mac window always has the bar: it is the drag region |
 | 2 Chats | The chat list row: two lines or three | Two lines, as decided at step 1; the state is a coloured glyph, the text stays ink. The three-line drawing on the step-13 sheet showed colour only |

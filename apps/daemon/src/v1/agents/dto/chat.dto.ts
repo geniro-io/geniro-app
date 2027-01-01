@@ -44,6 +44,7 @@ import {
   RecommendationApplySchema,
   RecommendationsTextChangeSchema,
   ReplyLanguageSchema,
+  ReviewCommentContextsSchema,
   ReviewCommentCreateSchema,
   ReviewCommentEditSchema,
   ReviewCommentsWireSchema,
@@ -1259,6 +1260,10 @@ export class ReviewCommentsDto extends createZodDto(ReviewCommentsWireSchema) {}
 
 export class CreateReviewCommentDto extends createZodDto(
   ReviewCommentCreateSchema,
+) {}
+
+export class ReviewCommentContextsDto extends createZodDto(
+  ReviewCommentContextsSchema,
 ) {}
 
 export class EditReviewCommentDto extends createZodDto(

@@ -10,10 +10,6 @@ import { DirectorySelect } from './directory-select';
  * they consumed a line of the landing screen to say what the chip's own menu
  * says, and only surfaced folders the user had ALREADY opened, never the
  * current one.
- *
- * NO clear row: a chat has to run somewhere, so "no folder" is not an answer
- * the picker may offer (the config-directory chip beside it does have one,
- * because the CLI's own profile is its normal state).
  */
 export function FolderSelect({
   folder,
@@ -45,13 +41,7 @@ export function FolderSelect({
       disabled={disabled}
       className={className}
       onBrowse={onBrowse}
-      // Never null: this picker offers no clear row, so the only values it can
-      // emit are the recent paths it was handed.
-      onChange={(next) => {
-        if (next !== null) {
-          onChoose(next);
-        }
-      }}
+      onChange={onChoose}
     />
   );
 }

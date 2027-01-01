@@ -10,7 +10,7 @@ import {
   joinInstructionBlocks,
   memberInstructionFields,
 } from './member-instructions';
-import { calleesOf } from './team-roster';
+import { callMapOf } from './team-roster';
 
 const block = (
   id: string,
@@ -83,15 +83,6 @@ describe('instructionBlocksByMember', () => {
   });
 });
 
-describe('calleesOf', () => {
-  it('lets every member call every other member, never itself', () => {
-    const callees = calleesOf(TEAM.members);
-
-    expect(callees.get('manager')?.map((callee) => callee.id)).toEqual(['dev']);
-    expect(callees.get('dev')?.map((callee) => callee.id)).toEqual(['manager']);
-  });
-});
-
 describe('callSurfaceText', () => {
   const dev = member('dev', { name: 'Developer', role: 'Writes the code.' });
 
@@ -145,7 +136,11 @@ describe('memberInstructionFields', () => {
   ) =>
     memberInstructionFields(manager, {
       blocks: instructionBlocksByMember(TEAM).get('manager'),
-      callees: calleesOf(TEAM.members).get('manager'),
+      callees: callMapOf(TEAM.members, new Set(), {
+        kind: 'team',
+        lead: null,
+        joined: new Map(),
+      }).get('manager'),
       answeringACall: false,
       config,
       stageMap: null,

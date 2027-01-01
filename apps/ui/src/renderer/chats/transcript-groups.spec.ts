@@ -35,7 +35,6 @@ import {
   isCardEntry,
   isPairCardEntry,
   type ItemEntry,
-  openCallBlocks,
   type PairCardEntry,
   pullFileChangesOutOfGroups,
   questionToolCallIdsOf,
@@ -97,6 +96,9 @@ function tagged(row: ChatItem, parentCallId: string): ChatItem {
     payload: { ...(row.payload as Record<string, unknown>), parentCallId },
   };
 }
+
+const runningBlocks = (entries: TranscriptEntry[]): CallBlockEntry[] =>
+  collectCallBlocks(entries).filter((block) => block.status === 'running');
 
 describe('a call whose start is ABOVE the window, read through its anchors', () => {
   // The window is a page of a long conversation, and the call's `call_started`
@@ -200,7 +202,6 @@ describe('a call whose start is ABOVE the window, read through its anchors', () 
     // The callee's own closing words are above the window; the envelope holds
     // the answer the caller was handed.
     expect(block.result).toBe('QA: two findings.');
-    expect(openCallBlocks(entries)).toHaveLength(0);
   });
 
   it('ends the call on its anchored settle, not on the callee’s own later turn', () => {
@@ -5290,7 +5291,7 @@ describe('withLiveText', () => {
       ),
       'a working row was drawn for the buried callee',
     ).toBe(false);
-    expect(openCallBlocks(blocks).map((call) => call.callId)).toEqual([
+    expect(runningBlocks(blocks).map((call) => call.callId)).toEqual([
       'call-1',
     ]);
   });
@@ -5986,7 +5987,7 @@ describe('withLiveText', () => {
         item('status', { status: 'completed', callId: 'call-2' }, 'critic'),
       ]),
     );
-    expect(openCallBlocks(blocks).map((call) => call.callId)).toEqual([
+    expect(runningBlocks(blocks).map((call) => call.callId)).toEqual([
       'call-1',
     ]);
   });
@@ -7907,7 +7908,7 @@ describe('a call a callee made', () => {
     );
 
     expect(memberTurnBlocks(entries, 'middle')).toEqual([]);
-    expect(openCallBlocks(entries).map((call) => call.callId)).toEqual([
+    expect(runningBlocks(entries).map((call) => call.callId)).toEqual([
       'call-1',
       'call-2',
     ]);

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  isPullRequestCreateCall,
   MAX_RUN_PULL_REQUESTS,
   mergePullRequests,
   pullRequestCreateCall,
@@ -110,35 +109,35 @@ describe('readPullRequestUrls', () => {
   });
 });
 
-describe('isPullRequestCreateCall', () => {
+describe('pullRequestCreateCall', () => {
   it('is true for the command that opens one', () => {
     expect(
-      isPullRequestCreateCall({
+      pullRequestCreateCall({
         command: 'cd /repo && gh pr create --base main --title "x"',
       }),
-    ).toBe(true);
+    ).not.toBeNull();
   });
 
   it('is FALSE for a command that merely reads one', () => {
     // The whole point of the pairing: `gh pr view` puts a pull request URL in a
     // tool result too, and that pull request belongs to whoever opened it.
     expect(
-      isPullRequestCreateCall({ command: 'gh pr view 5161 --json url' }),
-    ).toBe(false);
+      pullRequestCreateCall({ command: 'gh pr view 5161 --json url' }),
+    ).toBeNull();
   });
 
   it('reads the command whatever key the CLI wrapped it in', () => {
     // The two transports hand geniro different tool-input shapes, and this must
     // not become a per-CLI branch.
     expect(
-      isPullRequestCreateCall({ args: ['sh', '-c', 'gh pr create'] }),
-    ).toBe(true);
+      pullRequestCreateCall({ args: ['sh', '-c', 'gh pr create'] }),
+    ).not.toBeNull();
   });
 
   it('is false for input that cannot be serialized', () => {
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
-    expect(isPullRequestCreateCall(cyclic)).toBe(false);
+    expect(pullRequestCreateCall(cyclic)).toBeNull();
   });
 
   it('is FALSE for a command that searches for, echoes or writes about the words', () => {
@@ -146,24 +145,24 @@ describe('isPullRequestCreateCall', () => {
     // grepped it for the command, and its output quoted the URL that
     // transcript's thread had opened.
     expect(
-      isPullRequestCreateCall({
+      pullRequestCreateCall({
         command:
           'F="/Users/x/Downloads/export.md"; echo "=== pull/5639 / gh pr create"; grep -n \'gh pr create\\|pull/5639\\|--draft\' "$F" | head -40',
       }),
-    ).toBe(false);
+    ).toBeNull();
     expect(
-      isPullRequestCreateCall({ command: "grep -c 'gh pr create' log" }),
-    ).toBe(false);
+      pullRequestCreateCall({ command: "grep -c 'gh pr create' log" }),
+    ).toBeNull();
     expect(
-      isPullRequestCreateCall({
+      pullRequestCreateCall({
         file_path: '/tmp/analysis.md',
         content:
           'Draft-only was honoured: `gh pr create --draft` (L86758), URL L86779.\nRun gh pr create when the branch is pushed.',
       }),
-    ).toBe(false);
-    expect(isPullRequestCreateCall({ command: 'gh pr created --help' })).toBe(
-      false,
-    );
+    ).toBeNull();
+    expect(
+      pullRequestCreateCall({ command: 'gh pr created --help' }),
+    ).toBeNull();
     // Words that lead up to a command are allowed in front of it; a command
     // that TAKES the marker as its arguments is not one of them.
     for (const command of [
@@ -178,7 +177,7 @@ describe('isPullRequestCreateCall', () => {
       "grep -E '(gh pr create)' t.jsonl",
       'How do we compose PR bodies today (gh pr create), and where?',
     ]) {
-      expect(isPullRequestCreateCall({ command }), command).toBe(false);
+      expect(pullRequestCreateCall({ command }), command).toBeNull();
     }
   });
 
@@ -202,7 +201,7 @@ describe('isPullRequestCreateCall', () => {
       'bash -lc "GH_REPO=o/r gh pr create --fill"',
       '! gh pr create --fill',
     ]) {
-      expect(isPullRequestCreateCall({ command }), command).toBe(true);
+      expect(pullRequestCreateCall({ command }), command).not.toBeNull();
     }
   });
 
@@ -218,7 +217,7 @@ describe('isPullRequestCreateCall', () => {
       'zsh -c "source ~/.zshrc" -- gh pr create --fill',
       'cd /repo\ngh pr create --fill',
     ]) {
-      expect(isPullRequestCreateCall({ command }), command).toBe(true);
+      expect(pullRequestCreateCall({ command }), command).not.toBeNull();
     }
   });
 });
@@ -556,12 +555,12 @@ describe('GitLab merge requests', () => {
       })?.gitlabPush,
     ).toBe(true);
     expect(
-      isPullRequestCreateCall({ command: 'git push -u origin feat/x' }),
-    ).toBe(false);
-    expect(isPullRequestCreateCall({ command: 'glab mr view 42' })).toBe(false);
+      pullRequestCreateCall({ command: 'git push -u origin feat/x' }),
+    ).toBeNull();
+    expect(pullRequestCreateCall({ command: 'glab mr view 42' })).toBeNull();
     expect(
-      isPullRequestCreateCall({ command: "grep -n 'glab mr create' notes.md" }),
-    ).toBe(false);
+      pullRequestCreateCall({ command: "grep -n 'glab mr create' notes.md" }),
+    ).toBeNull();
   });
 
   it('takes what glab mr create printed', () => {

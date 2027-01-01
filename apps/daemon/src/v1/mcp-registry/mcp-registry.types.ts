@@ -284,9 +284,6 @@ export const AccountConnectionsOffSchema = z
       ),
   })
   .meta({ id: 'AccountConnectionsOff' });
-export type AccountConnectionsOffEntry = z.infer<
-  typeof AccountConnectionsOffSchema
->;
 
 export const McpRegistryListSchema = z.object({
   servers: z.array(McpRegistryServerSchema),

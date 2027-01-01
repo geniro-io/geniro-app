@@ -8,7 +8,6 @@ import {
   THREAD_LINE_MAX_CHARS,
 } from '../../v1/command-center/utils/thread-report';
 import { threadRunId } from './stand-manager-starts-threads';
-import { fixtureId } from './ui-fixtures.seeder';
 
 export const MANAGER_CHAT_ID = '5eed0000-0000-4000-8000-000000000012';
 

@@ -27,7 +27,6 @@ import { MonitorRegistry } from '../../agents/services/monitor.registry';
 import { MonitorStopNotes } from '../../agents/services/monitor-stop-notes.service';
 import { RunWriteQueue } from '../../agents/services/run-write.queue';
 import { parseJsonColumn } from '../../agents/utils/json-util';
-import { messageText } from '../../agents/utils/message-preview';
 import { persistItemAndEmit } from '../../agents/utils/persist-item';
 import { originFields } from '../../agents/utils/row-origin';
 import { readPersistedResetWakes } from '../../agents/utils/run-reset-wakes';
@@ -72,9 +71,6 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
   private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly announcedRevs = new Map<string, number>();
   private readonly generations = new Map<string, number>();
-  private readonly movedListeners = new Set<
-    (runId: string, moved: StageMoved) => void
-  >();
 
   constructor(
     private readonly em: EntityManager,
@@ -130,13 +126,6 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
       this.generations.delete(runId);
       this.announcedRevs.delete(runId);
     });
-  }
-
-  onMoved(listener: (runId: string, moved: StageMoved) => void): () => void {
-    this.movedListeners.add(listener);
-    return () => {
-      this.movedListeners.delete(listener);
-    };
   }
 
   generation(runId: string): number {
@@ -330,15 +319,6 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
         lead: triggerMemberId(team),
         actor,
       };
-      for (const listener of this.movedListeners) {
-        try {
-          listener(runId, moved);
-        } catch (error) {
-          this.logger.error(
-            `run ${runId}: a stage move listener failed: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      }
       return moved;
     });
   }
@@ -382,11 +362,6 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
       );
       return true;
     });
-  }
-
-  async requestOf(runId: string): Promise<string | null> {
-    const row = await this.itemDao.firstUserMessage(runId, this.em.fork());
-    return row === null ? null : messageText(row.payload);
   }
 
   async notesOf(

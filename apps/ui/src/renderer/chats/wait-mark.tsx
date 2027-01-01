@@ -1,7 +1,7 @@
 import { Flag } from 'lucide-react';
 
 import { cn } from '../components/ui/utils';
-import { RunStatusIcon, type RunStatusKind } from './run-status';
+import type { RunStatusKind } from './run-status';
 import type { WaitState } from './waiting';
 
 /**
@@ -75,29 +75,5 @@ export function UnseenDot({
       role="img"
       className={cn('size-[6px] shrink-0 rounded-full', meta.tone, className)}
     />
-  );
-}
-
-export function WaitMark({
-  state,
-  className,
-}: {
-  state: WaitState;
-  className?: string;
-}): React.JSX.Element {
-  const { status, label } = WAIT_META[state];
-  return (
-    <span
-      data-slot="wait-mark"
-      data-wait-state={state}
-      title={label}
-      className={cn('flex shrink-0 items-center', className)}>
-      {state === 'deciding' ? (
-        <DecisionGlyph />
-      ) : (
-        <RunStatusIcon status={status} />
-      )}
-      <span className="sr-only">{label}</span>
-    </span>
   );
 }

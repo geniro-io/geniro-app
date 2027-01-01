@@ -3,13 +3,15 @@ description: Tests — which tests to write, and a claimed behavior must have an
 paths:
   - '**/*.spec.ts'
   - '**/*.spec.tsx'
+  - "apps/daemon/src/__tests__/**"
+  - "apps/ui/src/__tests__/**"
 ---
 
 # Tests — what to write, and no false pins
 
 ## Which tests to write
 
-The bar: without the test a real failure would reach a user in a main flow (desktop or paired phone), lose or corrupt data, open access, or break a migration, the release or a process boundary — and no other test catches it. A test earns its place by pinning one of these; its title says which outcome it protects:
+The bar: without the test a real failure would reach a user in a main flow (desktop or paired phone), lose or corrupt data, open access, or break a migration, the release or a process boundary — and no other test catches it. Its title says which outcome it protects:
 
 1. A main flow: sending, answering a question or an approval, starting and stopping a run, opening a thread, saving a setting, running a task, signing in, merging; a screen that must not read as working, finished or empty when it failed; what a caller of a daemon route, IPC channel, MCP tool or CLI adapter receives. Where the paired phone takes another branch in such a flow, that branch has its own test.
 2. Access and security: auth and desktop-only guards, the pairing gate, Host and Origin checks, IPC remote policies, secret redaction, child-env stripping, the kill guard, the Keychain, path and git hardening — the allowed case and the refused case.
@@ -28,7 +30,6 @@ The bar: without the test a real failure would reach a user in a main flow (desk
 - Pins of exact copy, class names or markup. The exception is a contract a rule names: a class that decides a layout jsdom cannot measure (which element scrolls, a truncation against a 360 px overflow), copy a rule records as a user decision, a marker another process parses.
 - The exact text of prompts, agent instructions and tool descriptions. Pin that an instruction reaches the case it is for, or a marker or format another process parses (a sentinel line, a JSON key, a tag), never its wording.
 - A test whose only assertion is that a mock was called, unless that call is the observable boundary effect (the request sent, the signal, the write) and nothing else pins it.
-- Duplicates of one behaviour across component, page and acceptance specs.
 - Implementation details: internal call order, cursors, render or request counts — unless a rule names the count as the behaviour ("one request, not N").
 - A true duplicate: another case that takes the same path and proves nothing a kept case does not. A case with its own branch, a boundary or an input that once broke is not a duplicate; security, migration and release families keep every case.
 
@@ -42,5 +43,10 @@ The bar: without the test a real failure would reach a user in a main flow (desk
 ## No false pins
 
 - A test whose name or comment claims to pin a behavior must fail when that behavior is reverted. For each title and comment, name the assertion that would fail; if none would, fix the assertion or delete the claim.
-- Assert the real observable, never a proxy the test fabricated: not a string the spec built itself, not an outcome that holds with the fix deleted. Spy the real key, read the produced value, drive the genuine error path.
+- Assert the real observable, never a proxy the test fabricated: read the produced value, drive the genuine error path.
 - A defensive branch (try/catch, guard) gets a test that enters it, or a later cleanup removes it with a green suite.
+
+## Time, processes, temp files
+
+- The machine may be starved, so time is the usual source of a flaky test. In the daemon and UI suites a test's default limit counts its worker's own heartbeats, not the clock (`vitest.test-limit.ts`), and `vi.waitFor` and `expect.poll` last as long as the test. So a wait names no `timeout`, a hand-written one reads no clock, and a test names a limit only when it outlasts the default on a free machine. A spec that reads the real process table drops the daemon's own deadline on it (`apps/daemon/src/__tests__/patient-ps.ts`).
+- The files of those two suites share worker processes (`isolate: false`). A file puts back what it changes in the process (fake timers, `process.env`, the cwd), and mocks a built-in (`node:fs`, …) with a factory spreading `importOriginal`, never `{ spy: true }`, which patches the shared module itself. `vitest.process-state.ts` fails the file that leaves any of it behind, and puts it back before the next one. What each file starts on: the _Specs_ section of its app's guide.

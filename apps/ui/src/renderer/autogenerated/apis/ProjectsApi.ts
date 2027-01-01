@@ -18,7 +18,6 @@ import type {
   ChangeChatsDto,
   CreateProjectDto,
   MeasureProjectInstructionSizesDto,
-  ProjectChatsDiscardedDto,
   ProjectDeletedDto,
   ProjectDto,
   ProjectForFolderDto,
@@ -38,10 +37,6 @@ export interface ProjectsApiDeleteProjectRequest {
     projectId: string;
     knowledge?: DeleteProjectKnowledgeEnum;
     memories?: DeleteProjectMemoriesEnum;
-}
-
-export interface ProjectsApiDiscardProjectChatRequest {
-    projectId: string;
 }
 
 export interface ProjectsApiGetProjectChatRequest {
@@ -190,51 +185,6 @@ export class ProjectsApi extends runtime.BaseAPI {
      */
     async deleteProject(requestParameters: ProjectsApiDeleteProjectRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ProjectDeletedDto> {
         const response = await this.deleteProjectRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * 
-     */
-    async discardProjectChatRaw(requestParameters: ProjectsApiDiscardProjectChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ProjectChatsDiscardedDto>> {
-        if (requestParameters['projectId'] == null) {
-            throw new runtime.RequiredError(
-                'projectId',
-                'Required parameter "projectId" was null or undefined when calling discardProjectChat().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/projects/{projectId}/chat`;
-        urlPath = urlPath.replace(`{${"projectId"}}`, encodeURIComponent(String(requestParameters['projectId'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'DELETE',
-            headers: headerParameters,
-            query: queryParameters,
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async discardProjectChat(requestParameters: ProjectsApiDiscardProjectChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ProjectChatsDiscardedDto> {
-        const response = await this.discardProjectChatRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

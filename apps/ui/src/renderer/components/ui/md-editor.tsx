@@ -62,21 +62,12 @@ export function MdEditor({
   value,
   onChange,
   height = 400,
-  preview = 'live',
-  highlight = true,
-  readOnly = false,
   placeholder,
   className,
 }: {
   value: string;
   onChange?: (value: string) => void;
   height?: number;
-  /** 'live' = split (default), 'edit' = editor only, 'preview' = preview only */
-  preview?: MDEditorProps['preview'];
-  /** False drops syntax colouring, whose cost grows with the text on every key. */
-  highlight?: boolean;
-  /** The same panes and view switches, with the text locked and no formatting buttons. */
-  readOnly?: boolean;
   placeholder?: string;
   className?: string;
 }): React.JSX.Element {
@@ -88,11 +79,9 @@ export function MdEditor({
         value={value}
         onChange={(next) => onChange?.(next ?? '')}
         height={height}
-        preview={preview}
-        highlightEnable={highlight}
-        {...(readOnly ? { commands: [] } : {})}
+        preview="live"
         previewOptions={PREVIEW_OPTIONS}
-        textareaProps={{ placeholder, readOnly }}
+        textareaProps={{ placeholder }}
       />
     </div>
   );

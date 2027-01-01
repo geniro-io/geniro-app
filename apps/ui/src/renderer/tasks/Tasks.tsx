@@ -42,7 +42,7 @@ import {
   autopilotStateOf,
   autopilotTakes,
   autopilotWords,
-} from '../components/autopilot-mark';
+} from '../components/autopilot-state';
 import { useWayBack } from '../components/came-from';
 import { CREATE_PILL_ROOM, CreatePill } from '../components/create-pill';
 import { EmptyState } from '../components/empty-state';
@@ -52,7 +52,7 @@ import {
   FloatingStatus,
   FloatingStatusCard,
 } from '../components/floating-status';
-import { type ListPlace } from '../components/list-pager';
+import type { ListPlace } from '../components/list-pager';
 import { useLiveValueFact } from '../components/live-value';
 import { DataState, LoadFailed, LoadingState } from '../components/load-state';
 import { MemberAvatar } from '../components/member-avatar';

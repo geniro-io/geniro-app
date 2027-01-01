@@ -171,15 +171,6 @@ export function walkableStages(
     : null;
 }
 
-export function assertValidStages(
-  team: Pick<Team, 'stages' | 'members'>,
-): void {
-  const [first] = validateStages(team).errors;
-  if (first !== undefined) {
-    throw new BadRequestException(first.code, first.message);
-  }
-}
-
 export function startStageId(stages: readonly TeamStage[]): string {
   const named = new Set(stages.flatMap((s) => s.next ?? []));
   const start = stages.find((s) => !named.has(s.id));

@@ -51,16 +51,4 @@ describe('CardReportsService', () => {
 
     await expect(waiting).resolves.toBeNull();
   });
-
-  it('tells every listener of each report', () => {
-    const reports = new CardReportsService();
-    const seen: CardReport[] = [];
-    const stop = reports.onReport((report) => seen.push(report));
-
-    reports.report(REPORT);
-    stop();
-    reports.report({ ...REPORT, requestId: 'req-2' });
-
-    expect(seen).toEqual([REPORT]);
-  });
 });

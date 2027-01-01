@@ -545,7 +545,10 @@ export function movedStateOf(
     step.checking ||
     (registered.status === 'not_checked' && registered.checking);
   const failed =
-    !checking && !signInNeeded && registered?.status === 'failed'
+    !checking &&
+    !signInNeeded &&
+    registered?.status === 'failed' &&
+    !registered.retrying
       ? registered
       : null;
   return {

@@ -4581,7 +4581,9 @@ describe('Chats transcript auto-scroll', () => {
 
     describe('a chat left for another screen, which iOS gives back scrolled short', () => {
       const openAndLeave = async (readAt: number) => {
-        api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
+        api.listRunItems.mockResolvedValue([
+          msg(1, 'assistant', 'read before'),
+        ]);
         const { client, emitItem } = makeClient();
         const container = await mount(client);
         await clickRun(container, 'My chat');

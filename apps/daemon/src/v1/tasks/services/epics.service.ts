@@ -289,12 +289,11 @@ export class EpicsService
         }
         throw planChanged();
       }
-      const asking = await this.isAsking(plan);
       if (answer !== null && plan.runId !== null) {
         await this.tell(plan.runId, answer, em);
       }
       await this.planDao.decide(plan.id, 'declined', answer, new Date(), em);
-      await this.lower(plan, asking);
+      await this.answered(plan);
       this.tasks.announceInPlace(epic);
       return this.wireOf(epic, this.em.fork());
     });
@@ -391,7 +390,7 @@ export class EpicsService
     for (const card of moved) {
       this.tasks.announceInPlace(card);
     }
-    await this.lower(plan);
+    await this.answered(plan);
     await this.followTasksNow(epicId);
     return this.read(epicId);
   }
@@ -966,22 +965,39 @@ export class EpicsService
     );
   }
 
-  /** `asking`: the thread's flag was this one's when the user answered, which their own message takes down. */
+  /** The user answered a plan: its thread asks about the next one, also when a message or a dismissal took the flag down before. */
+  private async answered(
+    plan: Pick<EpicPlan, 'runId' | 'flagSeq'>,
+  ): Promise<void> {
+    const { runId, flagSeq } = plan;
+    if (runId === null) {
+      return;
+    }
+    if (flagSeq !== null) {
+      await this.notify.clear(runId, flagSeq, 'resolved');
+    }
+    this.askNextSoon(runId);
+  }
+
+  /** Something other than an answer ended what is held: only a flag it takes down leaves room for the next plan. */
   private async lower(
     held: Pick<EpicPlan | EpicCheck, 'runId' | 'flagSeq'>,
-    asking?: boolean,
   ): Promise<void> {
     const { runId, flagSeq } = held;
     if (runId === null || flagSeq === null) {
       return;
     }
-    const wasAsking = asking ?? (await this.isAsking(held));
+    const wasAsking = await this.isAsking(held);
     await this.notify.clear(runId, flagSeq, 'resolved');
     if (wasAsking) {
-      this.quietly(`run ${runId} not asked about its next plan`, () =>
-        this.askNext(runId),
-      );
+      this.askNextSoon(runId);
     }
+  }
+
+  private askNextSoon(runId: string): void {
+    this.quietly(`run ${runId} not asked about its next plan`, () =>
+      this.askNext(runId),
+    );
   }
 
   /** The user's words into a thread; an archived or deleted one takes none, and the next plan is briefed with them. */

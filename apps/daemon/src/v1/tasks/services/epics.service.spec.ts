@@ -77,6 +77,7 @@ describe('EpicsService (in-memory sqlite)', () => {
   let said: [string, string][];
   let flags: { runId: string; action: string }[];
   let told: string[];
+  let heldBack: number;
   let lowered: number[];
   let queue: {
     enabled: boolean;
@@ -127,6 +128,7 @@ describe('EpicsService (in-memory sqlite)', () => {
     said = [];
     flags = [];
     told = [];
+    heldBack = 0;
     lowered = [];
     queue = { enabled: true, breakerOpen: false, cap: 2, running: 1 };
     broker = new EpicToolsBroker();
@@ -176,6 +178,7 @@ describe('EpicsService (in-memory sqlite)', () => {
           { action, replaces }: { action: AskAction; replaces: boolean },
         ) => {
           if ((await standingFlag(runId)) !== null && !replaces) {
+            heldBack += 1;
             return null;
           }
           told.push(message);
@@ -462,6 +465,42 @@ describe('EpicsService (in-memory sqlite)', () => {
       await answer(newest.id);
 
       await agree('Oldest');
+    });
+
+    it.each([
+      ['approved', (id: string) => epics.approve(id, 1)],
+      ['declined', (id: string) => epics.decline(id, 1, null)],
+    ])(
+      'asks about the next one once a plan is %s whose flag a message or a dismissal took down before',
+      async (_case, answer) => {
+        await broker.propose(PLANNER, plan(await anEpic('Older')));
+        const newer = await anEpic('Newer');
+        await broker.propose(PLANNER, plan(newer));
+        await runDao.clearUserFlag(PLANNER, em.fork());
+
+        await answer(newer.id);
+
+        await agree('Older');
+      },
+    );
+
+    it('leaves a flag the agent raised since where it stands', async () => {
+      await broker.propose(PLANNER, plan(await anEpic('Older')));
+      const newer = await anEpic('Newer');
+      await broker.propose(PLANNER, plan(newer));
+      const own = writeUserFlag({
+        message: 'Which key?',
+        seq: 99,
+        at: new Date().toISOString(),
+        memberId: null,
+        action: null,
+      });
+      await runDao.updateById(PLANNER, { userFlag: own }, em.fork());
+
+      await epics.approve(newer.id, 1);
+      await vi.waitFor(() => expect(heldBack).toBe(1));
+
+      expect((await standingFlag(PLANNER))?.message).toBe('Which key?');
     });
   });
 

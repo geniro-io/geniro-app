@@ -88,7 +88,7 @@ export function useTranscriptScroll({
   agentFacts: AgentFactsPart;
 }) {
   const { client } = screen;
-  const { chatApi, isHosted, readsGroups } = shell;
+  const { chatApi, isHosted, readsGroups, pane } = shell;
   const { composerMemory } = composerDrafts;
   const {
     startPicksRead,
@@ -156,7 +156,7 @@ export function useTranscriptScroll({
    * steady state the answer is zero and this costs one request a day.
    */
   useEffect(() => {
-    if (!chatApi || isHosted) {
+    if (!chatApi || !pane.ownsList) {
       return;
     }
     let cancelled = false;
@@ -191,7 +191,7 @@ export function useTranscriptScroll({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [chatApi, refreshRuns, isHosted]);
+  }, [chatApi, refreshRuns, pane.ownsList]);
 
   useEffect(() => {
     const takePicks = startPicksRead();
@@ -200,12 +200,19 @@ export function useTranscriptScroll({
     const reveal = (): void => setSettingsRead(true);
     void read.then(reveal, reveal);
     void read.then((s) => {
-      if (folderPicksRef.current.started === folderPicksAtStart) {
+      // The second half joins a new chat already set up.
+      const startsNewChat = pane.ownsList || isHosted;
+      if (
+        startsNewChat &&
+        folderPicksRef.current.started === folderPicksAtStart
+      ) {
         setFolder(s.projectFolder);
         const kept = composerMemory.project();
         if (kept !== null && kept.folder !== s.projectFolder) {
           setComposerProject(FOLDER_PROJECT);
         }
+      }
+      if (folderPicksRef.current.started === folderPicksAtStart) {
         setRecentFolders(s.recentFolders ?? []);
       }
       takePicks(s);
@@ -213,6 +220,9 @@ export function useTranscriptScroll({
       setFastActions(s.fastActions ?? []);
       setRunConfigs(s.runConfigs ?? []);
       setRunConfigsLoaded(true);
+      if (!startsNewChat) {
+        return;
+      }
       if (s.lastChatTarget) {
         rememberedRef.current = s.lastChatTarget;
       }

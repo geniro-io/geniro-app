@@ -33,6 +33,7 @@ import {
   SINGLE_AGENT_NODE,
   THREAD_OVERVIEW_PARTS,
 } from './v1/agents/chat.types';
+import { managerReplyKey } from './v1/agents/utils/manager-reply';
 import { writeScriptedClaude } from './v1/external-api/__tests__/scripted-claude';
 import {
   BROUGHT,
@@ -2408,6 +2409,52 @@ describe('a chat of this Mac on the user’s server', () => {
     );
     await push();
     await vi.waitFor(() => expect(toldDone()).toBe(2));
+  });
+
+  it('brings the manager the answer to a Reply in a chat there it does not hold, and no other chat with it', async () => {
+    const manager = await ask(mac, 'POST', '/v1/command-center/chat', {
+      agentKind: 'claude',
+    });
+    const [runId, other] = [await start('Hello'), await start('Hello')];
+    await settled(runId);
+    await settled(other);
+    const held = () => {
+      const database = new DatabaseSync(join(root, 'mac', 'geniro.db'), {
+        readOnly: true,
+      });
+      try {
+        return database
+          .prepare(
+            'select thread_run_id from command_center_roster where manager_run_id = ?',
+          )
+          .all(manager.body.id)
+          .map((entry) => entry.thread_run_id);
+      } finally {
+        database.close();
+      }
+    };
+    expect(held()).not.toContain(runId);
+
+    const clientMessageId = randomUUID();
+    const marked = {
+      answer: 'final',
+      reply_to: managerReplyKey(clientMessageId),
+    };
+    const replied = await ask(mac, 'POST', `/v1/chats/${runId}/messages`, {
+      text: `TOOL record_outcome ${JSON.stringify(marked)}`,
+      clientMessageId,
+      fromManager: true,
+    });
+    expect(replied.status, JSON.stringify(replied.body)).toBe(201);
+
+    const answers = () =>
+      itemsOf('mac', manager.body.id).filter(({ payload }) =>
+        payload.includes(`"threadReplied":{"runId":"${runId}"`),
+      );
+    await vi.waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]!.payload).toContain('Tool said: ');
+    expect(held()).toContain(runId);
+    expect(held()).not.toContain(other);
   });
 
   it(

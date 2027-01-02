@@ -64,7 +64,10 @@ export function ShellPages({
     setChatLaunchAt,
     setOpenRunId,
     managerOpen,
+    managerAsks,
     setManagerOpen,
+    chatsSplit,
+    setChatsSplit,
     setManagerSlot,
     setChatFoot,
     setSettingsSection,
@@ -221,7 +224,9 @@ export function ShellPages({
                 }
                 inbox={inbox}
                 managerOpen={managerOpen}
+                managerAsks={managerAsks}
                 onManagerOpenChange={setManagerOpen}
+                onSplitChange={setChatsSplit}
                 managerSlotRef={setManagerSlot}
                 terminalSlotRef={setChatFoot}
                 onToggleTerminal={remote ? undefined : toggleFolderTerminal}
@@ -465,7 +470,7 @@ export function ShellPages({
               store={inbox}
               slot={managerSlot}
               active={view === 'chats' && !showStartup}
-              open={managerOpen}
+              open={managerOpen && !chatsSplit.managerHidden}
               managerMessage={managerMessage}
               onManagerMessageTaken={managerMessageTaken}
               onOpenThread={openThreadFromTitleBar}

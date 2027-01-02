@@ -5,10 +5,11 @@ import {
 } from './composer-draft-store';
 import type { SentDraft } from './send-attempts';
 
+/** Answers whether the box was on its screen, and so was cleared there. */
 export type SentListener = (
   box: string,
   sent: Pick<SentDraft, 'typed' | 'sentKeys'>,
-) => void;
+) => boolean;
 
 /** What a conversation's composer holds beyond the screen instance that draws it. */
 export interface ComposerMemory extends ComposerDraftStore {

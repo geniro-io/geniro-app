@@ -8,7 +8,7 @@ alwaysApply: false
 
 ## The chat list
 
-- Report "seen" only while the thread is actually watched (`useWindowWatched`).
+- Report "seen" only while the thread is actually watched (`useWindowWatched`). Two open chats are both watched, but a half that waits for room is not.
 - What waits on the user is `chats/waiting.ts` over `boardWaitsOf`, one reading for every count, badge and ⇧⌘J. It never moves a row by itself (user decision).
 - A flag never replaces or changes the thread's live state: state and flag stand side by side (user decision).
 - Neither a scope switch nor the dates on show (**Today** and the rest, user decision) ever close the open thread: only the archive takes it away. A change to a row goes through `patchRuns` or `placeRun`, which reach the rows kept off the list too. Row actions read `run.archivedAt`, never the scope.

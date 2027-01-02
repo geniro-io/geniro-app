@@ -36,12 +36,15 @@ import { managerStatusOf } from './manager-status';
 export function ManagerRow({
   store,
   active,
+  beside = false,
   onActivate,
   heads = false,
   askedBelow = false,
 }: {
   store: InboxStore;
   active: boolean;
+  /** It stands in the half the keys do not go to. */
+  beside?: boolean;
   onActivate: () => void;
   /** It is the head of the Needs you card, on that card's own surface. */
   heads?: boolean;
@@ -88,11 +91,12 @@ export function ManagerRow({
   return (
     <NavListItem
       active={active}
+      beside={beside}
       className={cn(
         CHAT_ROW_CLASS,
         heads &&
           'rounded-t-[12px] rounded-b-none shadow-none hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_3%)]',
-        active && 'bg-accent hover:bg-accent',
+        (active || beside) && 'bg-accent hover:bg-accent',
       )}
       activateClassName={
         heads ? 'focus-visible:ring-0 focus-outline-inset' : undefined

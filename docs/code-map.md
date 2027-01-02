@@ -39,6 +39,7 @@ Base: `apps/ui/src/renderer/`. Every file here also follows `renderer-components
 | Pull requests, stage progress | `chats/use-thread-pull-requests.ts`, `chats/stage-progress.ts` | `ui-chats-pull-requests.md` | main `pull-requests.ts` |
 | The Changes review | `chats/changes-review-dialog.tsx`, `chats/use-changes-source.ts` | `ui-changes-review.md` | main `git-changes.ts`, `thread-changes.ts` |
 | Header, Details, the shelf, the browser pane | `chats/chat-header.tsx`, `chats/thread-inspector.tsx`, `chats/composer-shelf.tsx`, `chats/browser/` | `ui-chats-layout.md` | main `browser/` |
+| Two chats side by side | `chats/screen/use-chats-page.tsx`, `chats/chats-split.ts`, `chats/split-pane.ts`, `chats/split-room.ts` (`chats/split-view.acceptance.spec.tsx`) | `ui-chats.md`, `ui-chats-layout.md` | |
 | The manager, the Inbox, cards about other threads | `command-center/inbox-host.tsx`, `command-center/manager-pane.tsx` | `ui-command-center.md` | daemon `command-center/` |
 | The main menu, sections, phone tabs, addresses | `components/main-menu.tsx`, `components/nav-menu.tsx`, `components/nav-rail.tsx`, `components/use-main-menu.ts`, `components/section-tabs.tsx`, `routing.ts`, `app/shell-pages.tsx`, `app/use-way-around.tsx`, `app/use-shell-actions.tsx` | `ui-shell.md` | |
 | Chat list, unread, notifications | `chats/screen/use-chat-sections.tsx`, `chats/chat-list-item.tsx`, `chats/chat-list-menu.tsx`, `chats/waiting.ts`, `notifications/run-notifications.ts` | `ui-chat-list.md` | main `notifications/` |

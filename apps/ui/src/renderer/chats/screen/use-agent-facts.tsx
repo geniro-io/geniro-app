@@ -256,12 +256,7 @@ export function useAgentFacts({
     }
   }, [sessionPickerOpen, sessionQuery]);
 
-  const folderPicksRef = useRef<{
-    started: number;
-    open: number;
-    /** The newest pick was not let into the settings: what they hold in its place, once read. */
-    refused: { stored?: string | null } | null;
-  }>({ started: 0, open: 0, refused: null });
+  const { folderPicksRef } = shell.sends.newChat;
   const runConfigEditsRef = useRef({ started: 0, open: 0 });
 
   /** Take a folder picked elsewhere: a message refused in the old one stays with it. */

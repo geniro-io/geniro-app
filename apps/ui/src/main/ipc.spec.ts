@@ -730,6 +730,24 @@ describe('registerIpc daemon configuration refresh', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it('brings the keyboard to the calling page from a browser page, in a window the user is in and no other', async () => {
+    const focus = vi.fn();
+    const sender = { ...event.sender, focus };
+    const owner = (focused: boolean): void => {
+      mocks.fromWebContents.mockReturnValueOnce({
+        isFocused: () => focused,
+      } as never);
+    };
+
+    owner(false);
+    await handler(IPC.takeKeyboard)({ ...event, sender });
+    expect(focus).not.toHaveBeenCalled();
+
+    owner(true);
+    await handler(IPC.takeKeyboard)({ ...event, sender });
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
   it('toggles DevTools on the calling window only', async () => {
     await handler(IPC.toggleDevTools)(event);
 

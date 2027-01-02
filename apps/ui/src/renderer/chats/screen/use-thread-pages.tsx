@@ -40,7 +40,7 @@ export function useThreadPages({
   rosterParts: AgentRosterPart;
 }) {
   const { handle } = screen;
-  const { apis, isHosted, narrowViewport } = shell;
+  const { apis, isHosted, narrowViewport, pane } = shell;
   const { activeRunId } = openRun;
   const { activeRun } = threadSearch;
   const { transcriptRows, runState } = requestCards;
@@ -106,6 +106,8 @@ export function useThreadPages({
    */
   const browserEnabled =
     activeRunId !== null && !isHosted && !isRemoteRuntime();
+  /** One browser stands beside the page, the active half's. */
+  const browserShown = browserEnabled && pane.ownsColumns;
   const browserTrack = browserEnabled && !narrowViewport ? ' auto' : '';
   /**
    * The agents panel's MCP rows. The folder is the RUN's, never the composer's
@@ -178,6 +180,7 @@ export function useThreadPages({
   return {
     mcpScopes,
     browserEnabled,
+    browserShown,
     artifacts,
     runProcesses,
     namedProcesses,

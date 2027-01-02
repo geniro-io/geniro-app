@@ -110,7 +110,7 @@ export function ChatDialogs({
   shelf: ComposerShelfPart;
   threadComposer: ThreadComposerPart;
 }): React.JSX.Element {
-  const { client } = screen;
+  const { client, split } = screen;
   const { apis, chatApi, agentsApi, projects, setRenaming } = shell;
   const {
     runConfigPickerOpen,
@@ -199,7 +199,7 @@ export function ChatDialogs({
   } = threadChanges;
   const {
     captureCurrentRunConfig,
-    applyRunConfigToComposer,
+    startFromSetup,
     saveRunConfig,
     deleteRunConfig,
     reorderRunConfigs,
@@ -342,7 +342,10 @@ export function ChatDialogs({
       />
 
       <ConfirmDialog
-        open={subagentCancelAsk !== null}
+        open={
+          subagentCancelAsk !== null &&
+          (split === null || subagentCancelAsk.runId === activeRunId)
+        }
         title="Send now and stop the sub-agents?"
         confirmLabel="Stop them and send"
         busyLabel="Sending…"
@@ -435,7 +438,7 @@ export function ChatDialogs({
         capabilitiesLoading={capabilitiesLoading}
         approvalCapabilityFor={approvalCapabilityFor}
         captureCurrent={captureCurrentRunConfig}
-        onApply={(config) => void applyRunConfigToComposer(config)}
+        onApply={startFromSetup}
         onSave={saveRunConfig}
         onDelete={deleteRunConfig}
         onReorder={reorderRunConfigs}

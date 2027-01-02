@@ -68,6 +68,7 @@ import {
   readGitStamp,
   switchBranch,
 } from './git-info';
+import { giveKeyboardTo } from './headless';
 import {
   ALLOW_REMOTELY,
   allowRemotelyExceptFields,
@@ -1511,6 +1512,16 @@ export function registerIpc({
     ),
     (event) => {
       BrowserWindow.fromWebContents(event.sender)?.close();
+    },
+  );
+
+  handle(
+    IPC.takeKeyboard,
+    denyRemotely(
+      'moves the keyboard inside the calling window — there is no window behind a remote call',
+    ),
+    (event) => {
+      giveKeyboardTo(BrowserWindow.fromWebContents(event.sender), event.sender);
     },
   );
 

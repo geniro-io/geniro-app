@@ -54,7 +54,7 @@ const work = (text) => {
       end('Finished ' + rest);
     }, 20);
   } else if (word === 'TOOL') {
-    const [, name, given] = /^(\\S+)\\s*([^]*)$/.exec(rest);
+    const [, name, given] = /^(\\S+)\\s*([^\\n]*)/.exec(rest);
     const config = flag('--mcp-config');
     const { mcpServers } = JSON.parse(config.startsWith('{') ? config : readFileSync(config, 'utf8'));
     const { url, headers } = Object.values(mcpServers)[0];

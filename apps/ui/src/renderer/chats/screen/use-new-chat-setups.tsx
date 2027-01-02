@@ -17,6 +17,7 @@ import {
   upsertRunConfig,
   withSubsetOrder,
 } from '../run-config';
+import { isSplitLayout } from '../split-pane';
 import { targetInProject } from '../target-options';
 import {
   brokenRecipientWords,
@@ -73,7 +74,7 @@ export function useNewChatSetups({
   lifecycle: ThreadLifecyclePart;
   vocabulary: ThreadVocabularyPart;
 }) {
-  const { onOpenProject } = screen;
+  const { onOpenProject, split } = screen;
   const { projects, projectRefs } = shell;
   const {
     composerText,
@@ -547,6 +548,21 @@ export function useNewChatSetups({
     [newChat, seedNewChat, placePrompt, git, setError],
   );
 
+  /** Start the new chat from a setup picked in a menu or a dialog: in the half a new chat opens in. */
+  const startFromSetup = useLatestCallback(
+    (config: RunConfig): void => {
+      if (split === null || !isSplitLayout(split.state)) {
+        applyRunConfigToComposer(config);
+        return;
+      }
+      setRunConfigPickerOpen(false);
+      split.split.open({ kind: 'new' }, (surface) =>
+        surface.savedSetups().onApply(config),
+      );
+    },
+    [split, applyRunConfigToComposer],
+  );
+
   /** What a kept message was written for and is no longer there. */
   const goneFromPlace = ({ setup }: NewChatPlace): GoneFromPlace => {
     const slug = teamSlugOf(setup.target);
@@ -771,7 +787,7 @@ export function useNewChatSetups({
     setupLibrary,
     savedConfigurationActions,
     sendWaitsFor,
-    applyRunConfigToComposer,
+    startFromSetup,
     goneFromPlace,
     openUnsent,
     deleteUnsent,

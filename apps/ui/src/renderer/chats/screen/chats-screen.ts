@@ -10,8 +10,14 @@ import type {
 } from '../../terminal/use-terminal-tabs';
 import type { HostedThread, ThreadMessage } from '../hosted-thread';
 import type { KnowledgeOpenTarget } from '../knowledge-tool-row';
+import type { SplitPane } from '../split-pane';
 import type { WaitReading } from '../waiting';
 import type { ChatCommand } from './chats-shared';
+
+export interface ChatsSplitReport {
+  pair: boolean;
+  managerHidden: boolean;
+}
 
 export interface ChatsScreenInput {
   client: DaemonClient;
@@ -22,6 +28,10 @@ export interface ChatsScreenInput {
    * belongs to the whole app (notifications, the archive sweep, global search).
    */
   hosted?: HostedThread | null;
+  /** The pane of the Chats page this surface draws; null where the page holds one chat only, and on a hosted surface. */
+  split?: SplitPane | null;
+  /** Told how the page is split: whether two chats stand on it, and whether the manager's half waits for room. */
+  onSplitChange?: (split: ChatsSplitReport) => void;
   firstLaunchAgent?: CliKind | `agent:${string}` | null;
   /** Where that first chat runs; null leaves it to the agent and the page. */
   firstLaunchAt?: string | null;
@@ -131,6 +141,8 @@ export interface ChatsScreenInput {
   onJumpToWaiting?: () => void;
   inbox?: InboxStore | null;
   managerOpen?: boolean;
+  /** Counts the shell's asks for the manager: one more goes to its half when it is open already. */
+  managerAsks?: number;
   onManagerOpenChange?: (open: boolean) => void;
   managerSlotRef?: (slot: HTMLElement | null) => void;
   /** The foot of the chat's column, where the shell docks the terminal under the open chat. */
@@ -179,6 +191,7 @@ export type ChatsScreen = Omit<
   | 'firstLaunchAgent'
   | 'firstLaunchAt'
   | 'hosted'
+  | 'split'
   | 'openRunDraft'
 > &
   Required<
@@ -198,6 +211,7 @@ export type ChatsScreen = Omit<
       | 'firstLaunchAgent'
       | 'firstLaunchAt'
       | 'hosted'
+      | 'split'
       | 'openRunDraft'
     >
   >;

@@ -1,4 +1,4 @@
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow, WebContents } from 'electron';
 
 /**
  * A stand booted for agents sets this so its window never reaches the screen:
@@ -28,6 +28,16 @@ export function setHeadless(value: boolean): void {
 export function showWindow(win: PresentedWindow): void {
   if (!headless && !win.isDestroyed()) {
     win.show();
+  }
+}
+
+/** Gives a window's own page the keyboard back from a view over it. Focusing a page also activates its window on macOS, so only in one the user is in. */
+export function giveKeyboardTo(
+  win: Pick<BrowserWindow, 'isFocused'> | null,
+  page: Pick<WebContents, 'focus'>,
+): void {
+  if (!headless && win?.isFocused() === true) {
+    page.focus();
   }
 }
 

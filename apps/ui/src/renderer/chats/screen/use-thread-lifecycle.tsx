@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useLayoutEffect } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 
 import type {
   ArchiveChatLessonsEnum,
@@ -13,6 +13,7 @@ import { useWrittenRef } from '../../components/use-written-ref';
 import { daemonErrorCode, daemonErrorDetail } from '../../daemon-api';
 import { currentRunSettings } from '../../run-settings';
 import { clearFailureFrom, stripFailureOf } from '../../strip-failure';
+import { withCleanup } from '../../with-cleanup';
 import type { ActivityPreset, ActivityWindow } from '../activity-window';
 import { onlyCopyWords } from '../machine-places';
 import { forgetReadMark } from '../read-marks';
@@ -35,6 +36,7 @@ import {
   FOLDER_PROJECT,
   NEW_CHAT_DRAFT,
   type NewChatSend,
+  NO_BOX,
   noFolderRefusal,
   UNSENT_SOURCE,
 } from './chats-shared';
@@ -128,8 +130,9 @@ export function useThreadLifecycle({
     firstLaunchAt,
     onFirstLaunchHandled,
     client,
+    split,
   } = screen;
-  const { agentsApi, chatApi, apis, teamApi, isHosted, readsGroups } = shell;
+  const { agentsApi, chatApi, apis, teamApi, readsGroups, pane } = shell;
   const {
     composerOwnerRef,
     composerText,
@@ -160,7 +163,8 @@ export function useThreadLifecycle({
     placing,
     places,
   } = choices;
-  const { leaveNewChat, newChatVisitRef, onRunMissedRef } = unsentParts;
+  const { leaveNewChat, newChatVisitRef, onRunMissedRef, swapDraft } =
+    unsentParts;
   const {
     activeRunIdRef,
     phoneListPage,
@@ -169,6 +173,7 @@ export function useThreadLifecycle({
     setError,
     addRun,
     activateRun,
+    handleActivateRun,
     deactivateRun,
     refreshRuns,
     currentAnswer,
@@ -290,11 +295,27 @@ export function useThreadLifecycle({
   const shownBox = useLatestCallback(
     (): string | null =>
       activeRunIdRef.current ??
-      (phoneListPage || managerShown ? null : NEW_CHAT_DRAFT),
+      (phoneListPage || managerShown || split?.split.isParked(split.id) === true
+        ? null
+        : NEW_CHAT_DRAFT),
     [],
   );
   const onNewChatPage =
-    active && activeRunId === null && !phoneListPage && !managerShown;
+    active &&
+    activeRunId === null &&
+    !phoneListPage &&
+    !managerShown &&
+    !pane.parked;
+  // The new chat's box goes with the pane that shows a new chat.
+  useLayoutEffect(() => {
+    const box = composerOwnerRef.current;
+    if (
+      (onNewChatPage && box === NO_BOX) ||
+      (pane.parked && box === NEW_CHAT_DRAFT)
+    ) {
+      swapDraft(null, null);
+    }
+  }, [onNewChatPage, pane.parked, swapDraft]);
   useLayoutEffect(() => {
     if (onNewChatPage) {
       setError(clearFailureFrom(UNSENT_SOURCE));
@@ -377,7 +398,9 @@ export function useThreadLifecycle({
         });
         addRun(run);
         setSessionPickerOpen(false);
-        if (shownPlace() === from) {
+        if (split !== null && split.state.active !== split.id) {
+          handleActivateRun(run.id);
+        } else if (shownPlace() === from) {
           await activateRun(run.id);
         }
       } catch (err) {
@@ -488,10 +511,29 @@ export function useThreadLifecycle({
     });
   }, [deactivateRun, settleGoneRecipient]);
 
+  /** The open chats on their way back from the archive, which leave no half. */
+  const restoringRef = useRef(new Set<string>());
+  /**
+   * A thread left the list, deleted or archived: the pane it stands in gives it
+   * up. The page's own pane decides for both, since it alone holds the list.
+   */
+  const closeGoneThread = useLatestCallback(
+    (runId: string): void => {
+      if (restoringRef.current.has(runId)) {
+        return;
+      }
+      const elsewhere = split !== null && !pane.ownsList;
+      if (!elsewhere && split?.split.closeRun(runId) !== true) {
+        closeOpenThread();
+      }
+    },
+    [split?.split, closeOpenThread],
+  );
+
   /** The sidebar's + : back to the new-run composer. Nothing is created —
    *  the run (chat or team) is only seeded when the composer sends. The
    *  branch is read here too: pressed on the new-chat page, nothing else is. */
-  const newChat = useLatestCallback((): void => {
+  const newChatHere = useLatestCallback((): void => {
     onManagerOpenChange?.(false);
     leaveNewChat();
     if (newChatUntouched()) {
@@ -516,25 +558,44 @@ export function useThreadLifecycle({
     refreshRuns();
     void later.current.git.refresh();
   }, [leaveNewChat, closeOpenThread, refreshRuns, onManagerOpenChange]);
+  const newChat = useLatestCallback((): void => {
+    if (split === null) {
+      newChatHere();
+    } else {
+      split.split.open({ kind: 'new' });
+    }
+  }, [split?.split, newChatHere]);
 
+  /** A new chat just opened here is for this worker, on the server it was set up on. */
+  const startWith = useLatestCallback(
+    (target: string, at: string | null): void => {
+      changeTarget(target);
+      if (at !== null) {
+        placing.pick(target, at);
+      }
+      setMobileComposeOpen(true);
+    },
+    [changeTarget, placing.pick],
+  );
   useEffect(() => {
     if (!active || firstLaunchAgent === null) {
       return;
     }
-    newChat();
-    changeTarget(firstLaunchAgent);
-    if (firstLaunchAt !== null) {
-      placing.pick(firstLaunchAgent, firstLaunchAt);
+    if (split === null) {
+      newChatHere();
+      startWith(firstLaunchAgent, firstLaunchAt);
+    } else {
+      split.split.open({ kind: 'new' }, (surface) =>
+        surface.startWith(firstLaunchAgent, firstLaunchAt),
+      );
     }
-    setMobileComposeOpen(true);
     onFirstLaunchHandled?.();
   }, [
     active,
     firstLaunchAgent,
     firstLaunchAt,
-    newChat,
-    changeTarget,
-    placing.pick,
+    newChatHere,
+    startWith,
     onFirstLaunchHandled,
   ]);
 
@@ -558,7 +619,7 @@ export function useThreadLifecycle({
       // the listing, and there leaving its transcript up would put a thread on
       // screen with no row anywhere beside it.
       if (archived !== null) {
-        placeRun(archived, closeOpenThread);
+        placeRun(archived, closeGoneThread);
       }
     },
     [chatApi, currentAnswer, placeRun, closeOpenThread],
@@ -591,6 +652,10 @@ export function useThreadLifecycle({
   });
   const handleArchiveRun = useLatestCallback(
     (runId: string): void => {
+      if (split !== null && !pane.ownsList) {
+        split.split.page()?.archiveRun(runId);
+        return;
+      }
       const run = runRowOf(runId);
       if (!run) {
         return;
@@ -620,7 +685,7 @@ export function useThreadLifecycle({
       void currentAnswer(() => chatApi.unarchiveChat({ runId }))
         .then((run) => {
           if (run !== null) {
-            placeRun(run, closeOpenThread);
+            placeRun(run, closeGoneThread);
           }
         })
         .catch((err: unknown) =>
@@ -642,41 +707,45 @@ export function useThreadLifecycle({
    * conversation usable again — so on the one scope that would drop the row
    * (`Archived only`) it moves the sidebar to the desk and keeps the thread
    * open, rather than taking the hand-back branch and landing the user on the
-   * landing composer, which is the opposite of what the button says.
+   * landing composer, which is the opposite of what the button says. The
+   * daemon's broadcast of the change may come before the answer.
    */
-  const handleUnarchiveOpenRun = useLatestCallback(
-    (runId: string): void => {
-      void currentAnswer(() => chatApi.unarchiveChat({ runId }))
-        .then(async (run) => {
+  const restoreRun = useLatestCallback(
+    (runId: string): Promise<void> => {
+      restoringRef.current.add(runId);
+      return withCleanup(
+        async () => {
+          const run = await currentAnswer(() =>
+            chatApi.unarchiveChat({ runId }),
+          );
           if (run === null) {
             return;
           }
           if (chatScope === 'archived' && run.archivedAt === null) {
             showScope('active');
-            await activateRun(runId);
-            return;
           }
-          // `all` keeps it listed; the re-file is what re-enables the composer.
-          placeRun(run, closeOpenThread);
-        })
-        .catch((err: unknown) =>
+          // The re-file is what re-enables the composer.
+          placeRun(run, closeGoneThread);
+        },
+        () => void restoringRef.current.delete(runId),
+      );
+    },
+    [chatApi, chatScope, showScope, currentAnswer, placeRun, closeGoneThread],
+  );
+  /** The list is the page's own pane's, so that one restores a chat of either half; what fails is said in the half pressed. */
+  const handleUnarchiveOpenRun = useLatestCallback(
+    (runId: string): void => {
+      const page = split === null || pane.ownsList ? null : split.split.page();
+      void (page === null ? restoreRun(runId) : page.restoreRun(runId)).catch(
+        (err: unknown) =>
           setError(
             stripFailureOf(err, {
               action: 'restore the chat from the archive',
             }),
           ),
-        );
+      );
     },
-    [
-      chatApi,
-      chatScope,
-      showScope,
-      activateRun,
-      currentAnswer,
-      placeRun,
-      closeOpenThread,
-      setError,
-    ],
+    [split, pane.ownsList, restoreRun, setError],
   );
 
   const handleActivityWindow = useLatestCallback(
@@ -712,7 +781,7 @@ export function useThreadLifecycle({
       // The open transcript belongs to a run that no longer exists: leave its
       // room and fall back to the composer, rather than leaving a dead
       // transcript on screen whose Send would 404.
-      dropRun(deleting.id, closeOpenThread);
+      dropRun(deleting.id, closeGoneThread);
     } catch (err) {
       setDeleteError(String(err));
     }
@@ -754,7 +823,7 @@ export function useThreadLifecycle({
       callQueues.forgetRun(runId);
       forgetReadMark(runId);
       forgetThreadReply(runId);
-      dropRun(runId, closeOpenThread);
+      dropRun(runId, closeGoneThread);
       // A deleted thread's analysis went with it (the daemon's cascade), so
       // its setup dialog has no subject left.
       setAnalysisSetup((open) =>
@@ -772,8 +841,8 @@ export function useThreadLifecycle({
   useWrittenRef(onRunMissedRef, (runId, outcome): void => {
     if (outcome === 'deleted') {
       forgetDeletedRun(runId);
-    } else if (activeRunIdRef.current === runId) {
-      closeOpenThread();
+    } else {
+      closeGoneThread(runId);
     }
   });
   /** A thread deleted while this page was closed or cut off leaves its Reply here, with no announce to say so. */
@@ -792,12 +861,12 @@ export function useThreadLifecycle({
     }
   }, []);
   useEffect(() => {
-    if (isHosted) {
+    if (!pane.ownsList) {
       return undefined;
     }
     void forgetRepliesOfDeletedRuns();
     return client.onReconnect(() => void forgetRepliesOfDeletedRuns());
-  }, [client, isHosted, forgetRepliesOfDeletedRuns]);
+  }, [client, pane.ownsList, forgetRepliesOfDeletedRuns]);
 
   /**
    * A run re-filed somewhere else — archived, unarchived, renamed, pinned or
@@ -812,8 +881,8 @@ export function useThreadLifecycle({
    */
   useEffect(
     () =>
-      client.onRunsChanged((runs) => refileChangedRuns(runs, closeOpenThread)),
-    [client, refileChangedRuns, closeOpenThread],
+      client.onRunsChanged((runs) => refileChangedRuns(runs, closeGoneThread)),
+    [client, refileChangedRuns, closeGoneThread],
   );
 
   /**
@@ -838,11 +907,14 @@ export function useThreadLifecycle({
     ensureRun,
     onNewChatPage,
     newChat,
+    newChatHere,
+    startWith,
     handleActivityWindow,
     handleArchiveRun,
     handleUnarchiveRun,
     dismissArchiveFor,
     handleUnarchiveOpenRun,
+    restoreRun,
     archiveDialog,
     confirmDelete,
     deletingCopyWords,

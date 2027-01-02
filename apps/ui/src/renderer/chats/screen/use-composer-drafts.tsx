@@ -6,7 +6,6 @@ import { useWrittenRef } from '../../components/use-written-ref';
 import { UPLOAD_TIMEOUT_MS } from '../../daemon-api';
 import { isRemoteRuntime } from '../../remote/remote-session';
 import { lostPicturesNotice } from '../composer-draft-store';
-import { composerMemoryOf } from '../composer-memory';
 import { createComposerText } from '../composer-text';
 import { browserImageCodec } from '../normalize-image';
 import {
@@ -18,7 +17,7 @@ import {
 import { appendPaths, useFileAttach } from '../use-file-attach';
 import type { ChatsLater } from './chats-later';
 import type { ChatsScreen } from './chats-screen';
-import { NEW_CHAT_DRAFT } from './chats-shared';
+import { NEW_CHAT_DRAFT, NO_BOX } from './chats-shared';
 import type { ChatsShellPart } from './use-chats-shell';
 
 const DRAFT_UNSAVED =
@@ -42,8 +41,8 @@ export function useComposerDrafts({
   shell: ChatsShellPart;
   later: RefObject<ChatsLater>;
 }) {
-  const { client, hosted } = screen;
-  const { chatApi } = shell;
+  const { split } = screen;
+  const { chatApi, sends } = shell;
 
   /**
    * Whether a phone shows the new-chat COMPOSER page rather than the chat
@@ -59,12 +58,11 @@ export function useComposerDrafts({
    * on every thread switch because it was left open in another one is the
    * opposite of what a drawer is for.
    */
-  const [composerMemory] = useState(() =>
-    composerMemoryOf(client, hosted?.queueScope ?? null),
+  const { composerMemory } = sends;
+  const [firstBox] = useState(() =>
+    split?.id === 'side' ? NO_BOX : NEW_CHAT_DRAFT,
   );
-  const [initialDraft] = useState(() =>
-    composerMemory.drafts.get(NEW_CHAT_DRAFT),
-  );
+  const [initialDraft] = useState(() => composerMemory.drafts.get(firstBox));
   const [composerText] = useState(() => createComposerText(initialDraft?.text));
   const setInput = composerText.set;
   /**
@@ -91,7 +89,7 @@ export function useComposerDrafts({
    * {@link NEW_CHAT_DRAFT}. Written by `swapDraft`, the one place the composer
    * changes hands, and read by a paste still being READ when it lands.
    */
-  const composerOwnerRef = useRef<string>(NEW_CHAT_DRAFT);
+  const composerOwnerRef = useRef<string>(firstBox);
   // Images pasted into whichever composer is on screen — the landing card and
   // the follow-up card are never mounted at once, so one stage serves both.
   // Routed, because that one stage serves every thread's draft in turn and a
@@ -125,6 +123,9 @@ export function useComposerDrafts({
   /** The box on screen is stored as it is written, so a reload brings it back. */
   const storeDraft = useLatestCallback((): void => {
     const owner = composerOwnerRef.current;
+    if (owner === NO_BOX) {
+      return;
+    }
     draftsRef.current.set(owner, {
       text: composerText.get(),
       images: attachmentsRef.current,

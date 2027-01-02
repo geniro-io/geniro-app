@@ -331,7 +331,9 @@ export function useComposerShelf({
       flowingNote={dueOnceEdited ? DUE_ONCE_EDITED_NOTE : undefined}
       awaitsAnswer={cardWaits}
       onTogglePause={
-        queueRows.some(goesByItself) ? messageQueue.togglePause : null
+        queueRows.some(goesByItself)
+          ? () => messageQueue.togglePause(activeRunId ?? undefined)
+          : null
       }
     />
   );

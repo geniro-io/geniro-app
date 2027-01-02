@@ -6,6 +6,8 @@ import { proofCount } from '../goal-state';
 import { awaitingKindOf } from '../pinned-requests';
 import { lastActivityOf } from '../run-order';
 import { threadWaitsOf } from '../run-status';
+import { halfPropsOf } from '../split-pane';
+import { ActiveHalfBar, HalfHead } from '../split-parts';
 import { ThreadFindBar } from '../thread-find-bar';
 import { useRoomOverKeyboard } from '../use-room-over-keyboard';
 import { BrowserAwareHeader } from './browser-aware-header';
@@ -123,8 +125,8 @@ export function ThreadPane({
   chips: ThreadChipsPart;
   activeRunId: string;
 }): React.JSX.Element {
-  const { hosted, awaitingReplyRunIds, terminalSlotRef } = screen;
-  const { phoneViewport, narrowViewport } = shell;
+  const { hosted, awaitingReplyRunIds, terminalSlotRef, split } = screen;
+  const { phoneViewport, narrowViewport, pane } = shell;
   const { phoneDetailPage } = openRun;
   const { heldRunIds } = runGroups;
   const {
@@ -154,19 +156,41 @@ export function ThreadPane({
   const { chatActionsOf } = chips;
   const paneRef = useRef<HTMLElement>(null);
   useRoomOverKeyboard(paneRef);
+  const half =
+    split === null || !pane.pair
+      ? null
+      : {
+          active: pane.focused,
+          onClose: () => split.split.close(split.id),
+        };
   return (
     <section
       ref={paneRef}
       data-chat-page=""
+      {...halfPropsOf(
+        split,
+        split?.id ?? 'main',
+        activeRun === null ? 'Chat' : openThreadLabel(activeRun),
+      )}
       className={
-        phoneViewport && inspectorOpen
+        (phoneViewport && inspectorOpen) || pane.hidden
           ? 'hidden'
           : cn(
               'flex min-h-0 flex-col',
+              half !== null && 'relative min-w-0',
+              pane.half === 'right' && 'border-l border-border',
               // What finds no room over a phone's keyboard even so (`use-room-over-keyboard.ts`) scrolls under the header.
               'max-sm:scroll-pt-[56px] max-sm:overflow-x-hidden max-sm:overflow-y-auto max-sm:overscroll-none max-sm:data-searching:overflow-hidden max-sm:[&>[data-slot=chat-header]]:sticky max-sm:[&>[data-slot=chat-header]]:top-0 max-sm:[&>[data-slot=chat-header]]:z-20 max-sm:[&>[data-slot=chat-header]]:bg-background',
             )
       }>
+      {half?.active === true ? <ActiveHalfBar /> : null}
+      {activeRun === null && half !== null ? (
+        <HalfHead
+          title="Opening the chat…"
+          half={half}
+          onShowList={listCollapsed && pane.leftmost ? showList : undefined}
+        />
+      ) : null}
       {activeRun && hosted?.hideHeader !== true ? (
         <BrowserAwareHeader
           browserEnabled={browserEnabled}
@@ -183,8 +207,11 @@ export function ThreadPane({
           onToggleDetails={() =>
             narrowViewport
               ? openInspector('list')
-              : toggleInspector(!inspectorOpen)
+              : toggleInspector(
+                  split?.split.justActivated() === true || !inspectorOpen,
+                )
           }
+          half={half ?? hostedChrome.half}
           waits={threadWaitsOf(activeRun, machineSilentSince)}
           activity={activeActivity}
           deciding={decidingRuns.has(activeRun.id)}
@@ -203,7 +230,9 @@ export function ThreadPane({
               : hostedChrome.waiting
           }
           onShowList={
-            listCollapsed ? showList : (hostedChrome.onShowList ?? undefined)
+            listCollapsed && pane.leftmost
+              ? showList
+              : (hostedChrome.onShowList ?? undefined)
           }
           proof={proofCount(runGoals?.goals ?? [])}
           onOpenGoals={openGoalsView}
@@ -356,7 +385,7 @@ export function ThreadPane({
         threadComposer={threadComposer}
         chips={chips}
       />
-      <div ref={terminalSlotRef} className="shrink-0" />
+      <div ref={pane.pair ? undefined : terminalSlotRef} className="shrink-0" />
     </section>
   );
 }

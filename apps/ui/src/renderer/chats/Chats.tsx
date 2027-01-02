@@ -1,10 +1,13 @@
 import { useRef } from 'react';
+import { createPortal } from 'react-dom';
 
+import { MANAGER_TITLE } from '../command-center/card-view';
 import { ErrorBanner } from '../components/error-banner';
 import { SilentMachineContext } from '../components/stored-on';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { HeldSecondContext } from '../components/use-second-tick';
 import { useWrittenRef } from '../components/use-written-ref';
 import { isRemoteRuntime } from '../remote/remote-session';
@@ -25,8 +28,10 @@ import { ChatDialogs } from './screen/chat-dialogs';
 import { ChatListPane } from './screen/chat-list-pane';
 import type { ChatsLater } from './screen/chats-later';
 import type { ChatsScreen, ChatsScreenInput } from './screen/chats-screen';
+import { INSPECTOR_COLUMN_PX } from './screen/chats-shared';
 import { NewChatPane } from './screen/new-chat-pane';
 import { PaneRoom } from './screen/pane-room';
+import { SplitFurniture } from './screen/split-furniture';
 import { ThreadInspectorPane } from './screen/thread-inspector-pane';
 import { ThreadPane } from './screen/thread-pane';
 import { useAgentFacts } from './screen/use-agent-facts';
@@ -35,6 +40,7 @@ import { useApprovalAnswers } from './screen/use-approval-answers';
 import { useCallReveal } from './screen/use-call-reveal';
 import { useChatCommands } from './screen/use-chat-commands';
 import { useChatSections } from './screen/use-chat-sections';
+import { useChatsPage } from './screen/use-chats-page';
 import { useChatsShell } from './screen/use-chats-shell';
 import { useComposerDrafts } from './screen/use-composer-drafts';
 import { useComposerFolder } from './screen/use-composer-folder';
@@ -46,6 +52,7 @@ import { useNewChatChoices } from './screen/use-new-chat-choices';
 import { useNewChatSetups } from './screen/use-new-chat-setups';
 import { useNewTurn } from './screen/use-new-turn';
 import { useOpenRun } from './screen/use-open-run';
+import { usePaneSurface } from './screen/use-pane-surface';
 import { useReaderPlace } from './screen/use-reader-place';
 import { useRequestCardView } from './screen/use-request-card-view';
 import { useRequestCards } from './screen/use-request-cards';
@@ -74,6 +81,14 @@ import { useTranscriptEntries } from './screen/use-transcript-entries';
 import { useTranscriptScroll } from './screen/use-transcript-scroll';
 import { useUnsentMessages } from './screen/use-unsent-messages';
 import { useWindowFill } from './screen/use-window-fill';
+import {
+  halfPropsOf,
+  hiddenPaneOf,
+  isSplitLayout,
+  PANE_PLACE,
+  splitGridOf,
+} from './split-pane';
+import { ActiveHalfBar } from './split-parts';
 import { runLabel } from './thread-row-parts';
 import { CardBackedRequestsContext } from './transcript-item';
 import { FileUploadContext } from './use-file-attach';
@@ -84,7 +99,7 @@ export type { ChatCommand } from './screen/chats-shared';
 
 const NO_AWAITING_REPLY: ReadonlySet<string> = new Set();
 
-export function Chats({
+function ChatsSurface({
   client,
   handle,
   active = true,
@@ -124,6 +139,7 @@ export function Chats({
   onFirstLaunchHandled,
   transcriptPageCap,
   hosted = null,
+  split = null,
   openRunDraft = null,
 }: ChatsScreenInput): React.JSX.Element {
   const screen: ChatsScreen = {
@@ -166,13 +182,14 @@ export function Chats({
     onFirstLaunchHandled,
     transcriptPageCap,
     hosted,
+    split,
     openRunDraft,
   };
   const later = useRef<ChatsLater>(null as never);
   const shell = useChatsShell({ screen });
   const composerDrafts = useComposerDrafts({ screen, shell, later });
   const choices = useNewChatChoices({ screen, shell, composerDrafts });
-  const place = useReaderPlace({ screen });
+  const place = useReaderPlace({ shell });
   const unsentParts = useUnsentMessages({
     screen,
     shell,
@@ -380,6 +397,7 @@ export function Chats({
   });
   const entries = useTranscriptEntries({
     screen,
+    shell,
     place,
     unsentParts,
     openRun,
@@ -600,6 +618,17 @@ export function Chats({
     threadComposer,
     processes,
   });
+  usePaneSurface({
+    screen,
+    shell,
+    openRun,
+    runActions,
+    threadSearch,
+    lifecycle,
+    newChatSetups,
+    callReveal,
+    commands,
+  });
   useWrittenRef(later, {
     setError: openRun.setError,
     runsRef: openRun.runsRef,
@@ -626,6 +655,7 @@ export function Chats({
     listAutoHidden,
     listHiddenByUser,
     tabletViewport,
+    pane,
   } = shell;
   const {
     activeRunId,
@@ -637,6 +667,8 @@ export function Chats({
     error,
     setError,
     refreshRuns,
+    runRowOf,
+    runs,
   } = openRun;
   const { teamNames } = recipient;
   const { identities } = runGroups;
@@ -683,11 +715,35 @@ export function Chats({
   const { artifactSharing, pluginPagesKept } = progress;
   const { runningMonitors } = processes;
   const { runGoals } = goalParts;
-  const { artifactUrl, artifactAnswers, browserEnabled, browserTrack } =
-    threadPages;
+  const {
+    artifactUrl,
+    artifactAnswers,
+    browserEnabled,
+    browserShown,
+    browserTrack,
+  } = threadPages;
   const { resolveSignIn, retryOffer, folderTrust } = signInParts;
   const { listWidth } = commands;
   const { namesAround, hostedChrome } = threadComposer;
+  const titleOfRun = useLatestCallback(
+    (runId: string): string => {
+      const run = runRowOf(runId);
+      return run === undefined ? 'Chat' : runLabel(run, teamNames, identities);
+    },
+    [runs, teamNames, identities],
+  );
+  /** The page is laid out by name: two halves, or the second pane alone on it. */
+  const named = split !== null && isSplitLayout(split.state);
+  /** What the second pane alone on the page shares with its browser. */
+  const loneArea =
+    split === null || split.width === 0
+      ? null
+      : split.width -
+        (listCollapsed ? 0 : listWidth) -
+        (showAgentsPanel ? INSPECTOR_COLUMN_PX : 0);
+  const managerPane = named ? split.state.manager : null;
+  const managerProps =
+    managerPane === null ? {} : halfPropsOf(split, managerPane, MANAGER_TITLE);
 
   return (
     <SilentMachineContext.Provider
@@ -750,7 +806,20 @@ export function Chats({
                             runId={browserEnabled ? activeRunId : null}
                             offered={!isHosted && !isRemoteRuntime()}
                             isElsewhere={machineIdOf(chatLocation) !== null}
-                            className="relative grid h-full"
+                            shown={
+                              pane.ownsColumns && pane.focused && !pane.parked
+                            }
+                            onShowHalf={() => {
+                              if (split !== null && activeRunId !== null) {
+                                split.split.focus(split.id);
+                              }
+                            }}
+                            gridRef={pane.ownsList ? split?.setGrid : undefined}
+                            className={
+                              split?.id === 'side'
+                                ? 'contents'
+                                : 'relative grid h-full'
+                            }
                             // The list's width is shared with the shell: the title bar's
                             // divider is placed from it, so the band above ends exactly on
                             // this column's border rather than near it.
@@ -768,19 +837,30 @@ export function Chats({
                             // every ancestor `flex`/`grid` box (each shares the identical
                             // `min-width: auto` default) until something wide enough
                             // absorbs it.
-                            style={{
-                              gridTemplateColumns: narrowViewport
-                                ? 'minmax(0,1fr)'
-                                : isHosted
-                                  ? showAgentsPanel
-                                    ? 'minmax(0,1fr) auto'
-                                    : 'minmax(0,1fr)'
-                                  : `${listCollapsed ? '' : `${listWidth}px `}minmax(0,1fr)${browserTrack}${showAgentsPanel ? ' auto' : ''}`,
-                            }}>
+                            style={
+                              split?.id === 'side'
+                                ? undefined
+                                : named
+                                  ? splitGridOf(split.state, split.room, {
+                                      shown: !listCollapsed,
+                                      width: listWidth,
+                                    })
+                                  : {
+                                      gridTemplateColumns: narrowViewport
+                                        ? 'minmax(0,1fr)'
+                                        : isHosted
+                                          ? showAgentsPanel
+                                            ? 'minmax(0,1fr) auto'
+                                            : 'minmax(0,1fr)'
+                                          : `${listCollapsed ? '' : `${listWidth}px `}minmax(0,1fr)${browserTrack}${showAgentsPanel ? ' auto' : ''}`,
+                                    }
+                            }>
                             {activeRunId !== null &&
                             !isHosted &&
+                            !pane.pair &&
                             !narrowViewport ? (
                               <PaneRoom
+                                page={split?.id === 'side' ? split.width : null}
                                 runId={activeRunId}
                                 inspectorOpen={inspectorOpen}
                                 listWidth={listWidth}
@@ -798,9 +878,9 @@ export function Chats({
                               />
                             ) : null}
                             {/* On a phone the list is a PAGE of its own: hidden (and its
-                    scroll position kept) while a thread or the composer is on
-                    show, the whole screen otherwise. */}
-                            {isHosted ? null : (
+scroll position kept) while a thread or the composer is on
+show, the whole screen otherwise. */}
+                            {!pane.ownsList ? null : (
                               <ChatListPane
                                 screen={screen}
                                 shell={shell}
@@ -818,15 +898,40 @@ export function Chats({
                               />
                             )}
 
-                            {isHosted ? null : (
+                            {!pane.ownsList ? null : (
                               <section
                                 ref={managerSlotRef}
                                 data-slot="manager-slot"
                                 aria-label="Manager"
+                                {...managerProps}
                                 className={cn(
                                   'flex min-h-0 min-w-0 flex-col',
-                                  !managerShown && 'hidden',
-                                )}
+                                  managerPane !== null && 'relative',
+                                  managerProps['data-half'] === 'right' &&
+                                    'border-l border-border',
+                                  (managerPane === null
+                                    ? !managerShown
+                                    : hiddenPaneOf(
+                                        split!.state,
+                                        split!.room,
+                                      ) === managerPane) && 'hidden',
+                                )}>
+                                {managerPane !== null &&
+                                pane.pair &&
+                                managerPane === split?.state.active ? (
+                                  <ActiveHalfBar />
+                                ) : null}
+                              </section>
+                            )}
+                            {split === null || !pane.ownsList ? null : (
+                              <SplitFurniture
+                                split={split}
+                                runGroups={runGroups}
+                                titleOf={titleOfRun}
+                                asks={threadNotices.owesRun}
+                                managerAsks={threadNotices.managerAsks}
+                                terminalSlotRef={terminalSlotRef}
+                                listShown={!listCollapsed}
                               />
                             )}
                             {/* Only the open thread's clocks stand with its silent machine. */}
@@ -884,25 +989,27 @@ export function Chats({
                                   )}
                                 </section>
                               ) : activeRunId === null ? (
-                                <NewChatPane
-                                  screen={screen}
-                                  shell={shell}
-                                  composerDrafts={composerDrafts}
-                                  choices={choices}
-                                  place={place}
-                                  unsentParts={unsentParts}
-                                  openRun={openRun}
-                                  recipient={recipient}
-                                  composerFolder={composerFolder}
-                                  newTurn={newTurn}
-                                  vocabulary={vocabulary}
-                                  newChatSetups={newChatSetups}
-                                  skillMenu={skillMenu}
-                                  inspector={inspector}
-                                  commands={commands}
-                                  threadComposer={threadComposer}
-                                  chips={chips}
-                                />
+                                pane.parked ? null : (
+                                  <NewChatPane
+                                    screen={screen}
+                                    shell={shell}
+                                    composerDrafts={composerDrafts}
+                                    choices={choices}
+                                    place={place}
+                                    unsentParts={unsentParts}
+                                    openRun={openRun}
+                                    recipient={recipient}
+                                    composerFolder={composerFolder}
+                                    newTurn={newTurn}
+                                    vocabulary={vocabulary}
+                                    newChatSetups={newChatSetups}
+                                    skillMenu={skillMenu}
+                                    inspector={inspector}
+                                    commands={commands}
+                                    threadComposer={threadComposer}
+                                    chips={chips}
+                                  />
+                                )
                               ) : (
                                 <ThreadPane
                                   screen={screen}
@@ -944,8 +1051,21 @@ export function Chats({
                                 />
                               )}
 
-                              {browserEnabled ? (
+                              {browserShown ? (
                                 <BrowserColumn
+                                  page={
+                                    named
+                                      ? {
+                                          area: pane.pair
+                                            ? split.room.area
+                                            : loneArea,
+                                          place: PANE_PLACE.browser,
+                                        }
+                                      : null
+                                  }
+                                  reserve={
+                                    pane.pair ? split?.room.reserve : undefined
+                                  }
                                   key={`browser:${activeRunId}`}
                                   narrow={narrowViewport}
                                   chatTitle={
@@ -1037,5 +1157,27 @@ export function Chats({
         </OpenReviewCommentContext.Provider>
       </CardBackedRequestsContext.Provider>
     </SilentMachineContext.Provider>
+  );
+}
+
+/** The Chats page on a Mac, where a second chat can stand beside the first. */
+function ChatsPage(props: ChatsScreenInput): React.JSX.Element {
+  const { main, side, host } = useChatsPage(props);
+  return (
+    <>
+      <ChatsSurface {...main} />
+      {side === null
+        ? null
+        : createPortal(<ChatsSurface key="side" {...side} />, host)}
+    </>
+  );
+}
+
+export function Chats(props: ChatsScreenInput): React.JSX.Element {
+  // A hosted conversation and a paired device hold one chat.
+  return props.hosted || isRemoteRuntime() ? (
+    <ChatsSurface {...props} />
+  ) : (
+    <ChatsPage {...props} />
   );
 }

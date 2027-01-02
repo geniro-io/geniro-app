@@ -27,7 +27,7 @@ function stamped(fields: readonly string[], at: Date): string {
   return raw<string>(
     `json_set(coalesce(fields_changed_at, '{}')${', ?, ?'.repeat(fields.length)})`,
     fields.flatMap((field) => [`$.${field}`, at.getTime()]),
-  ) as unknown as string;
+  );
 }
 
 @Injectable()

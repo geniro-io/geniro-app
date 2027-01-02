@@ -145,6 +145,9 @@ export async function chatGitStamp(cwd: string): Promise<{
 /** Draft key for the landing composer, which has no run id of its own. */
 export const NEW_CHAT_DRAFT = '__new__';
 
+/** The box of a pane that shows no chat of its own while another one has the page: nothing is kept under it. */
+export const NO_BOX = '__none__';
+
 /** The send press while its message waits to be confirmed. */
 export const SENDING_LABEL = 'Sending…';
 

@@ -14,7 +14,7 @@ paths:
 
 ## Caches
 
-- An adapter's `listModels` asks the CLI itself, never a cache of its own (Grok's stored handshake is the one exception): `ModelVocabularyStore` would file an old answer as new.
+- An adapter's `listModels` asks the CLI itself, never a cache of its own: `ModelVocabularyStore` would file an old answer as new. Grok still reads its stored handshake there, a known oddity and no pattern to copy.
 - Clear Agent Cache forgets cached answers only, never the harvest stores or `ContextWindowStore` (measurements nobody can re-take), and re-probes no CLI.
 
 ## MCP config writes

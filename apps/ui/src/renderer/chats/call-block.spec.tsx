@@ -614,11 +614,7 @@ describe('CallBlock', () => {
         if (count === from) {
           expand();
         }
-        lines.push(
-          container.querySelector('[data-slot="block-pending"]')?.textContent ??
-            stateWords() ??
-            '',
-        );
+        lines.push(stateWords() ?? '');
       }
       return lines;
     }
@@ -1127,7 +1123,6 @@ describe('CallBlock', () => {
     expect(standingFacts()).toMatch(/^“pnpm test” · 39m \d+s$/);
     expand();
     expect(standingFacts()).toMatch(/^“pnpm test” · 39m \d+s$/);
-    expect(container.querySelector('[data-slot="block-pending"]')).toBeNull();
 
     const woken = [
       ...ended,

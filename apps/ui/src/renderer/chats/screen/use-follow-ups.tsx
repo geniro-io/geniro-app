@@ -5,7 +5,9 @@ import { useLatestCallback } from '../../components/use-latest-callback';
 import { daemonAnswerLost, isRunBusyError } from '../../daemon-api';
 import { stripFailureOf } from '../../strip-failure';
 import { withCleanup } from '../../with-cleanup';
+import { carryAttached } from '../attached-files';
 import { followUpDelivery } from '../follow-up-delivery';
+import { machineLineOf } from '../machine-places';
 import { readRunById } from '../read-run';
 import { cancelRun } from '../run-route';
 import {
@@ -52,8 +54,10 @@ export function useFollowUps({
 }) {
   const { client, split } = screen;
   const { chatApi, teamApi, pane } = shell;
-  const { composerText, attachments, attachBusy } = composerDrafts;
-  const { sendFailure, setSendFailure, sendAttempts, pendingSends } = choices;
+  const { composerText, attachments, attachBusy, copyFile, draftsRef } =
+    composerDrafts;
+  const { sendFailure, setSendFailure, sendAttempts, pendingSends, places } =
+    choices;
   const { followingRef, setAboveTail } = place;
   const {
     messageQueue,
@@ -96,6 +100,12 @@ export function useFollowUps({
     skillsRef,
     refuseUnknownCommand,
   } = newTurn;
+
+  /** Why nothing can be sent to the chat now: a text taken all the same would go later, unasked. */
+  const unreachable = (runId: string): string | null => {
+    const run = runRowOf(runId);
+    return run === undefined ? null : machineLineOf(places, run);
+  };
 
   const cardWaitsIn = (runId: string): boolean =>
     runId === activeRunIdRef.current && later.current.cardWaits;
@@ -232,6 +242,13 @@ export function useFollowUps({
       },
       { now = false, pressedAt }: { now?: boolean; pressedAt?: string } = {},
     ): Promise<boolean> => {
+      const reason = unreachable(runId);
+      if (reason !== null) {
+        if (activeRunIdRef.current === runId) {
+          setError(reason);
+        }
+        return false;
+      }
       const sentBefore = sendAttempts.repeated(runId, message.clientMessageId);
       const queuedAs = {
         ...message,
@@ -385,7 +402,12 @@ export function useFollowUps({
       const runId = activeRunIdRef.current;
       // A paste still being read is refused rather than sent without it — the
       // button says so while it lasts.
-      if ((!text && images.length === 0) || !runId || attachBusy) {
+      if (
+        (!text && images.length === 0) ||
+        !runId ||
+        attachBusy ||
+        unreachable(runId) !== null
+      ) {
         return;
       }
       // BEFORE the queue branch below, not after: a command the agent does not
@@ -466,7 +488,6 @@ export function useFollowUps({
       // any of them handed the NEWEST message straight to the CLI past the older
       // ones, which is the reported "первым будет доставлено то, которое я написал
       // последним, но должно быть фифа".
-      const attempt = sendAttempts.next(runId, { typed, text, sentKeys });
       // What a drop put back here and is sent from here is that message sent
       // again, so its own Resend must not send it a second time.
       const restored = restoredUnsentRef.current.get(runId);
@@ -478,12 +499,34 @@ export function useFollowUps({
           ...attachments.attachments.flatMap((staged) => staged.resends ?? []),
         ]),
       ];
+      // On a server, with the files attached to this box by their paths here.
+      const files =
+        (runRowOf(runId)?.machine ?? null) === null
+          ? []
+          : (draftsRef.current.get(runId)?.files ?? []);
       await withCleanup(
         async () => {
+          const attempt = sendAttempts.next(runId, { typed, text, sentKeys });
+          let carried: string;
+          try {
+            carried =
+              files.length === 0
+                ? text
+                : await carryAttached(text, files, (path) =>
+                    copyFile(path, attempt.id),
+                  );
+          } catch (err) {
+            if (activeRunIdRef.current === runId) {
+              const failure = sendFailureOf(err);
+              setError(failure.message);
+              setSendFailure({ box: runId, ...failure, retry: true });
+            }
+            return;
+          }
           const taken = await deliverFollowUp(
             runId,
             {
-              text,
+              text: carried,
               images,
               clientMessageId: attempt.id,
               ...(resends.length === 0 ? {} : { resends }),
@@ -579,6 +622,10 @@ export function useFollowUps({
         resentText?: string;
       },
     ): void => {
+      const reason = unreachable(runId);
+      if (reason !== null) {
+        throw new Error(reason);
+      }
       enqueueMessage(runId, message);
       // The kick `sendFollowUp` would make for a message typed now: not
       // while the agent is working, whose turn end drains the queue anyway.
@@ -598,6 +645,7 @@ export function useFollowUps({
   );
 
   return {
+    unreachable,
     sendThroughQueue,
     cancellingResetWakes,
     cancelResetWakes,

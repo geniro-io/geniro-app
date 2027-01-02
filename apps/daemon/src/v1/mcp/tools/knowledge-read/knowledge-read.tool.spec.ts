@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { KnowledgeRead } from '../../../knowledge/knowledge.types';
 import type { KnowledgeService } from '../../../knowledge/services/knowledge.service';
+import { ownStore } from '../../../machines/__tests__/own-store';
 import type { RunPlace } from '../../../projects/projects.types';
 import {
   AGENT_SCOPE,
@@ -16,7 +17,7 @@ import { KnowledgeReadTool } from './knowledge-read.tool';
 function fakeKnowledge(read: KnowledgeRead, enabled = true) {
   const scopes: { runId: string; memberId: string }[] = [];
   const reads: { place: RunPlace; handle: string }[] = [];
-  const service = {
+  const service = ownStore({
     enabled,
     callScope: async (runId: string, memberId: string) => {
       scopes.push({ runId, memberId });
@@ -29,7 +30,7 @@ function fakeKnowledge(read: KnowledgeRead, enabled = true) {
     placeNamed: async (named: RunPlace) => named,
     reachable: async () => null,
     movedTo: async () => null,
-  } as unknown as KnowledgeService;
+  }) as unknown as KnowledgeService;
   return { service, scopes, reads };
 }
 

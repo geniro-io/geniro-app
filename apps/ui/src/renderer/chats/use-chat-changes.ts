@@ -8,6 +8,7 @@ import type {
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useWhenBack } from '../components/use-retried-read';
 import { describeMainError } from '../daemon-api';
+import { type FolderHost, THIS_COMPUTER } from '../folder-host';
 import { folderName } from './directory-select';
 import type { FolderReading } from './use-changes-source';
 
@@ -120,6 +121,7 @@ export function useChatChanges(
   cwd: string | null,
   startSha: string | null,
   pullRequests: readonly ChangesPullRequest[] = [],
+  host: FolderHost = THIS_COMPUTER,
 ): ChatChanges {
   // Callers rebuild the array every render; the key is what stays stable.
   const pullRequestsKey = JSON.stringify(pullRequests);
@@ -185,7 +187,7 @@ export function useChatChanges(
       };
       let folders: ThreadFolderChanges[];
       try {
-        folders = await window.geniro.getThreadChanges({ runId, pullRequests });
+        folders = await host.getThreadChanges({ runId, pullRequests });
       } catch (err) {
         if (generation.current === mine) {
           land(describeMainError(err), null);
@@ -213,7 +215,7 @@ export function useChatChanges(
       }
       land(null, folders);
     },
-    [runId, cwd, startSha, pullRequestsKey],
+    [runId, cwd, startSha, pullRequestsKey, host],
   );
   useWhenBack(
     () => unread.current,

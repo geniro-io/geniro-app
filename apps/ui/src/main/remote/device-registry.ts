@@ -28,6 +28,9 @@ export interface AddDeviceInput {
   /** The raw session token, as `Pairing.mintSessionToken()` produced it. Never stored. */
   token: string;
   label: string;
+  /** Let in over SSH, by this access: see `RemoteDevice.owner`. */
+  owner?: true;
+  accessId?: string;
   /** The address it signs in on; left out, the first home address it is used on. */
   address?: SignInAddress;
 }
@@ -61,6 +64,8 @@ interface DeviceRecord {
   label: string;
   pairedAt: string;
   signIns: SignIn[];
+  owner?: true;
+  accessId?: string;
 }
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -124,6 +129,8 @@ interface SignInRow {
   label: string;
   pairedAt: string;
   signIn: SignIn;
+  owner?: true;
+  accessId?: string;
 }
 
 /**
@@ -137,7 +144,8 @@ function parseRow(candidate: unknown): SignInRow | null {
     return null;
   }
   const record = candidate as Record<string, unknown>;
-  const { id, tokenHash, label, pairedAt, lastSeenAt } = record;
+  const { id, tokenHash, label, pairedAt, lastSeenAt, owner, accessId } =
+    record;
   const { device = id, host = null, createdAt = pairedAt } = record;
   if (!isNonEmptyString(id) || !isNonEmptyString(device)) {
     return null;
@@ -164,6 +172,8 @@ function parseRow(candidate: unknown): SignInRow | null {
     label,
     pairedAt,
     signIn: { id, tokenHash, host, home, createdAt, lastSeenAt },
+    ...(owner === true ? { owner } : {}),
+    ...(isNonEmptyString(accessId) ? { accessId } : {}),
   };
 }
 
@@ -198,10 +208,10 @@ function readDevicesFile(filePath: string): DeviceRecord[] {
       continue;
     }
     seen.add(row.signIn.id);
-    const { device: id, label, pairedAt, signIn } = row;
+    const { device: id, signIn, ...rest } = row;
     const device = devices.get(id);
     if (device === undefined) {
-      devices.set(id, { id, label, pairedAt, signIns: [signIn] });
+      devices.set(id, { id, ...rest, signIns: [signIn] });
     } else {
       device.signIns.push(signIn);
     }
@@ -230,8 +240,8 @@ function prepareWrite(filePath: string, content: string): () => void {
  * it is put in place: that rename is the one moment a change takes hold.
  */
 function writeDevicesFile(filePath: string, devices: DeviceRecord[]): void {
-  const rows = devices.flatMap(({ id: device, label, pairedAt, signIns }) =>
-    signIns.map((signIn) => ({ ...signIn, label, pairedAt, device })),
+  const rows = devices.flatMap(({ id: device, signIns, ...rest }) =>
+    signIns.map((signIn) => ({ ...signIn, ...rest, device })),
   );
   const replaceList = prepareWrite(filePath, JSON.stringify(rows, null, 2));
   const details = JSON.stringify(
@@ -254,16 +264,9 @@ function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-function toDevice({
-  id,
-  label,
-  pairedAt,
-  signIns,
-}: DeviceRecord): RemoteDevice {
+function toDevice({ signIns, ...device }: DeviceRecord): RemoteDevice {
   return {
-    id,
-    label,
-    pairedAt,
+    ...device,
     lastSeenAt: latest(signIns.map((signIn) => signIn.lastSeenAt)),
   };
 }
@@ -305,6 +308,8 @@ export class DeviceRegistry {
           lastSeenAt: timestamp,
         },
       ],
+      ...(input.owner === true ? { owner: true } : {}),
+      ...(input.accessId === undefined ? {} : { accessId: input.accessId }),
     };
     devices.unshift(device);
     writeDevicesFile(this.filePath, devices);
@@ -363,7 +368,8 @@ export class DeviceRegistry {
 
   /**
    * Moves this one sign-in to another device, and drops the row it leaves
-   * empty; false when either is gone. Every public link is an address of its
+   * empty; false when either is gone, or is an owner's: a phone that joined it
+   * would have its rights. Every public link is an address of its
    * own, so those are capped, the least recently used going first; a sign-in
    * at home is never dropped for them.
    */
@@ -375,7 +381,14 @@ export class DeviceRegistry {
     );
     const moved = from?.signIns.find((signIn) => signIn.tokenHash === hash);
     const into = devices.find((device) => device.id === intoId);
-    if (!from || !moved || !into || from === into) {
+    if (
+      !from ||
+      !moved ||
+      !into ||
+      from === into ||
+      from.owner === true ||
+      into.owner === true
+    ) {
       return false;
     }
     from.signIns = from.signIns.filter((signIn) => signIn !== moved);

@@ -5,8 +5,7 @@ import { readableDaemonError } from '../daemon-api';
 import { isRemoteRuntime } from '../remote/remote-session';
 import type { CliLoginController } from '../use-cli-login';
 import { CopyButton } from './copy-button';
-import { LiveInput } from './live-text-fields';
-import { useLiveValueFact, useOwnLiveValue } from './live-value';
+import { SignInCodeForm } from './sign-in-code-form';
 import { Button } from './ui/button';
 import { Spinner } from './ui/spinner';
 import { cn } from './ui/utils';
@@ -125,8 +124,6 @@ export function CliLoginProgress({
    */
   remote?: boolean;
 }): React.JSX.Element {
-  const code = useOwnLiveValue('');
-  const codeFilled = useLiveValueFact(code, (text) => text.trim() !== '');
   const over =
     session.status === 'succeeded' ||
     session.status === 'failed' ||
@@ -279,42 +276,11 @@ export function CliLoginProgress({
       </div>
 
       {session.status === 'needs_code' ? (
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const typed = code.get();
-            if (typed.trim() !== '') {
-              onSubmitCode(typed);
-              code.set('');
-            }
-          }}>
-          <LiveInput
-            type="text"
-            // `aria-label` rather than a visible one: the headline above already
-            // says what to paste, and a second label would repeat it.
-            aria-label="Sign-in code from the browser"
-            placeholder={
-              remote
-                ? 'Paste the code here'
-                : 'Browser shows a code? Paste it here'
-            }
-            className={cn(inline && 'text-xs')}
-            text={code}
-            // Only where the code is the way through. On the Mac the browser
-            // usually finishes by itself, and a focused field reads as the step
-            // the user is waiting on.
-            autoFocus={remote}
-          />
-          <Button
-            type="submit"
-            variant="outline"
-            size="sm"
-            className={cn('shrink-0', control)}
-            disabled={!codeFilled}>
-            Submit
-          </Button>
-        </form>
+        <SignInCodeForm
+          onSubmit={onSubmitCode}
+          onlyWay={remote}
+          small={inline}
+        />
       ) : null}
       {session.status === 'needs_code' && codeHint !== null ? (
         <p

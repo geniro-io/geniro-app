@@ -20,7 +20,7 @@ node scripts/stand/stop.mjs <worktree> [--launch <id>] [--dry-run]
 ## The profile
 
 - It lives under `$TMPDIR/geniro-stands/`, never the real one; `--profile` elsewhere is refused. Onboarding, the Geniro guide, the MCP migration offer and the practice offer are already put away.
-- Every process runs under its own HOME (`<profile>/home`), so the daemon and every agent CLI see only the MCP servers of that folder, never the Mac's. This hides config; it is no sandbox.
+- Every process runs under its own HOME (`<profile>/home`), so the daemon and every agent CLI see only the MCP servers of that folder, never the Mac's. This hides config; it is no sandbox. Its keychain is its own too, made at the boot, unless `--real-agents` links the Mac's.
 - **No real agent starts by default.** A message, Move stage or Run now that a person presses starts the run's agent, and a team's lead starts its members, so `boot.mjs` pins every agent CLI to a stub that fails each turn with `Geniro stand: real agents are off`. `--real-agents` leaves them real, links the Mac's Keychain folder and codex login into the stand's home (writes through those links reach the real stores), and spends the user's own account: press nothing that sends a turn but a throwaway chat with a minimal message.
 - The daemon runs with `GENIRO_STAND=1`: it continues or wakes no run after a stop, the autopilot starts no card, no schedule fires by itself, no monitor is restored, and every run of a database it did not create is read-only. `--no-stand-mode` drops that, to check what a real profile does; the agent CLIs stay stubbed there too, or continued runs, the autopilot and schedules would start real agents by themselves.
 - Headless by default: no window, no Dock icon, no focus taken, yet the page paints and answers every `cdp.mjs` command. A packaged app (`--app`) ignores headless and never passes `GENIRO_STAND` to its daemon.
@@ -38,6 +38,7 @@ node scripts/stand/stop.mjs <worktree> [--launch <id>] [--dry-run]
 
 ## Dictation
 
+- `GENIRO_STAND_VENDORS=<folder>` before `boot.mjs` gives the setup of a server its fakes: programs `gh`, `glab` and `open`, and a file `openai` with the origin that plays OpenAI. Without it a stand installs no agent on a server and reaches no `gh`, `glab`, browser or OpenAI. `scripts/remote-stand/fake-vendors.mjs` writes such a folder.
 - `GENIRO_FAKE_MICROPHONE=<file.wav>%noloop` before `boot.mjs` plays a 16-bit PCM WAV as the microphone each time a recording starts; `denied` is macOS refusing it. Without it a stand is refused too: it never asks macOS for the user's own microphone.
 - `node scripts/fetch-search-model.mjs --model speech --serve` serves the speech model from this Mac; boot with the `GENIRO_SPEECH_MODEL_URL` it prints and press Download in the app.
 

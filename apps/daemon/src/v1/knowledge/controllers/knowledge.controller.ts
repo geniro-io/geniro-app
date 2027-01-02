@@ -81,7 +81,7 @@ export class KnowledgeController {
     @Param('runId') runId: string,
     @Query() query: KnowledgeRunSearchQueryDto,
   ): Promise<KnowledgeRunSearch> {
-    return this.knowledge.runSearch(runId, query.q, query.status);
+    return this.knowledge.ofRun(runId).runSearch(runId, query.q, query.status);
   }
 
   @Post()

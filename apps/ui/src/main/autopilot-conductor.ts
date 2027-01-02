@@ -1,5 +1,6 @@
 import type { DaemonHandle } from '../shared/contracts';
 import { daemonRead, messageOf } from './daemon-call';
+import { StartsThere } from './starts-there';
 import {
   changedFilesLine,
   isCheckoutNotClean,
@@ -80,6 +81,8 @@ interface QueuedTask {
    * daemon resolved its option against the project's.
    */
   checkout?: boolean;
+  /** Its agent works on another machine, so no worktree is cut. */
+  elsewhere?: boolean;
 }
 
 interface ProjectQueue {
@@ -138,6 +141,7 @@ export class AutopilotConductor {
   /** A nudge came while a sweep ran, which may have read the board before it. */
   private sweepAgain = false;
   private readonly checksHeldUntil = new Map<string, number>();
+  private readonly there = new StartsThere();
 
   constructor(private readonly deps: ConductorDeps) {}
 
@@ -232,8 +236,8 @@ export class AutopilotConductor {
     if (!queue.enabled || queue.breakerOpen) {
       return;
     }
-    // The daemon has already narrowed this to the free slots. Starting them
-    // one at a time and in order, rather than at once: each start takes a
+    // The daemon has already narrowed this to the free slots. Starting those
+    // of this Mac one at a time and in order, rather than at once: each start takes a
     // worktree, and a refusal partway through should leave the ones already
     // running alone rather than being answered by a batch that half-failed.
     for (const task of queue.eligible) {
@@ -284,8 +288,13 @@ export class AutopilotConductor {
       folder: task.folder,
       attached: task.runAttached === true,
       checkout: task.checkout === true,
+      elsewhere: task.elsewhere === true,
       worktreePath: null,
     };
+    if (run.elsewhere === true) {
+      this.there.begin(run.taskId, () => this.startInFolder(handle, run));
+      return;
+    }
     if (run.attached || run.checkout) {
       await this.startInFolder(handle, run);
       return;
@@ -338,9 +347,9 @@ export class AutopilotConductor {
   }
 
   /**
-   * An attached card continues its thread in that thread's own folder, and a
-   * card with no worktree works in its folder's checkout: neither names a
-   * branch, so a refusal has nothing to give back. One over uncommitted changes
+   * An attached card continues its thread in that thread's own folder, a card
+   * with no worktree works in its folder's checkout, and one of an agent of
+   * another machine there: none names a branch, so a refusal has nothing to give back. One over uncommitted changes
    * is reported, since only git can tell the board about them.
    */
   private async startInFolder(
@@ -355,16 +364,19 @@ export class AutopilotConductor {
         {
           stampDir: run.folder,
           branch: null,
-          ...(run.checkout
-            ? { folder: run.folder, checkout: { confirmed: false } }
+          ...(run.checkout || run.elsewhere === true
+            ? { folder: run.folder }
             : {}),
+          ...(run.checkout ? { checkout: { confirmed: false } } : {}),
         },
         { startedBy: 'autopilot', approval: AUTOPILOT_APPROVAL },
       );
       this.deps.log(
         run.checkout
           ? `autopilot started "${run.title}" in the current checkout of ${run.folder}`
-          : `autopilot continued "${run.title}" in its attached thread`,
+          : run.elsewhere === true
+            ? `autopilot started "${run.title}" on another machine`
+            : `autopilot continued "${run.title}" in its attached thread`,
       );
     } catch (error) {
       this.deps.log(

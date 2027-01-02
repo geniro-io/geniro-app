@@ -18,14 +18,17 @@ import {
 } from '../__tests__/receipt';
 import { settle as flush } from '../__tests__/settle';
 import { CardLayoutProvider } from '../components/transcript-card';
+import { FolderHostContext, folderHostOf } from '../folder-host';
 import { ApprovalCard, pickedLabelsOf } from './approval-card';
 import { ThreadContextReaderContext } from './thread-question-context';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
+import { FileUploadContext } from './use-file-attach';
 
 const remote = vi.hoisted(() => ({ phone: false }));
 vi.mock('../remote/remote-session', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isRemoteRuntime: () => remote.phone,
+  isGuestDevice: () => remote.phone,
 }));
 
 (
@@ -1635,6 +1638,80 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
     expect(buttonNamed(el, 'Send answer').disabled).toBe(false);
   });
 });
+
+it('uploads a file pasted into the answer of a chat on a server, and the answer waits for it', async () => {
+  const uploaded = Promise.withResolvers<string>();
+  const onRespond = vi.fn();
+  const el = render(
+    <FolderHostContext.Provider value={folderHostOf({ id: 'dev' })}>
+      <FileUploadContext.Provider value={() => uploaded.promise}>
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          {...cardRow({ questions: [{ question: 'Which log?' }] })}
+          verdict={null}
+          onRespond={onRespond}
+        />
+      </FileUploadContext.Provider>
+    </FolderHostContext.Provider>,
+  );
+  typeInto(answerFieldOf(el), 'This one:');
+  const event = new Event('paste', { bubbles: true });
+  Object.defineProperty(event, 'clipboardData', {
+    value: { files: [new File(['x'], 'app.log', { type: 'text/plain' })] },
+  });
+  await act(async () => {
+    answerFieldOf(el).dispatchEvent(event);
+  });
+  click(
+    [...el.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Send answer',
+    )!,
+  );
+  expect(onRespond).not.toHaveBeenCalled();
+
+  await act(async () => uploaded.resolve('/data/chat-uploads/1/app.log'));
+
+  expect(onRespond.mock.calls[0]?.[1]).toBe(
+    'This one:\n/data/chat-uploads/1/app.log',
+  );
+});
+
+it.each([
+  { field: 'a masked', secret: true, uploads: 0 },
+  { field: 'an ordinary', secret: false, uploads: 1 },
+])(
+  'uploads $uploads file(s) pasted into $field answer of a chat on a server',
+  async ({ secret, uploads }) => {
+    const upload = vi.fn(async () => '/data/chat-uploads/1/key.pem');
+    const el = render(
+      <FolderHostContext.Provider value={folderHostOf({ id: 'dev' })}>
+        <FileUploadContext.Provider value={upload}>
+          <ApprovalCard
+            toolName="AskUserQuestion"
+            {...cardRow({
+              questions: [{ question: 'The key?', ...(secret && { secret }) }],
+            })}
+            verdict={null}
+            onRespond={vi.fn()}
+          />
+        </FileUploadContext.Provider>
+      </FolderHostContext.Provider>,
+    );
+    const field = el.querySelector<HTMLElement>(
+      '[data-slot="answer-field"] :is(input, textarea)',
+    )!;
+    const event = new Event('paste', { bubbles: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: { files: [new File(['x'], 'key.pem', { type: 'text/plain' })] },
+    });
+
+    await act(async () => {
+      field.dispatchEvent(event);
+    });
+
+    expect(upload).toHaveBeenCalledTimes(uploads);
+  },
+);
 
 describe('ApprovalCard — a screenshot belongs to the TAB it was pasted into', () => {
   const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);

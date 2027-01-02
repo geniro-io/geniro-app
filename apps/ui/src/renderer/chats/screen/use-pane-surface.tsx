@@ -70,7 +70,7 @@ export function usePaneSurface({
       askAgent: (runId, row) => latestRef.current.askAgent(runId, row),
       savedSetups: () => latestRef.current.savedSetups(),
       continueSession: () => latestRef.current.continueSession(),
-      startWith: (target) => latestRef.current.startWith(target),
+      startWith: (target, at) => latestRef.current.startWith(target, at),
       renameRun: (runId) => latestRef.current.renameRun(runId),
       archiveRun: (runId) => latestRef.current.archiveRun(runId),
       deleteRun: (runId) => latestRef.current.deleteRun(runId),

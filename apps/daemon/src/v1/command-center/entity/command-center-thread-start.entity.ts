@@ -38,6 +38,10 @@ export class CommandCenterThreadStart extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   agentId: string | null = null;
 
+  /** The machine it starts on, kept since the user was asked: what the project says later moves nothing. Null is this Mac. */
+  @Property({ type: 'text', nullable: true })
+  location: string | null = null;
+
   /** The manager's note on the thread, kept on its roster once it starts. */
   @Property({ type: 'text', nullable: true })
   note: string | null = null;

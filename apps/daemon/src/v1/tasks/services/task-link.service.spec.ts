@@ -33,13 +33,18 @@ import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.r
 import type { ChatService } from '../../agents/services/chat.service';
 import type { ProcessRegistry } from '../../agents/services/process-registry';
 import type { TaskLinkBroker } from '../../agents/services/task-link.broker';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { CallContext } from '../../runs/entity/call-context.entity';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
-import type { TeamExecutorService } from '../../teams/services/team-executor.service';
+import type {
+  TeamExecutorService,
+  ThreadMessageJoin,
+} from '../../teams/services/team-executor.service';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { instructionParts } from '../__tests__/fixtures';
 import { linkedToLinear } from '../__tests__/linked-card';
@@ -80,6 +85,8 @@ describe('TaskLinkService (in-memory sqlite)', () => {
   let projectDao: ProjectDao;
   let runDao: RunDao;
   let service: TaskLinkService;
+  let machineRuns: MachineRuns;
+  let machineActs: MachineActs;
   let projectId: string;
   let otherProjectId: string;
   /** A thread folder that is no repository. */
@@ -161,6 +168,8 @@ describe('TaskLinkService (in-memory sqlite)', () => {
       forTask,
     } as unknown as LabelInstructionsService;
     const broker = { install } as unknown as TaskLinkBroker;
+    machineRuns = new MachineRuns();
+    machineActs = new MachineActs(machineRuns);
     service = new TaskLinkService(
       em,
       runDao,
@@ -173,6 +182,7 @@ describe('TaskLinkService (in-memory sqlite)', () => {
       adapters,
       processes,
       broker,
+      machineActs,
     );
 
     projectId = (
@@ -394,6 +404,86 @@ describe('TaskLinkService (in-memory sqlite)', () => {
       await service.detach({ targetRunId: run.id });
 
       expect((await readRun(run.id))?.taskInstructions).toBeNull();
+    });
+
+    it('writes the card of a thread on a server there, and links nothing while the server is silent', async () => {
+      const task = await tasks.create({ projectId, title: 'Ship it' });
+      const run = await chatRun();
+      machineRuns.add(run.id, 'dev');
+      const ask = vi.fn(async () => {
+        throw new ConflictException('MACHINE_UNREACHABLE', 'not answering');
+      });
+      machineActs.use({ file: vi.fn(), act: vi.fn(), ask });
+
+      await expect(attachOwn(task.id, run.id)).rejects.toThrow('not answering');
+      expect((await readTask(task.id))?.runId).toBeNull();
+
+      ask.mockImplementation(async () => ({ written: true }) as never);
+      await attachOwn(task.id, run.id);
+
+      expect(ask).toHaveBeenLastCalledWith(run.id, {
+        kind: 'taskInstructions',
+        text: expect.stringContaining('KEY-1'),
+      });
+      expect(updateSettings).not.toHaveBeenCalled();
+
+      ask.mockImplementation(async () => {
+        throw new ConflictException('MACHINE_UNREACHABLE', 'not answering');
+      });
+      await service.detach({ targetRunId: run.id });
+
+      expect((await readTask(task.id))?.runId).toBeNull();
+    });
+
+    it('records the branch a server holds the thread on, and has its brief joined there', async () => {
+      const task = await tasks.create({ projectId, title: 'Ship it' });
+      const run = await chatRun({ cwd: null });
+      machineRuns.add(run.id, 'dev');
+      const ask = vi.fn(async (_runId: string, asked: { kind: string }) =>
+        asked.kind === 'taskBrief'
+          ? ({ delivery: 'joined' } as never)
+          : ({ written: true, branch: 'geniro/chat-there' } as never),
+      );
+      machineActs.use({ file: vi.fn(), act: vi.fn(), ask });
+
+      const answer = await service.attach({
+        task: task.id,
+        targetRunId: run.id,
+        callerRunId: 'run-of-the-manager',
+      });
+
+      expect(answer).toMatchObject({
+        branch: 'geniro/chat-there',
+        delivery: 'joined',
+      });
+      expect((await readTask(task.id))?.branch).toBe('geniro/chat-there');
+      expect(ask).toHaveBeenLastCalledWith(run.id, {
+        kind: 'taskBrief',
+        label: 'KEY-1 "Ship it"',
+        text: expect.stringContaining('Ship it'),
+      });
+    });
+
+    it('answers the Geniro that keeps a copy with the branch out here, and joins the brief it sends', async () => {
+      const run = await chatRun({ cwd: checkoutOn('feature/far') });
+      hasProcess.mockReturnValue(true);
+
+      await expect(
+        machineActs.perform(run.id, { kind: 'taskInstructions', text: 'x' }),
+      ).resolves.toEqual({ written: true, branch: 'feature/far' });
+      await expect(
+        machineActs.perform(run.id, {
+          kind: 'taskBrief',
+          label: 'KEY-1',
+          text: 'Do it',
+        }),
+      ).resolves.toEqual({ delivery: 'joined' });
+      expect(sendMessage).toHaveBeenCalledWith(
+        run.id,
+        expect.stringContaining('Do it'),
+        [],
+        expect.objectContaining({ joinOnly: true }),
+      );
     });
 
     it('links only one of two cards attached to one thread at the same time', async () => {
@@ -689,12 +779,12 @@ describe('TaskLinkService (in-memory sqlite)', () => {
         });
 
         expect(answer.delivery).toBe(delivery);
-        expect(joinThreadMessage).toHaveBeenCalledWith(
-          run.id,
-          expect.objectContaining({
-            prompt: expect.stringContaining('KEY-1'),
-          }),
-        );
+        const [to, { words }] = joinThreadMessage.mock.calls[0] as [
+          string,
+          ThreadMessageJoin,
+        ];
+        expect(to).toBe(run.id);
+        expect(words().prompt).toContain('KEY-1');
       },
     );
   });

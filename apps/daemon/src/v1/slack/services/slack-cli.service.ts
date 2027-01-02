@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import {
   closeSync,
   constants,
@@ -13,6 +12,11 @@ import { join } from 'node:path';
 
 import { Inject, Injectable } from '@nestjs/common';
 
+import {
+  downloadReleased,
+  type ReleasedArchive,
+  ReleaseNotTakenError,
+} from '../../../utils/released-archive';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import {
   type ManagedCommandResult,
@@ -25,15 +29,11 @@ import {
   type SlackTokens,
 } from '../slack.types';
 import { SLACK_APP_MANIFEST } from '../utils/slack-app';
-import type {
-  SlackCliArchive,
-  SlackCliSource,
-} from '../utils/slack-cli-release';
+import type { SlackCliSource } from '../utils/slack-cli-release';
 import { registerTokens } from './slack-secrets.service';
 
 const CALL_MS = 60_000;
 const DEPLOY_MS = 3 * 60_000;
-const DOWNLOAD_MS = 5 * 60_000;
 /** Longer than the two tokens and their line ends ever are. */
 const HANDED_OVER_BYTES = 4096;
 const HAND_OVER = 'hand-over.sh';
@@ -211,7 +211,7 @@ export class SlackCliService {
   }
 
   private async install(
-    archive: SlackCliArchive,
+    archive: ReleasedArchive,
     signal: AbortSignal,
   ): Promise<void> {
     const bytes = await download(archive, signal);
@@ -383,35 +383,17 @@ function refusalOf(
 }
 
 async function download(
-  { url, bytes, sha256 }: SlackCliArchive,
+  archive: ReleasedArchive,
   signal: AbortSignal,
 ): Promise<Buffer> {
-  let content: Buffer;
   try {
-    const response = await fetch(url, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_MS)]),
-    });
-    if (!response.ok || response.body === null) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for await (const chunk of response.body) {
-      size += chunk.byteLength;
-      if (size > bytes) {
-        break;
-      }
-      chunks.push(chunk);
-    }
-    content = Buffer.concat(chunks);
-  } catch {
-    throw new SlackCliError(null, 'Slack’s tool could not be downloaded');
-  }
-  if (createHash('sha256').update(content).digest('hex') !== sha256) {
+    return await downloadReleased(archive, signal);
+  } catch (error) {
     throw new SlackCliError(
       null,
-      'The download is not the tool Slack published, so Geniro did not run it',
+      error instanceof ReleaseNotTakenError && error.why === 'other-file'
+        ? 'The download is not the tool Slack published, so Geniro did not run it'
+        : 'Slack’s tool could not be downloaded',
     );
   }
-  return content;
 }

@@ -1,4 +1,5 @@
 import { realpath } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { basename } from 'node:path';
 
 import {
@@ -18,11 +19,13 @@ import {
   type DaemonStartPhase,
   type GitInfo,
   IPC,
+  MACHINE_IPC,
   type MicrophoneAccess,
   type Settings,
   type SettingsChangeResult,
   type TaskStartPlaceResult,
 } from '../shared/contracts';
+import { MAX_MACHINE_FILE_ANSWERS } from '../shared/machines';
 import type { RemoteAccessState } from '../shared/remote';
 import { SEARCH_MODEL_FAILURE_SENTENCES } from '../shared/search-model';
 import { SERVICE_UNREACHABLE } from '../shared/service-words';
@@ -50,8 +53,7 @@ import { createCliUpdateService } from './cli-update-service';
 import { createConfigProfileDir } from './config-profile-dir';
 import { notifyDaemonStarting } from './daemon-ready-notify';
 import type { DaemonSupervisor } from './daemon-supervisor';
-import { readFinishedFires } from './finished-fires';
-import { readFinishedTasks } from './finished-tasks';
+import { finishedOracles } from './finished-oracles';
 import {
   readChangesBase,
   readChangesTotals,
@@ -71,12 +73,18 @@ import {
   ALLOW_REMOTELY,
   allowRemotelyExceptFields,
   allowRemotelyRedacted,
+  denyGuests,
   denyRemotely,
   type IpcChannelHandler,
   IpcRegistry,
+  type RemoteCaller,
   type RemotePolicy,
 } from './ipc-registry';
 import {
+  accessKeyIdSchema,
+  accessKeyNameSchema,
+  accessKeyRightSchema,
+  addMachineSchema,
   artifactSaveSchema,
   branchNameSchema,
   browserAddressSchema,
@@ -101,9 +109,12 @@ import {
   epochMsSchema,
   fileLinesRequestSchema,
   finderPathSchema,
+  folderArgsSchema,
+  folderMethodSchema,
   gitDirSchema,
   knowledgeExportSaveSchema,
   lineFlushRequestIdSchema,
+  machineIdSchema,
   memoryExportSaveSchema,
   notificationSchema,
   onboardingInputSchema,
@@ -114,6 +125,7 @@ import {
   pullRequestMergeRequestSchema,
   pullRequestRefSchema,
   pullRequestRefsSchema,
+  renameMachineSchema,
   retractNotificationSchema,
   revealPathSchema,
   searchByMeaningSchema,
@@ -131,6 +143,8 @@ import {
   terminalRowsSchema,
   terminalWriteDataSchema,
   threadChangesRequestSchema,
+  typedPathSchema,
+  unendedSignInIdSchema,
   unsavedEditsSchema,
   voiceInputEnabledSchema,
 } from './ipc-schemas';
@@ -139,6 +153,16 @@ import {
   LINE_FLUSH_RESTART_TIMEOUT_MS,
   lineMeasurementFlush,
 } from './line-measurement-flush';
+import {
+  placeChat,
+  prepareChatPlace,
+  releaseChat,
+} from './machine-chats/chat-place';
+import { packChat, putChatCode, readChatCode } from './machine-code/chat-code';
+import { codeFolderOf, projectRootOf } from './machine-code/code-store';
+import { localFilesOf } from './machine-code/local-files';
+import type { MachinesService } from './machines/machines.service';
+import { ownWindows } from './machines/own-windows';
 import { applyTheme } from './native-appearance';
 import { dockBadge } from './notifications/dock-badge';
 import { appPermissionAnswer } from './notifications/notification-permission';
@@ -162,9 +186,12 @@ import {
   readPullRequestsByRef,
 } from './pull-requests';
 import { readFileLines } from './read-file-lines';
+import type { AccessKeysService } from './remote/access-keys.service';
 import { afterRemoteAnswer } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
+import { isGuestAsking } from './remote/remote-caller';
 import { isExecutable } from './resolve-binary';
+import { resolveFolder } from './resolve-folder';
 import { revealPath } from './reveal-path';
 import { isThreadFolder, readFoldersInUse } from './run-folders';
 import { saveArtifact } from './save-artifact';
@@ -198,6 +225,7 @@ import type { UpdateService } from './update-service';
 import { reportMainLog } from './window-diagnostics';
 import {
   pruneDeletedCardWorktree,
+  readKeptReasons,
   removeWorktreeOnRequest,
   settleFinishedWorktree,
   worktreesRoot,
@@ -281,18 +309,22 @@ function redactHandleCredential(value: unknown): unknown {
  * and the whole point of the code is that it is read off the Mac's own
  * screen. Handing it back over the bridge to an already-paired caller would
  * let it read the code once and pass it on, silently defeating the "type
- * what you see on the Mac" model. Applied to all three remote-access
+ * what you see on the Mac" model. The owner of a server is the one it is for:
+ * their window is the only screen that server has. Applied to all three remote-access
  * channels, since `regenerateRemotePairingCode`/`revokeRemoteDevice` answer
  * the same shape. The desktop Settings pane reaches `RemoteAccess` directly
  * rather than through this bridge, so it keeps them all.
  */
-function redactRemoteAccessForRemote(value: unknown): unknown {
+function redactRemoteAccessForRemote(
+  value: unknown,
+  { owner }: RemoteCaller,
+): unknown {
   const state = value as RemoteAccessState;
   return {
     ...state,
-    pairingCode: null,
+    pairingCode: owner ? state.pairingCode : null,
     pairingKey: null,
-    pairingCodeExpiresAt: null,
+    pairingCodeExpiresAt: owner ? state.pairingCodeExpiresAt : null,
   };
 }
 
@@ -307,6 +339,8 @@ type SettingsWriteFields = Pick<
   | 'updateChannel'
   | 'remoteAccessEnabled'
   | 'theme'
+  | 'projectFolder'
+  | 'recentFolders'
 > & { practice?: { sample?: { folder: string | null } } };
 
 /** Voice input as the renderer reaches it: the model, and what macOS says about the microphone. */
@@ -319,8 +353,12 @@ export interface VoiceInputDeps {
 const NO_THREADS_FOLDER = 'reads a folder no thread works in';
 
 /** A folder's own branch. The branches and paths of the repository's other working copies stay on the Mac. */
-function gitInfoForRemote(value: unknown): GitInfo {
-  const { isRepo, branch, dirty, worktreeOf } = value as GitInfo;
+function gitInfoForRemote(value: unknown, { owner }: RemoteCaller): GitInfo {
+  const info = value as GitInfo;
+  if (owner) {
+    return info;
+  }
+  const { isRepo, branch, dirty, worktreeOf } = info;
   return {
     isRepo,
     branch,
@@ -335,31 +373,57 @@ function gitInfoForRemote(value: unknown): GitInfo {
 const tasksRoot = (): Promise<string> =>
   realpath(worktreesRoot()).catch(() => worktreesRoot());
 
-export function registerIpc(
-  supervisor: DaemonSupervisor,
-  updates: UpdateService,
-  searchModel: SearchModelService,
-  terminals: TerminalSessions,
-  remoteAccess?: () => RemoteAccess,
+/** What the channels act through. What a Geniro without a window has none of is left out. */
+export interface IpcDeps {
+  supervisor: DaemonSupervisor;
+  updates: Pick<
+    UpdateService,
+    'start' | 'channelChanged' | 'getState' | 'check' | 'install' | 'relaunch'
+  >;
+  searchModel: SearchModelService;
+  terminals: Pick<
+    TerminalSessions,
+    'create' | 'write' | 'resize' | 'ack' | 'kill' | 'disposeOwner'
+  >;
+  remoteAccess?: () => RemoteAccess;
   /** Told after a restart from Settings, which the supervisor's `onStarted` does not cover. */
-  afterRestart?: (handle: DaemonHandle | null) => void,
+  afterRestart?: (handle: DaemonHandle | null) => void;
   /** The in-app browser; a getter because it exists only once the egress proxy is up. */
-  browser?: () => BrowserService,
+  browser?: () => BrowserService;
   /** What a board card's Run press starts with — the deps autopilot's starts use. */
-  cardRuns?: RunStartDeps,
+  cardRuns?: RunStartDeps;
   /** Looks for due scheduled fires now; the schedules page asks after a save or a run-now. */
-  nudgeSchedules?: () => void,
+  nudgeSchedules?: () => void;
   /** Sweeps the armed projects now; the window asks on every project change it hears. */
-  nudgeAutopilot?: () => void,
-  voiceInput?: VoiceInputDeps,
-  merger?: () => PullRequestMerger,
-): IpcRegistry {
+  nudgeAutopilot?: () => void;
+  voiceInput?: VoiceInputDeps;
+  merger?: () => PullRequestMerger;
+  machines?: () => MachinesService;
+  accessKeys?: () => AccessKeysService;
+}
+
+export function registerIpc({
+  supervisor,
+  updates,
+  searchModel,
+  terminals,
+  remoteAccess,
+  afterRestart,
+  browser,
+  cardRuns,
+  nudgeSchedules,
+  nudgeAutopilot,
+  voiceInput,
+  merger,
+  machines,
+  accessKeys,
+}: IpcDeps): IpcRegistry {
   // One instance for the app's lifetime, reading settings through the same
   // function every other handler here does — so the toggle it consults is
   // always the file's current state, never a value captured at registration.
   const notifications = new NotificationService(readSettings);
   appPermissionAnswer.onChange(() => {
-    for (const win of BrowserWindow.getAllWindows()) {
+    for (const win of ownWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send(IPC.onNotificationPermission);
       }
@@ -373,7 +437,7 @@ export function registerIpc(
       });
     },
     broadcast: (state) => {
-      for (const win of BrowserWindow.getAllWindows()) {
+      for (const win of ownWindows()) {
         if (!win.isDestroyed()) {
           win.webContents.send(IPC.onCliUpdates, state);
         }
@@ -438,12 +502,12 @@ export function registerIpc(
     // The restart stops the daemon the windows are posting to, so it waits for what they hold first, as a
     // quit does.
     const handle = await flushWindowsThen(
-      BrowserWindow.getAllWindows(),
+      ownWindows(),
       () => supervisor.getHandle(),
       () => supervisor.restart(),
       LINE_FLUSH_RESTART_TIMEOUT_MS,
     );
-    for (const window of BrowserWindow.getAllWindows()) {
+    for (const window of ownWindows()) {
       window.webContents.send(IPC.onDaemonRestarted, handle);
     }
     afterRestart?.(handle);
@@ -493,7 +557,7 @@ export function registerIpc(
   // Every window and every paired device hears how the start stands, so one
   // asked for anywhere reads as starting everywhere.
   const announceStart = (phase: DaemonStartPhase): void => {
-    notifyDaemonStarting(BrowserWindow.getAllWindows(), phase);
+    notifyDaemonStarting(ownWindows(), phase);
     remoteAccess?.().daemonStarting(phase);
   };
   handle(
@@ -512,6 +576,11 @@ export function registerIpc(
     },
   );
 
+  handle(
+    IPC.resolveFolder,
+    denyRemotely('looks for folders on the computer running geniro'),
+    (_event, path: unknown) => resolveFolder(typedPathSchema.parse(path)),
+  );
   handle(
     IPC.pickProjectFolder,
     denyRemotely('opens a native folder picker on the computer running geniro'),
@@ -680,6 +749,40 @@ export function registerIpc(
       }
     }
   };
+  const runningDaemon = async () =>
+    supervisor.getHandle() ?? (await supervisor.start());
+  // Recent choices and project folders prove nothing here: a paired device writes both.
+  const isAnyThreadsFolder = async (folder: string): Promise<boolean> => {
+    const held = await isThreadFolder(await runningDaemon(), folder);
+    if (held === null) {
+      throw new Error(SERVICE_UNREACHABLE);
+    }
+    return held;
+  };
+  const anyThreadsFolder = {
+    remote: 'allow',
+    refuseRemoteArgs: async ([dir]) =>
+      typeof dir === 'string' && (await isAnyThreadsFolder(dir))
+        ? null
+        : NO_THREADS_FOLDER,
+  } satisfies RemotePolicy;
+  /** A folder picked on this computer, or one the daemon has a project or a chat in. It opens nothing. */
+  const assertGuestMayPick = async (folder: string): Promise<void> => {
+    if (!isGuestAsking()) {
+      return;
+    }
+    const { projectFolder, recentFolders } = readSettings();
+    if (folder === projectFolder || recentFolders.includes(folder)) {
+      return;
+    }
+    const inUse = await readFoldersInUse(await runningDaemon());
+    if (inUse === null) {
+      throw new Error(SERVICE_UNREACHABLE);
+    }
+    if (!inUse.includes(folder)) {
+      throw new Error('Geniro does not work in that folder');
+    }
+  };
   const settingsWrite =
     <P extends SettingsWriteFields>(
       schema: z.ZodType<P>,
@@ -687,6 +790,12 @@ export function registerIpc(
     ): IpcChannelHandler =>
     async (_event, patch: unknown) => {
       const parsed = schema.parse(patch);
+      for (const folder of [
+        parsed.projectFolder ?? [],
+        parsed.recentFolders ?? [],
+      ].flat()) {
+        await assertGuestMayPick(folder);
+      }
       assertNewCliPathsRun(parsed.cliPaths ?? {});
       const practiceFolder = parsed.practice?.sample?.folder;
       if (
@@ -797,7 +906,7 @@ export function registerIpc(
 
   handle(
     IPC.createConfigProfileDir,
-    denyRemotely('creates a folder on the computer running geniro'),
+    denyGuests('creates a folder on the computer running geniro'),
     (_event, agent: unknown, name: unknown) =>
       createConfigProfileDir(
         app.getPath('userData'),
@@ -973,21 +1082,6 @@ export function registerIpc(
     () => voice().openMicrophoneSettings(),
   );
 
-  // Recent choices and project folders prove nothing here: a paired device writes both.
-  const anyThreadsFolder = {
-    remote: 'allow',
-    refuseRemoteArgs: async ([dir]) => {
-      if (typeof dir !== 'string') {
-        return NO_THREADS_FOLDER;
-      }
-      const daemon = supervisor.getHandle();
-      const held = daemon === null ? null : await isThreadFolder(daemon, dir);
-      if (held === null) {
-        throw new Error(SERVICE_UNREACHABLE);
-      }
-      return held ? null : NO_THREADS_FOLDER;
-    },
-  } satisfies RemotePolicy;
   handle(
     IPC.readProjectCode,
     anyThreadsFolder,
@@ -1025,7 +1119,7 @@ export function registerIpc(
   handle(IPC.getChangeTexts, ALLOW_REMOTELY, (_event, request: unknown) =>
     threadChanges.texts(changeTextRequestSchema.parse(request)),
   );
-  const memberCommitsDeny = denyRemotely(
+  const memberCommitsDeny = denyGuests(
     'reads any folder of the computer running geniro for the desktop window’s commit figures — a remote device does not count them',
   );
   handle(
@@ -1036,7 +1130,7 @@ export function registerIpc(
   );
   handle(
     IPC.readFileLines,
-    denyRemotely(
+    denyGuests(
       'reads files of a folder on the computer running geniro — a remote device shows the diff without the lines around it',
     ),
     (_event, request: unknown) =>
@@ -1051,11 +1145,11 @@ export function registerIpc(
         tasksRoot: await tasksRoot(),
       })) ?? [],
   );
-  // The line measurement's two reads are the desktop window's alone: the hook that makes them
-  // is silent on a remote device, and a total reads every untracked file in the tree, which a
-  // paired device has no reason to make the Mac do.
-  const lineMeasurementDeny = denyRemotely(
-    'measures a folder for the desktop window’s line totals — a remote device does not measure',
+  // The line measurement's two reads are a desktop window's alone, this Mac's or another's that
+  // shows a chat of this machine: a total reads every untracked file in the tree, which a paired
+  // device has no reason to ask for.
+  const lineMeasurementDeny = denyGuests(
+    'measures a folder for the desktop window’s line totals — a paired device does not measure',
   );
   handle(IPC.getGitHead, lineMeasurementDeny, (_event, dir: unknown) =>
     readGitHead(gitDirSchema.parse(dir)),
@@ -1098,6 +1192,13 @@ export function registerIpc(
     pullRequestMerger().merge(pullRequestMergeRequestSchema.parse(request)),
   );
 
+  const getMachines = (): MachinesService => {
+    if (!machines) {
+      throw new Error('Machines are added in Geniro on a Mac.');
+    }
+    return machines();
+  };
+
   // Shape-validated here rather than trusted: this ends in an executable
   // script the main process writes and hands to LaunchServices.
   handle(
@@ -1105,7 +1206,18 @@ export function registerIpc(
     denyRemotely(
       "hands the conversation off to the user's own terminal app on the computer running geniro",
     ),
-    (_event, input: unknown) => openInTerminal(openTerminalSchema.parse(input)),
+    async (_event, input: unknown) => {
+      const { machine, ...target } = openTerminalSchema.parse(input);
+      if (machine === undefined) {
+        await openInTerminal(target);
+        return;
+      }
+      const { file, args } = await getMachines().terminal(machine, {
+        cwd: target.cwd,
+        command: [target.command, ...target.args],
+      });
+      await openInTerminal({ command: file, args, cwd: homedir() });
+    },
   );
 
   // The in-app terminal panel. Every call acts on the SENDER's own shells, so a
@@ -1117,9 +1229,13 @@ export function registerIpc(
   );
   handle(IPC.terminalCreate, terminalDeny, (event, input: unknown) => {
     const owner = terminalOwner(event);
-    const parsed = terminalCreateSchema.parse(input);
+    const { machine, ...asked } = terminalCreateSchema.parse(input);
     watchTerminalOwner(owner);
-    return terminals.create(owner, parsed);
+    return machine === undefined
+      ? terminals.create(owner, asked)
+      : getMachines()
+          .terminal(machine, { cwd: asked.cwd ?? null })
+          .then((program) => terminals.create(owner, asked, program));
   });
   handle(IPC.terminalWrite, terminalDeny, (event, id: unknown, data: unknown) =>
     terminals.write(
@@ -1252,23 +1368,8 @@ export function registerIpc(
     },
   );
 
-  // Which cards' work the daemon calls finished, asked right before a removal.
-  const finishedCards = (
-    taskIds: string[],
-  ): Promise<ReadonlySet<string> | null> => {
-    const daemon = supervisor.getHandle();
-    return daemon === null
-      ? Promise.resolve(null)
-      : readFinishedTasks(daemon, taskIds);
-  };
-  const finishedFires = (
-    fireIds: string[],
-  ): Promise<ReadonlySet<string> | null> => {
-    const daemon = supervisor.getHandle();
-    return daemon === null
-      ? Promise.resolve(null)
-      : readFinishedFires(daemon, fireIds);
-  };
+  // Whose work the daemon calls finished, asked right before a removal.
+  const finished = finishedOracles(() => supervisor.getHandle());
   handle(IPC.nudgeSchedules, ALLOW_REMOTELY, () => {
     nudgeSchedules?.();
   });
@@ -1280,12 +1381,13 @@ export function registerIpc(
     },
   );
   handle(IPC.pruneTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
-    pruneDeletedCardWorktree(taskIdSchema.parse(taskId), finishedCards),
+    pruneDeletedCardWorktree(taskIdSchema.parse(taskId), finished.task),
   );
 
   handle(IPC.settleTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
-    settleFinishedWorktree(taskIdSchema.parse(taskId), finishedCards),
+    settleFinishedWorktree(taskIdSchema.parse(taskId), finished.task),
   );
+  handle(IPC.readKeptWorktrees, ALLOW_REMOTELY, () => readKeptReasons());
 
   // All three mutate the USER's own checkout — not an app-owned worktree — with
   // no one at the Mac to notice files changing under an editor that has that
@@ -1294,7 +1396,7 @@ export function registerIpc(
   // data folder, which is why they stay allowed.
   handle(
     IPC.switchBranch,
-    denyRemotely(
+    denyGuests(
       "switches the branch checked out in the user's own working folder on the computer running geniro",
     ),
     (_event, dir: unknown, branch: unknown) =>
@@ -1302,14 +1404,14 @@ export function registerIpc(
   );
   handle(
     IPC.pullBranch,
-    denyRemotely(
+    denyGuests(
       "pulls into the user's own working folder on the computer running geniro",
     ),
     (_event, dir: unknown) => pullBranch(gitDirSchema.parse(dir)),
   );
   handle(
     IPC.carryChangesToBranch,
-    denyRemotely(
+    denyGuests(
       "switches the branch checked out in the user's own working folder on the computer running geniro",
     ),
     (_event, dir: unknown, branch: unknown) =>
@@ -1347,12 +1449,12 @@ export function registerIpc(
   // onto the data folder by main; a phone may not delete the Mac's files.
   handle(
     IPC.getAppStorage,
-    denyRemotely("reads the computer running geniro's own files"),
+    denyGuests("reads the computer running geniro's own files"),
     (_event, unclaimed: unknown) =>
       readAppStorage(
         app.getPath('userData'),
         storageEntryNamesSchema.parse(unclaimed),
-        finishedCards,
+        finished.task,
       ),
   );
   handle(
@@ -1366,22 +1468,18 @@ export function registerIpc(
   );
   handle(
     IPC.removeStorageWorktree,
-    denyRemotely('deletes files on the computer running geniro'),
+    denyGuests('deletes files on the computer running geniro'),
     (_event, name: unknown) =>
-      removeWorktreeOnRequest(
-        storageEntryNameSchema.parse(name),
-        finishedCards,
-        finishedFires,
-      ),
+      removeWorktreeOnRequest(storageEntryNameSchema.parse(name), finished),
   );
   handle(
     IPC.clearBrowserCache,
-    denyRemotely('deletes files on the computer running geniro'),
+    denyGuests('deletes files on the computer running geniro'),
     () => clearBrowserCache(app.getPath('userData')),
   );
   handle(
     IPC.restartDaemon,
-    denyRemotely(
+    denyGuests(
       'restarts the service every chat on the computer running geniro runs in',
     ),
     async () => {
@@ -1522,7 +1620,7 @@ export function registerIpc(
   };
 
   // ALLOW_REMOTELY on all three: a paired phone reads its own gateway's state
-  // and may revoke a device (itself or another), and none of the three acts
+  // and may revoke a paired device (itself or another), and none of the three acts
   // on the calling WebContents the way `toggleDevTools`/`notify` do. Each is
   // redacted, not merely allowed — see `redactRemoteAccessForRemote`.
   const remoteAccessRemotePolicy = allowRemotelyRedacted(
@@ -1536,16 +1634,144 @@ export function registerIpc(
   );
   handle(
     IPC.revokeRemoteDevice,
-    remoteAccessRemotePolicy,
+    allowRemotelyRedacted(redactRemoteAccessForRemote, ([deviceId]) =>
+      getRemoteAccess().isOwnerDevice(String(deviceId))
+        ? "ends the owner's own session, which only they may do"
+        : null,
+    ),
     (_event, deviceId: unknown) =>
       getRemoteAccess().revokeDevice(remoteDeviceIdSchema.parse(deviceId)),
   );
 
+  handle(IPC.listMachines, ALLOW_REMOTELY, () => machines?.().list() ?? []);
+  handle(
+    IPC.addMachine,
+    denyRemotely(
+      'lets the computer running geniro into another machine and keeps its key there',
+    ),
+    (_event, input: unknown) =>
+      getMachines().add(addMachineSchema.parse(input)),
+  );
+  handle(
+    IPC.removeMachine,
+    denyRemotely('forgets a machine on the computer running geniro'),
+    (_event, id: unknown) => getMachines().remove(machineIdSchema.parse(id)),
+  );
+  handle(
+    IPC.renameMachine,
+    denyRemotely('renames a machine on the computer running geniro'),
+    (_event, ...asked: unknown[]) =>
+      getMachines().rename(...renameMachineSchema.parse(asked)),
+  );
+  handle(
+    IPC.forgetUnendedSignIn,
+    denyRemotely('takes a record off the list of this computer'),
+    (_event, id: unknown) =>
+      getMachines().dismissUnended(unendedSignInIdSchema.parse(id)),
+  );
+  handle(
+    IPC.openMachine,
+    denyRemotely('opens a window on the computer running geniro'),
+    (_event, id: unknown) => getMachines().open(machineIdSchema.parse(id)),
+  );
+  // The machine checks the arguments and, for a paired device, its rights.
+  handle(
+    IPC.callMachine,
+    ALLOW_REMOTELY,
+    (_event, id: unknown, method: unknown, args: unknown) =>
+      getMachines().call(
+        machineIdSchema.parse(id),
+        folderMethodSchema.parse(method),
+        folderArgsSchema.parse(args),
+        isGuestAsking(),
+      ),
+  );
+  handle(
+    IPC.getMachineFiles,
+    anyThreadsFolder,
+    async (_event, dir: unknown) => {
+      const folder = await codeFolderOf(gitDirSchema.parse(dir));
+      return {
+        files: (await localFilesOf(folder)).files,
+        allowed: readSettings().machineFiles[projectRootOf(folder)] ?? null,
+      };
+    },
+  );
+  handle(
+    IPC.allowMachineFiles,
+    ALLOW_REMOTELY,
+    async (_event, dir: unknown, allowed: unknown) => {
+      const answer = z.boolean().nullable().parse(allowed);
+      let project = gitDirSchema.parse(dir);
+      if (readSettings().machineFiles[project] === undefined) {
+        if (isGuestAsking() && !(await isAnyThreadsFolder(project))) {
+          throw new Error('No chat of Geniro works in that folder');
+        }
+        project = projectRootOf(await codeFolderOf(project));
+      }
+      const answers = Object.entries(readSettings().machineFiles).filter(
+        ([known]) => known !== project,
+      );
+      if (answer !== null) {
+        answers.push([project, answer]);
+      }
+      updateSettings({
+        machineFiles: Object.fromEntries(
+          answers.slice(-MAX_MACHINE_FILE_ANSWERS),
+        ),
+      });
+    },
+  );
+  const forAnotherGeniro = denyGuests(
+    'prepares a folder for a chat of the owner’s other Geniro',
+  );
+  handle(
+    MACHINE_IPC.prepareChat,
+    forAnotherGeniro,
+    async (_event, input: unknown) =>
+      prepareChatPlace(input, await runningDaemon()),
+  );
+  handle(MACHINE_IPC.putCode, forAnotherGeniro, (_event, input: unknown) =>
+    putChatCode(input),
+  );
+  handle(
+    MACHINE_IPC.placeChat,
+    forAnotherGeniro,
+    async (_event, input: unknown) => placeChat(input, await runningDaemon()),
+  );
+  handle(MACHINE_IPC.packChat, forAnotherGeniro, (_event, input: unknown) =>
+    packChat(input),
+  );
+  handle(MACHINE_IPC.readCode, forAnotherGeniro, (_event, input: unknown) =>
+    readChatCode(input),
+  );
+  handle(MACHINE_IPC.releaseChat, forAnotherGeniro, (_event, runId: unknown) =>
+    releaseChat(z.uuid().parse(runId), () => supervisor.getHandle()),
+  );
+
+  const getAccessKeys = (): AccessKeysService => {
+    if (!accessKeys) {
+      throw new Error('access keys are not set up yet');
+    }
+    return accessKeys();
+  };
+  handle(IPC.getAccessKeys, ALLOW_REMOTELY, () => getAccessKeys().state());
+  handle(
+    IPC.createAccessKey,
+    denyGuests('makes a key that runs agents on the computer running geniro'),
+    (_event, name: unknown, right: unknown) =>
+      getAccessKeys().create(
+        accessKeyNameSchema.parse(name),
+        accessKeyRightSchema.parse(right),
+      ),
+  );
+  handle(IPC.revokeAccessKey, ALLOW_REMOTELY, (_event, id: unknown) =>
+    getAccessKeys().revoke(accessKeyIdSchema.parse(id)),
+  );
+
   handle(
     IPC.removeOldRemoteDevices,
-    denyRemotely(
-      'signs out several devices at once — a decision for the computer running geniro',
-    ),
+    denyGuests('signs out several devices at once'),
     (_event, deviceIds: unknown) =>
       getRemoteAccess().removeOldDevices(
         remoteDeviceIdsSchema.parse(deviceIds),

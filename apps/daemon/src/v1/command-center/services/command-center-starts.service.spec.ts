@@ -24,6 +24,7 @@ import type { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { UsersWordsService } from '../../agents/services/users-words.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { fakeLiveWork } from '../../tasks/__tests__/fake-live-work';
@@ -35,6 +36,7 @@ import type { TaskRunsService } from '../../tasks/services/task-runs.service';
 import { TaskWorkplaceService } from '../../tasks/services/task-workplace.service';
 import type { TasksService } from '../../tasks/services/tasks.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
+import type { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
 import {
   type RosterReason,
@@ -162,13 +164,14 @@ describe('CommandCenterStartsService', () => {
     typeof vi.fn<(input: Partial<Task>) => Promise<Task>>
   >;
   let taskEvents: TaskEventBus;
+  let placeFor: ReturnType<typeof vi.fn<TaskRunsService['placeFor']>>;
   let announceInPlace: ReturnType<
     typeof vi.fn<(task: Pick<Task, 'id' | 'projectId' | 'status'>) => void>
   >;
 
   type RaisedCard = {
     groupId: string;
-    works: { workId: string; title: string }[];
+    works: { workId: string; title: string; location?: string }[];
   };
 
   function raised(at = 0): {
@@ -294,6 +297,9 @@ describe('CommandCenterStartsService', () => {
     taskEvents = new TaskEventBus();
     announceInPlace = vi.fn();
     startProjectRun = vi.fn(() => Promise.resolve({ runId: THREAD }));
+    placeFor = vi.fn(async ({ location }, { location: ofProject }) =>
+      location === 'mac' ? null : (location ?? ofProject),
+    );
     agentEvents = new AgentEventBus();
     publishChanged = vi.fn();
 
@@ -338,6 +344,15 @@ describe('CommandCenterStartsService', () => {
     );
     const wakes = { publish: wakePublish } as unknown as HostWakeBus;
     const events = { publishChanged } as unknown as CommandCenterEventBus;
+    const workplaces = new TaskWorkplaceService(
+      db.em,
+      taskDao,
+      {} as ProjectDao,
+      new RunDao(db.em),
+      fakeLiveWork().liveWork,
+      { locationOf: async () => null } as unknown as TeamOverlayService,
+      worktreesRoot,
+    );
     groups = new CommandCenterStartGroupsService(
       db.em,
       new CommandCenterStartGroupDao(db.em),
@@ -368,24 +383,37 @@ describe('CommandCenterStartsService', () => {
       taskEvents,
       { addToRoster, rosterThreads } as unknown as CommandCenterChatService,
       new CommandCenterThreadStartDao(db.em),
-      { startProjectRun } as unknown as TaskRunsService,
+      { startProjectRun, placeFor } as unknown as TaskRunsService,
       agentEvents,
       events,
       board,
       { info: noticeInfo } as unknown as RunNoticeWriter,
-      new TaskWorkplaceService(
-        db.em,
-        taskDao,
-        {} as ProjectDao,
-        new RunDao(db.em),
-        fakeLiveWork().liveWork,
-        worktreesRoot,
-      ),
+      workplaces,
+      devServer(),
       groups,
       { find: findWorker } as unknown as StartWorkerService,
       new UsersWordsService(db.em, new ItemDao(db.em)),
       approvals,
     );
+  }
+
+  /** The user’s one server, as main tells the daemon of it. */
+  function devServer(): MachineLinks {
+    const links = new MachineLinks();
+    links.set({
+      machines: [
+        {
+          id: 'dev-server',
+          name: 'Dev server',
+          geniroId: 'geniro-dev-server',
+          state: 'ready',
+          silentSince: null,
+          port: 1,
+          session: 'session',
+        },
+      ],
+    });
+    return links;
   }
 
   describe("start from a project's own chat", () => {
@@ -446,6 +474,126 @@ describe('CommandCenterStartsService', () => {
     });
     expect(await starts.read(kept!)).toMatchObject({ fromPlugin: true });
     expect(publishChanged).toHaveBeenCalledTimes(1);
+  });
+
+  describe('start on a place the user said', () => {
+    it.each<[string, string]>([
+      ['dev SERVER', 'machine:dev-server'],
+      ['machine:dev-server', 'machine:dev-server'],
+      ['This Mac', 'mac'],
+    ])('files the card with %s as where it works', async (runsOn, location) => {
+      const answer = await service.start(MANAGER, input({ runs_on: runsOn }));
+
+      expect((await taskOf(taskIdOf(answer))).location).toBe(location);
+    });
+
+    it('starts a thread with no card there too', async () => {
+      const answer = await service.start(
+        AUTO_MANAGER,
+        input({ card: false, runs_on: 'Dev server', agent: 'claude' }),
+      );
+
+      await service.startThreadRun((answer as { startId: string }).startId, {});
+
+      expect(startProjectRun).toHaveBeenCalledWith(
+        expect.objectContaining({ location: 'machine:dev-server' }),
+      );
+    });
+
+    it('says it for each thread on the one Start card, and in the rows once started', async () => {
+      project.location = 'machine:dev-server';
+      await inTurn(MANAGER, async () => {
+        await service.start(MANAGER, input({ runs_on: 'Dev server' }));
+        await service.start(MANAGER, input({ card: false }));
+        await service.start(
+          MANAGER,
+          input({ card: false, runs_on: 'this mac' }),
+        );
+      });
+
+      const { card, respond } = raised();
+      const asked = [
+        expect.objectContaining({ location: 'machine:dev-server' }),
+        expect.objectContaining({ location: 'machine:dev-server' }),
+        expect.not.objectContaining({ location: expect.anything() }),
+      ];
+      expect(card.works).toEqual(asked);
+      respond(true);
+      await vi.waitFor(async () =>
+        expect(
+          (await groups.wireOf(card.groupId)).works.map(
+            ({ state, location }) => [state, location],
+          ),
+        ).toEqual([
+          ['starting', 'machine:dev-server'],
+          ['starting', 'machine:dev-server'],
+          ['starting', null],
+        ]),
+      );
+    });
+
+    describe('though the project moves while the card stands', () => {
+      const A = 'machine:dev-server';
+      const B = 'machine:other';
+
+      it.each([
+        ['a server', A, B],
+        ['a server the project has left for this Mac', A, null],
+        ['this Mac', null, B],
+      ])('starts on %s, as the card said', async (_, said, moved) => {
+        project.location = said;
+        const answer = await service.start(MANAGER, input({ card: false }));
+        const { card, respond } = raised();
+        expect(card.works[0]?.location ?? null).toBe(said);
+
+        project.location = moved;
+        respond(true);
+        await vi.waitFor(async () =>
+          expect((await groups.wireOf(card.groupId)).works).toMatchObject([
+            { state: 'starting', location: said },
+          ]),
+        );
+        const { startId } = answer as { startId: string };
+        startProjectRun.mockRejectedValueOnce(new Error('no answer'));
+        await expect(service.startThreadRun(startId, {})).rejects.toThrow();
+        await service.startThreadRun(startId, {});
+
+        expect(
+          startProjectRun.mock.calls.map(([{ location }]) => location),
+        ).toEqual([said ?? 'mac', said ?? 'mac']);
+      });
+
+      it('has a board card’s start prepared for the place its Start card said', async () => {
+        project.location = A;
+        const moves = taskIdOf(await service.start(MANAGER, input()));
+        raised().respond(true);
+        project.location = null;
+
+        await vi.waitFor(async () =>
+          expect(await service.approvedStarts()).toMatchObject([
+            { taskId: moves, elsewhere: true },
+          ]),
+        );
+        expect(await taskOf(moves)).toMatchObject({
+          location: null,
+          startRequestLocation: A,
+        });
+      });
+    });
+
+    it('files nothing for a place nothing is called', async () => {
+      const answer = await service.start(
+        MANAGER,
+        input({ runs_on: 'build box' }),
+      );
+
+      expect(answer).toMatchObject({
+        status: 'refused',
+        code: 'PLACE_NOT_FOUND',
+        reason: expect.stringContaining('"Dev server"'),
+      });
+      expect(createTask).not.toHaveBeenCalled();
+    });
   });
 
   describe('start', () => {
@@ -796,6 +944,7 @@ describe('CommandCenterStartsService', () => {
         toolName: HOST_THREAD_STARTS_CARD,
         input: {},
         question: false,
+        origin: 'geniro',
         respond: (allow, answer) => {
           raised().respond(allow, answer);
           return true;
@@ -1014,6 +1163,7 @@ describe('CommandCenterStartsService', () => {
           status: 'backlog',
           folder: '/work/geniro',
           checkout: false,
+          elsewhere: false,
           startedBy: 'manager',
         },
         {
@@ -1024,6 +1174,7 @@ describe('CommandCenterStartsService', () => {
           status: 'backlog',
           folder: '/work/custom',
           checkout: true,
+          elsewhere: false,
           startedBy: 'manager',
         },
       ]);
@@ -1388,6 +1539,7 @@ describe('CommandCenterStartsService', () => {
               status: 'backlog',
               folder: '/work/geniro',
               checkout: false,
+              elsewhere: false,
               startedBy: 'manager',
             },
             {
@@ -1446,6 +1598,8 @@ describe('CommandCenterStartsService', () => {
           title: 'Billing cache',
           prompt: 'Clear the cache',
           target: { agentKind: 'claude', agentId: null, teamSlug: null },
+          location: 'mac',
+          runId: row.id,
           startedBy: 'manager',
         });
         expect(state).toEqual({

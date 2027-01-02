@@ -45,7 +45,7 @@ import {
   ValueRowBody,
 } from '../components/ui/value-row';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { macDialogRow } from '../remote/on-your-mac';
+import { folderDialogRow } from '../remote/on-your-mac';
 import { parameterWords } from '../teams/member-words';
 import { formatTokens } from './agent-activity';
 import { approvalOptions } from './approval-mode-select';
@@ -71,6 +71,12 @@ import {
   withSelectedModel,
 } from './model-options';
 import { parameterLockReason } from './model-parameters';
+import {
+  LOCATION_ROW,
+  pickedPlace,
+  type RunsOn,
+  runsOnRow,
+} from './runs-on-row';
 import { configDirName } from './settings-attention';
 
 /**
@@ -90,6 +96,8 @@ const APPROVAL = 'approval';
 const PROFILE = 'profile';
 const AGENT = 'agent';
 const ACCOUNT_ROW = 'axis:profile:';
+/** Its one row, which picks nothing. */
+const SERVER_ACCOUNT = 'server-account';
 
 /**
  * The profile submenu's two ACTION rows — a path is never one of these, since
@@ -242,6 +250,10 @@ export interface ModelSettingsSelectProps {
   configDirUnavailableReason?: string | null;
   /** A pick, or null from the "Default profile" row. Absent hides the axis. */
   onConfigDirChange?: (configDir: string | null) => void;
+  /** Where the agent works; with only this Mac to offer it draws no row. An account of this Mac is not offered elsewhere. */
+  runsOn?: RunsOn;
+  /** The server of a chat that already runs on one, whose account is its own. */
+  accountOn?: string | null;
   /** Open the native directory dialog. Absent hides the axis. */
   onBrowseConfigDir?: () => void;
   /** Name a non-default profile on the chip itself, not only in its menu. */
@@ -306,6 +318,14 @@ export interface InheritedModelSettings {
   parameterValues: Record<string, string>;
 }
 
+/** The server the chat runs or will run on; its account is not one of this Mac's. */
+function serverOf(p: ModelSettingsSelectProps): string | null {
+  return (
+    p.accountOn ??
+    ((p.runsOn?.location ?? null) === null ? null : (p.runsOn?.name ?? null))
+  );
+}
+
 /** The profile axis stands for a CLI that takes one, on a surface that writes it. */
 function offersProfile(p: ModelSettingsSelectProps): boolean {
   return (
@@ -313,6 +333,30 @@ function offersProfile(p: ModelSettingsSelectProps): boolean {
     p.onConfigDirChange !== undefined &&
     p.onBrowseConfigDir !== undefined
   );
+}
+
+/** What stands for the Account row on a server: the server's own account, and where it is signed in. */
+function serverAccountRow(server: string): MenuItem {
+  return {
+    value: ACCOUNT_ROW,
+    icon: <IdCard />,
+    label: 'Account',
+    hint: server,
+    submenu: [
+      {
+        items: [
+          {
+            value: SERVER_ACCOUNT,
+            label: `The account on ${server}`,
+            wrap: true,
+            subLabel: 'Sign-ins are in Settings, Machines.',
+            icon: <IdCard />,
+            checked: true,
+          },
+        ],
+      },
+    ],
+  };
 }
 
 /**
@@ -349,6 +393,7 @@ export function modelSettingsRows(
     accountPicked = true,
     accountHints,
   } = p;
+  const server = serverOf(p);
   const efforts = p.efforts.map((entry) => ({
     ...entry,
     label: effortWords(entry.label),
@@ -560,7 +605,7 @@ export function modelSettingsRows(
               label: 'Choose settings folder…',
               icon: <FolderOpen />,
               action: true,
-              ...macDialogRow(),
+              ...folderDialogRow(),
             },
           ],
         },
@@ -727,7 +772,12 @@ export function modelSettingsRows(
     ),
     settingsLoading ? PENDING_AXES : null,
     approvalRow,
-    profileRow,
+    server === null
+      ? profileRow
+      : p.configDirUnavailableReason === null
+        ? serverAccountRow(server)
+        : null,
+    runsOnRow(p.runsOn),
     axis(
       <Maximize2 />,
       'Context window',
@@ -797,6 +847,7 @@ const PRIMARY_SETTINGS = [
   PENDING_AXES.value,
   'axis:approval:',
   'axis:profile:',
+  LOCATION_ROW,
 ];
 
 /**
@@ -850,6 +901,9 @@ export function modelSettingsPick(
     onConfigDirChange,
     onBrowseConfigDir,
   } = p;
+  if (pickedPlace(p.runsOn, next)) {
+    return;
+  }
   const [kind, ...rest] = next.split(':');
   const tail = rest.join(':');
   if (kind === MODEL) {
@@ -993,6 +1047,7 @@ export function ModelSettingsSelect(
     namedModelOnly = false,
     modelName = null,
     inherited,
+    runsOn,
     agentKinds,
     accountPicked = true,
     accountHints,
@@ -1052,6 +1107,8 @@ export function ModelSettingsSelect(
       // panels pass a fresh arrow on every render.
       onConfigDirChange !== undefined,
       onBrowseConfigDir !== undefined,
+      runsOn,
+      props.accountOn,
       models,
       model,
       efforts,
@@ -1131,8 +1188,9 @@ export function ModelSettingsSelect(
         : namedModelOnly
           ? 'Pick a model…'
           : 'Default model';
+  const server = serverOf(props);
   const namedProfile =
-    showProfile && offersProfile(props)
+    showProfile && offersProfile(props) && server === null
       ? {
           name:
             configDir === null
@@ -1145,11 +1203,13 @@ export function ModelSettingsSelect(
   const label = part === 'account' ? 'Account' : 'Model';
   const wholeText =
     part === 'account'
-      ? !accountPicked
-        ? 'Choose an account…'
-        : configDir === null
-          ? 'Default'
-          : configDirName(configDir, configProfiles)
+      ? server !== null
+        ? server
+        : !accountPicked
+          ? 'Choose an account…'
+          : configDir === null
+            ? 'Default'
+            : configDirName(configDir, configProfiles)
       : [
           agentShortName(identities, agentKind),
           modelText,

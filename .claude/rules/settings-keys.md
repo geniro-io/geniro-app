@@ -28,6 +28,9 @@ paths:
 - A re-run of onboarding is drawn over the shell: unmounting the shell ends every open terminal.
 - `practice`: a step is done only from what the daemon reports about a sample item, never from a press. Removal deletes only the recorded sample ids, and only while they are still the practice's own (`sample-items.ts`).
 - `lastSeenChangelogVersion` is written only by the renderer in a packaged build (`changelog.md`).
+- `machines` holds a name, an address, a `geniroId` and how it is entered (the name of its key and the server's public host key), never a key or a session. It is refused from a paired device, and a Geniro without a window does not read it.
+- `unendedSignIns` holds, for a server taken off the list, which sign-in its vendor did not confirm as ended: its id, the server's name and when. Main writes it, `forgetUnendedSignIn` takes one out, and a paired device only reads it.
+- `machineFiles` holds, per project folder, whether its settings files may go to a machine of the user's; no answer means ask before a start. It is written through `allowMachineFiles` alone, by the owner's phone too: a phone names only a folder a chat was started in, or a project answered before. A project's folder and `recentFolders` open nothing: a phone can save the first, and may pick for the second only what a project or a chat has.
 - **Agent-changed settings** (`app-settings.ts`): only `APP_SETTINGS_MASK` is pushed, never `cliPaths`, `daemonInspect` or `sharing`. Search by meaning goes first, through `searchModel.setEnabled`, and a failure there writes nothing.
 
 ## Data-loss rules

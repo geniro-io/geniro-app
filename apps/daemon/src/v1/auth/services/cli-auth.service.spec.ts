@@ -1,5 +1,8 @@
-import { EventEmitter } from 'node:events';
+import { execFileSync } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,6 +12,7 @@ import type {
   AgentMcpServerStatus,
   AgentSpawnInfo,
 } from '../../agents/adapters/adapter.types';
+import { AccountChanges } from '../../agents/services/account-changes.service';
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
@@ -72,6 +76,8 @@ function build(
   overrides: {
     loginCodePromptMarkers?: readonly string[];
     loginUrlPattern?: RegExp | null;
+    loginPageIsPrinted?: true;
+    loginDeviceCodePattern?: RegExp;
     loginArgs?: readonly string[] | null;
     logoutArgs?: readonly string[] | null;
     logoutOk?: boolean;
@@ -79,6 +85,10 @@ function build(
     recheckStatuses?: readonly (AgentMcpServerStatus | 'throws')[];
     /** macOS refuses the account's saved login. */
     loginUnreadable?: boolean;
+    onRunLogin?: (options: {
+      browserReturns: boolean;
+      env?: Record<string, string>;
+    }) => void;
   } = {},
 ) {
   const fake = fakeChild();
@@ -100,6 +110,8 @@ function build(
       'paste code here',
     ],
     loginUrlPattern: overrides.loginUrlPattern ?? null,
+    loginPageIsPrinted: overrides.loginPageIsPrinted,
+    loginDeviceCodePattern: overrides.loginDeviceCodePattern,
   };
   // Calls `onSpawn` like the real base does (it forwards it to `runCommand`), so
   // the spec can assert what the SERVICE passes rather than testing a double that
@@ -136,8 +148,11 @@ function build(
     // so a clean exit is the whole verdict.
     mcpLoginFailed: () => false,
     runLogin: (options: {
+      browserReturns: boolean;
+      env?: Record<string, string>;
       onSpawn: (child: unknown, info: AgentSpawnInfo) => void;
     }) => {
+      overrides.onRunLogin?.(options);
       options.onSpawn(fake.child, GROUP);
       return new Promise<string | null>((resolve) => {
         settle = resolve;
@@ -218,8 +233,7 @@ function build(
   const service = new CliAuthService(
     registry,
     processes as never,
-    sessions,
-    caches,
+    new AccountChanges(caches, sessions),
     mcp as unknown as AgentMcpService,
     signIns,
     savedLogins as unknown as SavedLoginService,
@@ -369,6 +383,24 @@ describe('CliAuthService — sign-in', () => {
     expect(session.url).toBe(
       'https://auth.openai.com/oauth/authorize?state=abc',
     );
+  });
+
+  it('shows the code to type on the page, for a CLI that signs in from another device', async () => {
+    const { service, fake } = build({
+      loginCodePromptMarkers: [],
+      loginUrlPattern: /^https:\/\/auth\.openai\.com\//,
+      loginDeviceCodePattern: /^\s*([A-Z0-9]{4,6}-[A-Z0-9]{4,6})\s*$/m,
+    });
+    const started = service.startLogin({ agent: AgentKind.Codex });
+    fake.stdout.emit(
+      'data',
+      '1. Open this link in your browser and sign in to your account\n   \u001b[94mhttps://auth.openai.com/codex/device\u001b[0m\n\n2. Enter this one-time code (expires in 15 minutes)\n   \u001b[94mABCD-12EFG\u001b[0m\n\nDevice codes are a common phishing target. Never share this code.\n',
+    );
+
+    expect(await started).toMatchObject({
+      url: 'https://auth.openai.com/codex/device',
+      message: 'Type this code on the page: ABCD-12EFG',
+    });
   });
 
   it('answers at once when the CLI asks for a code before printing a link', async () => {
@@ -1160,6 +1192,128 @@ describe('CliAuthService — bookkeeping', () => {
     fake.stdout.emit('data', 'Invalid code. Paste code here if prompted > ');
 
     expect(service.status(session.id).status).toBe('needs_code');
+    cleanup();
+  });
+});
+
+describe('CliAuthService — a browser on another computer', () => {
+  /** A CLI that opens its page and waits on this computer for the browser. */
+  const cliWaiting = async (host = '127.0.0.1') => {
+    const asked: string[] = [];
+    const server = createServer((request, response) => {
+      asked.push(request.url ?? '');
+      response.writeHead(302, { location: 'https://vendor.test/done' }).end();
+    }).listen(0, host);
+    await once(server, 'listening');
+    const { port } = server.address() as AddressInfo;
+    const page = `https://vendor.test/authorize?state=s&redirect_uri=${encodeURIComponent(`http://localhost:${port}/callback`)}`;
+    return { asked, server, port, page };
+  };
+
+  it.each(['127.0.0.1', '::1'])(
+    'gives the page the CLI opened and carries the answer back to it on %s',
+    async (host) => {
+      const { asked, server, port, page } = await cliWaiting(host);
+      let returns: boolean | null = null;
+      const { service, exit, cleanup } = build({
+        onRunLogin: ({ env, browserReturns }) => {
+          returns = browserReturns;
+          execFileSync(env!.BROWSER!, [page]);
+        },
+      });
+      const own = vi.fn(async () => undefined);
+      service.onOwnSignIn(own);
+      const session = await service.startLogin({
+        agent: AgentKind.Claude,
+        browser: 'elsewhere',
+      });
+      expect(returns).toBe(true);
+      expect(session).toMatchObject({
+        url: page,
+        returnsTo: { host: 'localhost', port, path: '/callback' },
+      });
+
+      await service.returned(session.id, 'code=c&state=s');
+      expect(asked).toEqual(['/callback?code=c&state=s']);
+      exit('');
+      await tick();
+      expect(service.status(session.id).status).toBe('succeeded');
+      expect(own).toHaveBeenCalledWith(AgentKind.Claude);
+      server.close();
+      cleanup();
+    },
+  );
+
+  it('passes over another program at the first address of localhost', async () => {
+    const { asked, server, port, page } = await cliWaiting('::1');
+    const other = createServer((_, response) => {
+      response.writeHead(404).end();
+    }).listen(port, '127.0.0.1');
+    await once(other, 'listening');
+    const { service, cleanup } = build({
+      onRunLogin: ({ env }) => execFileSync(env!.BROWSER!, [page]),
+    });
+    const { id } = await service.startLogin({
+      agent: AgentKind.Claude,
+      browser: 'elsewhere',
+    });
+    await service.returned(id, 'code=c');
+    expect(asked).toEqual(['/callback?code=c']);
+    server.close();
+    await expect(service.returned(id, 'code=c')).rejects.toThrow(
+      'did not take the answer',
+    );
+    other.close();
+    cleanup();
+  });
+
+  it('tells of a page the CLI opened after it was asked, and where that one comes back to', async () => {
+    const pageBackTo = (port: number): string =>
+      `https://vendor.test/authorize?redirect_uri=${encodeURIComponent(`http://127.0.0.1:${port}/callback`)}`;
+    let browser = '';
+    const { service, fake, cleanup } = build({
+      onRunLogin: ({ env }) => {
+        browser = env!.BROWSER!;
+      },
+    });
+    const started = service.startLogin({
+      agent: AgentKind.Claude,
+      browser: 'elsewhere',
+    });
+    fake.stdout.emit('data', `visit ${pageBackTo(4001)}\n`);
+    const { id, returnsTo } = await started;
+    expect(returnsTo?.port).toBe(4001);
+    execFileSync(browser, [pageBackTo(4002)]);
+    expect(service.status(id)).toMatchObject({
+      url: pageBackTo(4002),
+      returnsTo: { host: '127.0.0.1', port: 4002, path: '/callback' },
+    });
+    cleanup();
+  });
+
+  it('tells of a printed page that is the whole sign-in at once, with no wait for another', async () => {
+    const { service, fake, cleanup } = build({ loginPageIsPrinted: true });
+    const started = service.startLogin({
+      agent: AgentKind.CursorAgent,
+      browser: 'elsewhere',
+    });
+    fake.stdout.emit('data', 'navigate to this link: https://x.test/a\n');
+    expect(await started).toMatchObject({
+      status: 'waiting',
+      url: 'https://x.test/a',
+    });
+    cleanup();
+  });
+
+  it('takes no answer for a sign-in whose browser is here', async () => {
+    const { service, fake, cleanup } = build();
+    const started = service.startLogin({ agent: AgentKind.Claude });
+    fake.stdout.emit('data', 'visit https://x.test/a\n');
+    const { id, returnsTo } = await started;
+    expect(returnsTo).toBeUndefined();
+    await expect(service.returned(id, 'code=c')).rejects.toThrow(
+      'waits for no answer',
+    );
     cleanup();
   });
 });

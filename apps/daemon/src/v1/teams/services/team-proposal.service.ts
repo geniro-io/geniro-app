@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { dirname } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import {
   BaseException,
   ConflictException,
@@ -17,6 +23,7 @@ import {
   type OwnedCardHost,
   type RecommendationApply,
   type RowOrigin,
+  SINGLE_AGENT_NODE,
   type TeamProposalOutcome,
   type TeamProposalVerdict,
 } from '../../agents/chat.types';
@@ -40,6 +47,8 @@ import {
   unappliedRefusal,
 } from '../../agents/utils/recommendations-card';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import { HomeCards } from '../../machines/services/home-cards.service';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import type { ProjectWire } from '../../projects/projects.types';
 import { ProjectsService } from '../../projects/services/projects.service';
 import {
@@ -101,6 +110,13 @@ export type PreparedProposal =
   | { ok: true; proposal: TeamProposal }
   | { ok: false; code: string; message: string };
 
+/** What an agent proposes about the teams a Geniro keeps. */
+type TeamAsk =
+  | { how: 'team'; request: TeamProposalRequest }
+  | { how: 'change'; request: TeamChangeProposalRequest }
+  | { how: 'edits'; request: TeamEditsProposalRequest }
+  | { how: 'overlay'; request: TeamOverlayProposalRequest };
+
 export type AppliedProposal =
   | {
       outcome: 'saved';
@@ -148,7 +164,7 @@ export type AppliedProposal =
  * may not import it.
  */
 @Injectable()
-export class TeamProposalService {
+export class TeamProposalService implements OnModuleInit {
   private readonly logger = new Logger(TeamProposalService.name);
 
   /** The proposal being raised per run, so two in one tick never both stand. */
@@ -177,7 +193,62 @@ export class TeamProposalService {
     @Optional() private readonly profiles?: ProfileIdentityService,
     @Optional() private readonly knowledge?: KnowledgeService,
     @Optional() private readonly avatars?: AvatarStoreService,
+    @Optional() private readonly home?: HomeCards,
+    @Optional() private readonly acts?: MachineActs,
   ) {}
+
+  onModuleInit(): void {
+    this.home?.keeps<TeamAsk, LibraryTeamProposal, AppliedProposal>('team', {
+      prepare: async (ask, { runId }) => {
+        const prepared = await this.preparing(runId, ask);
+        return prepared.ok
+          ? {
+              ok: true,
+              toolName: HOST_PROPOSE_TEAM_TOOL,
+              input: prepared.proposal,
+              card: prepared.proposal as LibraryTeamProposal,
+            }
+          : prepared;
+      },
+      write: (proposal, { runId, answer, optionId }) =>
+        this.apply(chosenOf(proposal, optionId), {
+          runId,
+          note: answer ?? null,
+        }),
+    });
+  }
+
+  /** A card as the Geniro that keeps this chat's teams checks it. */
+  private async preparing(
+    runId: string,
+    ask: TeamAsk,
+    memberId = SINGLE_AGENT_NODE,
+  ): Promise<PreparedProposal> {
+    if (this.home?.isAway(runId) === true) {
+      const there = await this.home.prepareThere<LibraryTeamProposal>(
+        'team',
+        { runId, memberId },
+        ask,
+      );
+      return there.ok ? { ok: true, proposal: there.card } : there;
+    }
+    switch (ask.how) {
+      case 'team':
+        return this.prepare(ask.request, runId);
+      case 'change':
+        return this.carrying(runId, ask.request.recommendationIds, () =>
+          this.prepareChange(ask.request, runId),
+        );
+      case 'edits':
+        return this.carrying(runId, ask.request.recommendationIds, () =>
+          this.prepareEdits(ask.request, runId),
+        );
+      case 'overlay':
+        return this.carrying(runId, ask.request.recommendationIds, () =>
+          this.prepareOverlay(ask.request),
+        );
+    }
+  }
 
   /** Who raises and answers this run's card: its lead's host for a team run, else the chat. */
   private async cardsOf(runId: string): Promise<OwnedCardHost> {
@@ -198,10 +269,11 @@ export class TeamProposalService {
     runId: string,
     request: TeamProposalRequest,
     origin?: RowOrigin,
+    memberId?: string,
   ): Promise<ProposalOutcome> {
     return this.raiseSerialized(
       runId,
-      () => this.prepare(request, runId),
+      () => this.preparing(runId, { how: 'team', request }, memberId),
       origin,
     );
   }
@@ -227,13 +299,11 @@ export class TeamProposalService {
     runId: string,
     request: TeamChangeProposalRequest,
     origin?: RowOrigin,
+    memberId?: string,
   ): Promise<ProposalOutcome> {
     return this.raiseSerialized(
       runId,
-      () =>
-        this.carrying(runId, request.recommendationIds, () =>
-          this.prepareChange(request, runId),
-        ),
+      () => this.preparing(runId, { how: 'change', request }, memberId),
       origin,
     );
   }
@@ -242,13 +312,11 @@ export class TeamProposalService {
     runId: string,
     request: TeamEditsProposalRequest,
     origin?: RowOrigin,
+    memberId?: string,
   ): Promise<ProposalOutcome> {
     return this.raiseSerialized(
       runId,
-      () =>
-        this.carrying(runId, request.recommendationIds, () =>
-          this.prepareEdits(request, runId),
-        ),
+      () => this.preparing(runId, { how: 'edits', request }, memberId),
       origin,
     );
   }
@@ -257,13 +325,11 @@ export class TeamProposalService {
     runId: string,
     request: TeamOverlayProposalRequest,
     origin?: RowOrigin,
+    memberId?: string,
   ): Promise<ProposalOutcome> {
     return this.raiseSerialized(
       runId,
-      () =>
-        this.carrying(runId, request.recommendationIds, () =>
-          this.prepareOverlay(request),
-        ),
+      () => this.preparing(runId, { how: 'overlay', request }, memberId),
       origin,
     );
   }
@@ -714,7 +780,12 @@ export class TeamProposalService {
       try {
         verdict = verdictOf(
           proposal,
-          await this.apply(chosenOf(proposal, optionId), { runId, note }),
+          this.home?.isAway(runId) === true
+            ? await this.home.writeThere<AppliedProposal>('team', {
+                runId,
+                requestId,
+              })
+            : await this.apply(chosenOf(proposal, optionId), { runId, note }),
           note,
         );
       } catch (error) {
@@ -1156,7 +1227,7 @@ export class TeamProposalService {
     const ids = new Map<string, string>();
     try {
       for (const [memberId, path] of asked) {
-        ids.set(memberId, await this.avatars.hold(path, folder));
+        ids.set(memberId, await this.heldPicture(runId, path, folder));
       }
     } catch (error) {
       return refusalOf(error, 'PICTURE_UNREADABLE', (message) => message);
@@ -1168,6 +1239,23 @@ export class TeamProposalService {
         pictures: [...ids].map(([memberId, id]) => ({ memberId, id })),
       },
     };
+  }
+
+  /** A picture file as the chat names it, brought here from the machine it works on. */
+  private async heldPicture(
+    runId: string | undefined,
+    path: string,
+    folder: string | null,
+  ): Promise<string> {
+    if (runId === undefined || this.acts?.isElsewhere(runId) !== true) {
+      return this.avatars!.hold(path, folder);
+    }
+    const { path: here, release } = await this.acts.file(runId, path);
+    try {
+      return await this.avatars!.hold(here, dirname(here));
+    } finally {
+      await release();
+    }
   }
 
   /** The crop the approving window sent of each picture the card proposes, by the picture's id; null when one is missing. */

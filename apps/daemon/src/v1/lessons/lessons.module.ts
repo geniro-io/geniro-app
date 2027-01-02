@@ -4,6 +4,7 @@ import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
 import { AgentsModule } from '../agents/agents.module';
 import { BackgroundJobsModule } from '../background-jobs/background-jobs.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
+import { MachinesModule } from '../machines/machines.module';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { UsageEventDao } from '../stats/dao/usage-event.dao';
@@ -50,6 +51,7 @@ import { LessonsEventBus } from './services/lessons-events.bus';
     AgentsModule,
     BackgroundJobsModule,
     KnowledgeModule,
+    MachinesModule,
     MemoryModule,
     ProjectsModule,
     StatsModule,

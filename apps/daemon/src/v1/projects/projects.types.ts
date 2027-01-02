@@ -5,7 +5,11 @@ import type { InterruptCause } from '../../utils/stop-cause';
 import { hasControlCharacters } from '../agents/chat.types';
 import { COMMIT_ATTRIBUTION_MODES } from '../agents/utils/commit-identity';
 import type { Run } from '../runs/entity/run.entity';
-import { AgentKindSchema, type ProjectSource } from '../runs/runs.types';
+import {
+  AgentKindSchema,
+  type ProjectSource,
+  type RunHome,
+} from '../runs/runs.types';
 import type { Task } from '../tasks/entity/task.entity';
 import {
   TaskSourceSchema,
@@ -76,6 +80,8 @@ export interface RunProjectFacts {
 /** {@link RunProjectFacts} plus the team a team run belongs to; absent for a chat. */
 export type RunPlaceFacts = RunProjectFacts & {
   teamSlug?: string | null;
+  /** Whose run it is to be, when not this Geniro's. */
+  home?: RunHome | null;
 };
 
 /** Where a document or memory entry is filed and what a run reads from: at most one of the two is set on a filed row. */
@@ -257,6 +263,12 @@ export const ProjectWireSchema = z.object({
     .string()
     .nullable()
     .describe('The saved agent that works here by default'),
+  location: z
+    .string()
+    .nullable()
+    .describe(
+      'The server what has no place of its own runs on, as `machine:<id>`; null is this Mac',
+    ),
   createWorktree: z
     .boolean()
     .describe(
@@ -389,6 +401,11 @@ export const QueuedTaskSchema = z
       .describe(
         "Whether the run works in the folder's current checkout, with no worktree cut for it",
       ),
+    elsewhere: z
+      .boolean()
+      .describe(
+        'Whether its agent works on another machine, so no worktree is cut here',
+      ),
   })
   .meta({ id: 'QueuedTask' });
 export type QueuedTask = z.infer<typeof QueuedTaskSchema>;
@@ -439,10 +456,11 @@ export const BlockedTaskSchema = z
         'dependency',
         'checkout',
         'start',
+        'machine',
       ])
       .meta({ id: 'BlockedTaskKind' })
       .describe(
-        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), the checkout it works in getting free of other threads and uncommitted changes (checkout), or what the daemon named when it refused the start (start)",
+        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), the checkout it works in getting free of other threads and uncommitted changes (checkout), what the daemon named when it refused the start (start), or the server it works on answering or being updated (machine), which `reason` names",
       ),
     retryInMs: z
       .number()
@@ -531,6 +549,8 @@ export interface ProjectQueueRaw {
   intakeStatus: TaskStatus;
   cap: number;
   running: number;
+  /** Cards counted in `running` whose chat on a server is not made yet. */
+  startingTaskIds: string[];
   statusCounts: Record<TaskStatus, number>;
   breakerOpen: boolean;
   failureStreak: number;
@@ -550,6 +570,7 @@ export interface ProjectQueueRaw {
    */
   teamSlug: string | null;
   agentId: string | null;
+  location: string | null;
   createWorktree: boolean;
   /** Every setting the project's runs start with, as one comparable text. */
   runSettings: string;
@@ -626,7 +647,9 @@ export const ProjectQueueSchema = z.object({
   running: z
     .number()
     .int()
-    .describe('How many of this project’s tasks hold a run that is still live'),
+    .describe(
+      'How many of this project’s slots are taken: the cards with a live run, and those whose chat on a server is being made',
+    ),
   waiting: z
     .number()
     .int()
@@ -653,7 +676,7 @@ export const ProjectQueueSchema = z.object({
   active: z
     .array(ActiveTaskSchema)
     .describe(
-      'The cards that take one of the autopilot’s slots, in no particular order — `running` is this list’s length',
+      'The cards that take one of the autopilot’s slots, in no particular order. `running` counts them, and the cards still on their way to a server',
     ),
   working: z
     .array(ActiveTaskSchema)
@@ -678,6 +701,7 @@ export interface ProjectCreateInput {
   teamSlug?: string;
   agentId?: string;
   createWorktree?: boolean;
+  location?: string;
   autopilotEnabled?: boolean;
   autopilotIntakeStatus?: Project['autopilotIntakeStatus'];
   autopilotMaxConcurrent?: number;

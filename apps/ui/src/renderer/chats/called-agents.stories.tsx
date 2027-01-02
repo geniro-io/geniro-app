@@ -67,6 +67,7 @@ const api: Pick<ChatsApi, 'listCallMessages'> = {
 const client = {
   onItem: () => () => {},
   onReconnect: () => () => {},
+  onRowsMissed: () => () => {},
 };
 
 const meta = {

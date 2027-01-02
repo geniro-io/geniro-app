@@ -1,4 +1,5 @@
 import { type CatalogEntry, defineSettings } from '../settings-catalog';
+import { ACCESS_KEYS_SETTINGS } from './access-keys';
 import { AGENTS_SETTINGS } from './agents';
 import { CHANGELOG_SETTINGS } from './changelog';
 import { FAST_ACTIONS_SETTINGS } from './fast-actions';
@@ -7,6 +8,7 @@ import { GIT_COMMITS_SETTINGS } from './git-commits';
 import { INSTRUCTIONS_SETTINGS } from './instructions';
 import { INTEGRATIONS_SETTINGS } from './integrations';
 import { KNOWLEDGE_SETTINGS } from './knowledge';
+import { MACHINES_SETTINGS } from './machines';
 import { MEMORY_SETTINGS } from './memory';
 import { NOTIFICATIONS_SETTINGS } from './notifications';
 import { PLUGINS_SETTINGS } from './plugins';
@@ -44,6 +46,8 @@ const BY_SECTION: readonly Readonly<Record<string, CatalogEntry>>[] = [
   KNOWLEDGE_SETTINGS,
   SEARCH_SETTINGS,
   REMOTE_ACCESS_SETTINGS,
+  MACHINES_SETTINGS,
+  ACCESS_KEYS_SETTINGS,
   INTEGRATIONS_SETTINGS,
   SHARING_SETTINGS,
   ELSEWHERE,

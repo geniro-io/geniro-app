@@ -8,6 +8,7 @@ import {
 } from '../../../agents/services/resource-card.service';
 import type { KnowledgeManageArgs } from '../../../knowledge/knowledge.types';
 import type { KnowledgeService } from '../../../knowledge/services/knowledge.service';
+import { ownStore } from '../../../machines/__tests__/own-store';
 import type { RunPlace } from '../../../projects/projects.types';
 import {
   AGENT_SCOPE,
@@ -70,7 +71,7 @@ function setUp(
   const tool = new KnowledgeManageTool(
     cards,
     resources,
-    knowledge as unknown as KnowledgeService,
+    ownStore(knowledge) as unknown as KnowledgeService,
     gates,
   );
   return { tool, prepared, knowledge };

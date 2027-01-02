@@ -4,6 +4,8 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { CallTokenRegistry } from '../../../auth/call-token.registry';
 import { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
+import { isMachineRun } from '../../machines/utils/machine-location';
 import { CallContextDao } from '../dao/call-context.dao';
 import { GoalCheckDao } from '../dao/goal-check.dao';
 import { ItemDao } from '../dao/item.dao';
@@ -107,6 +109,8 @@ export class RunTeardownService {
     @Optional() private readonly goalChecks?: GoalCheckService,
     @Optional() private readonly goalCheckRows?: GoalCheckDao,
     @Optional() private readonly answers?: AnswerOutbox,
+    /** A chat of another machine is only a copy here. Optional for the positional specs. */
+    @Optional() private readonly machineRuns?: MachineRuns,
   ) {}
 
   /**
@@ -193,6 +197,8 @@ export class RunTeardownService {
     runId: string,
     settled: Promise<void> | undefined,
   ): Promise<{ deleted: boolean }> {
+    // Before anything goes: an answer of its machine still on its way would put the copy back.
+    this.machineRuns?.leave(runId);
     this.answers?.drop(runId);
     this.registry.cancel(runId);
     // Cancel only SIGNALS; the caller's work keeps writing until it settles.
@@ -239,7 +245,9 @@ export class RunTeardownService {
       // deleted at the end, once every process is closed and the run is gone.
       const run = await this.runDao.getById(runId, em);
       const transcripts =
-        run?.archivedAt !== null && run?.archivedAt !== undefined
+        run?.archivedAt !== null &&
+        run?.archivedAt !== undefined &&
+        !isMachineRun(run)
           ? {
               createdAt: run.createdAt,
               targets: await this.transcripts.collect(run, em),
@@ -318,12 +326,14 @@ export class RunTeardownService {
       // Announced last, once the run genuinely no longer exists: modules above
       // this one hold per-run state and drop it on this signal.
       this.bus.publishRunDeleted(runId);
+      this.machineRuns?.remove(runId);
 
       this.logger.log(
         `deleted run ${runId}: ${items} item(s), ${nodeStates} node state(s), ${callContexts} call context(s), attachments and artifacts dropped`,
       );
       return { deleted: true };
     } catch (err) {
+      this.machineRuns?.stay(runId);
       await this.resumeIfLive(runId, em);
       throw err;
     }

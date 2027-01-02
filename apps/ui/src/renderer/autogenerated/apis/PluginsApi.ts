@@ -89,7 +89,7 @@ export interface PluginsApiPicturePluginPreviewRequest {
 
 export interface PluginsApiPluginSiteAdmittedRequest {
     host: string;
-    port: number;
+    port: number | null;
 }
 
 export interface PluginsApiPressPluginButtonRequest {

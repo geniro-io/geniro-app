@@ -81,6 +81,7 @@ export function scheduleProposalInput(
       modelParameters: {},
       approval: 'auto',
       configDir: null,
+      location: null,
     },
     enabled: true,
     ...over,

@@ -3492,6 +3492,1030 @@ export type AskAction = typeof AskAction[keyof typeof AskAction];
 /**
  * 
  * @export
+ * @interface AskedOfChatDto
+ */
+export interface AskedOfChatDto {
+    /**
+     * The same id asked again is answered, not done again
+     * @type {string}
+     * @memberof AskedOfChatDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {AskedOfChatDtoAsk}
+     * @memberof AskedOfChatDto
+     */
+    ask: AskedOfChatDtoAsk;
+}
+/**
+ * @type AskedOfChatDtoAsk
+ * 
+ * @export
+ */
+export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf10 | AskedOfChatDtoAskOneOf11 | AskedOfChatDtoAskOneOf12 | AskedOfChatDtoAskOneOf13 | AskedOfChatDtoAskOneOf14 | AskedOfChatDtoAskOneOf15 | AskedOfChatDtoAskOneOf16 | AskedOfChatDtoAskOneOf17 | AskedOfChatDtoAskOneOf18 | AskedOfChatDtoAskOneOf19 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4 | AskedOfChatDtoAskOneOf5 | AskedOfChatDtoAskOneOf6 | AskedOfChatDtoAskOneOf7 | AskedOfChatDtoAskOneOf8 | AskedOfChatDtoAskOneOf9;
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf
+ */
+export interface AskedOfChatDtoAskOneOf {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf
+     */
+    kind: AskedOfChatDtoAskOneOfKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf
+     */
+    text: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf
+     */
+    messageId: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf
+     */
+    byPerson: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOfKindEnum = {
+    Message: 'message'
+} as const;
+export type AskedOfChatDtoAskOneOfKindEnum = typeof AskedOfChatDtoAskOneOfKindEnum[keyof typeof AskedOfChatDtoAskOneOfKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf1
+ */
+export interface AskedOfChatDtoAskOneOf1 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf1
+     */
+    kind: AskedOfChatDtoAskOneOf1KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf1
+     */
+    text: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf1
+     */
+    messageId: string;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf1KindEnum = {
+    ProgramSend: 'programSend'
+} as const;
+export type AskedOfChatDtoAskOneOf1KindEnum = typeof AskedOfChatDtoAskOneOf1KindEnum[keyof typeof AskedOfChatDtoAskOneOf1KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf10
+ */
+export interface AskedOfChatDtoAskOneOf10 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf10
+     */
+    kind: AskedOfChatDtoAskOneOf10KindEnum;
+    /**
+     * 
+     * @type {number}
+     * @memberof AskedOfChatDtoAskOneOf10
+     */
+    seq: number;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf10KindEnum = {
+    LowerFlag: 'lowerFlag'
+} as const;
+export type AskedOfChatDtoAskOneOf10KindEnum = typeof AskedOfChatDtoAskOneOf10KindEnum[keyof typeof AskedOfChatDtoAskOneOf10KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf11
+ */
+export interface AskedOfChatDtoAskOneOf11 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11
+     */
+    kind: AskedOfChatDtoAskOneOf11KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11
+     */
+    message: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf11
+     */
+    action: AskedOfChatDtoAskOneOf11ActionEnum;
+    /**
+     * Whether it takes the place of a flag that stands already
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf11
+     */
+    replaces: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf11KindEnum = {
+    RaiseFlag: 'raiseFlag'
+} as const;
+export type AskedOfChatDtoAskOneOf11KindEnum = typeof AskedOfChatDtoAskOneOf11KindEnum[keyof typeof AskedOfChatDtoAskOneOf11KindEnum];
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf11ActionEnum = {
+    Approve: 'approve',
+    Check: 'check'
+} as const;
+export type AskedOfChatDtoAskOneOf11ActionEnum = typeof AskedOfChatDtoAskOneOf11ActionEnum[keyof typeof AskedOfChatDtoAskOneOf11ActionEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf12
+ */
+export interface AskedOfChatDtoAskOneOf12 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf12
+     */
+    kind: AskedOfChatDtoAskOneOf12KindEnum;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf12Wake}
+     * @memberof AskedOfChatDtoAskOneOf12
+     */
+    wake: AskedOfChatDtoAskOneOf12Wake;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf12KindEnum = {
+    Wake: 'wake'
+} as const;
+export type AskedOfChatDtoAskOneOf12KindEnum = typeof AskedOfChatDtoAskOneOf12KindEnum[keyof typeof AskedOfChatDtoAskOneOf12KindEnum];
+
+/**
+ * A `HostWake`: what Geniro did for its agent there
+ * @export
+ * @interface AskedOfChatDtoAskOneOf12Wake
+ */
+export interface AskedOfChatDtoAskOneOf12Wake {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf12Wake
+     */
+    key: string;
+    /**
+     * 
+     * @type {{ [key: string]: any; }}
+     * @memberof AskedOfChatDtoAskOneOf12Wake
+     */
+    owner: { [key: string]: any; };
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf12Wake
+     */
+    prompt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf12Wake
+     */
+    note: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: any; }}
+     * @memberof AskedOfChatDtoAskOneOf12Wake
+     */
+    row: { [key: string]: any; };
+}
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf13
+ */
+export interface AskedOfChatDtoAskOneOf13 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf13
+     */
+    kind: AskedOfChatDtoAskOneOf13KindEnum;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf13Row}
+     * @memberof AskedOfChatDtoAskOneOf13
+     */
+    row: AskedOfChatDtoAskOneOf13Row;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf13KindEnum = {
+    LessonRow: 'lessonRow'
+} as const;
+export type AskedOfChatDtoAskOneOf13KindEnum = typeof AskedOfChatDtoAskOneOf13KindEnum[keyof typeof AskedOfChatDtoAskOneOf13KindEnum];
+
+/**
+ * What reflecting on the chat came to, as its row holds it
+ * @export
+ * @interface AskedOfChatDtoAskOneOf13Row
+ */
+export interface AskedOfChatDtoAskOneOf13Row {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf13Row
+     */
+    kind: AskedOfChatDtoAskOneOf13RowKindEnum;
+    /**
+     * 
+     * @type {{ [key: string]: any; }}
+     * @memberof AskedOfChatDtoAskOneOf13Row
+     */
+    payload: { [key: string]: any; };
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf13RowKindEnum = {
+    Lessons: 'lessons',
+    LessonOutcome: 'lesson_outcome'
+} as const;
+export type AskedOfChatDtoAskOneOf13RowKindEnum = typeof AskedOfChatDtoAskOneOf13RowKindEnum[keyof typeof AskedOfChatDtoAskOneOf13RowKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf14
+ */
+export interface AskedOfChatDtoAskOneOf14 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf14
+     */
+    kind: AskedOfChatDtoAskOneOf14KindEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf14
+     */
+    proceed: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf14KindEnum = {
+    Held: 'held'
+} as const;
+export type AskedOfChatDtoAskOneOf14KindEnum = typeof AskedOfChatDtoAskOneOf14KindEnum[keyof typeof AskedOfChatDtoAskOneOf14KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf15
+ */
+export interface AskedOfChatDtoAskOneOf15 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf15
+     */
+    kind: AskedOfChatDtoAskOneOf15KindEnum;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf15KindEnum = {
+    FinishWork: 'finishWork'
+} as const;
+export type AskedOfChatDtoAskOneOf15KindEnum = typeof AskedOfChatDtoAskOneOf15KindEnum[keyof typeof AskedOfChatDtoAskOneOf15KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf16
+ */
+export interface AskedOfChatDtoAskOneOf16 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf16
+     */
+    kind: AskedOfChatDtoAskOneOf16KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf16
+     */
+    request: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf16
+     */
+    allow: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf16
+     */
+    answer?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf16
+     */
+    optionId?: string;
+    /**
+     * 
+     * @type {Array<AskedOfChatDtoAskOneOf16ImagesInner>}
+     * @memberof AskedOfChatDtoAskOneOf16
+     */
+    images?: Array<AskedOfChatDtoAskOneOf16ImagesInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf16
+     */
+    unsentAnswer?: string;
+    /**
+     * What the user said to the manager that passes this on
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf16
+     */
+    userWords?: string;
+    /**
+     * No answer: the user let the agent go on without them
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf16
+     */
+    returned?: AskedOfChatDtoAskOneOf16ReturnedEnum;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf16KindEnum = {
+    AnswerCard: 'answerCard'
+} as const;
+export type AskedOfChatDtoAskOneOf16KindEnum = typeof AskedOfChatDtoAskOneOf16KindEnum[keyof typeof AskedOfChatDtoAskOneOf16KindEnum];
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf16ReturnedEnum = {
+    True: true
+} as const;
+export type AskedOfChatDtoAskOneOf16ReturnedEnum = typeof AskedOfChatDtoAskOneOf16ReturnedEnum[keyof typeof AskedOfChatDtoAskOneOf16ReturnedEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf16ImagesInner
+ */
+export interface AskedOfChatDtoAskOneOf16ImagesInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf16ImagesInner
+     */
+    mediaType: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf16ImagesInner
+     */
+    data: string;
+}
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf17
+ */
+export interface AskedOfChatDtoAskOneOf17 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf17
+     */
+    kind: AskedOfChatDtoAskOneOf17KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf17
+     */
+    text: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf17KindEnum = {
+    TaskInstructions: 'taskInstructions'
+} as const;
+export type AskedOfChatDtoAskOneOf17KindEnum = typeof AskedOfChatDtoAskOneOf17KindEnum[keyof typeof AskedOfChatDtoAskOneOf17KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf18
+ */
+export interface AskedOfChatDtoAskOneOf18 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf18
+     */
+    kind: AskedOfChatDtoAskOneOf18KindEnum;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf18Settings}
+     * @memberof AskedOfChatDtoAskOneOf18
+     */
+    settings: AskedOfChatDtoAskOneOf18Settings;
+    /**
+     * Whether every member of a team chat works without asking
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf18
+     */
+    membersInAuto: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf18KindEnum = {
+    CardSettings: 'cardSettings'
+} as const;
+export type AskedOfChatDtoAskOneOf18KindEnum = typeof AskedOfChatDtoAskOneOf18KindEnum[keyof typeof AskedOfChatDtoAskOneOf18KindEnum];
+
+/**
+ * What the card says its bare CLI runs with
+ * @export
+ * @interface AskedOfChatDtoAskOneOf18Settings
+ */
+export interface AskedOfChatDtoAskOneOf18Settings {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf18Settings
+     */
+    approval?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf18Settings
+     */
+    model?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf18Settings
+     */
+    effort?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf18Settings
+     */
+    contextWindow?: string;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof AskedOfChatDtoAskOneOf18Settings
+     */
+    modelParameters?: { [key: string]: string; };
+}
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf19
+ */
+export interface AskedOfChatDtoAskOneOf19 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf19
+     */
+    kind: AskedOfChatDtoAskOneOf19KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf19
+     */
+    label: string;
+    /**
+     * The brief of the card, joined into a running turn
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf19
+     */
+    text: string;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf19KindEnum = {
+    TaskBrief: 'taskBrief'
+} as const;
+export type AskedOfChatDtoAskOneOf19KindEnum = typeof AskedOfChatDtoAskOneOf19KindEnum[keyof typeof AskedOfChatDtoAskOneOf19KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf2
+ */
+export interface AskedOfChatDtoAskOneOf2 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf2
+     */
+    kind: AskedOfChatDtoAskOneOf2KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf2
+     */
+    question: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf2
+     */
+    answer?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf2
+     */
+    allow?: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf2KindEnum = {
+    ProgramAnswer: 'programAnswer'
+} as const;
+export type AskedOfChatDtoAskOneOf2KindEnum = typeof AskedOfChatDtoAskOneOf2KindEnum[keyof typeof AskedOfChatDtoAskOneOf2KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf3
+ */
+export interface AskedOfChatDtoAskOneOf3 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf3
+     */
+    kind: AskedOfChatDtoAskOneOf3KindEnum;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf3KindEnum = {
+    ProgramStop: 'programStop'
+} as const;
+export type AskedOfChatDtoAskOneOf3KindEnum = typeof AskedOfChatDtoAskOneOf3KindEnum[keyof typeof AskedOfChatDtoAskOneOf3KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf4
+ */
+export interface AskedOfChatDtoAskOneOf4 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4
+     */
+    kind: AskedOfChatDtoAskOneOf4KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4
+     */
+    text: string;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf4Sender}
+     * @memberof AskedOfChatDtoAskOneOf4
+     */
+    sender: AskedOfChatDtoAskOneOf4Sender;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4
+     */
+    replyCreditUntil: string | null;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf4Permission}
+     * @memberof AskedOfChatDtoAskOneOf4
+     */
+    permission?: AskedOfChatDtoAskOneOf4Permission;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf4KindEnum = {
+    ThreadMessage: 'threadMessage'
+} as const;
+export type AskedOfChatDtoAskOneOf4KindEnum = typeof AskedOfChatDtoAskOneOf4KindEnum[keyof typeof AskedOfChatDtoAskOneOf4KindEnum];
+
+/**
+ * What the user let the thread do without them
+ * @export
+ * @interface AskedOfChatDtoAskOneOf4Permission
+ */
+export interface AskedOfChatDtoAskOneOf4Permission {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Permission
+     */
+    from?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Permission
+     */
+    words: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Permission
+     */
+    handle: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Permission
+     */
+    givenAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Permission
+     */
+    until: string;
+}
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf4Sender
+ */
+export interface AskedOfChatDtoAskOneOf4Sender {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    target: AskedOfChatDtoAskOneOf4SenderTargetEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    conversationId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    caller: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    member: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    title: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    forUser: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf4SenderTargetEnum = {
+    Chat: 'chat',
+    Team: 'team'
+} as const;
+export type AskedOfChatDtoAskOneOf4SenderTargetEnum = typeof AskedOfChatDtoAskOneOf4SenderTargetEnum[keyof typeof AskedOfChatDtoAskOneOf4SenderTargetEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf5
+ */
+export interface AskedOfChatDtoAskOneOf5 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5
+     */
+    kind: AskedOfChatDtoAskOneOf5KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5
+     */
+    managerRunId: string;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf5Permission}
+     * @memberof AskedOfChatDtoAskOneOf5
+     */
+    permission: AskedOfChatDtoAskOneOf5Permission;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf5KindEnum = {
+    PermissionEnded: 'permissionEnded'
+} as const;
+export type AskedOfChatDtoAskOneOf5KindEnum = typeof AskedOfChatDtoAskOneOf5KindEnum[keyof typeof AskedOfChatDtoAskOneOf5KindEnum];
+
+/**
+ * It and what its giver allowed the thread before it are over
+ * @export
+ * @interface AskedOfChatDtoAskOneOf5Permission
+ */
+export interface AskedOfChatDtoAskOneOf5Permission {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5Permission
+     */
+    from?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5Permission
+     */
+    words: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5Permission
+     */
+    handle: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5Permission
+     */
+    givenAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf5Permission
+     */
+    until: string;
+}
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf6
+ */
+export interface AskedOfChatDtoAskOneOf6 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf6
+     */
+    kind: AskedOfChatDtoAskOneOf6KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf6
+     */
+    managerRunId: string;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf6Permission}
+     * @memberof AskedOfChatDtoAskOneOf6
+     */
+    permission: AskedOfChatDtoAskOneOf6Permission;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf6KindEnum = {
+    PermissionHeld: 'permissionHeld'
+} as const;
+export type AskedOfChatDtoAskOneOf6KindEnum = typeof AskedOfChatDtoAskOneOf6KindEnum[keyof typeof AskedOfChatDtoAskOneOf6KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf6Permission
+ */
+export interface AskedOfChatDtoAskOneOf6Permission {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf6Permission
+     */
+    from?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf6Permission
+     */
+    words: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf6Permission
+     */
+    handle: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf6Permission
+     */
+    givenAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf6Permission
+     */
+    until: string;
+}
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf7
+ */
+export interface AskedOfChatDtoAskOneOf7 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf7
+     */
+    kind: AskedOfChatDtoAskOneOf7KindEnum;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf7KindEnum = {
+    QuestionReturns: 'questionReturns'
+} as const;
+export type AskedOfChatDtoAskOneOf7KindEnum = typeof AskedOfChatDtoAskOneOf7KindEnum[keyof typeof AskedOfChatDtoAskOneOf7KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf8
+ */
+export interface AskedOfChatDtoAskOneOf8 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf8
+     */
+    kind: AskedOfChatDtoAskOneOf8KindEnum;
+    /**
+     * A `SavedAgentWire`, as it stands where the user picked it
+     * @type {{ [key: string]: any; }}
+     * @memberof AskedOfChatDtoAskOneOf8
+     */
+    agent: { [key: string]: any; };
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf8KindEnum = {
+    AddAgent: 'addAgent'
+} as const;
+export type AskedOfChatDtoAskOneOf8KindEnum = typeof AskedOfChatDtoAskOneOf8KindEnum[keyof typeof AskedOfChatDtoAskOneOf8KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf9
+ */
+export interface AskedOfChatDtoAskOneOf9 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf9
+     */
+    kind: AskedOfChatDtoAskOneOf9KindEnum;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf9KindEnum = {
+    ArchiveIdle: 'archiveIdle'
+} as const;
+export type AskedOfChatDtoAskOneOf9KindEnum = typeof AskedOfChatDtoAskOneOf9KindEnum[keyof typeof AskedOfChatDtoAskOneOf9KindEnum];
+
+/**
+ * 
+ * @export
  * @interface AttachTaskFileDto
  */
 export interface AttachTaskFileDto {
@@ -4037,6 +5061,21 @@ export interface BackgroundStandIn {
 /**
  * 
  * @export
+ * @interface BeginChatSignInDto
+ */
+export interface BeginChatSignInDto {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof BeginChatSignInDto
+     */
+    agent: AgentKind;
+}
+
+
+/**
+ * 
+ * @export
  * @interface BlockedTask
  */
 export interface BlockedTask {
@@ -4071,7 +5110,7 @@ export interface BlockedTask {
      */
     detail?: string;
     /**
-     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), the checkout it works in getting free of other threads and uncommitted changes (checkout), or what the daemon named when it refused the start (start)
+     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), the cards it is blocked by reaching done (dependency), the checkout it works in getting free of other threads and uncommitted changes (checkout), what the daemon named when it refused the start (start), or the server it works on answering or being updated (machine), which `reason` names
      * @type {BlockedTaskKind}
      * @memberof BlockedTask
      */
@@ -4099,10 +5138,78 @@ export const BlockedTaskKind = {
     Overlay: 'overlay',
     Dependency: 'dependency',
     Checkout: 'checkout',
-    Start: 'start'
+    Start: 'start',
+    Machine: 'machine'
 } as const;
 export type BlockedTaskKind = typeof BlockedTaskKind[keyof typeof BlockedTaskKind];
 
+/**
+ * 
+ * @export
+ * @interface BroughtCode
+ */
+export interface BroughtCode {
+    /**
+     * 
+     * @type {string}
+     * @memberof BroughtCode
+     */
+    branch: string | null;
+    /**
+     * Files written, changed or removed in the folder
+     * @type {number}
+     * @memberof BroughtCode
+     */
+    files: number;
+    /**
+     * Paths left as they are here or that could not come
+     * @type {Array<string>}
+     * @memberof BroughtCode
+     */
+    left: Array<string>;
+    /**
+     * 
+     * @type {number}
+     * @memberof BroughtCode
+     */
+    leftCount: number;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof BroughtCode
+     */
+    nothingNew: boolean;
+    /**
+     * git here is too old to put it into the folder
+     * @type {boolean}
+     * @memberof BroughtCode
+     */
+    branchOnly: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof BroughtCode
+     */
+    canUndo: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof BroughtCode
+     */
+    originals: string | null;
+    /**
+     * It was taken out of the folder again
+     * @type {boolean}
+     * @memberof BroughtCode
+     */
+    undone: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof BroughtCode
+     */
+    at: string;
+}
 /**
  * 
  * @export
@@ -4478,6 +5585,27 @@ export const CallWaitKindEnum = {
     UsageLimit: 'usage-limit'
 } as const;
 export type CallWaitKindEnum = typeof CallWaitKindEnum[keyof typeof CallWaitKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface CancelChatSignInDto
+ */
+export interface CancelChatSignInDto {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof CancelChatSignInDto
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof CancelChatSignInDto
+     */
+    id: string;
+}
+
 
 /**
  * 
@@ -4963,6 +6091,12 @@ export interface ChatExportRun {
      * @type {string}
      * @memberof ChatExportRun
      */
+    location: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatExportRun
+     */
     cwd: string | null;
     /**
      * 
@@ -5281,6 +6415,19 @@ export interface ChatMetricsDto {
 /**
  * 
  * @export
+ * @interface ChatPlaceDto
+ */
+export interface ChatPlaceDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatPlaceDto
+     */
+    machineId: string | null;
+}
+/**
+ * 
+ * @export
  * @interface ChatPlanLimitsDto
  */
 export interface ChatPlanLimitsDto {
@@ -5486,6 +6633,52 @@ export const ChatSearchThreadTeamOriginEnum = {
     Agent: 'agent'
 } as const;
 export type ChatSearchThreadTeamOriginEnum = typeof ChatSearchThreadTeamOriginEnum[keyof typeof ChatSearchThreadTeamOriginEnum];
+
+/**
+ * A sign-in begun in a chat, which ends it or gives it its code
+ * @export
+ * @interface ChatSignIn
+ */
+export interface ChatSignIn {
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSignIn
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSignIn
+     */
+    runId: string;
+}
+/**
+ * 
+ * @export
+ * @interface ChatSignInCodeDto
+ */
+export interface ChatSignInCodeDto {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof ChatSignInCodeDto
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSignInCodeDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSignInCodeDto
+     */
+    code: string;
+}
+
 
 /**
  * 
@@ -6770,6 +7963,24 @@ export interface CommandCenterCardRun {
     taskIdentifier: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    location: string | null;
+    /**
+     * 
+     * @type {RunMachine}
+     * @memberof CommandCenterCardRun
+     */
+    machine: RunMachine | null;
+    /**
+     * A Mac of the user’s started it here, and approves what its cards change there
+     * @type {boolean}
+     * @memberof CommandCenterCardRun
+     */
+    fromMac?: CommandCenterCardRunFromMacEnum;
+    /**
+     * 
      * @type {TaskRunPlace}
      * @memberof CommandCenterCardRun
      */
@@ -6780,6 +7991,12 @@ export interface CommandCenterCardRun {
      * @memberof CommandCenterCardRun
      */
     scheduleId: string | null;
+    /**
+     * The name of the access key this chat was started with; absent for a chat started in Geniro
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    startedWith?: string;
     /**
      * 
      * @type {TriggerSource}
@@ -7008,6 +8225,14 @@ export type CommandCenterCardRunTeamOriginEnum = typeof CommandCenterCardRunTeam
 /**
  * @export
  */
+export const CommandCenterCardRunFromMacEnum = {
+    True: true
+} as const;
+export type CommandCenterCardRunFromMacEnum = typeof CommandCenterCardRunFromMacEnum[keyof typeof CommandCenterCardRunFromMacEnum];
+
+/**
+ * @export
+ */
 export const CommandCenterCardRunAnalysisPurposeEnum = {
     Review: 'review',
     Lessons: 'lessons',
@@ -7123,6 +8348,12 @@ export interface CommandCenterStartOneOf {
      * @memberof CommandCenterStartOneOf
      */
     checkout: boolean;
+    /**
+     * Whether its agent works on another machine, so no worktree is cut here
+     * @type {boolean}
+     * @memberof CommandCenterStartOneOf
+     */
+    elsewhere: boolean;
     /**
      * Who the run is started for: the command center's manager, or the user's own press of a system analysis's Implement right away
      * @type {string}
@@ -7527,6 +8758,162 @@ export interface ContextServer {
 /**
  * 
  * @export
+ * @interface CopyChatFileDto
+ */
+export interface CopyChatFileDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CopyChatFileDto
+     */
+    path: string;
+    /**
+     * What the file goes along with: given again for the same, it is kept once, under one path
+     * @type {string}
+     * @memberof CopyChatFileDto
+     */
+    once?: string;
+}
+/**
+ * 
+ * @export
+ * @interface CopyPageDto
+ */
+export interface CopyPageDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof CopyPageDto
+     */
+    format: number;
+    /**
+     * 
+     * @type {Array<{ [key: string]: CopyPageDtoItemsInnerValue; }>}
+     * @memberof CopyPageDto
+     */
+    items: Array<{ [key: string]: CopyPageDtoItemsInnerValue; }>;
+    /**
+     * Rows after these are written already
+     * @type {boolean}
+     * @memberof CopyPageDto
+     */
+    more: boolean;
+    /**
+     * The rows asked for again
+     * @type {Array<{ [key: string]: CopyPageDtoItemsInnerValue; }>}
+     * @memberof CopyPageDto
+     */
+    rewritten: Array<{ [key: string]: CopyPageDtoItemsInnerValue; }>;
+    /**
+     * 
+     * @type {Array<CopyPageDtoMessagesInner>}
+     * @memberof CopyPageDto
+     */
+    messages: Array<CopyPageDtoMessagesInner> | null;
+    /**
+     * 
+     * @type {{ [key: string]: CopyPageDtoItemsInnerValue; }}
+     * @memberof CopyPageDto
+     */
+    run: { [key: string]: CopyPageDtoItemsInnerValue; };
+    /**
+     * The chat’s row as listed
+     * @type {{ [key: string]: any; }}
+     * @memberof CopyPageDto
+     */
+    wire: { [key: string]: any; };
+    /**
+     * 
+     * @type {Array<CopyPageDtoTablesInner>}
+     * @memberof CopyPageDto
+     */
+    tables: Array<CopyPageDtoTablesInner> | null;
+    /**
+     * 
+     * @type {Array<CopyPageDtoFilesInner>}
+     * @memberof CopyPageDto
+     */
+    files: Array<CopyPageDtoFilesInner> | null;
+}
+/**
+ * 
+ * @export
+ * @interface CopyPageDtoFilesInner
+ */
+export interface CopyPageDtoFilesInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof CopyPageDtoFilesInner
+     */
+    path: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof CopyPageDtoFilesInner
+     */
+    size: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof CopyPageDtoFilesInner
+     */
+    stamp: string;
+}
+/**
+ * 
+ * @export
+ * @interface CopyPageDtoItemsInnerValue
+ */
+export interface CopyPageDtoItemsInnerValue {
+}
+/**
+ * 
+ * @export
+ * @interface CopyPageDtoMessagesInner
+ */
+export interface CopyPageDtoMessagesInner {
+    /**
+     * 
+     * @type {number}
+     * @memberof CopyPageDtoMessagesInner
+     */
+    seq: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof CopyPageDtoMessagesInner
+     */
+    digest: string;
+}
+/**
+ * 
+ * @export
+ * @interface CopyPageDtoTablesInner
+ */
+export interface CopyPageDtoTablesInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof CopyPageDtoTablesInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CopyPageDtoTablesInner
+     */
+    digest: string;
+    /**
+     * 
+     * @type {Array<{ [key: string]: CopyPageDtoItemsInnerValue; }>}
+     * @memberof CopyPageDtoTablesInner
+     */
+    rows: Array<{ [key: string]: CopyPageDtoItemsInnerValue; }>;
+}
+/**
+ * 
+ * @export
  * @interface CopyPluginMcpServerDto
  */
 export interface CopyPluginMcpServerDto {
@@ -7569,6 +8956,43 @@ export interface CopyPluginMcpServerDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface CopyRequestDto
+ */
+export interface CopyRequestDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof CopyRequestDto
+     */
+    format: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof CopyRequestDto
+     */
+    afterSeq: number;
+    /**
+     * Digest of the user’s messages up to afterSeq, as the copy holds them
+     * @type {string}
+     * @memberof CopyRequestDto
+     */
+    messages: string;
+    /**
+     * Rows asked for again, by number
+     * @type {Array<number>}
+     * @memberof CopyRequestDto
+     */
+    rows?: Array<number>;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof CopyRequestDto
+     */
+    tables: { [key: string]: string; } | null;
+}
 /**
  * 
  * @export
@@ -7690,6 +9114,12 @@ export interface CreateChatDto {
      * @memberof CreateChatDto
      */
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+    /**
+     * `machine:<id>`: a machine of Settings → Machines. Absent: this Mac
+     * @type {string}
+     * @memberof CreateChatDto
+     */
+    location?: string | null;
     /**
      * 
      * @type {string}
@@ -7903,6 +9333,12 @@ export interface CreateProjectDto {
      * @memberof CreateProjectDto
      */
     createWorktree?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateProjectDto
+     */
+    location?: string;
     /**
      * 
      * @type {TaskSource}
@@ -8140,6 +9576,12 @@ export interface CreateSavedAgentDto {
      * @memberof CreateSavedAgentDto
      */
     callable?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateSavedAgentDto
+     */
+    location?: string | null;
 }
 /**
  * 
@@ -8256,6 +9698,12 @@ export interface CreateScheduleDtoTarget {
      * @memberof CreateScheduleDtoTarget
      */
     configDir?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateScheduleDtoTarget
+     */
+    location?: string | null;
 }
 
 
@@ -8428,6 +9876,12 @@ export interface CreateTaskDto {
      * @memberof CreateTaskDto
      */
     createWorktree?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTaskDto
+     */
+    location?: string;
     /**
      * 
      * @type {TaskSource}
@@ -9589,6 +11043,12 @@ export interface DueScheduleFire {
      * @memberof DueScheduleFire
      */
     branch: string;
+    /**
+     * Whether its agent works on another machine, so no worktree is cut here
+     * @type {boolean}
+     * @memberof DueScheduleFire
+     */
+    elsewhere: boolean;
 }
 /**
  * 
@@ -10730,6 +12190,38 @@ export interface FindFinishedTasksDto {
 /**
  * 
  * @export
+ * @interface FinishedChatsDto
+ */
+export interface FinishedChatsDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof FinishedChatsDto
+     */
+    archived: Array<string>;
+    /**
+     * No chat here has this number
+     * @type {Array<string>}
+     * @memberof FinishedChatsDto
+     */
+    unknown: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface FinishedChatsQueryDto
+ */
+export interface FinishedChatsQueryDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof FinishedChatsQueryDto
+     */
+    runIds: Array<string>;
+}
+/**
+ * 
+ * @export
  * @interface FinishedScheduleWorktreesDto
  */
 export interface FinishedScheduleWorktreesDto {
@@ -11422,6 +12914,31 @@ export const GitlabServerStateEnum = {
 } as const;
 export type GitlabServerStateEnum = typeof GitlabServerStateEnum[keyof typeof GitlabServerStateEnum];
 
+/**
+ * 
+ * @export
+ * @interface GivenLoginDto
+ */
+export interface GivenLoginDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof GivenLoginDto
+     */
+    term: string;
+    /**
+     * The Geniro that gives it
+     * @type {string}
+     * @memberof GivenLoginDto
+     */
+    from: string;
+    /**
+     * 
+     * @type {any}
+     * @memberof GivenLoginDto
+     */
+    grant: any | null;
+}
 /**
  * 
  * @export
@@ -16088,6 +17605,19 @@ export interface LoginCodeBodyDto {
 /**
  * 
  * @export
+ * @interface LoginReturnBodyDto
+ */
+export interface LoginReturnBodyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginReturnBodyDto
+     */
+    query: string;
+}
+/**
+ * 
+ * @export
  * @interface LoginSessionDto
  */
 export interface LoginSessionDto {
@@ -16122,6 +17652,12 @@ export interface LoginSessionDto {
      */
     message: string | null;
     /**
+     * 
+     * @type {LoginSessionDtoReturnsTo}
+     * @memberof LoginSessionDto
+     */
+    returnsTo?: LoginSessionDtoReturnsTo;
+    /**
      * What was learned of the account since an account sign-in ended, which its outcome no longer answers for: macOS withholds the saved login (the sign-in then reads failed, for that reason), or the account works again. Absent while the outcome stands
      * @type {string}
      * @memberof LoginSessionDto
@@ -16153,6 +17689,208 @@ export const LoginSessionDtoOvertakenByEnum = {
 export type LoginSessionDtoOvertakenByEnum = typeof LoginSessionDtoOvertakenByEnum[keyof typeof LoginSessionDtoOvertakenByEnum];
 
 /**
+ * Where the page sends the browser back to on the computer the CLI runs on, for a sign-in whose browser is on another one
+ * @export
+ * @interface LoginSessionDtoReturnsTo
+ */
+export interface LoginSessionDtoReturnsTo {
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginSessionDtoReturnsTo
+     */
+    host: LoginSessionDtoReturnsToHostEnum;
+    /**
+     * 
+     * @type {number}
+     * @memberof LoginSessionDtoReturnsTo
+     */
+    port: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginSessionDtoReturnsTo
+     */
+    path: string;
+}
+
+
+/**
+ * @export
+ */
+export const LoginSessionDtoReturnsToHostEnum = {
+    Localhost: 'localhost',
+    _127001: '127.0.0.1',
+    _1: '[::1]'
+} as const;
+export type LoginSessionDtoReturnsToHostEnum = typeof LoginSessionDtoReturnsToHostEnum[keyof typeof LoginSessionDtoReturnsToHostEnum];
+
+/**
+ * 
+ * @export
+ * @interface LoginsForgottenDto
+ */
+export interface LoginsForgottenDto {
+    /**
+     * Ids of sign-ins erased there whose vendor did not confirm the end
+     * @type {Array<string>}
+     * @memberof LoginsForgottenDto
+     */
+    unconfirmed: Array<string>;
+    /**
+     * Sign-ins that could not be erased there; asking again tries again
+     * @type {Array<string>}
+     * @memberof LoginsForgottenDto
+     */
+    left: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface LoginsThereDto
+ */
+export interface LoginsThereDto {
+    /**
+     * Said back with a sign-in: one given in an earlier term is late
+     * @type {string}
+     * @memberof LoginsThereDto
+     */
+    term: string;
+    /**
+     * CLIs installed there
+     * @type {Array<AgentKind>}
+     * @memberof LoginsThereDto
+     */
+    agents: Array<AgentKind>;
+    /**
+     * 
+     * @type {Array<LoginsThereDtoLoginsInner>}
+     * @memberof LoginsThereDto
+     */
+    logins: Array<LoginsThereDtoLoginsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface LoginsThereDtoLoginsInner
+ */
+export interface LoginsThereDtoLoginsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInner
+     */
+    standing: LoginsThereDtoLoginsInnerStandingEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInner
+     */
+    mark: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInner
+     */
+    from: string | null;
+    /**
+     * 
+     * @type {LoginsThereDtoLoginsInnerBlocked}
+     * @memberof LoginsThereDtoLoginsInner
+     */
+    blocked: LoginsThereDtoLoginsInnerBlocked | null;
+    /**
+     * 
+     * @type {Array<LoginsThereDtoLoginsInnerHostsInner>}
+     * @memberof LoginsThereDtoLoginsInner
+     */
+    hosts?: Array<LoginsThereDtoLoginsInnerHostsInner> | null;
+}
+
+
+/**
+ * @export
+ */
+export const LoginsThereDtoLoginsInnerStandingEnum = {
+    Missing: 'missing',
+    Held: 'held',
+    Refused: 'refused',
+    Own: 'own',
+    Ended: 'ended'
+} as const;
+export type LoginsThereDtoLoginsInnerStandingEnum = typeof LoginsThereDtoLoginsInnerStandingEnum[keyof typeof LoginsThereDtoLoginsInnerStandingEnum];
+
+/**
+ * 
+ * @export
+ * @interface LoginsThereDtoLoginsInnerBlocked
+ */
+export interface LoginsThereDtoLoginsInnerBlocked {
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInnerBlocked
+     */
+    reason: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInnerBlocked
+     */
+    fix: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface LoginsThereDtoLoginsInnerHostsInner
+ */
+export interface LoginsThereDtoLoginsInnerHostsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInnerHostsInner
+     */
+    host: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInnerHostsInner
+     */
+    standing: LoginsThereDtoLoginsInnerHostsInnerStandingEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInnerHostsInner
+     */
+    mark: string | null;
+    /**
+     * False while the host gives this machine no answer
+     * @type {boolean}
+     * @memberof LoginsThereDtoLoginsInnerHostsInner
+     */
+    answers: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const LoginsThereDtoLoginsInnerHostsInnerStandingEnum = {
+    Missing: 'missing',
+    Held: 'held',
+    Refused: 'refused',
+    Own: 'own',
+    Ended: 'ended'
+} as const;
+export type LoginsThereDtoLoginsInnerHostsInnerStandingEnum = typeof LoginsThereDtoLoginsInnerHostsInnerStandingEnum[keyof typeof LoginsThereDtoLoginsInnerHostsInnerStandingEnum];
+
+/**
  * 
  * @export
  * @interface LogoutResultDto
@@ -16179,6 +17917,710 @@ export interface LogoutResultDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface MachineFactsDto
+ */
+export interface MachineFactsDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof MachineFactsDto
+     */
+    format: number;
+    /**
+     * CLIs installed on this machine
+     * @type {Array<AgentKind>}
+     * @memberof MachineFactsDto
+     */
+    agents: Array<AgentKind>;
+}
+/**
+ * 
+ * @export
+ * @interface MachineKeyAgentDto
+ */
+export interface MachineKeyAgentDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineKeyAgentDto
+     */
+    id: string;
+    /**
+     * Where `ssh` finds it
+     * @type {string}
+     * @memberof MachineKeyAgentDto
+     */
+    socket: string;
+}
+/**
+ * 
+ * @export
+ * @interface MachineKeyDto
+ */
+export interface MachineKeyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineKeyDto
+     */
+    id: string;
+    /**
+     * As a line of authorized_keys names it
+     * @type {string}
+     * @memberof MachineKeyDto
+     */
+    publicKey: string;
+}
+/**
+ * 
+ * @export
+ * @interface MachineKeyLoadDto
+ */
+export interface MachineKeyLoadDto {
+    /**
+     * 
+     * @type {MachineKeyLoadDtoKey}
+     * @memberof MachineKeyLoadDto
+     */
+    key: MachineKeyLoadDtoKey;
+}
+/**
+ * 
+ * @export
+ * @interface MachineKeyLoadDtoKey
+ */
+export interface MachineKeyLoadDtoKey {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineKeyLoadDtoKey
+     */
+    id: string;
+    /**
+     * A key that is kept nowhere: the one of a connection line
+     * @type {string}
+     * @memberof MachineKeyLoadDtoKey
+     */
+    once: string;
+}
+/**
+ * 
+ * @export
+ * @interface MachineKeyLoadDtoKeyAnyOf
+ */
+export interface MachineKeyLoadDtoKeyAnyOf {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineKeyLoadDtoKeyAnyOf
+     */
+    id: string;
+}
+/**
+ * 
+ * @export
+ * @interface MachineKeyLoadDtoKeyAnyOf1
+ */
+export interface MachineKeyLoadDtoKeyAnyOf1 {
+    /**
+     * A key that is kept nowhere: the one of a connection line
+     * @type {string}
+     * @memberof MachineKeyLoadDtoKeyAnyOf1
+     */
+    once: string;
+}
+
+/**
+ * 
+ * @export
+ */
+export const MachineLinkState = {
+    Ready: 'ready',
+    Connecting: 'connecting',
+    NoAnswer: 'no-answer',
+    NeedsUpdate: 'needs-update'
+} as const;
+export type MachineLinkState = typeof MachineLinkState[keyof typeof MachineLinkState];
+
+/**
+ * 
+ * @export
+ * @interface MachineLinksConfigDto
+ */
+export interface MachineLinksConfigDto {
+    /**
+     * 
+     * @type {Array<MachineLinksConfigDtoMachinesInner>}
+     * @memberof MachineLinksConfigDto
+     */
+    machines: Array<MachineLinksConfigDtoMachinesInner>;
+    /**
+     * 
+     * @type {MachineLinksConfigDtoGitIdentity}
+     * @memberof MachineLinksConfigDto
+     */
+    gitIdentity?: MachineLinksConfigDtoGitIdentity | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof MachineLinksConfigDto
+     */
+    codeDoor?: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface MachineLinksConfigDtoGitIdentity
+ */
+export interface MachineLinksConfigDtoGitIdentity {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoGitIdentity
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoGitIdentity
+     */
+    email: string;
+}
+/**
+ * 
+ * @export
+ * @interface MachineLinksConfigDtoMachinesInner
+ */
+export interface MachineLinksConfigDtoMachinesInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    geniroId: string;
+    /**
+     * 
+     * @type {MachineLinkState}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    state: MachineLinkState;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    silentSince: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    port: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    session: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface MachinePlace
+ */
+export interface MachinePlace {
+    /**
+     * What a start is given to run there: `machine:<id>`
+     * @type {string}
+     * @memberof MachinePlace
+     */
+    location: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachinePlace
+     */
+    name: string;
+    /**
+     * 
+     * @type {MachineLinkState}
+     * @memberof MachinePlace
+     */
+    state: MachineLinkState;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachinePlace
+     */
+    silentSince: string | null;
+    /**
+     * CLIs installed there, as last read
+     * @type {Array<AgentKind>}
+     * @memberof MachinePlace
+     */
+    agents: Array<AgentKind>;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface MachinePlacesDto
+ */
+export interface MachinePlacesDto {
+    /**
+     * 
+     * @type {Array<MachinePlace>}
+     * @memberof MachinePlacesDto
+     */
+    machines: Array<MachinePlace>;
+}
+/**
+ * 
+ * @export
+ * @interface MachineSetupState
+ */
+export interface MachineSetupState {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineSetupState
+     */
+    machineId: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof MachineSetupState
+     */
+    running: boolean;
+    /**
+     * 
+     * @type {Array<SetupRow>}
+     * @memberof MachineSetupState
+     */
+    rows: Array<SetupRow>;
+}
+/**
+ * 
+ * @export
+ * @interface MachineSetupsDto
+ */
+export interface MachineSetupsDto {
+    /**
+     * 
+     * @type {Array<MachineSetupState>}
+     * @memberof MachineSetupsDto
+     */
+    machines: Array<MachineSetupState>;
+    /**
+     * Of every shared sign-in
+     * @type {Array<SignInVendor>}
+     * @memberof MachineSetupsDto
+     */
+    vendors: Array<SignInVendor>;
+    /**
+     * Made for a machine that no longer works by it, and its host did not confirm the end: tried again by itself
+     * @type {Array<UnrevokedToken>}
+     * @memberof MachineSetupsDto
+     */
+    unrevoked: Array<UnrevokedToken>;
+}
+/**
+ * 
+ * @export
+ * @interface MachineStartDto
+ */
+export interface MachineStartDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof MachineStartDto
+     */
+    format: number;
+    /**
+     * 
+     * @type {MachineStartDtoHome}
+     * @memberof MachineStartDto
+     */
+    home: MachineStartDtoHome;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDto
+     */
+    projectInstructions: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDto
+     */
+    note: string | null;
+    /**
+     * 
+     * @type {MachineStartDtoChat}
+     * @memberof MachineStartDto
+     */
+    chat?: MachineStartDtoChat;
+    /**
+     * 
+     * @type {MachineStartDtoTeam}
+     * @memberof MachineStartDto
+     */
+    team?: MachineStartDtoTeam;
+}
+/**
+ * 
+ * @export
+ * @interface MachineStartDtoChat
+ */
+export interface MachineStartDtoChat {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    runId?: string;
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof MachineStartDtoChat
+     */
+    agentKind: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    cwd: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    startSha?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof MachineStartDtoChat
+     */
+    startDirty?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    model?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    title?: string;
+    /**
+     * 
+     * @type {ChatApprovalMode}
+     * @memberof MachineStartDtoChat
+     */
+    approval?: ChatApprovalMode;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    effort?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    contextWindow?: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof MachineStartDtoChat
+     */
+    autoCompactPercent?: number;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof MachineStartDtoChat
+     */
+    modelParameters?: { [key: string]: string; };
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    configDir?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    customInstructions?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    replyLanguage?: string;
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof MachineStartDtoChat
+     */
+    agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+    /**
+     * `machine:<id>`: a machine of Settings → Machines. Absent: this Mac
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    location?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    resumeSessionId?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    projectId?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    firstMessage?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    taskInstructions?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof MachineStartDtoChat
+     */
+    startedUnattended?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    openingNote?: string;
+    /**
+     * 
+     * @type {MachineStartDtoChatAllOfStartedBy}
+     * @memberof MachineStartDtoChat
+     */
+    startedBy?: MachineStartDtoChatAllOfStartedBy;
+}
+
+
+/**
+ * The access key of a program that asked for the chat
+ * @export
+ * @interface MachineStartDtoChatAllOfStartedBy
+ */
+export interface MachineStartDtoChatAllOfStartedBy {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChatAllOfStartedBy
+     */
+    keyId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChatAllOfStartedBy
+     */
+    keyName: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChatAllOfStartedBy
+     */
+    digest: string;
+}
+/**
+ * Whose chat it is: its memory, knowledge and MCP servers are what that Geniro shares
+ * @export
+ * @interface MachineStartDtoHome
+ */
+export interface MachineStartDtoHome {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoHome
+     */
+    geniroId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoHome
+     */
+    projectId: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface MachineStartDtoTeam
+ */
+export interface MachineStartDtoTeam {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    runId?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    cwd: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    prompt: string;
+    /**
+     * 
+     * @type {Array<SendMessageDtoImagesInner>}
+     * @memberof MachineStartDtoTeam
+     */
+    images?: Array<SendMessageDtoImagesInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    customInstructions?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    replyLanguage?: string;
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof MachineStartDtoTeam
+     */
+    agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    startSha?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof MachineStartDtoTeam
+     */
+    startDirty?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    projectId?: string | null;
+    /**
+     * `machine:<id>`: a machine of Settings → Machines. Absent: this Mac
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    location?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    title?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    taskInstructions?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof MachineStartDtoTeam
+     */
+    startedUnattended?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    openingNote?: string;
+    /**
+     * 
+     * @type {MachineStartDtoChatAllOfStartedBy}
+     * @memberof MachineStartDtoTeam
+     */
+    startedBy?: MachineStartDtoChatAllOfStartedBy;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    slug: string;
+    /**
+     * When a person typed its prompt; left out for any other
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    typedAt?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    agentId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    commitIdentity: string | null;
+    /**
+     * 
+     * @type {Team}
+     * @memberof MachineStartDtoTeam
+     */
+    team: Team;
+}
 /**
  * 
  * @export
@@ -21003,6 +23445,38 @@ export interface OwedMonitorStop {
 /**
  * 
  * @export
+ * @interface OwnChatsDto
+ */
+export interface OwnChatsDto {
+    /**
+     * Chats begun in the window of this Geniro itself
+     * @type {Array<string>}
+     * @memberof OwnChatsDto
+     */
+    runIds: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface OwnerClockDto
+ */
+export interface OwnerClockDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof OwnerClockDto
+     */
+    timeZone: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof OwnerClockDto
+     */
+    locale: string | null;
+}
+/**
+ * 
+ * @export
  * @interface PausedSpan
  */
 export interface PausedSpan {
@@ -21360,6 +23834,25 @@ export interface PluginBlockListDto {
      * @memberof PluginBlockListDto
      */
     blocks: Array<PluginBlock>;
+    /**
+     * 
+     * @type {PluginBlockListDtoNoFolder}
+     * @memberof PluginBlockListDto
+     */
+    noFolder?: PluginBlockListDtoNoFolder;
+}
+/**
+ * For a chat of a server whose folder of this Mac is gone, or that never had one, and which plugins would stand by: none of them runs. Absent otherwise
+ * @export
+ * @interface PluginBlockListDtoNoFolder
+ */
+export interface PluginBlockListDtoNoFolder {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginBlockListDtoNoFolder
+     */
+    folder: string | null;
 }
 /**
  * 
@@ -23140,6 +25633,19 @@ export interface ProcessFigures {
 /**
  * 
  * @export
+ * @interface ProfileIdentityDto
+ */
+export interface ProfileIdentityDto {
+    /**
+     * The permanent id of this Geniro, kept with its database
+     * @type {string}
+     * @memberof ProfileIdentityDto
+     */
+    id: string;
+}
+/**
+ * 
+ * @export
  * @interface ProjectCliProfiles
  */
 export interface ProjectCliProfiles {
@@ -23286,6 +25792,12 @@ export interface ProjectDto {
      * @memberof ProjectDto
      */
     agentId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ProjectDto
+     */
+    location: string | null;
     /**
      * Whether each card's run gets a git worktree and branch of its own; false works in the folder's current checkout
      * @type {boolean}
@@ -23447,6 +25959,12 @@ export interface ProjectForFolderDtoProject {
      */
     agentId: string | null;
     /**
+     * 
+     * @type {string}
+     * @memberof ProjectForFolderDtoProject
+     */
+    location: string | null;
+    /**
      * Whether each card's run gets a git worktree and branch of its own; false works in the folder's current checkout
      * @type {boolean}
      * @memberof ProjectForFolderDtoProject
@@ -23596,7 +26114,7 @@ export interface ProjectQueueDto {
      */
     cap: number;
     /**
-     * How many of this project’s tasks hold a run that is still live
+     * How many of this project’s slots are taken: the cards with a live run, and those whose chat on a server is being made
      * @type {number}
      * @memberof ProjectQueueDto
      */
@@ -23638,7 +26156,7 @@ export interface ProjectQueueDto {
      */
     blocked: Array<BlockedTask>;
     /**
-     * The cards that take one of the autopilot’s slots, in no particular order — `running` is this list’s length
+     * The cards that take one of the autopilot’s slots, in no particular order. `running` counts them, and the cards still on their way to a server
      * @type {Array<ActiveTask>}
      * @memberof ProjectQueueDto
      */
@@ -23959,6 +26477,12 @@ export interface QueuedTask {
      * @memberof QueuedTask
      */
     checkout: boolean;
+    /**
+     * Whether its agent works on another machine, so no worktree is cut here
+     * @type {boolean}
+     * @memberof QueuedTask
+     */
+    elsewhere: boolean;
 }
 
 
@@ -25074,6 +27598,12 @@ export interface ResourceAlert {
      * @memberof ResourceAlert
      */
     stoppable: boolean;
+    /**
+     * the server it is of, by name; absent for this Mac
+     * @type {string}
+     * @memberof ResourceAlert
+     */
+    machine?: string;
 }
 
 
@@ -26490,6 +29020,24 @@ export interface RunDto {
     taskIdentifier: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    location: string | null;
+    /**
+     * 
+     * @type {RunMachine}
+     * @memberof RunDto
+     */
+    machine: RunMachine | null;
+    /**
+     * A Mac of the user’s started it here, and approves what its cards change there
+     * @type {boolean}
+     * @memberof RunDto
+     */
+    fromMac?: RunDtoFromMacEnum;
+    /**
+     * 
      * @type {TaskRunPlace}
      * @memberof RunDto
      */
@@ -26500,6 +29048,12 @@ export interface RunDto {
      * @memberof RunDto
      */
     scheduleId: string | null;
+    /**
+     * The name of the access key this chat was started with; absent for a chat started in Geniro
+     * @type {string}
+     * @memberof RunDto
+     */
+    startedWith?: string;
     /**
      * 
      * @type {TriggerSource}
@@ -26724,6 +29278,14 @@ export const RunDtoTeamOriginEnum = {
     Agent: 'agent'
 } as const;
 export type RunDtoTeamOriginEnum = typeof RunDtoTeamOriginEnum[keyof typeof RunDtoTeamOriginEnum];
+
+/**
+ * @export
+ */
+export const RunDtoFromMacEnum = {
+    True: true
+} as const;
+export type RunDtoFromMacEnum = typeof RunDtoFromMacEnum[keyof typeof RunDtoFromMacEnum];
 
 /**
  * @export
@@ -27224,6 +29786,55 @@ export interface RunGroupReleaseDto {
      * @memberof RunGroupReleaseDto
      */
     runs: number;
+}
+/**
+ * 
+ * @export
+ * @interface RunMachine
+ */
+export interface RunMachine {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunMachine
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunMachine
+     */
+    name: string;
+    /**
+     * When the machine last said how this chat stands
+     * @type {string}
+     * @memberof RunMachine
+     */
+    heardAt: string;
+    /**
+     * The chat was deleted there; this copy can only be read
+     * @type {boolean}
+     * @memberof RunMachine
+     */
+    gone: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunMachine
+     */
+    folder: string | null;
+    /**
+     * 
+     * @type {BroughtCode}
+     * @memberof RunMachine
+     */
+    brought: BroughtCode | null;
+    /**
+     * A stop there cut it off, and it waits for the user’s choice
+     * @type {boolean}
+     * @memberof RunMachine
+     */
+    held?: boolean;
 }
 /**
  * 
@@ -28193,6 +30804,12 @@ export interface RunTeamDto {
      * @memberof RunTeamDto
      */
     projectId?: string | null;
+    /**
+     * `machine:<id>`: a machine of Settings → Machines. Absent: this Mac
+     * @type {string}
+     * @memberof RunTeamDto
+     */
+    location?: string | null;
 }
 /**
  * 
@@ -28855,6 +31472,19 @@ export type RunWorkStatus = typeof RunWorkStatus[keyof typeof RunWorkStatus];
 /**
  * 
  * @export
+ * @interface SaidOfChatDto
+ */
+export interface SaidOfChatDto {
+    /**
+     * 
+     * @type {any}
+     * @memberof SaidOfChatDto
+     */
+    said: any | null;
+}
+/**
+ * 
+ * @export
  * @interface SaveArtifactAnswersDto
  */
 export interface SaveArtifactAnswersDto {
@@ -28926,6 +31556,12 @@ export interface SaveSavedAgentDto {
      * @memberof SaveSavedAgentDto
      */
     callable?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SaveSavedAgentDto
+     */
+    location?: string | null;
     /**
      * All of its own differences, for one based on another
      * @type {SavedAgentChanges}
@@ -29335,6 +31971,12 @@ export interface SavedAgentChanges {
      * @memberof SavedAgentChanges
      */
     callable?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SavedAgentChanges
+     */
+    location?: string | null;
 }
 
 
@@ -29412,6 +32054,12 @@ export interface SavedAgentWire {
      * @memberof SavedAgentWire
      */
     callable: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SavedAgentWire
+     */
+    location: string | null;
     /**
      * As it runs, with its base applied
      * @type {SavedAgent}
@@ -29972,6 +32620,12 @@ export interface ScheduleTarget {
      * @memberof ScheduleTarget
      */
     configDir: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleTarget
+     */
+    location: string | null;
 }
 
 
@@ -30860,6 +33514,302 @@ export interface SettingsNoticesDto {
 /**
  * 
  * @export
+ * @interface SetupAction
+ */
+export interface SetupAction {
+    /**
+     * `grant`: sign in on this Mac, for every machine. `sign-in`: on this machine alone, through the browser of this Mac. `retry`: the step again. `cancel`: stop waiting for the browser
+     * @type {string}
+     * @memberof SetupAction
+     */
+    kind: SetupActionKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupAction
+     */
+    label: string;
+    /**
+     * The one host of the code it signs in to, of several
+     * @type {string}
+     * @memberof SetupAction
+     */
+    host?: string;
+}
+
+
+/**
+ * @export
+ */
+export const SetupActionKindEnum = {
+    Grant: 'grant',
+    SignIn: 'sign-in',
+    Retry: 'retry',
+    Cancel: 'cancel'
+} as const;
+export type SetupActionKindEnum = typeof SetupActionKindEnum[keyof typeof SetupActionKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface SetupCodeDto
+ */
+export interface SetupCodeDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupCodeDto
+     */
+    row: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupCodeDto
+     */
+    code: string;
+}
+/**
+ * 
+ * @export
+ * @interface SetupOneTimeCode
+ */
+export interface SetupOneTimeCode {
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupOneTimeCode
+     */
+    host: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupOneTimeCode
+     */
+    code: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupOneTimeCode
+     */
+    url: string;
+    /**
+     * How long the host takes it
+     * @type {number}
+     * @memberof SetupOneTimeCode
+     */
+    minutes: number;
+}
+/**
+ * 
+ * @export
+ * @interface SetupPressDto
+ */
+export interface SetupPressDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupPressDto
+     */
+    row: string;
+    /**
+     * `leave`: stop asking the user for this sign-in
+     * @type {string}
+     * @memberof SetupPressDto
+     */
+    kind: SetupPressDtoKindEnum;
+    /**
+     * Of `sign-in`: the host its action named
+     * @type {string}
+     * @memberof SetupPressDto
+     */
+    host?: string;
+}
+
+
+/**
+ * @export
+ */
+export const SetupPressDtoKindEnum = {
+    Grant: 'grant',
+    SignIn: 'sign-in',
+    Retry: 'retry',
+    Cancel: 'cancel',
+    Leave: 'leave'
+} as const;
+export type SetupPressDtoKindEnum = typeof SetupPressDtoKindEnum[keyof typeof SetupPressDtoKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface SetupRow
+ */
+export interface SetupRow {
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupRow
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupRow
+     */
+    title: string;
+    /**
+     * 
+     * @type {SetupRowState}
+     * @memberof SetupRow
+     */
+    state: SetupRowState;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupRow
+     */
+    note: string | null;
+    /**
+     * What of it stays on this Mac, each with why
+     * @type {Array<string>}
+     * @memberof SetupRow
+     */
+    stays: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupRow
+     */
+    fix: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupRow
+     */
+    page: string | null;
+    /**
+     * A code the sign-in page may show is taken now
+     * @type {boolean}
+     * @memberof SetupRow
+     */
+    asksCode: boolean;
+    /**
+     * 
+     * @type {Array<SetupAction>}
+     * @memberof SetupRow
+     */
+    actions: Array<SetupAction>;
+    /**
+     * 
+     * @type {SetupSignIn}
+     * @memberof SetupRow
+     */
+    signIn: SetupSignIn | null;
+}
+
+
+
+/**
+ * `optional`: not there, and not used on this Mac either
+ * @export
+ */
+export const SetupRowState = {
+    Waiting: 'waiting',
+    Working: 'working',
+    Done: 'done',
+    NeedsYou: 'needs-you',
+    Failed: 'failed',
+    Optional: 'optional'
+} as const;
+export type SetupRowState = typeof SetupRowState[keyof typeof SetupRowState];
+
+/**
+ * 
+ * @export
+ * @interface SetupSignIn
+ */
+export interface SetupSignIn {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SetupSignIn
+     */
+    agent: AgentKind | null;
+    /**
+     * 
+     * @type {SignInStanding}
+     * @memberof SetupSignIn
+     */
+    standing: SignInStanding;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupSignIn
+     */
+    problem: string | null;
+    /**
+     * One sign-in serves every machine
+     * @type {boolean}
+     * @memberof SetupSignIn
+     */
+    everyServer: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupSignIn
+     */
+    from: SetupSignInFromEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupSignIn
+     */
+    until: string | null;
+    /**
+     * 
+     * @type {ChatSignIn}
+     * @memberof SetupSignIn
+     */
+    inChat: ChatSignIn | null;
+    /**
+     * 
+     * @type {SignInPage}
+     * @memberof SetupSignIn
+     */
+    page: SignInPage | null;
+    /**
+     * 
+     * @type {SetupOneTimeCode}
+     * @memberof SetupSignIn
+     */
+    code: SetupOneTimeCode | null;
+    /**
+     * Empty for a sign-in to one place, which its title names
+     * @type {Array<SignInHost>}
+     * @memberof SetupSignIn
+     */
+    hosts: Array<SignInHost>;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupSignIn
+     */
+    brings: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const SetupSignInFromEnum = {
+    ThisMac: 'this-mac',
+    OtherMac: 'other-mac',
+    Server: 'server'
+} as const;
+export type SetupSignInFromEnum = typeof SetupSignInFromEnum[keyof typeof SetupSignInFromEnum];
+
+/**
+ * 
+ * @export
  * @interface Share
  */
 export interface Share {
@@ -31451,6 +34401,142 @@ export interface ShellOutputDto {
      * @memberof ShellOutputDto
      */
     unavailableReason: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface SignInHost
+ */
+export interface SignInHost {
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInHost
+     */
+    host: string;
+    /**
+     * `code`: it needs a one-time code typed for this machine. `ended`: it was signed in to
+     * @type {string}
+     * @memberof SignInHost
+     */
+    state: SignInHostStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInHost
+     */
+    from: SignInHostFromEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInHost
+     */
+    why: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const SignInHostStateEnum = {
+    In: 'in',
+    Code: 'code',
+    Ended: 'ended',
+    Failed: 'failed'
+} as const;
+export type SignInHostStateEnum = typeof SignInHostStateEnum[keyof typeof SignInHostStateEnum];
+
+/**
+ * @export
+ */
+export const SignInHostFromEnum = {
+    ThisMac: 'this-mac',
+    OtherMac: 'other-mac',
+    Server: 'server'
+} as const;
+export type SignInHostFromEnum = typeof SignInHostFromEnum[keyof typeof SignInHostFromEnum];
+
+/**
+ * 
+ * @export
+ * @interface SignInPage
+ */
+export interface SignInPage {
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInPage
+     */
+    host: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInPage
+     */
+    asks: string;
+    /**
+     * The button that lets the CLI in
+     * @type {string}
+     * @memberof SignInPage
+     */
+    press: string;
+}
+
+/**
+ * `waits`: not looked at yet. `absent`: its CLI is not on the machine. `off`: nobody signed in, which asks nothing of the user. `opening`, `browser`, `unopened`: a press opens the page, waits for it, or found no browser to open. `code`: a one-time code waits to be typed on the page of its host. `giving`: this Mac hands over what it has. `ending`, `ended`: it was signed in, and the user is asked to go on or leave it
+ * @export
+ */
+export const SignInStanding = {
+    Waits: 'waits',
+    Absent: 'absent',
+    Off: 'off',
+    Opening: 'opening',
+    Code: 'code',
+    Browser: 'browser',
+    Unopened: 'unopened',
+    Giving: 'giving',
+    In: 'in',
+    Ending: 'ending',
+    Ended: 'ended'
+} as const;
+export type SignInStanding = typeof SignInStanding[keyof typeof SignInStanding];
+
+/**
+ * 
+ * @export
+ * @interface SignInVendor
+ */
+export interface SignInVendor {
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInVendor
+     */
+    id: string;
+    /**
+     * What it signs in to
+     * @type {string}
+     * @memberof SignInVendor
+     */
+    account: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInVendor
+     */
+    vendor: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SignInVendor
+     */
+    endUrl: string | null;
+    /**
+     * Where it is ended by hand, when no address is known
+     * @type {string}
+     * @memberof SignInVendor
+     */
+    endWhere: string;
 }
 /**
  * 
@@ -32531,7 +35617,32 @@ export interface StandingPermissionThreadsInner {
      * @memberof StandingPermissionThreadsInner
      */
     title: string;
+    /**
+     * `unconfirmed`: nobody knows yet whether the thread got it. `ending`: it was ended, and the machine has not taken the word, so the thread may still go by it. `out-of-reach`: the machine was taken out of Geniro first, and only its time ends it there
+     * @type {string}
+     * @memberof StandingPermissionThreadsInner
+     */
+    state: StandingPermissionThreadsInnerStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof StandingPermissionThreadsInner
+     */
+    machine: string | null;
 }
+
+
+/**
+ * @export
+ */
+export const StandingPermissionThreadsInnerStateEnum = {
+    Stands: 'stands',
+    Unconfirmed: 'unconfirmed',
+    Ending: 'ending',
+    OutOfReach: 'out-of-reach'
+} as const;
+export type StandingPermissionThreadsInnerStateEnum = typeof StandingPermissionThreadsInnerStateEnum[keyof typeof StandingPermissionThreadsInnerStateEnum];
+
 /**
  * 
  * @export
@@ -32859,6 +35970,12 @@ export interface StartGroupWork {
     runsAs: StartRunsAs;
     /**
      * 
+     * @type {string}
+     * @memberof StartGroupWork
+     */
+    location: string | null;
+    /**
+     * 
      * @type {StartGroupWorkState}
      * @memberof StartGroupWork
      */
@@ -33138,6 +36255,12 @@ export interface StartSavedAgentRunDto {
      */
     projectId?: string | null;
     /**
+     * `machine:<id>`: a machine of Settings → Machines. Absent: this Mac
+     * @type {string}
+     * @memberof StartSavedAgentRunDto
+     */
+    location?: string | null;
+    /**
      * 
      * @type {TeamOverlayMemberSettings}
      * @memberof StartSavedAgentRunDto
@@ -33192,6 +36315,12 @@ export interface StartScheduleFireDto {
      * @memberof StartScheduleFireDto
      */
     folder: string;
+    /**
+     * Whether it was made ready for another machine, with no worktree cut: handed out again once its agent works in another place
+     * @type {boolean}
+     * @memberof StartScheduleFireDto
+     */
+    elsewhere: boolean;
     /**
      * Whether the Mac shows a 12-hour clock, which the chat's title and first row name the run's time in
      * @type {boolean}
@@ -34529,6 +37658,38 @@ export interface SweptArchivedDto {
 /**
  * 
  * @export
+ * @interface SyncErased
+ */
+export interface SyncErased {
+    /**
+     * What chats here wrote and a Mac let go has not got, such as "2 notes": it is kept
+     * @type {Array<string>}
+     * @memberof SyncErased
+     */
+    unreturned: Array<string>;
+    /**
+     * What could not be taken out or put back
+     * @type {Array<string>}
+     * @memberof SyncErased
+     */
+    left: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface SyncGivenDto
+ */
+export interface SyncGivenDto {
+    /**
+     * 
+     * @type {{ [key: string]: any; }}
+     * @memberof SyncGivenDto
+     */
+    given: { [key: string]: any; };
+}
+/**
+ * 
+ * @export
  * @interface SystemAnalysisListDto
  */
 export interface SystemAnalysisListDto {
@@ -35310,6 +38471,12 @@ export interface TaskDto {
      * @type {string}
      * @memberof TaskDto
      */
+    location: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskDto
+     */
     branch: string | null;
     /**
      * 
@@ -35557,7 +38724,8 @@ export type TaskPriority = typeof TaskPriority[keyof typeof TaskPriority];
 export const TaskRunPlace = {
     Worktree: 'worktree',
     Checkout: 'checkout',
-    Folder: 'folder'
+    Folder: 'folder',
+    Machine: 'machine'
 } as const;
 export type TaskRunPlace = typeof TaskRunPlace[keyof typeof TaskRunPlace];
 
@@ -35806,7 +38974,7 @@ export type TaskViewFilterSourcesEnum = typeof TaskViewFilterSourcesEnum[keyof t
  */
 export interface TaskWorkplaceDto {
     /**
-     * A git worktree of the card's own; the checkout its folder already is; or, for an attached card, the folder of its thread
+     * A git worktree of the card's own; the checkout its folder already is; for an attached card, the folder of its thread; or another machine, which cuts one there
      * @type {TaskWorkplaceKind}
      * @memberof TaskWorkplaceDto
      */
@@ -35842,6 +39010,12 @@ export interface TaskWorkplaceDto {
      */
     mainBranch: boolean;
     /**
+     * Whether a Run now goes on in the chat the card already has, rather than starting a new one
+     * @type {boolean}
+     * @memberof TaskWorkplaceDto
+     */
+    continues: boolean;
+    /**
      * The threads at work in that checkout right now, the card's own left out; always empty when the run gets a worktree or continues a thread
      * @type {Array<WorkingThread>}
      * @memberof TaskWorkplaceDto
@@ -35853,6 +39027,12 @@ export interface TaskWorkplaceDto {
      * @memberof TaskWorkplaceDto
      */
     existing: TaskExistingFolder | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskWorkplaceDto
+     */
+    location: string | null;
 }
 
 
@@ -35864,7 +39044,8 @@ export interface TaskWorkplaceDto {
 export const TaskWorkplaceKind = {
     Worktree: 'worktree',
     Checkout: 'checkout',
-    Thread: 'thread'
+    Thread: 'thread',
+    Machine: 'machine'
 } as const;
 export type TaskWorkplaceKind = typeof TaskWorkplaceKind[keyof typeof TaskWorkplaceKind];
 
@@ -39113,6 +42294,24 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
     taskIdentifier: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    location: string | null;
+    /**
+     * 
+     * @type {RunMachine}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    machine: RunMachine | null;
+    /**
+     * A Mac of the user’s started it here, and approves what its cards change there
+     * @type {boolean}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    fromMac?: ThreadOverviewDtoAnalysisAnalysisFromMacEnum;
+    /**
+     * 
      * @type {TaskRunPlace}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
@@ -39123,6 +42322,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     scheduleId: string | null;
+    /**
+     * The name of the access key this chat was started with; absent for a chat started in Geniro
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    startedWith?: string;
     /**
      * 
      * @type {TriggerSource}
@@ -39347,6 +42552,14 @@ export const ThreadOverviewDtoAnalysisAnalysisTeamOriginEnum = {
     Agent: 'agent'
 } as const;
 export type ThreadOverviewDtoAnalysisAnalysisTeamOriginEnum = typeof ThreadOverviewDtoAnalysisAnalysisTeamOriginEnum[keyof typeof ThreadOverviewDtoAnalysisAnalysisTeamOriginEnum];
+
+/**
+ * @export
+ */
+export const ThreadOverviewDtoAnalysisAnalysisFromMacEnum = {
+    True: true
+} as const;
+export type ThreadOverviewDtoAnalysisAnalysisFromMacEnum = typeof ThreadOverviewDtoAnalysisAnalysisFromMacEnum[keyof typeof ThreadOverviewDtoAnalysisAnalysisFromMacEnum];
 
 /**
  * @export
@@ -40715,6 +43928,62 @@ export interface UiLogDto {
 /**
  * 
  * @export
+ * @interface UnendedSignInsDto
+ */
+export interface UnendedSignInsDto {
+    /**
+     * 
+     * @type {Array<UnendedSignInsDtoSignInsInner>}
+     * @memberof UnendedSignInsDto
+     */
+    signIns: Array<UnendedSignInsDtoSignInsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface UnendedSignInsDtoSignInsInner
+ */
+export interface UnendedSignInsDtoSignInsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof UnendedSignInsDtoSignInsInner
+     */
+    id: string;
+    /**
+     * What it signs in to
+     * @type {string}
+     * @memberof UnendedSignInsDtoSignInsInner
+     */
+    account: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnendedSignInsDtoSignInsInner
+     */
+    vendor: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnendedSignInsDtoSignInsInner
+     */
+    endUrl: string | null;
+    /**
+     * Where it is ended by hand, when no address is known
+     * @type {string}
+     * @memberof UnendedSignInsDtoSignInsInner
+     */
+    endWhere: string;
+    /**
+     * When it was erased there
+     * @type {string}
+     * @memberof UnendedSignInsDtoSignInsInner
+     */
+    at: string;
+}
+/**
+ * 
+ * @export
  * @interface UnlinkCardRequestDto
  */
 export interface UnlinkCardRequestDto {
@@ -40804,6 +44073,37 @@ export interface UnreadableTeamDto {
      * @memberof UnreadableTeamDto
      */
     basedOn: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface UnrevokedToken
+ */
+export interface UnrevokedToken {
+    /**
+     * 
+     * @type {string}
+     * @memberof UnrevokedToken
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnrevokedToken
+     */
+    host: string;
+    /**
+     * As the host lists it
+     * @type {string}
+     * @memberof UnrevokedToken
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnrevokedToken
+     */
+    url: string;
 }
 /**
  * 
@@ -41092,6 +44392,12 @@ export interface UpdateProjectDto {
     createWorktree?: boolean;
     /**
      * 
+     * @type {string}
+     * @memberof UpdateProjectDto
+     */
+    location?: string | null;
+    /**
+     * 
      * @type {LessonOverride}
      * @memberof UpdateProjectDto
      */
@@ -41363,6 +44669,12 @@ export interface UpdateTaskDto {
      * @memberof UpdateTaskDto
      */
     createWorktree?: boolean | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateTaskDto
+     */
+    location?: string | null;
 }
 
 
@@ -41434,6 +44746,12 @@ export interface UploadChatFileDto {
      * @memberof UploadChatFileDto
      */
     data: string;
+    /**
+     * What the file goes along with: given again for the same, it is kept once, under one path
+     * @type {string}
+     * @memberof UploadChatFileDto
+     */
+    once?: string;
 }
 /**
  * 

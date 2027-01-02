@@ -11,12 +11,27 @@
  * instead of silently drifting from a hand-written copy.
  */
 
+import type {
+  AccessKeyRight,
+  AccessKeysState,
+  CreatedAccessKey,
+} from './access-keys';
 import {
   type CommitAttributionSettings,
   DEFAULT_COMMIT_ATTRIBUTION,
 } from './commit-identity';
 import type { CommitPerson } from './commit-trailers';
 import type { VoiceInputLanguage, VoiceInputMode } from './dictation';
+import type {
+  AddMachineInput,
+  AddMachineResult,
+  FolderMethod,
+  Machine,
+  MachineFiles,
+  MachineView,
+  RemovedMachine,
+  UnendedSignIn,
+} from './machines';
 import type { RemoteAccessState } from './remote';
 import type { SearchModelFailureReason } from './search-model';
 import type { Chord, MenuCommand } from './shortcuts';
@@ -144,6 +159,8 @@ export interface RunConfig {
    * null leaves it to the folder; an id naming a deleted project reads as null.
    */
   projectId?: string | null;
+  /** The daemon's `location`: a machine of {@link Settings.machines}, or null for this Mac. Absent leaves a saved agent its own place. */
+  location?: string | null;
   /** Put into an empty message box when the configuration is picked; never sent by itself. */
   prompt?: string;
 }
@@ -779,6 +796,12 @@ export interface Settings {
    * mean a name and a colour the app was free to evict.
    */
   configProfiles: ConfigProfile[];
+  /** The user's own machines, each running Geniro without a window. Changed through `addMachine` and `removeMachine`. */
+  machines: Machine[];
+  /** Whether a project's settings files may go to those machines, by the project's folder. Changed through `allowMachineFiles`. */
+  machineFiles: Record<string, boolean>;
+  /** Sign-ins erased from a server whose vendor did not confirm the end, until Done (`forgetUnendedSignIn`). */
+  unendedSignIns: UnendedSignIn[];
   /** The chat composer's last target — a CLI kind or `team:<slug>`. */
   lastChatTarget: string | null;
   /**
@@ -1321,6 +1344,9 @@ export const DEFAULT_SETTINGS: Settings = {
   runConfigs: [],
   fastActions: [],
   configProfiles: [],
+  machines: [],
+  machineFiles: {},
+  unendedSignIns: [],
   lastChatTarget: null,
   lastApprovalMode: null,
   lastModels: {},
@@ -2266,12 +2292,14 @@ export type TaskRunStartResult =
  */
 export interface TaskStartPlace {
   /** A worktree of its own, its folder's current checkout, or the thread the card is attached to. */
-  place: 'worktree' | 'checkout' | 'thread';
+  place: 'worktree' | 'checkout' | 'thread' | 'machine';
   folder: string;
   repository: boolean;
   branch: string | null;
   /** The branch out there is a main one, where the agent leaves its changes uncommitted. */
   mainBranch: boolean;
+  /** Run goes on in the chat the card already has rather than starting a new one. */
+  continues: boolean;
   /** The other threads at work in that checkout; always empty for the other places. */
   workingThreads: {
     runId: string;
@@ -2287,6 +2315,8 @@ export interface TaskStartPlace {
     worktreeOf: string | null;
     branch: string | null;
   } | null;
+  /** The machine it goes to, `RunDto.location`; null for this Mac. */
+  location: string | null;
 }
 
 /** {@link TaskStartPlace}, or the sentence saying why it could not be read. */
@@ -2744,6 +2774,8 @@ export interface BrowserTabState {
   /** What the tab is for, set by an agent or the user; null shows the page title. */
   name: string | null;
   color: ProfileColor | null;
+  /** The page is on the server the chat works on, by a `localhost` no other browser of this Mac reaches. */
+  leadsElsewhere: boolean;
 }
 
 /** A rename or recolour of one tab; a field left out is unchanged, null clears it. */
@@ -3136,6 +3168,8 @@ export interface GeniroApi {
    * quote it, and so the renderer cannot smuggle a second command in.
    */
   openInTerminal(input: {
+    /** The machine it runs on, by its id in the list; this computer otherwise. */
+    machine?: string;
     command: string;
     args: string[];
     cwd: string;
@@ -3270,6 +3304,9 @@ export interface GeniroApi {
    * changes in that directory would be the user's own.
    */
   settleTaskWorktree(taskId: string): Promise<TaskWorktreeSettleResult>;
+  /** Why the separate copies of finished cards are still there, by card id. */
+  readKeptWorktrees(): Promise<Record<string, string>>;
+  onKeptWorktreesChanged(listener: () => void): () => void;
   /**
    * Ask main to look for due scheduled fires now rather than at its next tick,
    * for a schedule just saved or run by hand.
@@ -3466,6 +3503,38 @@ export interface GeniroApi {
    * to agree on.
    */
   getRemoteAccess(): Promise<RemoteAccessState>;
+  /** The folder a typed path names on the computer running geniro; rejects with why it cannot be used. */
+  resolveFolder(path: string): Promise<string>;
+  /** The user's own machines and whether each answers. */
+  listMachines(): Promise<MachineView[]>;
+  onMachinesChanged(listener: () => void): () => void;
+  /** Take the line a server printed, or an SSH address, and keep the Geniro found there. */
+  addMachine(input: AddMachineInput): Promise<AddMachineResult>;
+  /** Take it off the list, and off the machine what this Mac gave it. Its chats stay. */
+  removeMachine(id: string): Promise<RemovedMachine>;
+  renameMachine(id: string, name: string): Promise<MachineView>;
+  forgetUnendedSignIn(id: string): Promise<void>;
+  /** Open its window; rejects with the sentence that says why it cannot. */
+  openMachine(id: string): Promise<void>;
+  /** One of {@link FOLDER_METHODS}, asked of the machine that holds the folder; rejects with its words, or because it does not answer. */
+  callMachine<Method extends FolderMethod>(
+    id: string,
+    method: Method,
+    args: Parameters<GeniroApi[Method]>,
+  ): ReturnType<GeniroApi[Method]>;
+  /** The settings files a chat on another machine would start without, and what the user said of them. */
+  getMachineFiles(dir: string): Promise<MachineFiles>;
+  /** Keep the user's answer for the project a folder is of; null forgets it, so the next start asks. */
+  allowMachineFiles(dir: string, allowed: boolean | null): Promise<void>;
+  /** The keys programs reach this Geniro's chats with, and where. */
+  getAccessKeys(): Promise<AccessKeysState>;
+  /** Make a key; its secret is in this answer and nowhere else. Refused to a paired device. */
+  createAccessKey(
+    name: string,
+    right: AccessKeyRight,
+  ): Promise<CreatedAccessKey>;
+  /** Refuse a key from now on, and end what it holds open. */
+  revokeAccessKey(id: string): Promise<AccessKeysState>;
   /**
    * Force a new pairing code, invalidating the current one. Answers the whole
    * state, like every remote-access channel, so the caller redraws from one
@@ -3574,6 +3643,8 @@ export const TERMINAL_MAX_ROWS = 500;
 /** One tab's shell, as the renderer asks for it. `cwd` absent = home. */
 export interface TerminalCreateInput {
   id: string;
+  /** The machine whose shell it is, by its id in the list; this computer's otherwise. */
+  machine?: string;
   cwd?: string;
   cols: number;
   rows: number;
@@ -3638,6 +3709,23 @@ export interface WorktreeRemoval {
 }
 
 /** IPC channel names — single source of truth for main ⇄ preload wiring. */
+/**
+ * What the daemon of the owner's other Geniro asks this one's main process
+ * for, over the gateway. No window calls them.
+ *
+ * TWIN: `apps/daemon/src/v1/machine-chats/services/machine-placement.service.ts`.
+ */
+export const MACHINE_IPC = {
+  /** The project of the chat's code, and what of it is there already. */
+  prepareChat: 'geniro:prepareMachineChat',
+  putCode: 'geniro:putMachineCode',
+  placeChat: 'geniro:placeMachineChat',
+  /** What the chat's folder holds now, on its way back. */
+  packChat: 'geniro:packMachineChat',
+  readCode: 'geniro:readMachineCode',
+  releaseChat: 'geniro:releaseMachineChat',
+} as const;
+
 export const IPC = {
   getStatus: 'geniro:getStatus',
   getDaemonHandle: 'geniro:getDaemonHandle',
@@ -3714,6 +3802,8 @@ export const IPC = {
   getTaskStartPlace: 'geniro:getTaskStartPlace',
   pruneTaskWorktree: 'geniro:pruneTaskWorktree',
   settleTaskWorktree: 'geniro:settleTaskWorktree',
+  readKeptWorktrees: 'geniro:readKeptWorktrees',
+  onKeptWorktreesChanged: 'geniro:onKeptWorktreesChanged',
   nudgeSchedules: 'geniro:nudgeSchedules',
   nudgeAutopilot: 'geniro:nudgeAutopilot',
   openInTerminal: 'geniro:openInTerminal',
@@ -3757,6 +3847,20 @@ export const IPC = {
   setDockBadge: 'geniro:setDockBadge',
   onNotificationActivated: 'geniro:onNotificationActivated',
   getRemoteAccess: 'geniro:getRemoteAccess',
+  resolveFolder: 'geniro:resolveFolder',
+  listMachines: 'geniro:listMachines',
+  onMachinesChanged: 'geniro:onMachinesChanged',
+  addMachine: 'geniro:addMachine',
+  removeMachine: 'geniro:removeMachine',
+  renameMachine: 'geniro:renameMachine',
+  forgetUnendedSignIn: 'geniro:forgetUnendedSignIn',
+  openMachine: 'geniro:openMachine',
+  callMachine: 'geniro:callMachine',
+  getMachineFiles: 'geniro:getMachineFiles',
+  allowMachineFiles: 'geniro:allowMachineFiles',
+  getAccessKeys: 'geniro:getAccessKeys',
+  createAccessKey: 'geniro:createAccessKey',
+  revokeAccessKey: 'geniro:revokeAccessKey',
   regenerateRemotePairingCode: 'geniro:regenerateRemotePairingCode',
   revokeRemoteDevice: 'geniro:revokeRemoteDevice',
   removeOldRemoteDevices: 'geniro:removeOldRemoteDevices',

@@ -2,6 +2,10 @@ import type { AgentVersionService } from '../../services/agent-version.service';
 import type { ModelVocabularyStore } from '../../services/model-vocabulary.store';
 import type { ApprovalProbeStatus } from '../adapter.types';
 import type { AgentAdapterOptions } from '../agent-adapter';
+import type {
+  ClaudeMachineLogin,
+  SetupTokenRunner,
+} from './claude-machine-login';
 
 /**
  * The types that are `claude`'s alone.
@@ -14,6 +18,8 @@ import type { AgentAdapterOptions } from '../agent-adapter';
 
 /** Claude-specific constructor options (the bag stays a test seam). */
 export interface ClaudeAdapterOptions extends AgentAdapterOptions {
+  /** Makes the sign-in a Mac hands to its machines; absent outside the daemon. */
+  login?: (runSetupToken: SetupTokenRunner) => ClaudeMachineLogin;
   /**
    * Directory for private MCP config and instruction files (the daemon passes
    * its userData tmp dir); falls back to the OS tmpdir for standalone/spec use.

@@ -4,14 +4,18 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import {
   BadRequestException,
+  BaseException,
   ConflictException,
   NotFoundException,
 } from '@packages/common';
 
+import { HOST_NOUN } from '../../../utils/host-noun';
 import { messageOf } from '../../../utils/message-of';
-import type { SavedAgentWire } from '../../agent-library/agent-library.types';
-import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
-import { lookUpNamed, namesOf } from '../../agent-library/utils/library-scope';
+import {
+  type SavedAgentWire,
+  SavedAgentWireSchema,
+} from '../../agent-library/agent-library.types';
+import { namesOf } from '../../agent-library/utils/library-scope';
 import {
   type AgentStartHold,
   CARD_VERDICT_ROW,
@@ -47,6 +51,8 @@ import {
 } from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { isChatRun, type TeamRun } from '../../agents/utils/run-kind';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { withoutOwnAccount } from '../../machines/utils/travelling-agent';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
 import {
@@ -68,6 +74,7 @@ import {
   isUnattendedApproval,
 } from '../utils/unattended';
 import { CallBroker } from './call-broker.service';
+import { CallableAgents } from './callable-agents.service';
 import { chatLeadOf, ChatTeamService, shownNameOf } from './chat-team.service';
 import { RunAgentRowsService } from './run-agent-rows.service';
 import { RunTeamService } from './run-team.service';
@@ -78,6 +85,8 @@ import { TeamStoreService } from './team-store.service';
 
 /** How long a called agent's role reads in `list_agents`. */
 const ROLE_MAX_CHARS = 400;
+
+export const CHAT_STOPPED = 'the user stopped this chat';
 
 /** How soon an accepted call that something held back is looked at again, when no turn's end does it first. */
 const HELD_CALL_RETRY_MS = 15_000;
@@ -140,6 +149,12 @@ interface FailedStart {
   reason: string;
 }
 
+interface StartLibrary {
+  saved: readonly SavedAgentWire[];
+  /** The waiting calls it was asked for, by `launchId`. */
+  askedFor: ReadonlySet<string>;
+}
+
 interface StartRoster {
   team: Team;
   joining: RunJoinedAgent[];
@@ -165,13 +180,14 @@ export class AgentCallsService implements OnModuleInit {
   private readonly retries = new Map<string, NodeJS.Timeout>();
   /** The starts given to a pass and still waiting on the run, by `launchId`; true once the pass took them. */
   private readonly handed = new Map<string, boolean>();
+  /** By chat, how many times it was stopped. */
+  private readonly stops = new Map<string, number>();
 
   constructor(
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
     private readonly itemDao: ItemDao,
-    private readonly projects: ProjectDao,
-    private readonly library: AgentLibraryStore,
+    private readonly callable: CallableAgents,
     private readonly gate: TeamProposalBroker,
     private readonly chats: ChatService,
     private readonly executor: TeamExecutorService,
@@ -182,14 +198,21 @@ export class AgentCallsService implements OnModuleInit {
     private readonly teams: TeamStoreService,
     private readonly adapters: AgentAdapterRegistry,
     private readonly profiles: ProfileIdentityService,
+    private readonly acts: MachineActs,
     private readonly chatTeams: ChatTeamService,
     private readonly rows: RunAgentRowsService,
     private readonly words: UsersWordsService,
     private readonly grants: ChatGrants,
+    private readonly projects: ProjectDao,
   ) {}
 
   onModuleInit(): void {
+    this.acts.answers('addAgent', async (runId, { agent }) => {
+      await this.addGiven(runId, SavedAgentWireSchema.parse(agent));
+      return { added: true };
+    });
     const dropped = (runId: string): void => {
+      this.stops.set(runId, (this.stops.get(runId) ?? 0) + 1);
       void this.dropWaiting(runId).catch((error: unknown) => {
         this.logger.error(
           `run ${runId} was stopped, but its waiting agents were not taken off: ${messageOf(error)}`,
@@ -198,6 +221,12 @@ export class AgentCallsService implements OnModuleInit {
     };
     this.chats.onStopped(dropped);
     this.executor.onStopped(dropped);
+  }
+
+  /** Tells whether the user stopped the chat since this was asked. */
+  watchStop(runId: string): () => boolean {
+    const before = this.stops.get(runId);
+    return () => this.stops.get(runId) !== before;
   }
 
   /** Whether this turn holds the call tools though its run has nobody to call yet. */
@@ -221,12 +250,18 @@ export class AgentCallsService implements OnModuleInit {
     if (run === null) {
       return refuse('RUN_NOT_ACTIVE', 'the chat is gone');
     }
+    const agents = await this.callable
+      .visibleTo(run)
+      .catch((error: unknown) => {
+        if (error instanceof BaseException) {
+          return refuse(error.errorCode, error.message);
+        }
+        throw error;
+      });
+    if ('status' in agents) {
+      return agents;
+    }
     const starts = speaksForUser(run);
-    const agents = isCommandCenterChat(run)
-      ? (await this.library.list()).agents
-      : await this.library.visibleIn(
-          starts ? run.editsProjectId : run.projectId,
-        );
     const placeOf = await this.placesFor(run);
     const here = await this.membersHere(run);
     const callsAnyone = this.leads(run, here.team, caller);
@@ -283,6 +318,7 @@ export class AgentCallsService implements OnModuleInit {
     request: AgentCallRequest,
     signal?: AbortSignal,
   ): Promise<CallEnvelope> {
+    const isStopped = this.watchStop(runId);
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null) {
       return refuse('RUN_NOT_ACTIVE', 'the chat is gone');
@@ -312,7 +348,7 @@ export class AgentCallsService implements OnModuleInit {
       );
     }
     if (run.teamId === null) {
-      return this.accept(run, caller, request);
+      return this.accept(run, caller, request, isStopped);
     }
     const taken = isChatRun(run)
       ? await this.takeCall(runId, caller)
@@ -331,6 +367,7 @@ export class AgentCallsService implements OnModuleInit {
           run as TeamRun,
           caller,
           request.agent,
+          isStopped,
         );
         if ('status' in joined) {
           return joined;
@@ -439,13 +476,24 @@ export class AgentCallsService implements OnModuleInit {
     if ('status' in found) {
       throw new BadRequestException('AGENT_NOT_HERE', reasonOf(found));
     }
+    await this.acts.ask(runId, {
+      kind: 'addAgent',
+      agent: this.acts.isElsewhere(runId)
+        ? { ...found, agent: withoutOwnAccount(found.agent) }
+        : found,
+    });
+  }
+
+  /** Done where the chat runs, with the agent as it stands where the user picked it. */
+  private async addGiven(runId: string, agent: SavedAgentWire): Promise<void> {
+    const run = await this.runTaking(runId);
     if (run.teamId === null) {
       throw new BadRequestException(
         'NOT_A_TEAM_RUN',
         'ask this chat for the agent by name: it joins when the chat calls it',
       );
     }
-    const joined = await this.join(run.id, found, 'user');
+    const joined = await this.join(run.id, agent, 'user');
     if ('status' in joined) {
       throw new ConflictException('AGENT_NOT_ADDED', reasonOf(joined));
     }
@@ -640,33 +688,16 @@ export class AgentCallsService implements OnModuleInit {
     run: Run,
     named: string,
   ): Promise<SavedAgentWire | Refusal> {
-    const files = await this.library.files();
-    const project =
-      run.projectId === null
-        ? null
-        : await this.projects.getById(run.projectId, this.em.fork());
-    const found = lookUpNamed(
-      this.library.entriesOf(files),
-      named,
-      run.projectId,
-      project?.agentId ?? null,
-    );
-    if (found.kind === 'several') {
-      return refuse(
-        'UNKNOWN_AGENT',
-        `'${named}' could be any of ${found.entries.map(({ id }) => id).join(', ')} here — name one by its handle`,
-      );
-    }
-    if (found.kind !== 'found') {
-      return refuse(
-        'UNKNOWN_AGENT',
-        `there is no agent '${named}' here — list_agents names those there are`,
-      );
-    }
     try {
-      return this.library.wireOf(files, found.id);
+      const found = await this.callable.find(run, named);
+      return 'agent' in found
+        ? found.agent
+        : refuse(found.refused, found.reason);
     } catch (error) {
-      return refuse('AGENT_CANNOT_RUN', `${messageOf(error)} — tell the user`);
+      if (error instanceof BaseException) {
+        return refuse(error.errorCode, error.message);
+      }
+      throw error;
     }
   }
 
@@ -675,10 +706,14 @@ export class AgentCallsService implements OnModuleInit {
     run: TeamRun,
     caller: string,
     named: string,
+    isStopped: () => boolean,
   ): Promise<{ memberId: string } | Refusal> {
     const found = await this.resolve(run, named);
     if ('status' in found) {
       return found;
+    }
+    if (isStopped()) {
+      return refuse('STOPPED', CHAT_STOPPED);
     }
     const { team, members, gone } = await this.membersHere(run);
     const lead = this.leads(run, team, caller);
@@ -792,7 +827,7 @@ export class AgentCallsService implements OnModuleInit {
       if (missing.length > 0) {
         return refuse(
           'AGENT_CANNOT_RUN',
-          `${member.name} runs on ${missing.join(', ')}, which is not installed on this Mac`,
+          `${member.name} runs on ${missing.join(', ')}, which is not installed on this ${HOST_NOUN}`,
         );
       }
       const joined = joinedOf(entry, memberId, by);
@@ -840,6 +875,7 @@ export class AgentCallsService implements OnModuleInit {
     run: Run,
     caller: string,
     request: AgentCallRequest,
+    isStopped: () => boolean,
   ): Promise<CallEnvelope> {
     if (request.thread !== undefined) {
       return refuse(
@@ -850,6 +886,9 @@ export class AgentCallsService implements OnModuleInit {
     const found = await this.resolve(run, request.agent);
     if ('status' in found) {
       return found;
+    }
+    if (isStopped()) {
+      return refuse('STOPPED', CHAT_STOPPED);
     }
     const asks = this.needsPerson(
       run,
@@ -1010,13 +1049,19 @@ export class AgentCallsService implements OnModuleInit {
     this.starting.set(runId, false);
     clearTimeout(this.retries.get(runId));
     this.retries.delete(runId);
+    const isStopped = this.watchStop(runId);
     try {
-      await this.joining.run(runId, () => this.startNow(runId));
+      const library = await this.libraryFor(runId);
+      await this.joining.run(runId, () =>
+        this.startNow(runId, library, isStopped),
+      );
     } catch (error) {
       this.logger.error(
         `run ${runId} could not start the agents it called: ${messageOf(error)}`,
       );
-      await this.holdBack(runId, messageOf(error), null).catch(() => undefined);
+      await this.joining
+        .run(runId, () => this.holdBack(runId, messageOf(error), null))
+        .catch(() => undefined);
     } finally {
       const more = this.starting.get(runId) === true;
       this.starting.delete(runId);
@@ -1026,7 +1071,26 @@ export class AgentCallsService implements OnModuleInit {
     }
   }
 
-  private async startNow(runId: string): Promise<void> {
+  /** The saved agents behind what waits. Asked outside the chat's turn: they may be on another machine, and a Stop waits for no answer of it. */
+  private async libraryFor(runId: string): Promise<StartLibrary> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    const waiting = readPendingCalls(run?.pendingAgentCalls ?? null).filter(
+      ({ agentId }) => agentId !== null,
+    );
+    return {
+      saved:
+        run === null || waiting.length === 0
+          ? []
+          : await this.callable.left(run),
+      askedFor: new Set(waiting.map(({ launchId }) => launchId)),
+    };
+  }
+
+  private async startNow(
+    runId: string,
+    { saved, askedFor }: StartLibrary,
+    isStopped: () => boolean,
+  ): Promise<void> {
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null || run.archivedAt !== null) {
       return;
@@ -1043,10 +1107,19 @@ export class AgentCallsService implements OnModuleInit {
     if (waiting.length === 0) {
       return;
     }
+    if (
+      waiting.some(
+        ({ agentId, launchId }) => agentId !== null && !askedFor.has(launchId),
+      )
+    ) {
+      // Accepted while the library was asked, which may not have its agent yet.
+      this.starting.set(runId, true);
+      return;
+    }
     const roster =
       run.teamId === null
-        ? await this.becomeLead(run, waiting)
-        : await this.takeIn(run as TeamRun, waiting);
+        ? await this.becomeLead(run, waiting, saved)
+        : await this.takeIn(run as TeamRun, waiting, saved);
     if (roster === null) {
       return;
     }
@@ -1058,6 +1131,9 @@ export class AgentCallsService implements OnModuleInit {
       return;
     }
     await this.noteWhoIsHere(runId);
+    if (isStopped()) {
+      return;
+    }
     const notice = {
       severity: 'info',
       message: startedWords(ready.map(({ call }) => call.name)),
@@ -1075,9 +1151,20 @@ export class AgentCallsService implements OnModuleInit {
       },
     };
     const lead = triggerMemberId(roster.team) ?? SINGLE_AGENT_NODE;
+    // Told and begun at once, so a Stop comes before both or after both.
+    const begin = async (): ReturnType<AgentCallsService['launch']> => {
+      const [, made] = await Promise.all([
+        this.executor.writeRunNote(runId, notice).catch((error: unknown) => {
+          this.logger.warn(
+            `run ${runId} does not say which agents it started: ${messageOf(error)}`,
+          );
+        }),
+        this.launch(runId, lead, ready),
+      ]);
+      return made;
+    };
     if (this.executor.isInPass(runId)) {
-      await this.executor.writeRunNote(runId, notice);
-      await this.settle(runId, lead, await this.launch(runId, lead, ready));
+      await this.settle(runId, lead, await begin());
       return;
     }
     const hand = (taken: boolean): void =>
@@ -1086,9 +1173,13 @@ export class AgentCallsService implements OnModuleInit {
       ready.forEach(({ call }) => this.handed.delete(call.launchId));
     hand(false);
     try {
-      await this.executor.openCallPass(runId, notice, () => {
+      await this.executor.openCallPass(runId, () => {
+        if (isStopped()) {
+          letGo();
+          return;
+        }
         hand(true);
-        void this.launch(runId, lead, ready)
+        void begin()
           .then((made) =>
             this.joining.run(runId, () => this.settle(runId, lead, made)),
           )
@@ -1122,6 +1213,7 @@ export class AgentCallsService implements OnModuleInit {
   private async becomeLead(
     run: Run,
     waiting: readonly PendingAgentCall[],
+    saved: readonly SavedAgentWire[],
   ): Promise<StartRoster | null> {
     // Held from the check to the flip, so no message starts a chat turn between them.
     if (!(await this.chats.claimTurn(run.id))) {
@@ -1152,6 +1244,7 @@ export class AgentCallsService implements OnModuleInit {
         },
         lead,
         waiting,
+        saved,
       );
       if (roster.ready.length === 0) {
         return roster;
@@ -1179,6 +1272,7 @@ export class AgentCallsService implements OnModuleInit {
   private async takeIn(
     run: TeamRun,
     waiting: readonly PendingAgentCall[],
+    saved: readonly SavedAgentWire[],
   ): Promise<StartRoster | null> {
     const team = await this.runTeams.teamOf(run, this.em.fork());
     const leader = triggerMemberOf(team);
@@ -1190,6 +1284,7 @@ export class AgentCallsService implements OnModuleInit {
       team,
       await this.executor.ownRunner(run.id, leader),
       waiting,
+      saved,
     );
     if (roster.joining.length === 0) {
       return roster;
@@ -1214,6 +1309,7 @@ export class AgentCallsService implements OnModuleInit {
     from: Team,
     lead: TeamMember,
     waiting: readonly PendingAgentCall[],
+    saved: readonly SavedAgentWire[],
   ): Promise<StartRoster> {
     const { members: here } = await this.membersHere(run);
     const known = new Map(here);
@@ -1234,7 +1330,7 @@ export class AgentCallsService implements OnModuleInit {
         roster.ready.push({ call, member: present });
         continue;
       }
-      const built = await this.memberFor(run, roster.team, lead, call);
+      const built = await this.memberFor(run, roster.team, lead, call, saved);
       if ('reason' in built) {
         roster.failed.push({ call, reason: built.reason });
         continue;
@@ -1261,6 +1357,7 @@ export class AgentCallsService implements OnModuleInit {
     team: Team,
     lead: TeamMember,
     call: PendingAgentCall,
+    saved: readonly SavedAgentWire[],
   ): Promise<Joining | { reason: string }> {
     const taken = team.members.map(({ id }) => id);
     let joining: Joining;
@@ -1284,8 +1381,8 @@ export class AgentCallsService implements OnModuleInit {
         },
       };
     } else {
-      const entry = await this.library.get(call.agentId).catch(() => null);
-      if (entry === null) {
+      const entry = saved.find(({ id }) => id === call.agentId);
+      if (entry === undefined) {
         return { reason: 'it was deleted before it could start' };
       }
       const before = readJoinedAgents(run.teamJoined).find(
@@ -1300,7 +1397,9 @@ export class AgentCallsService implements OnModuleInit {
     const alone = { ...team, members: [joining.member] };
     const missing = await this.health.missingClis(alone);
     if (missing.length > 0) {
-      return { reason: `${missing.join(', ')} is not installed on this Mac` };
+      return {
+        reason: `${missing.join(', ')} is not installed on this ${HOST_NOUN}`,
+      };
     }
     try {
       await this.executor.assertRunnable({

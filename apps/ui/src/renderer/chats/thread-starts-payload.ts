@@ -16,6 +16,8 @@ export interface AskedStart {
   brief: string;
   runsAs: StartRunsAs;
   identifier: string | null;
+  /** The machine it is to work on; null for this Mac. */
+  location: string | null;
 }
 
 /** The one card for every chat a Manager turn asked to start. */
@@ -82,6 +84,7 @@ export function readThreadStartsCard(input: unknown): ThreadStartsCard | null {
       brief: text(work?.brief) ?? '',
       runsAs,
       identifier: text(work?.identifier),
+      location: text(work?.location),
     });
   }
   return works.length === 0 ? null : { groupId, works };

@@ -327,6 +327,7 @@ describe('RunStateService (in-memory sqlite)', () => {
       toolName: 'Bash',
       input: {},
       question: false,
+      origin: 'geniro',
       respond: vi.fn(() => true),
     });
 
@@ -350,6 +351,7 @@ describe('RunStateService (in-memory sqlite)', () => {
         toolName: 'ask_user_question',
         input: {},
         question: true,
+        origin: 'geniro',
         deferred: true,
         standing,
         respond: vi.fn(() => true),

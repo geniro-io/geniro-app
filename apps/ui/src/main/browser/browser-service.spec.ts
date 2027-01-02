@@ -256,7 +256,11 @@ function makeService(
   const main = newWindow();
   const createPopout = vi.fn(() => asWindow(newWindow()));
   const service = new BrowserService({
-    proxyPort: 4000,
+    proxyOf: async () => ({
+      port: 4000,
+      tunnelFailure: () => null,
+      leadsElsewhere: () => false,
+    }),
     ready: Promise.resolve(),
     mainWindow: () => asWindow(main),
     createPopout,
@@ -1032,6 +1036,30 @@ describe('BrowserService', () => {
     expect(shell.openExternal).toHaveBeenCalledWith('https://stand.test/');
   });
 
+  it('keeps a page of the chat’s own server from the system browser, whose localhost is this Mac', async () => {
+    const { shell } = await import('electron');
+    vi.mocked(shell.openExternal).mockClear();
+    const { service } = makeService({
+      proxyOf: async () => ({
+        port: 4100,
+        tunnelFailure: () => null,
+        leadsElsewhere: (url) => url.startsWith('http://localhost'),
+      }),
+    });
+    await service.openTab('run-1', 'http://localhost:3000/', {
+      openedBy: null,
+    });
+
+    expect(h.configure).toHaveBeenCalledWith(
+      expect.anything(),
+      4100,
+      undefined,
+    );
+    await service.tabAction('run-1', 't1', 'openExternal');
+    expect(service.state('run-1').tabs[0]?.leadsElsewhere).toBe(true);
+    expect(shell.openExternal).not.toHaveBeenCalled();
+  });
+
   it('refuses a sign-in prompt during an agent operation and parks it for the user otherwise', async () => {
     const { service } = makeService();
     await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
@@ -1359,7 +1387,13 @@ describe('BrowserService', () => {
     'names the cause of an https page that did not load when the proxy knows %s',
     async (known, shown) => {
       const tunnelFailure = vi.fn(() => known);
-      const { service } = makeService({ tunnelFailure });
+      const { service } = makeService({
+        proxyOf: async () => ({
+          port: 4000,
+          tunnelFailure,
+          leadsElsewhere: () => false,
+        }),
+      });
       await service.openTab('run-1', 'https://no-such.test/', {
         openedBy: null,
       });

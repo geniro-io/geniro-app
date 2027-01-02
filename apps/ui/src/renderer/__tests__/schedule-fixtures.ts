@@ -24,6 +24,7 @@ export function aSchedule(over: Partial<Schedule> = {}): Schedule {
       modelParameters: {},
       approval: 'auto',
       configDir: null,
+      location: null,
     },
     repeat: DAILY,
     enabled: true,

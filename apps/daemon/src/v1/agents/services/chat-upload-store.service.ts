@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { basename, join, sep } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, isAbsolute, join, sep } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
@@ -57,8 +58,16 @@ export class ChatUploadStoreService {
    *
    * The size is checked on the DECODED bytes: base64 inflates by ~4/3, so only
    * this side knows the real figure.
+   *
+   * `once` names what it goes along with: given again for that, the file is the
+   * one kept the first time, at the same path, so a message sent again reads
+   * the same.
    */
-  async store(name: string, base64: string): Promise<ChatUploadWire> {
+  async store(
+    name: string,
+    base64: string,
+    once?: string,
+  ): Promise<ChatUploadWire> {
     const bytes = Buffer.from(base64, 'base64');
     if (bytes.byteLength === 0) {
       throw new BadRequestException(
@@ -67,13 +76,23 @@ export class ChatUploadStoreService {
       );
     }
     if (bytes.byteLength > CHAT_UPLOAD_MAX_BYTES) {
-      throw new BadRequestException(
-        'UPLOAD_TOO_LARGE',
-        `a file may be at most ${Math.floor(
-          CHAT_UPLOAD_MAX_BYTES / 1024 / 1024,
-        )}MB`,
-      );
+      throw tooLarge();
     }
+    const { dir, safeName } = this.placeOf(name, once);
+    await mkdir(dir, { recursive: true });
+    const path = join(dir, safeName);
+    if (once === undefined || !existsSync(path)) {
+      const part = join(dir, `.${randomUUID()}`);
+      await writeFile(part, bytes);
+      await rename(part, path);
+    }
+    return { path, name: safeName, bytes: bytes.byteLength };
+  }
+
+  private placeOf(
+    name: string,
+    once: string | undefined,
+  ): { dir: string; safeName: string } {
     // Control characters out (a NUL makes the write throw), separators out by
     // taking the basename, then cut to the 255 BYTES a file name may hold.
     const safeName = fitFileName(
@@ -86,11 +105,46 @@ export class ChatUploadStoreService {
         `${name} is not a usable file name`,
       );
     }
-    const dir = join(this.root, randomUUID());
-    await mkdir(dir, { recursive: true });
-    const path = join(dir, safeName);
-    await writeFile(path, bytes);
-    return { path, name: safeName, bytes: bytes.byteLength };
+    return {
+      dir: join(
+        this.root,
+        once === undefined ? randomUUID() : idOf(`${once}\n${safeName}`),
+      ),
+      safeName,
+    };
+  }
+
+  /**
+   * The same for a file of this Mac attached to a draft that then went to an
+   * agent on another computer: its bytes as they are now, by the path the draft
+   * kept. Given again for the same `once`, the copy stands in for a file that
+   * is gone or changed since.
+   */
+  async storeCopy(path: string, once?: string): Promise<ChatUploadWire> {
+    const alongWith = once === undefined ? undefined : `${once}\n${path}`;
+    if (alongWith !== undefined) {
+      const { dir, safeName } = this.placeOf(basename(path), alongWith);
+      const kept = join(dir, safeName);
+      const copy = await stat(kept).catch(() => null);
+      if (copy !== null) {
+        return { path: kept, name: safeName, bytes: copy.size };
+      }
+    }
+    const found = isAbsolute(path) ? await stat(path).catch(() => null) : null;
+    if (found === null || !found.isFile()) {
+      throw new BadRequestException(
+        'UPLOAD_GONE',
+        'the file is not there any more',
+      );
+    }
+    if (found.size > CHAT_UPLOAD_MAX_BYTES) {
+      throw tooLarge();
+    }
+    return this.store(
+      basename(path),
+      await readFile(path, 'base64'),
+      alongWith,
+    );
   }
 
   /**
@@ -121,6 +175,21 @@ export class ChatUploadStoreService {
     );
     return ids.size;
   }
+}
+
+/** The same id for the same words, in the shape of the folders here. */
+function idOf(words: string): string {
+  return createHash('sha256')
+    .update(words)
+    .digest('hex')
+    .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, '$1-$2-$3-$4-$5');
+}
+
+function tooLarge(): BadRequestException {
+  return new BadRequestException(
+    'UPLOAD_TOO_LARGE',
+    `a file may be at most ${Math.floor(CHAT_UPLOAD_MAX_BYTES / 1024 / 1024)}MB`,
+  );
 }
 
 function escapeRegExp(text: string): string {

@@ -40,9 +40,9 @@ export function isTerminalRunStatus(status: RunStatus): boolean {
   return !LIVE_RUN_STATUSES.has(status);
 }
 
-/** Where a card's run works: a git worktree of its own, its folder's current checkout, or a folder in no git repository. */
+/** Where a card's run works: a git worktree of its own, its folder's current checkout, a folder in no git repository, or another machine. */
 export const TaskRunPlaceSchema = z
-  .enum(['worktree', 'checkout', 'folder'])
+  .enum(['worktree', 'checkout', 'folder', 'machine'])
   .meta({ id: 'TaskRunPlace' });
 export type TaskRunPlace = z.infer<typeof TaskRunPlaceSchema>;
 
@@ -276,3 +276,22 @@ export const AgentKind = {
 
 export const AgentKindSchema = z.enum(AgentKind).meta({ id: 'AgentKind' });
 export type AgentKind = z.infer<typeof AgentKindSchema>;
+
+/**
+ * Whose chat a run is when another Geniro of the user's started it here: that
+ * Geniro and the project it has the chat in. Its memory, knowledge and MCP
+ * servers are that Geniro's, never this one's.
+ */
+export const RunHomeSchema = z.object({
+  geniroId: z.uuid(),
+  projectId: z.string().min(1).max(200).nullable(),
+});
+export type RunHome = z.infer<typeof RunHomeSchema>;
+
+/** Which store of one kind a run works with; null is this Geniro's own. */
+export interface HomeStoreLookup<T> {
+  at(home: RunHome): T;
+  ofRun(runId: string): T | null;
+  /** The run is another Geniro's, and what it shared is not here any more. */
+  isGone(runId: string): boolean;
+}

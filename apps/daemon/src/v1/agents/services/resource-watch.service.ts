@@ -9,6 +9,7 @@ import {
 import { BadRequestException, NotFoundException } from '@packages/common';
 
 import {
+  type AlertsElsewhere,
   DEFAULT_RESOURCE_ALERT_CONFIG,
   type ResourceAlert,
   type ResourceAlertConfig,
@@ -89,6 +90,7 @@ export class ResourceWatchService
   private readonly quietUntil = new Map<string, number>();
   private hadThreads = false;
   private seq = 0;
+  private elsewhere: AlertsElsewhere | null = null;
   private readonly bootId = randomUUID().slice(0, 8);
 
   constructor(
@@ -137,11 +139,27 @@ export class ResourceWatchService
     return this.config;
   }
 
-  list(): ResourceAlertsWire {
-    return { alerts: [...this.alerts.values()] };
+  useElsewhere(elsewhere: AlertsElsewhere): void {
+    this.elsewhere = elsewhere;
   }
 
-  async stop(alertId: string): Promise<StoppedResourceAlertCommand> {
+  list(): ResourceAlertsWire {
+    const theirs = this.config.enabled ? (this.elsewhere?.list() ?? []) : [];
+    return {
+      alerts: [...this.alerts.values(), ...theirs].toSorted((a, b) =>
+        a.raisedAt.localeCompare(b.raisedAt),
+      ),
+    };
+  }
+
+  async stop(
+    alertId: string,
+    guest = false,
+  ): Promise<StoppedResourceAlertCommand> {
+    const there = this.elsewhere?.stop(alertId, guest);
+    if (there) {
+      return there;
+    }
     const [key] = this.entryOf(alertId);
     const target = this.targets.get(alertId);
     if (target === undefined) {
@@ -171,7 +189,10 @@ export class ResourceWatchService
    * stays quiet for {@link GROWTH_QUIET_MS}. Other kinds are put away in the
    * window only, so the daemon refuses them.
    */
-  dismiss(alertId: string): ResourceAlertsWire {
+  dismiss(alertId: string, guest = false): ResourceAlertsWire {
+    if (this.elsewhere?.dismiss(alertId, guest)) {
+      return this.list();
+    }
     const [key, alert] = this.entryOf(alertId);
     if (alert.kind !== 'thread-growth') {
       throw new BadRequestException(

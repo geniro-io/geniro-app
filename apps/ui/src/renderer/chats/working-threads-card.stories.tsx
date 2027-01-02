@@ -110,6 +110,15 @@ export const Working: Story = {};
 
 export const Pinned: Story = { play: pinPanel };
 
+export const SilentServer: Story = {
+  args: {
+    threads: meta.args.threads.map((item, index) =>
+      index === 0 ? { ...item, status: 'silent' as const } : item,
+    ),
+  },
+  play: pinPanel,
+};
+
 const MANY_THREADS: readonly WorkingThread[] = Array.from(
   { length: 10 },
   (_, index) =>

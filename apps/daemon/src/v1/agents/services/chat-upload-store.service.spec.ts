@@ -1,4 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -33,6 +39,40 @@ describe('ChatUploadStoreService', () => {
     const second = await store.store('notes.txt', ZIP.toString('base64'));
 
     expect(first.path).not.toBe(second.path);
+  });
+
+  it('keeps one file for one send, as it was the first time, and another send’s apart', async () => {
+    const own = join(tempDir('desk-'), 'plan.pdf');
+    writeFileSync(own, 'as sent');
+    const first = await store.storeCopy(own, 'send-1');
+    writeFileSync(own, 'edited since');
+
+    expect(await store.storeCopy(own, 'send-1')).toMatchObject({
+      path: first.path,
+    });
+    rmSync(own);
+    expect(
+      await new ChatUploadStoreService({ root }).storeCopy(own, 'send-1'),
+    ).toEqual(first);
+    await expect(store.storeCopy(own, 'send-3')).rejects.toThrow('not there');
+    writeFileSync(own, 'made anew');
+    expect(readFileSync(first.path, 'utf8')).toBe('as sent');
+    expect((await store.storeCopy(own, 'send-2')).path).not.toBe(first.path);
+    expect(await store.removeReferenced([`See ${first.path}`])).toBe(1);
+  });
+
+  it('takes a file of this Mac by its path as it is now, and says when it cannot', async () => {
+    const own = join(tempDir('desk-'), 'plan.pdf');
+    writeFileSync(own, 'first');
+    writeFileSync(own, 'second');
+
+    const stored = await store.storeCopy(own);
+    expect(stored.path).not.toBe(own);
+    expect(readFileSync(stored.path, 'utf8')).toBe('second');
+
+    for (const none of [`${own}.gone`, dirname(own), 'plan.pdf']) {
+      await expect(store.storeCopy(none)).rejects.toThrow('not there');
+    }
   });
 
   it('cannot be named out of its directory', async () => {

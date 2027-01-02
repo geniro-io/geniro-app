@@ -1,6 +1,7 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 
+import { HOST_NOUN } from '../../../utils/host-noun';
 import {
   MAX_ANSWER_LENGTH,
   type OwnedCardHost,
@@ -291,7 +292,7 @@ export class ChatTeamService {
     if (missing.length > 0) {
       return refused(
         'CLI_NOT_INSTALLED',
-        `not installed on this Mac: ${missing.join(', ')} — pick an installed CLI`,
+        `not installed on this ${HOST_NOUN}: ${missing.join(', ')} — pick an installed CLI`,
       );
     }
     try {

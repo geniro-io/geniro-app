@@ -363,6 +363,46 @@ describe('settleWorktreeForTask', () => {
   );
 
   it(
+    'KEEPS the worktree with a file written after its unsaved work was committed',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      writeFileSync(join(made.path, 'unsaved.txt'), 'work\n');
+      mkdirSync(join(repo, '.git', 'hooks'), { recursive: true });
+      writeFileSync(
+        join(repo, '.git', 'hooks', 'post-commit'),
+        '#!/bin/sh\necho more > next.txt\n',
+        { mode: 0o755 },
+      );
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual({
+        removed: false,
+        committed: true,
+        kept: 'its files changed while it was being put away',
+      });
+
+      expect(readFileSync(join(made.path, 'next.txt'), 'utf8')).toBe('more\n');
+      expect(readRegistry()).toHaveLength(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'removes a clean worktree of a repository that names a submodule nobody checked out',
+    async () => {
+      const head = git(repo, 'rev-parse', 'HEAD').trim();
+      git(repo, 'update-index', '--add', '--cacheinfo', `160000,${head},lib`);
+      git(repo, 'commit', '-q', '-m', 'name a submodule');
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+
+      await expect(settleWorktreeForTask('t1')).resolves.toMatchObject({
+        removed: true,
+      });
+      expect(existsSync(made.path)).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'KEEPS the worktree when the repository refuses the commit',
     async () => {
       const made = await prepareWorktree({ taskId: 't1', folder: repo });
@@ -615,6 +655,83 @@ describe('a repository the agent made inside its worktree', () => {
   );
 });
 
+describe('a file written right before the removal', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it(
+    'is still there, with the worktree, though the look before it found nothing unsaved',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      const bin = join(mocks.userData, 'bin');
+      const path = process.env.PATH ?? '';
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'git'),
+        [
+          '#!/bin/sh',
+          'case " $* " in',
+          `  *" worktree remove "*) echo late > "${made.path}/late.txt" ;;`,
+          'esac',
+          `PATH='${path}' exec git "$@"`,
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+      vi.stubEnv('PATH', `${bin}:${path}`);
+
+      await expect(settleWorktreeForTask('t1')).resolves.toMatchObject({
+        removed: false,
+      });
+
+      expect(readFileSync(join(made.path, 'late.txt'), 'utf8')).toBe('late\n');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'is still there when git refused a clean worktree: it is never asked twice',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      const bin = join(mocks.userData, 'bin');
+      const path = process.env.PATH ?? '';
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'git'),
+        [
+          '#!/bin/sh',
+          'case " $* " in',
+          '  *" worktree remove "*)',
+          `    if [ ! -e '${bin}/refused' ]; then`,
+          `      touch '${bin}/refused'`,
+          "      echo 'fatal: working trees containing submodules cannot be moved or removed' >&2",
+          '      exit 128',
+          '    fi',
+          `    echo late > "${made.path}/late.txt" ;;`,
+          'esac',
+          `PATH='${path}' exec git "$@"`,
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+      vi.stubEnv('PATH', `${bin}:${path}`);
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual({
+        removed: false,
+        committed: false,
+        kept: 'git refused: working trees containing submodules cannot be moved or removed',
+      });
+
+      expect(existsSync(made.path)).toBe(true);
+      expect(readRegistry()).toMatchObject([
+        { kept: expect.stringContaining('git refused') },
+      ]);
+    },
+    TIMEOUT_MS,
+  );
+});
+
 describe('two callers at one worktree', () => {
   /**
    * Put a `git` ahead of the real one that stops a removal half way: the
@@ -631,9 +748,10 @@ describe('two callers at one worktree', () => {
         '#!/bin/sh',
         'case " $* " in',
         '  *" worktree remove "*)',
-        `    rm -f "${worktree}/README.md"`,
+        `    mv "${worktree}/README.md" "${bin}/README.md"`,
         `    : > "${halfWay}"`,
         '    sleep 1',
+        `    mv "${bin}/README.md" "${worktree}/README.md"`,
         '    ;;',
         'esac',
         `PATH='${path}' exec git "$@"`,

@@ -41,6 +41,8 @@ export interface AtomicWriteOptions {
    * destination renamed onto a file whose contents never reached the disk.
    */
   fsync?: boolean;
+  /** The permission bits the file gets, set before it takes its name. */
+  mode?: number;
 }
 
 /**
@@ -83,9 +85,10 @@ export async function atomicWrite(
   const target =
     preserveTarget === undefined ? path : await writeTargetOf(path);
   const mode =
-    preserveTarget === undefined
+    options.mode ??
+    (preserveTarget === undefined
       ? undefined
-      : await modeOf(target, preserveTarget.fallbackMode);
+      : await modeOf(target, preserveTarget.fallbackMode));
   const tmp = stagingPath(target);
   try {
     if (mode === undefined && !fsync) {

@@ -84,17 +84,19 @@ export class LessonSegmentService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    this.subscription = this.bus.allChanged().subscribe((runs) => {
-      for (const run of runs) {
-        if (run.archivedAt !== null) {
-          void this.close(run.id, 'archive').catch((err: unknown) => {
-            this.logger.warn(
-              `lessons close of ${run.id} failed: ${messageOf(err)}`,
-            );
-          });
+    this.subscription = this.bus
+      .allChanged({ copies: true })
+      .subscribe((runs) => {
+        for (const run of runs) {
+          if (run.archivedAt !== null) {
+            void this.close(run.id, 'archive').catch((err: unknown) => {
+              this.logger.warn(
+                `lessons close of ${run.id} failed: ${messageOf(err)}`,
+              );
+            });
+          }
         }
-      }
-    });
+      });
   }
 
   onModuleDestroy(): void {

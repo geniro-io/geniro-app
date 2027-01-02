@@ -1,6 +1,7 @@
 import * as React from 'react';
 
 import { PAIRING_CODE_LENGTH, type RemoteDevice } from '../../shared/remote';
+import { serverName } from '../remote/host-name';
 import { type PairingProof, submitPairing } from '../remote/remote-session';
 import {
   type LiveValue,
@@ -294,7 +295,15 @@ export function PairingView({
   return (
     <PairingPage
       title="Connect to your Mac"
-      lead="On the Mac open Settings, then Phone access. Scan the code there, or type the number.">
+      lead={
+        serverName() === null ? (
+          'On the Mac open Settings, then Phone access. Scan the code there, or type the number.'
+        ) : (
+          <>
+            Run <code>geniro pair</code> there and type the number it prints.
+          </>
+        )
+      }>
       <form
         ref={formRef}
         className="mt-[22px] flex flex-col [@media(max-height:480px)]:mt-[14px]"

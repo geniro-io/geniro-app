@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
+import type { CardPress } from '../../machines/services/home-cards.service';
 import type {
   HostPluginOutcome,
   HostPluginProposal,
@@ -17,6 +18,7 @@ export type PluginProposer = (
 /** Writes an approved plugin; provided by `v1/plugins`, which `v1/agents` must not import. */
 export type PluginWriter = (
   proposal: HostPluginProposal,
+  press: CardPress,
 ) => Promise<HostPluginOutcome>;
 
 /** The rendezvous behind `save_plugin`'s card, and the seam its Approve writes through. */
@@ -28,9 +30,12 @@ export class PluginProposalBroker extends HostSinkBroker<PluginProposer> {
     this.writer = writer;
   }
 
-  write(proposal: HostPluginProposal): Promise<HostPluginOutcome> {
+  write(
+    proposal: HostPluginProposal,
+    press: CardPress,
+  ): Promise<HostPluginOutcome> {
     return (
-      this.writer?.(proposal) ??
+      this.writer?.(proposal, press) ??
       Promise.resolve({
         status: 'stale',
         reason: 'this daemon cannot write plugins',

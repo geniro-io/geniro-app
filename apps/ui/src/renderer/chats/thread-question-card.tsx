@@ -140,7 +140,7 @@ function deliveryNote(
       };
     case 'not-delivered':
       return {
-        text: 'Not delivered — the chat no longer waited on this.',
+        text: 'Not delivered — the chat did not take this. If it still waits, it asks again.',
         lost: true,
       };
     default:

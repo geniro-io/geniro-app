@@ -1,3 +1,4 @@
+import { HOST_NOUN } from '../../../../utils/host-noun';
 import { awakeTimeout, type AwakeTimer } from '../../../../utils/sleep-watch';
 import { autoCompactDue } from '../../utils/auto-compact';
 import { formatPause } from '../../utils/format-pause';
@@ -71,6 +72,9 @@ import {
   readSubagentSpawn,
   subagentOutcome,
 } from './acp-subagents';
+
+/** The ACP `ToolKind` of a shell command, an agent's own whatever it calls it. */
+const OWN_COMMAND_KIND = 'execute';
 
 /** What we sent, so the reply can be routed without a callback map. */
 export type PendingKind =
@@ -4654,8 +4658,7 @@ export class AcpTurnDriver {
     attempt: string,
   ): string {
     if (unreachable) {
-      const cause =
-        "The agent's server can't be reached from this Mac — check the network or VPN.";
+      const cause = `The agent's server can't be reached from this ${HOST_NOUN} — check the network or VPN.`;
       return delayMs <= 0
         ? `${cause} Asked it to continue ${attempt}.`
         : `${cause} Trying again in ${formatPause(delayMs)} ${attempt}.`;
@@ -5365,6 +5368,7 @@ export class AcpTurnDriver {
       {
         type: 'approval_request',
         id: encodedId,
+        ...(this.isOwnCommand(toolCall) ? { ownCommand: true } : {}),
         toolName: details?.name ?? toolCall.name,
         input: details === null ? toolCall.rawInput : details.input,
         ...(details?.inputNote === undefined
@@ -5374,6 +5378,14 @@ export class AcpTurnDriver {
         ...(remembering.length > 0 ? { options: remembering } : {}),
       },
     ];
+  }
+
+  /** `AgentEvent.ownCommand`: by the kind the agent put on this very request, never an MCP call. */
+  private isOwnCommand(toolCall: AcpToolCall): boolean {
+    return (
+      toolCall.kind === OWN_COMMAND_KIND &&
+      !this.session.mcpCalls.has(toolCall.toolCallId)
+    );
   }
 
   /**

@@ -167,6 +167,7 @@ function exportRun(run: Run): ChatExportRunWire {
     status: run.status,
     title: run.title,
     agentKind: run.agentKind,
+    location: run.location,
     cwd: run.cwd,
     startSha: run.startSha,
     startDirty: run.startDirty,

@@ -20,8 +20,7 @@ import {
   projectWorkerPatch,
   ProjectWorkerPicker,
 } from '../projects/project-worker-picker';
-import { BROWSE_ON_YOUR_MAC } from '../remote/on-your-mac';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { BROWSE_ON_YOUR_MAC, foldersOnTheMac } from '../remote/on-your-mac';
 
 const NOBODY_PATCH: ProjectWorkerPatch = { teamSlug: null, agentId: null };
 
@@ -74,7 +73,7 @@ export function NewProjectDialog({
   const [presetDropped, setPresetDropped] = useState(false);
   const sample = presetDropped ? null : (preset ?? null);
   const presetName = preset?.name ?? null;
-  const remote = isRemoteRuntime();
+  const remote = foldersOnTheMac();
   const [remembered, setRemembered] = useState<string | null>(null);
   const [picked, setPicked] = useState<ProjectWorkerPatch | null>(null);
   const [workerOpen, setWorkerOpen] = useState(false);

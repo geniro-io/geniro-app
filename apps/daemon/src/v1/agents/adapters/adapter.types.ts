@@ -2,6 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 
 import type { z } from 'zod';
 
+import type { MachineLoginTools } from '../../machines/adapters/machine-login';
 import type { AgentKind } from '../../runs/runs.types';
 import type {
   AgentApprovalProbeSchema,
@@ -2117,6 +2118,12 @@ type AgentEventBody =
        */
       requiresUserInteraction?: boolean;
       /**
+       * The CLI asks to run a shell command of its own, the one kind of
+       * permission an access key may answer (`cliCardOrigin`). Set only for a
+       * tool the adapter knows; absent, the card waits for Geniro's screens.
+       */
+      ownCommand?: true;
+      /**
        * The request as the user's question CARD, set by the adapter when the
        * request is its own CLI's question tool — so nothing downstream reads a
        * CLI's question payload. Absent for a permission request, and for a
@@ -3511,7 +3518,8 @@ export interface AgentCommandOptions {
   /**
    * Files this command must not read, for a CLI that loads one of the user's
    * own with no switch against it: macOS refuses it the read, and it goes on as
-   * if there were none. Not combined with {@link pty}.
+   * if there were none. A server has no such refusal, so there the CLI reads
+   * them. Not combined with {@link pty}.
    */
   unreadable?: readonly string[];
   /**
@@ -3645,6 +3653,10 @@ export interface AgentCommandOptions {
    * the CLI's own verdict must read it out of the output.
    */
   pty?: boolean;
+  /** The size of that terminal, for a CLI that folds what does not fit. */
+  ptySize?: { cols: number; rows: number };
+  /** The command signs this CLI in or out itself, so what a Mac gave a machine takes no part. */
+  ownSignIn?: boolean;
 }
 
 /**
@@ -3987,6 +3999,8 @@ export interface AgentTurnInput {
    * offers.
    */
   geniroTools?: GeniroToolsMode;
+  /** The chat was started on a Mac and runs on this server (`Run.home`), so the words of the preamble differ. */
+  awayFromMac?: boolean;
   /**
    * Which script namespaces beside `geniro` code mode's `execute` offers this
    * turn (`GeniroToolsModeService.bridges`); absent reads none.
@@ -4209,6 +4223,7 @@ export type TurnInstructionInput = Pick<
   | 'lessonsLane'
   | 'callSurfacePrompt'
   | 'geniroTools'
+  | 'awayFromMac'
   | 'codeModeBridges'
 >;
 
@@ -5846,6 +5861,8 @@ export interface AdapterConfig {
      * last caller.
      */
     readonly loginArgs: readonly string[] | null;
+    /** The same where no browser can come back to this computer; absent when `loginArgs` serves there too. */
+    readonly deviceLoginArgs?: readonly string[];
     /** Why this CLI cannot be signed in to from here, or null when it can. */
     readonly loginUnavailableReason: string | null;
     /**
@@ -5900,6 +5917,29 @@ export interface AdapterConfig {
      * the authorization URL, so the first link is the wrong one there.
      */
     readonly loginUrlPattern: RegExp | null;
+    /**
+     * The link the CLI prints is the whole sign-in: it hands `$BROWSER` no page
+     * that comes back to it, and asks its vendor how it went. Measured on
+     * cursor-agent 2026.12.29; absent for a CLI whose own page is waited for.
+     */
+    readonly loginPageIsPrinted?: true;
+    /**
+     * Where the page of the ACCOUNT's sign-in stands, read out of the binary. A
+     * sign-in run on a server has its page opened on the user's Mac, and there
+     * no address but these is opened.
+     */
+    readonly loginHosts: readonly string[];
+    /** That page in words, for the picture shown before it opens: what it asks and the button that says yes. */
+    readonly signInPage: {
+      readonly host: string;
+      readonly asks: string;
+      readonly press: string;
+    };
+    /**
+     * The one-time code the user types on the sign-in page, for a CLI that
+     * prints one (codex `login --device-auth`): its first group is the code.
+     */
+    readonly loginDeviceCodePattern?: RegExp;
     /**
      * Substrings that mark a failed turn as "your account session is no longer
      * valid" — matched case-insensitively against the turn's error message, and
@@ -6405,7 +6445,15 @@ export interface AdapterDaemonDeps {
   /** What geniro's own MCP endpoint served, for a CLI that reports no MCP result. */
   readonly hostToolResults: HostToolResultLedger;
   /** The record of which accounts are signed out, told what each turn learns. */
-  readonly signIns: Pick<AccountSignIns, 'lapsedOn' | 'workedOn'>;
+  readonly signIns: Pick<
+    AccountSignIns,
+    'lapsedOn' | 'workedOn' | 'isSignedIn' | 'isSignedOut'
+  >;
+  /** What handing a sign-in to the user's machines takes. */
+  readonly machineLogins: MachineLoginTools & {
+    /** Where a stand plays OpenAI; absent for OpenAI itself. */
+    readonly openAi: { issuer: string; api: string } | null;
+  };
 }
 
 /** One rewrite from a CLI's spelling of a model id to its vendor's. */

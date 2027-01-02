@@ -33,6 +33,8 @@ import {
 import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
 import { isProjectChat } from '../../agents/utils/project-chat';
 import { checkoutStateOf } from '../../agents/utils/repository-root';
+import { THIS_MAC_PLACE } from '../../machines/machines.types';
+import { MachineLinks } from '../../machines/services/machine-links.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
@@ -70,6 +72,16 @@ import { type StartTarget, StartWorkerService } from './start-worker.service';
 
 /** A request just made: neither started nor over. */
 const NOT_ENDED = { runId: null, ended: null, reason: null } as const;
+
+/** Who works a thread asked for, and where. */
+interface StartBy {
+  target: StartTarget;
+  runsAs: StartRunsAs;
+  /** What the user said of the place; null says nothing. */
+  named: string | null;
+  /** The machine that comes to, for as long as the request stands; null is this Mac. */
+  location: string | null;
+}
 
 /** A request still waiting on the user, as its own row or board card holds it. */
 type LegacyRequest =
@@ -132,6 +144,7 @@ export class CommandCenterStartsService
     private readonly board: CommandCenterService,
     private readonly notices: RunNoticeWriter,
     private readonly workplaces: TaskWorkplaceService,
+    private readonly links: MachineLinks,
     private readonly groups: CommandCenterStartGroupsService,
     private readonly workers: StartWorkerService,
     private readonly words: UsersWordsService,
@@ -197,6 +210,18 @@ export class CommandCenterStartsService
         reason: `no project has the id or name "${input.project}"`,
       };
     }
+    const named =
+      input.runs_on === undefined ? null : this.placeNamed(input.runs_on);
+    if (input.runs_on !== undefined && named === null) {
+      return {
+        status: 'refused',
+        code: 'PLACE_NOT_FOUND',
+        reason: `nothing is called "${input.runs_on}" — a thread can work on ${[
+          'This Mac',
+          ...this.links.places().machines.map(({ name }) => `"${name}"`),
+        ].join(' or ')}`,
+      };
+    }
     const own = isProjectChat(manager) ? manager.editsProjectId : null;
     if (own !== null && project.id !== own) {
       return {
@@ -210,8 +235,17 @@ export class CommandCenterStartsService
       return worker;
     }
     const watch = own === null && input.watch;
+    const location = await this.taskRuns.placeFor(
+      { ...worker.target, location: named },
+      project,
+    );
     return this.groups.inLine(managerRunId, () =>
-      this.ask(manager, project, { ...input, watch }, worker),
+      this.ask(
+        manager,
+        project,
+        { ...input, watch },
+        { ...worker, named, location },
+      ),
     );
   }
 
@@ -220,7 +254,7 @@ export class CommandCenterStartsService
     manager: Run,
     project: Project,
     input: StartThreadInput,
-    worker: { target: StartTarget; runsAs: StartRunsAs },
+    worker: StartBy,
   ): Promise<StartThreadAnswer> {
     const inTurn = this.chats.hasTurn(manager.id);
     const opener = inTurn
@@ -295,7 +329,7 @@ export class CommandCenterStartsService
     managerRunId: string,
     project: Project,
     input: StartThreadInput,
-    { target, runsAs }: { target: StartTarget; runsAs: StartRunsAs },
+    { target, runsAs, location }: StartBy,
     auto: boolean,
   ): Promise<{ work: StartGroupWork; identifier: null }> {
     const requestedAt = new Date();
@@ -305,6 +339,7 @@ export class CommandCenterStartsService
       title: input.title,
       brief: input.brief,
       ...target,
+      location,
       note: input.note?.trim() ? input.note.trim() : null,
       watch: input.watch,
       requestedAt,
@@ -318,6 +353,7 @@ export class CommandCenterStartsService
         title: input.title,
         projectId: project.id,
         runsAs,
+        location,
         requestedAt: requestedAt.toISOString(),
         ...NOT_ENDED,
       },
@@ -328,7 +364,7 @@ export class CommandCenterStartsService
     managerRunId: string,
     project: Project,
     input: StartThreadInput,
-    { target, runsAs }: { target: StartTarget; runsAs: StartRunsAs },
+    { target, runsAs, named, location }: StartBy,
     auto: boolean,
   ): Promise<{ work: StartGroupWork; identifier: string | null }> {
     const em = this.em.fork();
@@ -347,6 +383,7 @@ export class CommandCenterStartsService
             ...(target.teamSlug === null ? {} : { teamSlug: target.teamSlug }),
             ...(target.agentId === null ? {} : { agentId: target.agentId }),
           }),
+      ...(named === null ? {} : { location: named }),
     });
     const requestedAt = new Date();
     await this.taskDao.setStartRequest(
@@ -357,6 +394,7 @@ export class CommandCenterStartsService
         approvedAt: auto ? requestedAt : null,
         note: input.note?.trim() ? input.note.trim() : null,
         watch: input.watch,
+        location,
       },
       em,
     );
@@ -369,6 +407,7 @@ export class CommandCenterStartsService
         title: input.title,
         projectId: project.id,
         runsAs,
+        location,
         requestedAt: requestedAt.toISOString(),
         ...NOT_ENDED,
       },
@@ -436,14 +475,17 @@ export class CommandCenterStartsService
         groupId: group.id,
         works: works
           .filter(({ id }) => asked.has(id))
-          .map(({ id, title, project, brief, runsAs, identifier }) => ({
-            workId: id,
-            title,
-            project,
-            brief,
-            runsAs,
-            ...(identifier === null ? {} : { identifier }),
-          })),
+          .map(
+            ({ id, title, project, brief, runsAs, identifier, location }) => ({
+              workId: id,
+              title,
+              project,
+              brief,
+              runsAs,
+              ...(location === null ? {} : { location }),
+              ...(identifier === null ? {} : { identifier }),
+            }),
+          ),
       },
     };
   }
@@ -616,13 +658,20 @@ export class CommandCenterStartsService
     keep: (startId: string, tx: EntityManager) => Promise<void>,
   ): Promise<void> {
     const at = new Date();
+    const nobody = { agentKind: null, teamSlug: null, agentId: null };
+    const project = (await this.projectDao.listAll(this.em.fork())).find(
+      ({ id }) => id === input.projectId,
+    );
+    const location =
+      project === undefined
+        ? null
+        : await this.taskRuns.placeFor(nobody, project);
     await this.em.fork().transactional(async (tx) => {
       const row = await this.threadStarts.create(
         {
           ...input,
-          agentKind: null,
-          teamSlug: null,
-          agentId: null,
+          ...nobody,
+          location,
           note: null,
           watch: false,
           fromPlugin: true,
@@ -680,6 +729,10 @@ export class CommandCenterStartsService
         continue;
       }
       const folder = await this.workplaces.folderOf(task, project);
+      const elsewhere =
+        task.startRequestKind === 'analysis'
+          ? await this.workplaces.worksElsewhere(task, project, this.em.fork())
+          : task.startRequestLocation !== null;
       cards.push({
         kind: 'card',
         taskId: task.id,
@@ -687,11 +740,14 @@ export class CommandCenterStartsService
         title: task.title,
         status: task.status,
         folder,
-        checkout: this.workplaces.usesCheckout(
-          task,
-          project,
-          await checkoutStateOf(folder),
-        ),
+        checkout:
+          !elsewhere &&
+          this.workplaces.usesCheckout(
+            task,
+            project,
+            await checkoutStateOf(folder),
+          ),
+        elsewhere,
         startedBy: task.startRequestKind === 'analysis' ? 'user' : 'manager',
       });
     }
@@ -773,6 +829,8 @@ export class CommandCenterStartsService
           teamSlug: row.teamSlug,
           agentId: row.agentId,
         },
+        location: row.location ?? THIS_MAC_PLACE,
+        runId: row.id,
         startedBy: row.fromPlugin ? 'user' : 'manager',
       }));
     } catch (error) {
@@ -902,6 +960,20 @@ export class CommandCenterStartsService
       row.watch,
     );
     await this.threadStarts.markReported(row.id, new Date());
+  }
+
+  /** The place `named` means: a server by its name or `machine:<id>`, or this Mac; null for no such one. */
+  private placeNamed(named: string): string | null {
+    if (/^(this )?mac$/.test(folded(named))) {
+      return THIS_MAC_PLACE;
+    }
+    const found = this.links
+      .places()
+      .machines.filter(
+        ({ location, name }) =>
+          location === named.trim() || folded(name) === folded(named),
+      );
+    return found.length === 1 ? (found[0]?.location ?? null) : null;
   }
 
   private projectNamed(
@@ -1062,6 +1134,10 @@ export class CommandCenterStartsService
         title: asked.title,
         projectId: asked.projectId,
         runsAs: await this.workerOf(project, request),
+        location:
+          request.kind === 'card'
+            ? request.task.startRequestLocation
+            : request.row.location,
         requestedAt: requestedAt.toISOString(),
         ...NOT_ENDED,
       });

@@ -49,10 +49,10 @@ export class CommandCenterEventsService
 
   onModuleInit(): void {
     this.subscriptions.push(
-      this.agents.allStatuses().subscribe(({ runId }) => {
+      this.agents.allStatuses({ copies: true }).subscribe(({ runId }) => {
         this.events.publishChanged([runId], 'status');
       }),
-      this.agents.all().subscribe(({ runId, item }) => {
+      this.agents.all({ copies: true }).subscribe(({ runId, item }) => {
         if (CARD_KINDS.has(item.kind)) {
           this.events.publishChanged([runId], 'items');
         }
@@ -66,7 +66,7 @@ export class CommandCenterEventsService
       this.agents.allReplyCreditsSpent().subscribe(({ toRunId }) => {
         this.events.publishChanged([toRunId], 'items');
       }),
-      this.agents.allChanged().subscribe((runs) => {
+      this.agents.allChanged({ copies: true }).subscribe((runs) => {
         this.events.publishChanged(
           runs.map((run) => run.id),
           'refiled',

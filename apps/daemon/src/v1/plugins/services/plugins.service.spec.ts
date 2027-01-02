@@ -26,6 +26,8 @@ import type { PluginStepsService } from './plugin-steps.service';
 import { PluginStoreService } from './plugin-store.service';
 import { PluginsService } from './plugins.service';
 
+const PRESS = { runId: 'chat', requestId: 'card' };
+
 const TEXT = stringify({
   name: 'Deploys',
   command: 'echo {}',
@@ -124,7 +126,7 @@ describe('PluginsService', () => {
     readdir(join(store.dir, '.proposals'));
 
   it('writes an approved card through the broker: files, approved copy and sample, results forgotten, its own copy gone', async () => {
-    const outcome = await broker.write(await proposal());
+    const outcome = await broker.write(await proposal(), PRESS);
 
     expect(outcome).toEqual({
       status: 'saved',
@@ -143,6 +145,7 @@ describe('PluginsService', () => {
 
     const outcome = await broker.write(
       await proposal(TEXT, { baseHash: null }),
+      PRESS,
     );
 
     expect(outcome).toMatchObject({ status: 'stale' });
@@ -170,7 +173,7 @@ describe('PluginsService', () => {
       [gone, 'Its files are gone.'],
       [before, 'Its files are gone.'],
     ] as const) {
-      expect(await broker.write(card)).toEqual({
+      expect(await broker.write(card, PRESS)).toEqual({
         status: 'stale',
         reason: `${why} Ask the agent to propose this plugin again`,
       });
@@ -186,7 +189,9 @@ describe('PluginsService', () => {
       view: [{ id: 'root', component: 'Text', text: 'hi' }],
     });
 
-    await expect(broker.write(await proposal(off))).resolves.toMatchObject({
+    await expect(
+      broker.write(await proposal(off), PRESS),
+    ).resolves.toMatchObject({
       status: 'saved',
       disabled: true,
     });
@@ -587,7 +592,7 @@ describe('PluginsService', () => {
 
   it('says the daemon cannot write plugins when no writer is installed', async () => {
     await expect(
-      new PluginProposalBroker().write(await proposal()),
+      new PluginProposalBroker().write(await proposal(), PRESS),
     ).resolves.toEqual({
       status: 'stale',
       reason: 'this daemon cannot write plugins',

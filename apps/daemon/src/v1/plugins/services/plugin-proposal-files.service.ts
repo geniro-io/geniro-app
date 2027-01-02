@@ -7,14 +7,17 @@ import {
   Logger,
   type OnApplicationBootstrap,
   type OnModuleDestroy,
+  Optional,
 } from '@nestjs/common';
 import { ConflictException, NotFoundException } from '@packages/common';
 import { filter, merge, type Subscription } from 'rxjs';
 
+import type { HostPluginProposal } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { readPendingCards } from '../../agents/utils/pending-question';
 import { readTeamProjectCard } from '../../agents/utils/team-project-card';
+import { HomeCards } from '../../machines/services/home-cards.service';
 import type { PluginToolsSnapshot } from '../utils/plugin-agent';
 import {
   copyPluginFiles,
@@ -57,6 +60,7 @@ export class PluginProposalFilesService
     private readonly store: PluginStoreService,
     private readonly runs: RunDao,
     private readonly bus: AgentEventBus,
+    @Optional() private readonly home?: HomeCards,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -226,11 +230,16 @@ export class PluginProposalFilesService
         .filter((run) => !run.archivedAt)
         .map((run) => readTeamProjectCard(run.pendingTeamProjectCard)),
     ];
+    const elsewhere =
+      (await this.home?.kept<HostPluginProposal>('plugin')) ?? [];
     return new Map(
-      cards.flatMap((card): [string, string | null][] =>
-        card?.kind === 'plugin' && card.proposal.id !== null
-          ? [[card.proposal.id, card.proposal.filesHash]]
-          : [],
+      [
+        ...cards.flatMap((card) =>
+          card?.kind === 'plugin' ? [card.proposal] : [],
+        ),
+        ...elsewhere,
+      ].flatMap(({ id, filesHash }): [string, string | null][] =>
+        id === null ? [] : [[id, filesHash]],
       ),
     );
   }

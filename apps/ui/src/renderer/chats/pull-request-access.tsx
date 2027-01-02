@@ -1,7 +1,9 @@
 import { TerminalIcon } from 'lucide-react';
 
 import type { PullRequestAccess } from '../../shared/contracts';
+import { CopyCommand } from '../components/copy-command';
 import { Button } from '../components/ui/button';
+import { serverName } from '../remote/host-name';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { formatRoute } from '../routing';
 import { ChatLink } from './browser/chat-link';
@@ -57,12 +59,15 @@ function buttonLabel(access: PullRequestAccess): string | null {
  * or a red mark, because a missing CLI is the user's setup, not a failure. The
  * button hands the fixing command to the user's own terminal, or opens the
  * accounts for a GitHub sign-in. It is absent on a paired device, where that
- * terminal is another computer.
+ * terminal is another computer. The page of a server has no terminal either and
+ * shows the command to run there over SSH.
  */
 export function PullRequestAccessNote({
   access,
+  onServer = serverName() !== null,
 }: {
   access: PullRequestAccess;
+  onServer?: boolean;
 }): React.JSX.Element {
   const label = buttonLabel(access);
   const command = access.command;
@@ -95,6 +100,8 @@ export function PullRequestAccessNote({
           <TerminalIcon aria-hidden="true" />
           {label}
         </Button>
+      ) : onServer && command !== null ? (
+        <CopyCommand command={command.join(' ')} />
       ) : null}
     </div>
   );

@@ -31,6 +31,7 @@ import {
   IGNORE_SUBMODULE_WORKTREES,
   readSafeConfig,
 } from './git-safe-config';
+import { keyFilesOf } from './key-files';
 import { readWorktreeEntries, type WorktreeEntry } from './worktree-list';
 
 const execFileAsync = promisify(execFile);
@@ -1282,7 +1283,7 @@ export function readChangeTexts(
 async function readTexts(
   dir: string,
   base: string,
-  files: readonly ListedFile[],
+  listed: readonly ListedFile[],
   limits: TextLimits,
 ): Promise<ChangeText[]> {
   const repository = await openRepository(dir);
@@ -1290,6 +1291,15 @@ async function readTexts(
     throw new Error(GIT_FAILED);
   }
   const { config, root } = repository;
+  const isKeyFile = keyFilesOf(root);
+  const hidden = new Set(
+    listed.filter(({ path, oldPath }) =>
+      [path, oldPath].some(
+        (named) => named !== null && isKeyFile(join(root, named)),
+      ),
+    ),
+  );
+  const files = listed.filter((file) => !hidden.has(file));
   const deadline = Date.now() + limits.answerMs;
   const stamps = (): Promise<string[]> =>
     Promise.all(files.map(({ path }) => fileStamp(join(root, path))));
@@ -1323,7 +1333,7 @@ async function readTexts(
   const after = await stamps();
 
   let carried = 0;
-  return files.map((file, at): ChangeText => {
+  const texts = files.map((file, at): ChangeText => {
     const { path, status, hash } = file;
     if (isNew(file)) {
       if (readable === null || allowed === null) {
@@ -1358,6 +1368,11 @@ async function readTexts(
     carried += bytes;
     return { path, status, diff: read.diff };
   });
+  return listed.map((file): ChangeText =>
+    hidden.has(file)
+      ? { path: file.path, status: file.status, diff: null }
+      : texts[files.indexOf(file)]!,
+  );
 }
 
 /** What git printed, or why it did not: too much, no answer in time, or a refusal. */

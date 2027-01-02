@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunWire } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import type { TaskDao } from '../../tasks/dao/task.dao';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import { commandCenterDb } from '../__tests__/command-center-db';
@@ -23,7 +24,9 @@ describe('CommandCenterEventsService', () => {
 
   beforeEach(async () => {
     db = await commandCenterDb();
-    agents = new AgentEventBus();
+    const machines = new MachineRuns();
+    machines.add('there', 'dev-server');
+    agents = new AgentEventBus(undefined, machines);
     events = { publishChanged: vi.fn() };
     board = { managerRunId: vi.fn(() => Promise.resolve(MANAGER)) };
     service = new CommandCenterEventsService(
@@ -84,6 +87,17 @@ describe('CommandCenterEventsService', () => {
 
     expect(events.publishChanged).toHaveBeenCalledTimes(5);
     expect(events.publishChanged).toHaveBeenCalledWith(['thread-1'], 'status');
+  });
+
+  it('re-reads the card of a chat on another machine, so what it asks shows under Needs you and goes once answered', () => {
+    agents.publishRunStatus({ runId: 'there', status: 'running' });
+    expect(events.publishChanged).toHaveBeenLastCalledWith(['there'], 'status');
+
+    agents.publishRunsChanged([{ id: 'there' }] as unknown as RunWire[]);
+    expect(events.publishChanged).toHaveBeenLastCalledWith(
+      ['there'],
+      'refiled',
+    );
   });
 
   it('re-reads the cards of every thread archived or unarchived anywhere', () => {

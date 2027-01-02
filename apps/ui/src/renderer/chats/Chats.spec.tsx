@@ -58,11 +58,14 @@ import { runtime } from '../__tests__/remote-runtime';
 import { emptyRunState } from '../__tests__/run-state';
 import { settle } from '../__tests__/settle';
 import { typeText } from '../__tests__/typing';
+import { savedAgentWrites } from '../agents/agent-write-signals';
 import type {
   CommandCenterCard,
   ItemDto as ChatItem,
   ItemKind,
   LocalImageSize,
+  MachinePlace,
+  MachineSetupsDto,
   NeededSignInsDto,
   NodeStateDto,
   OpenMonitor,
@@ -86,7 +89,7 @@ import {
   useCommandCenterBoard,
 } from '../command-center/use-command-center-board';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
-import { createLiveValue } from '../components/live-value';
+import { createLiveValue, useLiveValue } from '../components/live-value';
 import { bareThreadIdentity } from '../components/thread-head';
 import { DOUBLE_TAP_MS } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
@@ -94,6 +97,7 @@ import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { narrowViewportQuery } from '../components/use-narrow-viewport';
 import { HELD_SPARES } from '../components/use-phone-back-entry';
 import { ReconnectContext } from '../components/use-retried-read';
+import { useSecondNow } from '../components/use-second-tick';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonApis } from '../daemon-api';
@@ -120,6 +124,8 @@ import { COMPOSER_MAX_LINES } from './composer-card';
 import { TIGHT_MODEL_CLASS } from './composer-model-slot';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
+import { MachineFilesQuestionProvider } from './machine-files-question';
+import { MachinePlacesContext } from './machine-places';
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
   revealInspectorView,
@@ -180,6 +186,7 @@ const api = vi.hoisted(() => ({
   readLocalImage: vi.fn(),
   readLocalImageSizes: vi.fn(),
   sendChatMessage: vi.fn(),
+  copyChatFile: vi.fn(),
   answerWithImages: vi.fn(),
   sendCardVerdict: vi.fn(),
   cancelChat: vi.fn(),
@@ -365,6 +372,16 @@ const pullRequestsApi = vi.hoisted(() => ({
   current: undefined as
     Pick<DaemonApis['pullRequests'], 'listPullRequestFollows'> | undefined,
 }));
+const machineSetupApi = vi.hoisted(() => ({
+  readMachineSetups: vi.fn((): Promise<MachineSetupsDto> =>
+    Promise.resolve({ machines: [], vendors: [], unrevoked: [] }),
+  ),
+  pressMachineSetup: vi.fn(() => Promise.resolve()),
+  beginChatSignIn: vi.fn(() => Promise.resolve()),
+  cancelChatSignIn: vi.fn(() => Promise.resolve()),
+  giveChatSignInCode: vi.fn(() => Promise.resolve()),
+  giveMachineSetupCode: vi.fn(() => Promise.resolve()),
+}));
 const commandCenterApi = vi.hoisted(() => ({
   listCommandCenterNotices: vi.fn(() => Promise.resolve({ notices: [] })),
   reportCommandCenterNoticeReadings: vi.fn(() => Promise.resolve()),
@@ -385,6 +402,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     capabilities: capabilitiesApi,
     handoff: handoffApi,
     cliAuth: cliAuthApi,
+    machineSetup: machineSetupApi,
     projects: projectsApi,
     shares: sharesApi,
     lessons: lessonsApi,
@@ -640,6 +658,8 @@ const run1: ChatRun = {
   status: 'running',
   taskIdentifier: null,
   workplace: null,
+  location: null,
+  machine: null,
   scheduleId: null,
   startedFrom: null,
   project: null,
@@ -781,12 +801,14 @@ function makeClient(): {
         reconnectListeners.delete(l);
       };
     },
+    onRowsMissed: () => () => undefined,
     onFirstConnect: () => () => undefined,
     onPluginsChanged: () => () => undefined,
     onMcpRegistryChanged: () => () => undefined,
     onPullRequestStandingsChanged: () => () => undefined,
     onSuggestedRepliesChanged: () => () => undefined,
     onSuggestedReplyClosed: () => () => undefined,
+    onMachineSetupChanged: () => () => undefined,
     onSignInsChanged: (l: () => void) => {
       signInsChangedListeners.add(l);
       return () => {
@@ -1888,6 +1910,15 @@ afterEach(async () => {
  * leaves React's value tracker believing nothing changed, so the synthetic
  * `onChange` never fires — the native setter is what a real keystroke uses.
  */
+function typeIntoComposer(container: HTMLElement, value: string): void {
+  const textarea = container.querySelector('textarea')!;
+  Object.getOwnPropertyDescriptor(
+    window.HTMLTextAreaElement.prototype,
+    'value',
+  )!.set!.call(textarea, value);
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 function typeInto(input: HTMLInputElement, value: string): void {
   Object.getOwnPropertyDescriptor(
     window.HTMLInputElement.prototype,
@@ -7291,6 +7322,59 @@ describe('Chats — what geniro does about a thread’s pull requests', () => {
 });
 
 describe('Chats — the changes chip', () => {
+  it.each([
+    ['a server’s own window, which only its owner opens', false, true],
+    ['a paired phone', true, false],
+  ])(
+    'offers the lines around a hunk in the review drawn in %s',
+    async (_who, guest, offered) => {
+      runtime.remote = true;
+      runtime.guest = guest;
+      onTestFinished(() => {
+        runtime.remote = null;
+        runtime.guest = null;
+      });
+      api.listChats.mockResolvedValue([
+        { ...run1, status: 'completed', startSha: 'e'.repeat(40) },
+      ]);
+      window.geniro.getThreadChanges = holding({
+        changes: [
+          {
+            path: 'mine.ts',
+            status: 'modified' as const,
+            oldPath: null,
+            diff: '@@ -10,2 +10,3 @@\n a\n+b\n c\n',
+            added: 1,
+            removed: 0,
+          },
+        ],
+        truncated: false,
+        unavailableReason: null,
+        movedOffStart: false,
+        upstreamBase: null,
+        baseSha: null,
+        pullRequest: null,
+      });
+      window.geniro.readFileLines = vi.fn(() => new Promise<never>(() => {}));
+      const { client } = makeClient();
+      // The owner's window measures lines, so it listens for a turn's end.
+      Object.assign(client, { onUsageRecorded: () => () => undefined });
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+
+      await clickEl(
+        container.querySelector('[data-slot="folder-changes-chip"]')!,
+      );
+
+      expect(
+        document.querySelector('[data-slot="review-file-card"]'),
+      ).not.toBeNull();
+      expect(
+        document.querySelector('[aria-label^="Show 9 more lines"]') !== null,
+      ).toBe(offered);
+    },
+  );
+
   async function openComparison(): Promise<void> {
     await clickEl(
       document.querySelector('[aria-label="More about these changes"]')!,
@@ -10065,6 +10149,8 @@ describe('Chats team runs', () => {
     status: 'running',
     taskIdentifier: null,
     workplace: null,
+    location: null,
+    machine: null,
     scheduleId: null,
     startedFrom: null,
     project: null,
@@ -12845,6 +12931,7 @@ describe('Chats team runs', () => {
       slug: 'review-team',
       runTeamDto: {
         runId: expect.any(String),
+        location: null,
         cwd: '/proj',
         prompt: 'build it',
       },
@@ -12966,6 +13053,7 @@ describe('Chats team runs', () => {
       slug: 'review-team',
       runTeamDto: {
         runId: expect.any(String),
+        location: null,
         cwd: '/proj',
         prompt: 'build it',
         customInstructions: 'Always answer in British English.',
@@ -13993,6 +14081,8 @@ describe('Chats — handing a conversation to the user', () => {
       status: 'running',
       taskIdentifier: null,
       workplace: null,
+      location: null,
+      machine: null,
       scheduleId: null,
       startedFrom: null,
       project: null,
@@ -14502,6 +14592,43 @@ describe('Chats composer memory & suggestions', () => {
     await pickMenuRow(container, targetTrigger(container), 'cursor-agent');
     expect(strip()).toBe('');
     expect(container.querySelector('textarea')?.value).toBe('/always-approve');
+  });
+
+  it('says before the first message that the chosen mode cannot run commands on this machine, and leaves the mode alone', async () => {
+    const base = (await capabilitiesApi.getCapabilities()) as Record<
+      string,
+      unknown
+    >;
+    const reason = 'This computer does not let the agent start its sandbox.';
+    capabilitiesApi.getCapabilities.mockResolvedValue({
+      ...base,
+      approvals: [
+        {
+          agent: 'claude',
+          modes: ['auto', 'ask'],
+          probe: {
+            modes: [{ mode: 'ask', status: 'fail', requiresPass: true }],
+            version: null,
+            probedAt: 1,
+            reason,
+          },
+        },
+      ],
+    });
+    stubSettings({ lastApprovalMode: 'ask' });
+    api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    await vi.waitFor(() => expect(container.textContent).toContain(reason));
+
+    await typeAndSend(container, 'hello');
+    expect(api.createChat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        createChatDto: expect.objectContaining({ approval: 'ask' }),
+      }),
+    );
   });
 
   it('starts the chat on the model the composer names, and remembers it', async () => {
@@ -15892,6 +16019,32 @@ describe('Chats composer memory & suggestions', () => {
     await act(async () => {
       landed();
     });
+    expect(wherePill(container).textContent).toContain('other');
+  });
+
+  it('keeps a folder picked here that the settings refuse, and still follows a later one', async () => {
+    const settingsChanged = holdSettingsChanged();
+    stubSettings({ projectFolder: '/old', recentFolders: ['/old', '/proj'] });
+    window.geniro.updateSettings = vi
+      .fn()
+      .mockRejectedValue(new Error('Geniro does not work in that folder'));
+    api.createChat.mockReturnValue(new Promise(() => {}));
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    await pickRecent(container, '/proj');
+    await settingsChanged();
+    expect(wherePill(container).textContent).toContain('proj');
+    await act(async () => {
+      typeIntoComposer(container, 'go');
+    });
+    await clickEl(composerButton(container, 'Send')!);
+    expect(api.createChat).toHaveBeenCalledWith({
+      createChatDto: expect.objectContaining({ cwd: '/proj' }),
+    });
+
+    stubSettings({ projectFolder: '/other', recentFolders: ['/other'] });
+    await settingsChanged();
     expect(wherePill(container).textContent).toContain('other');
   });
 
@@ -18164,6 +18317,7 @@ describe('Chats queued messages', () => {
       slug: 'review-team',
       runTeamDto: {
         runId: expect.any(String),
+        location: null,
         cwd: '/proj',
         prompt: 'what is wrong here',
         images: [{ mediaType: 'image/png', data: PNG_BASE64 }],
@@ -32415,12 +32569,18 @@ describe('Chats — background sub-agents', () => {
     // The RUN's cwd, not the composer's folder — the two differ the moment a
     // chat is opened from a thread started somewhere else, and the terminal
     // has to land where the agent is working.
-    expect(onToggleTerminal).toHaveBeenCalledWith('/proj');
+    expect(onToggleTerminal).toHaveBeenCalledWith({
+      cwd: '/proj',
+      machine: null,
+    });
     // In the app's own panel: the handoff to the user's terminal app is a
     // different control and must not fire.
     expect(window.geniro.openInTerminal).not.toHaveBeenCalled();
     // The same folder is reported up, for a terminal opened from the keyboard.
-    expect(onFolderChange).toHaveBeenLastCalledWith('/proj');
+    expect(onFolderChange).toHaveBeenLastCalledWith({
+      cwd: '/proj',
+      machine: null,
+    });
   });
 
   it('keeps card and panel running when a delegate reopens after an older untracked snapshot', async () => {
@@ -41072,5 +41232,1176 @@ describe('Chats — the plugins above the composer', () => {
     expect(pluginsApi.listPluginBlocksForRun).toHaveBeenCalled();
     expect(segment(container)).toBeNull();
     expect(pluginsApi.runPlugin).not.toHaveBeenCalled();
+  });
+});
+
+describe('Chats — a chat on a server of the user’s own', () => {
+  const dev: MachinePlace = {
+    location: 'machine:dev',
+    name: 'Dev server',
+    state: 'ready',
+    silentSince: null,
+    agents: ['claude'],
+  };
+  const there: ChatRun = {
+    ...run1,
+    status: 'completed',
+    startSha: 'a'.repeat(40),
+    location: dev.location,
+    cwd: '/home/me/Geniro/shelf',
+    machine: {
+      id: 'dev',
+      name: 'Dev server',
+      heardAt: '2026-12-29T10:02:00.000Z',
+      gone: false,
+      folder: '/proj',
+      brought: null,
+    },
+  };
+  const amid = (place: MachinePlace) =>
+    function Places({ children }: { children: React.ReactNode }) {
+      return (
+        <MachinePlacesContext.Provider value={[place]}>
+          {children}
+        </MachinePlacesContext.Provider>
+      );
+    };
+  const mountAmid = (place: MachinePlace): Promise<HTMLElement> =>
+    mount(makeClient().client, undefined, {}, amid(place));
+
+  it('starts the chat there, and the next one on this Mac', async () => {
+    api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+    const container = await mountAmid(dev);
+
+    await pickSetting(container, 'Runs on', 'Dev server');
+    expect(modelTrigger(container).textContent).toContain('Dev server');
+    const account = await openAxis(container, 'Account');
+    expect(account?.map(optionLabel)).toEqual(['The account on Dev server']);
+    await clickEl(modelTrigger(container));
+    await act(async () => {
+      typeIntoComposer(container, 'hello');
+    });
+    await clickEl(composerButton(container, 'Send')!);
+
+    expect(api.createChat.mock.calls[0]![0]).toEqual({
+      createChatDto: expect.objectContaining({
+        location: dev.location,
+      }),
+    });
+    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+    expect(modelTrigger(container).textContent).not.toContain('Dev server');
+  });
+
+  it('starts the chat where its project works, unless another place was picked for it', async () => {
+    const app = aProject({
+      id: 'p-app',
+      name: 'App',
+      folder: '/proj',
+      location: dev.location,
+    });
+    projectsApi.listProjects.mockResolvedValue([app]);
+    projectsApi.resolveProjectForFolder.mockResolvedValue({ project: app });
+    onTestFinished(() => {
+      projectsApi.listProjects.mockResolvedValue([]);
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+    });
+    api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+    const container = await mountAmid(dev);
+
+    await vi.waitFor(() =>
+      expect(modelTrigger(container).textContent).toContain('Dev server'),
+    );
+    await act(async () => {
+      typeIntoComposer(container, 'hello');
+    });
+    await clickEl(composerButton(container, 'Send')!);
+    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+    await pickSetting(container, 'Runs on', 'This Mac');
+    await act(async () => {
+      typeIntoComposer(container, 'here');
+    });
+    await clickEl(composerButton(container, 'Send')!);
+
+    expect(
+      api.createChat.mock.calls.map(
+        ([{ createChatDto }]) =>
+          (createChatDto as { location: string | null }).location,
+      ),
+    ).toEqual([dev.location, null]);
+  });
+
+  it('says before the first message what the server chosen refuses its agents, not what this Mac does', async () => {
+    const base = (await capabilitiesApi.getCapabilities()) as object;
+    const reason = 'This server does not let the agent start its sandbox.';
+    capabilitiesApi.getCapabilities.mockImplementation(
+      async ({ location }: { location?: string } = {}) => ({
+        ...base,
+        approvals: [
+          {
+            agent: 'claude',
+            modes: ['auto', 'ask'],
+            probe:
+              location === dev.location
+                ? {
+                    modes: [
+                      { mode: 'ask', status: 'fail', requiresPass: true },
+                    ],
+                    version: null,
+                    probedAt: 1,
+                    reason,
+                  }
+                : null,
+          },
+        ],
+      }),
+    );
+    window.geniro.getSettings = vi.fn(async () => ({
+      ...DEFAULT_SETTINGS,
+      projectFolder: '/proj',
+      lastApprovalMode: 'ask' as const,
+    }));
+    const container = await mountAmid(dev);
+    expect(container.textContent).not.toContain(reason);
+
+    await pickSetting(container, 'Runs on', 'Dev server');
+    await vi.waitFor(() => expect(container.textContent).toContain(reason));
+  });
+
+  /** A new chat of each kind, and the call that starts it. */
+  const KINDS = {
+    'a CLI': { target: 'claude', start: () => api.createChat },
+    'a saved agent': {
+      target: 'agent:ada',
+      start: () => agentLibraryApi.startSavedAgentRun,
+    },
+    'a team': { target: 'team:dev', start: () => teamApi.startTeamRun },
+  };
+
+  const answeredBy = (kind: keyof typeof KINDS): void => {
+    window.geniro.getSettings = vi.fn().mockResolvedValue({
+      ...DEFAULT_SETTINGS,
+      onboardingComplete: true,
+      projectFolder: '/proj',
+      recentFolders: [],
+      lastChatTarget: KINDS[kind].target,
+      cliPaths: {},
+      voiceInput: DEFAULT_VOICE_INPUT,
+    });
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'dev',
+        name: 'Dev team',
+        shownName: 'Dev team',
+        members: [],
+        agentCounts: [{ kind: 'claude', count: 1 }],
+      },
+    ]);
+    agentLibraryApi.listSavedAgents.mockResolvedValue({
+      agents: [aSavedAgent('ada')],
+      unreadable: [],
+    });
+    onTestFinished(() => {
+      agentLibraryApi.listSavedAgents.mockResolvedValue({
+        agents: [],
+        unreadable: [],
+      });
+    });
+  };
+
+  /** The one object a start was asked with: the chat's, the agent's or the team's. */
+  const startedWith = (
+    call: unknown,
+  ): { runId?: string; location?: string } => {
+    const asked = call as Record<string, { runId?: string; location?: string }>;
+    return (asked.createChatDto ??
+      asked.startSavedAgentRunDto ??
+      asked.runTeamDto)!;
+  };
+
+  const pressSend = async (container: HTMLElement): Promise<void> => {
+    await clickEl(
+      container.querySelector(
+        'button[aria-label="Send"], button[aria-label="Start run"]',
+      )!,
+    );
+  };
+
+  const writeAndSend = async (
+    container: HTMLElement,
+    text: string,
+  ): Promise<void> => {
+    await act(async () => {
+      typeIntoComposer(container, text);
+    });
+    await pressSend(container);
+  };
+
+  it.each(['a CLI', 'a saved agent', 'a team'] as const)(
+    'keeps the server picked for the next chat when %s’s first one answers late',
+    async (kind) => {
+      answeredBy(kind);
+      const start = KINDS[kind].start() as ReturnType<typeof vi.fn>;
+      let answer: (run: ChatRun) => void = () => undefined;
+      start.mockReturnValueOnce(
+        new Promise<ChatRun>((resolve) => {
+          answer = resolve;
+        }),
+      );
+      start.mockResolvedValue({ ...there, id: 'r-second' });
+      api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'one'));
+      const container = await mountAmid(dev);
+      await pickSetting(container, 'Runs on', 'Dev server');
+      await writeAndSend(container, 'one');
+      await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+      expect(modelTrigger(container).textContent).not.toContain('Dev server');
+      await pickSetting(container, 'Runs on', 'Dev server');
+      await act(async () => {
+        typeIntoComposer(container, 'two');
+      });
+
+      await act(async () => answer({ ...there, id: 'r-first' }));
+
+      expect(modelTrigger(container).textContent).toContain('Dev server');
+      await pressSend(container);
+      expect(startedWith(start.mock.lastCall![0])).toMatchObject({
+        location: dev.location,
+      });
+    },
+  );
+
+  it.each(['a CLI', 'a saved agent', 'a team'] as const)(
+    'starts %s where it was sent from, and keeps the server picked meanwhile for the next one',
+    async (kind) => {
+      answeredBy(kind);
+      const start = KINDS[kind].start() as ReturnType<typeof vi.fn>;
+      start.mockResolvedValue({ ...run1, id: 'r-first' });
+      api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'one'));
+      const container = await mountAmid(dev);
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const read = window.geniro.getSettings;
+      window.geniro.getSettings = vi.fn(async () => {
+        await held;
+        return read();
+      });
+      await writeAndSend(container, 'one');
+      expect(start).not.toHaveBeenCalled();
+
+      await pickSetting(container, 'Runs on', 'Dev server');
+      await act(async () => release());
+
+      expect(startedWith(start.mock.calls[0]![0])).toHaveProperty(
+        'location',
+        null,
+      );
+      expect(modelTrigger(container).textContent).toContain('Dev server');
+    },
+  );
+
+  it.each([
+    ['the server to this Mac', 'machine:dev', null],
+    ['this Mac to the server', null, 'machine:dev'],
+  ])(
+    'starts a saved agent where it stood at the press, though its place moves from %s meanwhile',
+    async (_moved, before, after) => {
+      answeredBy('a saved agent');
+      const placedAt = (location: string | null) => ({
+        agents: [{ ...aSavedAgent('ada'), location }],
+        unreadable: [],
+      });
+      agentLibraryApi.listSavedAgents.mockResolvedValue(placedAt(before));
+      agentLibraryApi.startSavedAgentRun.mockResolvedValue({
+        ...run1,
+        id: 'r-first',
+      });
+      const container = await mountAmid(dev);
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const read = window.geniro.getSettings;
+      window.geniro.getSettings = vi.fn(async () => {
+        await held;
+        return read();
+      });
+      await writeAndSend(container, 'one');
+      expect(agentLibraryApi.startSavedAgentRun).not.toHaveBeenCalled();
+
+      agentLibraryApi.listSavedAgents.mockResolvedValue(placedAt(after));
+      await act(async () => savedAgentWrites.set((count) => count + 1));
+      await act(async () => release());
+
+      expect(
+        startedWith(agentLibraryApi.startSavedAgentRun.mock.calls[0]![0]),
+      ).toHaveProperty('location', before);
+    },
+  );
+
+  it('leaves the place to the daemon for a saved agent the library did not read', async () => {
+    answeredBy('a saved agent');
+    agentLibraryApi.listSavedAgents.mockRejectedValue(new Error('no answer'));
+    agentLibraryApi.startSavedAgentRun.mockResolvedValue({
+      ...run1,
+      id: 'r-first',
+    });
+    const container = await mountAmid(dev);
+
+    await writeAndSend(container, 'one');
+
+    expect(
+      startedWith(agentLibraryApi.startSavedAgentRun.mock.calls[0]![0]),
+    ).not.toHaveProperty('location');
+  });
+
+  it.each([
+    ['a CLI', 409, 'MACHINE_ANSWER_LOST'],
+    ['a saved agent', 409, 'MACHINE_ANSWER_LOST'],
+    ['a saved agent', 500, 'INTERNAL_SERVER_ERROR'],
+    ['a team', 500, 'INTERNAL_SERVER_ERROR'],
+  ] as const)(
+    'starts no second run on Retry when a server may have made %s’s (%i %s)',
+    async (kind, status, code) => {
+      answeredBy(kind);
+      const start = KINDS[kind].start() as ReturnType<typeof vi.fn>;
+      start.mockRejectedValue(
+        new Error(
+          `daemon POST /v1/start failed (${status}): ${JSON.stringify({ code, message: 'Dev server did not say' })}`,
+        ),
+      );
+      const container = await mountAmid(dev);
+      await pickSetting(container, 'Runs on', 'Dev server');
+      await act(async () => {
+        typeIntoComposer(container, 'hello');
+      });
+      await clickEl(
+        container.querySelector(
+          'button[aria-label="Send"], button[aria-label="Start run"]',
+        )!,
+      );
+
+      await clickEl(container.querySelector('[data-slot="composer-retry"]')!);
+
+      const [first, again] = start.mock.calls.map(([asked]) =>
+        startedWith(asked),
+      );
+      expect(again!.runId).toBe(first!.runId);
+    },
+  );
+
+  const copiedToUploads = async ({
+    copyChatFileDto: { path },
+  }: {
+    copyChatFileDto: { path: string };
+  }) => ({ path: `/uploads/${path.split('/').at(-1)}` });
+
+  /** Types a line and pastes a file of this Mac after it. */
+  const writeWithPlanFile = async (container: HTMLElement): Promise<void> => {
+    window.geniro.filePath = () => '/docs/plan.pdf';
+    await act(async () => {
+      typeIntoComposer(container, 'I read /docs/typed.txt, see ');
+    });
+    document.execCommand = vi.fn((_command, _ui, value) => {
+      typeIntoComposer(container, `I read /docs/typed.txt, see ${value}`);
+      return true;
+    });
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', {
+      value: { files: [new File(['x'], 'plan.pdf')] },
+    });
+    await act(async () => {
+      container.querySelector('textarea')!.dispatchEvent(paste);
+    });
+  };
+
+  it('sends along a file attached before the server was chosen, after a reload too, and no path that was only typed', async () => {
+    api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+    api.copyChatFile.mockImplementation(copiedToUploads);
+    const first = await mountAmid(dev);
+    await writeWithPlanFile(first);
+    act(() => roots.pop()!.unmount());
+
+    const container = await mountAmid(dev);
+    await pickSetting(container, 'Runs on', 'Dev server');
+    await clickEl(composerButton(container, 'Send')!);
+
+    expect(api.copyChatFile).toHaveBeenCalledOnce();
+    expect(api.copyChatFile.mock.calls[0]![0]).toEqual({
+      copyChatFileDto: { path: '/docs/plan.pdf', once: expect.any(String) },
+    });
+    expect(api.sendChatMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sendMessageDto: expect.objectContaining({
+          text: 'I read /docs/typed.txt, see /uploads/plan.pdf',
+        }),
+      }),
+    );
+  });
+
+  it.each(['the copy of the file', 'the send'])(
+    'sends the file along on a Retry after %s failed in the chat just started',
+    async (failed) => {
+      api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
+      api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+      api.copyChatFile.mockImplementation(copiedToUploads);
+      (failed === 'the send'
+        ? api.sendChatMessage
+        : api.copyChatFile
+      ).mockRejectedValueOnce(new Error('daemon POST failed (500): no room'));
+      const container = await mountAmid(dev);
+      await writeWithPlanFile(container);
+      await pickSetting(container, 'Runs on', 'Dev server');
+      await clickEl(composerButton(container, 'Send')!);
+
+      await clickEl(container.querySelector('[data-slot="composer-retry"]')!);
+
+      expect(api.sendChatMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          runId: 'r-new',
+          sendMessageDto: expect.objectContaining({
+            text: 'I read /docs/typed.txt, see /uploads/plan.pdf',
+          }),
+        }),
+      );
+      // One send has one copy, so what is sent again reads the same.
+      const [sent] = api.sendChatMessage.mock.lastCall!;
+      expect(
+        new Set(
+          api.copyChatFile.mock.calls.map(
+            ([asked]) =>
+              (asked as { copyChatFileDto: { once?: string } }).copyChatFileDto
+                .once,
+          ),
+        ),
+      ).toEqual(new Set([sent.sendMessageDto.clientMessageId]));
+    },
+  );
+
+  it('sends nothing when the file cannot be copied again on Retry, and keeps the text', async () => {
+    api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
+    api.copyChatFile.mockRejectedValue(new Error('the file is gone'));
+    const container = await mountAmid(dev);
+    await writeWithPlanFile(container);
+    await pickSetting(container, 'Runs on', 'Dev server');
+    await clickEl(composerButton(container, 'Send')!);
+
+    await clickEl(container.querySelector('[data-slot="composer-retry"]')!);
+
+    expect(api.copyChatFile).toHaveBeenCalledTimes(2);
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+    expect(container.querySelector('textarea')!.value).toBe(
+      'I read /docs/typed.txt, see /docs/plan.pdf',
+    );
+    expect(container.textContent).toContain('plan.pdf could not be sent along');
+  });
+
+  it('leaves the clocks outside an open chat running while its server is silent', async () => {
+    api.listChats.mockResolvedValue([there]);
+    const heardAt = there.machine!.heardAt;
+    const container = await mount(
+      makeClient().client,
+      undefined,
+      {},
+      amid({ ...dev, state: 'no-answer', silentSince: heardAt }),
+    );
+    await clickRun(container, 'My chat');
+    let outside = 0;
+    function Outside(): null {
+      outside = useSecondNow(false);
+      return null;
+    }
+    const probe = createRoot(document.createElement('div'));
+    roots.push(probe);
+
+    await act(async () => probe.render(<Outside />));
+
+    expect(outside).not.toBe(Date.parse(heardAt));
+  });
+
+  it('keeps the text and the pick of a silent server a send was refused by', async () => {
+    api.createChat.mockRejectedValue(
+      new Error(
+        `daemon POST /v1/chats failed (409): ${JSON.stringify({ code: 'MACHINE_UNREACHABLE', message: 'Dev server does not answer. Nothing was sent or changed.' })}`,
+      ),
+    );
+    const container = await mountAmid({ ...dev, state: 'no-answer' });
+    await pickSetting(container, 'Runs on', 'Dev server');
+    await act(async () => {
+      typeIntoComposer(container, 'hello');
+    });
+    await clickEl(composerButton(container, 'Send')!);
+
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('textarea')!.value).toBe('hello');
+    expect(modelTrigger(container).textContent).toContain('Dev server');
+  });
+
+  it.each([
+    ['a server chat', () => there, ['Stop Process not known']],
+    [
+      'a chat of this Mac',
+      () => ({ ...run1, status: 'completed' as const }),
+      [],
+    ],
+  ])(
+    'lists a command older than this daemon in %s only where its own daemon outlives it',
+    async (_where, chat, stops) => {
+      api.listChats.mockResolvedValue([chat()]);
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'go')]);
+      api.readRunState.mockResolvedValue({
+        ...emptyRunState(),
+        shells: [
+          {
+            id: 'sh-9',
+            command: 'pnpm dev',
+            memberId: null,
+            callId: null,
+            startedAt: Date.parse(handle.startedAt) - 60_000,
+          },
+        ],
+      });
+      setInspectorOpen('r1', true);
+      const container = await mountAmid(dev);
+      await clickRun(container, 'My chat');
+
+      const rows = await runningCommands(container);
+
+      expect(
+        rows.map((shown) =>
+          shown
+            .querySelector('button[aria-label^="Stop "]')
+            ?.getAttribute('aria-label'),
+        ),
+      ).toEqual(stops);
+    },
+  );
+
+  it.each([
+    ['sends it once', false, 2],
+    ['leaves a paused queue standing', true, 1],
+  ])(
+    'holds a queued message the server refused for a sign-in and, when one changes, %s',
+    async (_outcome, paused, sends) => {
+      api.listChats.mockResolvedValue([{ ...there, status: 'running' }]);
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'go')]);
+      api.sendChatMessage
+        .mockRejectedValueOnce(
+          new Error(
+            `daemon POST /v1/chats/r1/messages failed (409): ${JSON.stringify({ code: 'RUN_AWAITS_SIGN_IN', message: 'Signed out on Dev server.' })}`,
+          ),
+        )
+        .mockResolvedValue(msg(2, 'user', 'and then?'));
+      const made = makeClient();
+      const container = await mount(made.client, undefined, {}, amid(dev));
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        typeIntoComposer(container, 'and then?');
+      });
+      await clickEl(container.querySelector('button[aria-label="Queue"]')!);
+      await act(async () => made.emitItem(terminal(1)));
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      if (paused) {
+        await clickEl(
+          [...container.querySelectorAll('button')].find(
+            (button) => button.textContent === 'Pause',
+          )!,
+        );
+      }
+
+      await act(async () => made.fireSignInsChanged());
+      await act(async () => made.fireSignInsChanged());
+
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(sends);
+      expect(
+        container.querySelector('[aria-label="Queued messages"]') !== null,
+      ).toBe(paused);
+    },
+  );
+
+  it('starts nothing and keeps the message when the question about settings files is closed', async () => {
+    window.geniro.getMachineFiles = vi.fn(async () => ({
+      files: ['.env'],
+      allowed: null,
+    }));
+    const container = await mount(
+      makeClient().client,
+      undefined,
+      {},
+      ({ children }) => (
+        <MachinePlacesContext.Provider value={[dev]}>
+          <MachineFilesQuestionProvider>
+            {children}
+          </MachineFilesQuestionProvider>
+        </MachinePlacesContext.Provider>
+      ),
+    );
+    await pickSetting(container, 'Runs on', 'Dev server');
+    await act(async () => {
+      typeIntoComposer(container, 'hello');
+    });
+    await clickEl(composerButton(container, 'Send')!);
+    const cancel = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Cancel',
+    )!;
+    await clickEl(cancel);
+
+    expect(api.createChat).not.toHaveBeenCalled();
+    expect(container.querySelector('textarea')!.value).toBe('hello');
+    expect(modelTrigger(container).textContent).toContain('Dev server');
+    expect(composerButton(container, 'Send')!.disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('signs in on the server a failed turn ran on, never on this Mac', async () => {
+    api.listChats.mockResolvedValue([there]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), authError(1)]);
+    const { client } = makeClient();
+    asOnTheMac(client);
+    const container = await mount(client, undefined, {}, amid(dev));
+    await clickRun(container, 'My chat');
+    await clickEl(
+      container.querySelector('button[title^="Sign this agent back in"]')!,
+    );
+
+    expect(machineSetupApi.pressMachineSetup).toHaveBeenCalledWith({
+      machineId: 'dev',
+      setupPressDto: { row: 'claude', kind: 'sign-in' },
+    });
+    expect(cliAuthApi.startCliLogin).not.toHaveBeenCalled();
+  });
+
+  it("shows a server's waiting sign-in before any turn failed, with its button, and none that is done", async () => {
+    api.listChats.mockResolvedValue([there]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    let state = 'needs-you';
+    machineSetupApi.readMachineSetups.mockImplementation(
+      () =>
+        Promise.resolve({
+          machines: [
+            {
+              machineId: 'dev',
+              rows: [
+                {
+                  id: 'claude',
+                  title: 'Claude Code',
+                  state,
+                  note: null,
+                  stays: [],
+                  fix: null,
+                  page: null,
+                  asksCode: false,
+                  actions:
+                    state === 'done'
+                      ? []
+                      : [{ kind: 'sign-in', label: 'Sign in' }],
+                },
+              ],
+            },
+          ],
+          vendors: [],
+          unrevoked: [],
+        }) as never,
+    );
+    onTestFinished(() => {
+      machineSetupApi.readMachineSetups.mockImplementation(() =>
+        Promise.resolve({ machines: [], vendors: [], unrevoked: [] }),
+      );
+    });
+    const { client } = makeClient();
+    asOnTheMac(client);
+    let announce: () => void = () => undefined;
+    client.onMachineSetupChanged = (listener) => {
+      announce = listener;
+      return () => undefined;
+    };
+    const container = await mount(client, undefined, {}, amid(dev));
+    await clickRun(container, 'My chat');
+
+    await clickEl(
+      container.querySelector('button[aria-label="Sign in: Claude Code"]')!,
+    );
+    expect(machineSetupApi.pressMachineSetup).toHaveBeenCalledWith({
+      machineId: 'dev',
+      setupPressDto: { row: 'claude', kind: 'sign-in' },
+    });
+
+    state = 'done';
+    await act(async () => announce());
+
+    expect(
+      container.querySelector('[data-slot="machine-setup-step"]'),
+    ).toBeNull();
+  });
+
+  it("signs an agent in on the server from a paired phone: its button, the vendor's page and the code", async () => {
+    api.listChats.mockResolvedValue([there]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const asks = {
+      id: 'claude',
+      title: 'Claude Code',
+      state: 'needs-you',
+      note: 'One sign-in here serves every server.' as string | null,
+      stays: [],
+      fix: null,
+      page: null as string | null,
+      asksCode: false,
+      actions: [
+        { kind: 'grant', label: 'Sign in' },
+        { kind: 'sign-in', label: 'Sign in on this server' },
+      ],
+      signIn: { inChat: null as object | null },
+    };
+    const begun = { id: 'attempt-1', runId: there.id };
+    let row = asks;
+    machineSetupApi.readMachineSetups.mockImplementation(
+      () =>
+        Promise.resolve({
+          machines: [{ machineId: 'dev', rows: [row] }],
+          vendors: [],
+          unrevoked: [],
+        }) as never,
+    );
+    onTestFinished(() => {
+      machineSetupApi.readMachineSetups.mockImplementation(() =>
+        Promise.resolve({ machines: [], vendors: [], unrevoked: [] }),
+      );
+    });
+    const { client } = makeClient();
+    asOnTheMac(client);
+    let announce: () => void = () => undefined;
+    client.onMachineSetupChanged = (listener) => {
+      announce = listener;
+      return () => undefined;
+    };
+    const stands = async (next: Partial<typeof asks>): Promise<void> => {
+      row = { ...asks, ...next };
+      await act(async () => announce());
+    };
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    onTestFinished(() => open.mockRestore());
+    runtime.remote = true;
+    const container = await mount(client, undefined, {}, amid(dev));
+    await clickRun(container, 'My chat');
+    const step = (): HTMLElement =>
+      container.querySelector('[data-slot="machine-setup-step"]')!;
+    const buttons = (): (string | null)[] =>
+      [...step().querySelectorAll('button')].map((made) => made.textContent);
+
+    expect(buttons()).toEqual(['Sign in']);
+    expect(step().textContent).toContain(
+      'Signing in here is for Dev server only.',
+    );
+    await clickEl(step().querySelector('button')!);
+    expect(machineSetupApi.beginChatSignIn).toHaveBeenCalledExactlyOnceWith({
+      runId: there.id,
+      beginChatSignInDto: { agent: 'claude' },
+    });
+
+    for (const [inChat, said] of [
+      [null, 'It is open in the browser of the Mac. Finish it there.'],
+      [
+        { ...begun, runId: 'another' },
+        'It was begun in another chat. Finish it there.',
+      ],
+    ] as const) {
+      await stands({
+        state: 'working',
+        note: 'Waiting for your browser',
+        page: 'https://claude.ai/oauth/authorize?code=true',
+        asksCode: true,
+        actions: [{ kind: 'cancel', label: 'Cancel' }],
+        signIn: { inChat },
+      });
+      expect(buttons()).toEqual([]);
+      expect(step().querySelector('form')).toBeNull();
+      expect(step().textContent).toContain(said);
+    }
+
+    await stands({
+      state: 'working',
+      note: 'Open the page, sign in, then paste the code it shows.',
+      page: 'https://claude.ai/oauth/authorize?code=true',
+      asksCode: true,
+      actions: [{ kind: 'cancel', label: 'Cancel' }],
+      signIn: { inChat: begun },
+    });
+    await clickEl(step().querySelector('button[title^="Open the sign-in"]')!);
+    expect(open).toHaveBeenCalledWith(
+      'https://claude.ai/oauth/authorize?code=true',
+      '_blank',
+    );
+    await act(async () => {
+      const field = step().querySelector('input')!;
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(field, 'ABC-123');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => step().querySelector('form')!.requestSubmit());
+    expect(machineSetupApi.giveChatSignInCode).toHaveBeenCalledWith({
+      runId: there.id,
+      chatSignInCodeDto: {
+        agent: 'claude',
+        id: 'attempt-1',
+        code: 'ABC-123',
+      },
+    });
+    await clickEl(
+      step().querySelector('button[aria-label="Cancel: Claude Code"]')!,
+    );
+    expect(machineSetupApi.cancelChatSignIn).toHaveBeenCalledWith({
+      runId: there.id,
+      cancelChatSignInDto: { agent: 'claude', id: 'attempt-1' },
+    });
+
+    await stands({
+      state: 'failed',
+      note: 'The CLI is not on this server.',
+      actions: [{ kind: 'retry', label: 'Try again' }],
+    });
+    expect(buttons()).toEqual([]);
+    expect(step().textContent).toContain(
+      'The CLI is not on this server. Set it up on the Mac, in Settings → Machines.',
+    );
+    expect(machineSetupApi.pressMachineSetup).not.toHaveBeenCalled();
+    expect(machineSetupApi.giveMachineSetupCode).not.toHaveBeenCalled();
+
+    await stands({ state: 'done', note: null, actions: [] });
+    expect(
+      container.querySelector('[data-slot="machine-setup-step"]'),
+    ).toBeNull();
+  });
+
+  it('keeps a sign-in under way on the server on screen after the phone opened its page and came back', async () => {
+    api.listChats.mockResolvedValue([there]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    machineSetupApi.readMachineSetups.mockImplementation(
+      () =>
+        Promise.resolve({
+          machines: [
+            {
+              machineId: 'dev',
+              rows: [
+                {
+                  id: 'claude',
+                  title: 'Claude Code',
+                  state: 'working',
+                  note: null,
+                  stays: [],
+                  fix: null,
+                  page: 'https://claude.ai/oauth/authorize?code=true',
+                  asksCode: true,
+                  actions: [{ kind: 'cancel', label: 'Cancel' }],
+                  signIn: { inChat: { id: 'attempt-1', runId: there.id } },
+                },
+              ],
+            },
+          ],
+          vendors: [],
+          unrevoked: [],
+        }) as never,
+    );
+    onTestFinished(() => {
+      machineSetupApi.readMachineSetups.mockImplementation(() =>
+        Promise.resolve({ machines: [], vendors: [], unrevoked: [] }),
+      );
+    });
+    const { client } = makeClient();
+    asOnTheMac(client);
+    runtime.remote = true;
+    const container = await mount(client, undefined, {}, amid(dev));
+    await clickRun(container, 'My chat');
+
+    expect(
+      container.querySelector('[data-slot="machine-setup-step"] form'),
+    ).not.toBeNull();
+  });
+
+  it('shows how the pressed sign-in on the server stands, takes its code, and drops it once done', async () => {
+    api.listChats.mockResolvedValue([there]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), authError(1)]);
+    let row = {
+      id: 'claude',
+      title: 'Claude Code',
+      state: 'needs-you',
+      note: null as string | null,
+      stays: [],
+      fix: null,
+      page: null,
+      asksCode: false,
+      actions: [{ kind: 'sign-in', label: 'Sign in' }],
+    };
+    machineSetupApi.readMachineSetups.mockImplementation(
+      () =>
+        Promise.resolve({
+          machines: [{ machineId: 'dev', rows: [row] }],
+          vendors: [],
+          unrevoked: [],
+        }) as never,
+    );
+    onTestFinished(() => {
+      machineSetupApi.readMachineSetups.mockImplementation(() =>
+        Promise.resolve({ machines: [], vendors: [], unrevoked: [] }),
+      );
+    });
+    const { client } = makeClient();
+    asOnTheMac(client);
+    let announce: () => void = () => undefined;
+    client.onMachineSetupChanged = (listener) => {
+      announce = listener;
+      return () => undefined;
+    };
+    const container = await mount(client, undefined, {}, amid(dev));
+    await clickRun(container, 'My chat');
+    const stands = async (next: Partial<typeof row>): Promise<void> => {
+      row = { ...row, ...next };
+      await act(async () => announce());
+    };
+    const step = (): HTMLElement | null =>
+      container.querySelector('[data-slot="machine-setup-step"]');
+    await clickEl(
+      container.querySelector('button[title^="Sign this agent back in"]')!,
+    );
+
+    await stands({ state: 'working', asksCode: true, actions: [] });
+    await act(async () => {
+      const field = step()!.querySelector('input')!;
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(field, 'ABC-123');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => step()!.querySelector('form')!.requestSubmit());
+
+    expect(machineSetupApi.giveMachineSetupCode).toHaveBeenCalledWith({
+      machineId: 'dev',
+      setupCodeDto: { row: 'claude', code: 'ABC-123' },
+    });
+
+    await stands({
+      state: 'needs-you',
+      asksCode: false,
+      note: 'The sign-in was refused.',
+    });
+    expect(step()!.textContent).toContain('The sign-in was refused.');
+
+    await stands({ state: 'done', note: null });
+    expect(step()).toBeNull();
+  });
+
+  it('asks the server about the chat’s folder, and opens a terminal in it there', async () => {
+    api.listChats.mockResolvedValue([there]);
+    const callMachine = vi.fn(() => new Promise<never>(() => {}));
+    window.geniro.callMachine =
+      callMachine as unknown as typeof window.geniro.callMachine;
+    const getThreadChanges = vi.fn(() => new Promise<never>(() => {}));
+    window.geniro.getThreadChanges = getThreadChanges;
+    const onFolderChange = vi.fn();
+    const onToggleTerminal = vi.fn();
+    const container = await mount(
+      makeClient().client,
+      undefined,
+      { onFolderChange, onToggleTerminal },
+      amid(dev),
+    );
+    await clickRun(container, 'My chat');
+
+    expect(callMachine).toHaveBeenCalledWith('dev', 'getThreadChanges', [
+      { runId: 'r1', pullRequests: [] },
+    ]);
+    expect(getThreadChanges).not.toHaveBeenCalled();
+    const place = {
+      cwd: there.cwd,
+      machine: { id: 'dev', name: 'Dev server' },
+    };
+    expect(onFolderChange).toHaveBeenLastCalledWith(place);
+    runtime.remote = false;
+    await pickHeaderAction(container, 'Terminal');
+    runtime.remote = null;
+    expect(onToggleTerminal).toHaveBeenCalledWith(place);
+    expect(container.querySelector('[data-slot="machine-line"]')).toBeNull();
+  });
+
+  it('hands the conversation to the user’s terminal on the server it runs on', async () => {
+    api.listChats.mockResolvedValue([there]);
+    const command = {
+      kind: 'command',
+      command: 'geniro',
+      args: ['continue', 'r1'],
+      cwd: there.cwd,
+      env: {},
+      display: 'geniro continue r1',
+      unavailableReason: null,
+    };
+    handoffApi.resolveHandoff.mockResolvedValue(command);
+    const { client } = makeClient();
+    asOnTheMac(client);
+    const container = await mount(client, undefined, {}, amid(dev));
+    openAgentPage('r1');
+    await clickRun(container, 'My chat');
+    await clickEl(
+      container.querySelector('button[aria-label="Open terminal for claude"]')!,
+    );
+    expect(window.geniro.openInTerminal).toHaveBeenCalledWith({
+      machine: 'dev',
+      command: 'geniro',
+      args: ['continue', 'r1'],
+      cwd: there.cwd,
+      env: {},
+    });
+  });
+
+  it.each([
+    ['the Mac', null],
+    ['a paired phone', true],
+  ] as const)(
+    'takes nothing on %s while the server is silent, keeps the text, and sends it later only when it is pressed',
+    async (_where, remote) => {
+      runtime.remote = remote;
+      api.listChats.mockResolvedValue([{ ...there, status: 'running' }]);
+      api.readRunState.mockResolvedValue({
+        ...emptyRunState(),
+        turnStartedAt: '2026-12-29T10:00:00.000Z',
+      });
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'go')]);
+      api.sendChatMessage.mockResolvedValue(msg(9, 'user', 'and then?'));
+      const silent: MachinePlace = {
+        ...dev,
+        state: 'no-answer',
+        silentSince: there.machine!.heardAt,
+      };
+      const place = createLiveValue(silent);
+      function Places({ children }: { children: React.ReactNode }) {
+        return (
+          <MachinePlacesContext.Provider value={[useLiveValue(place)]}>
+            {children}
+          </MachinePlacesContext.Provider>
+        );
+      }
+      const made = makeClient();
+      const container = await mount(made.client, undefined, {}, Places);
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        typeIntoComposer(container, 'and then?');
+      });
+      const field = container.querySelector('textarea')!;
+      const send = (): HTMLButtonElement =>
+        container.querySelector(
+          'button[aria-label="Send"], button[aria-label="Queue"]',
+        )!;
+      expect(send().disabled).toBe(true);
+      for (const metaKey of [false, true]) {
+        await act(async () => {
+          field.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key: 'Enter',
+              metaKey,
+              bubbles: true,
+            }),
+          );
+        });
+      }
+      expect(field.value).toBe('and then?');
+      expect(
+        container.querySelector('[aria-label="Queued messages"]'),
+      ).toBeNull();
+      expect(
+        container.querySelector('[data-slot="machine-line"]')?.textContent,
+      ).toContain('Your message will not be sent until it does.');
+
+      await act(async () => {
+        place.set(dev);
+      });
+      await act(async () => {
+        made.emitItem(terminal(1));
+        made.emitRunStatus({ runId: 'r1', status: 'completed' });
+      });
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+      expect(api.sendChatMessage).not.toHaveBeenCalled();
+      expect(field.value).toBe('and then?');
+
+      await clickEl(send());
+      expect(api.sendChatMessage).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('names the silent server that holds a picture this Mac has no copy of', async () => {
+    api.listChats.mockResolvedValue([there]);
+    api.readChatAttachment.mockRejectedValue(new Error('not here'));
+    const made = makeClient();
+    const container = await mount(
+      made.client,
+      undefined,
+      {},
+      amid({ ...dev, state: 'no-answer', silentSince: there.machine!.heardAt }),
+    );
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      made.emitItem({
+        ...msg(6, 'user', 'look'),
+        payload: {
+          text: 'look',
+          images: [{ id: 'a-1', mediaType: 'image/png' }],
+        },
+      });
+    });
+    await act(async () => undefined);
+    expect(
+      container.querySelector('[data-slot="unread-picture"]')?.textContent,
+    ).toContain('Stored on Dev server');
+  });
+
+  it('says why a silent server’s chat can only be read, and deletes no more than this Mac’s copy', async () => {
+    api.listChats.mockImplementation(
+      (params?: { scope?: string }): Promise<ChatRun[]> =>
+        Promise.resolve(
+          params?.scope === 'archived'
+            ? [{ ...there, archivedAt: 'then' }]
+            : [there],
+        ),
+    );
+    api.deleteChat.mockResolvedValue({ deleted: true });
+    const container = await mountAmid({
+      ...dev,
+      state: 'no-answer',
+      silentSince: there.machine!.heardAt,
+    });
+    await clickRun(container, 'My chat');
+    expect(
+      container.querySelector('[data-slot="machine-line"]')?.textContent,
+    ).toContain('Dev server is not answering');
+
+    await pickScope(container, 'Archive');
+    const row = container
+      .querySelector('button[aria-label="Unarchive My chat"]')!
+      .closest('li')!;
+    await act(async () => {
+      row.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+      );
+    });
+    await clickEl(
+      [...document.querySelectorAll('[role="option"]')].find(
+        (option) => option.textContent?.trim() === 'Delete permanently',
+      )!,
+    );
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Remove from this Mac only');
+    await clickEl(
+      [...dialog.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Remove',
+      )!,
+    );
+    expect(api.deleteChat).toHaveBeenCalledWith({ runId: 'r1', copy: 'only' });
   });
 });

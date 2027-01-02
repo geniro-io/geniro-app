@@ -515,6 +515,7 @@ export function ask(
     toolName: 'Bash',
     input: { command: 'pnpm test' },
     question: false,
+    origin: 'cli_command',
     agentCall: true,
     respond,
     ...over,
@@ -673,7 +674,11 @@ export async function question(
     },
   ],
 ) {
-  const asked = ask(built, runId, { question: true, agentCall: undefined });
+  const asked = ask(built, runId, {
+    question: true,
+    origin: 'question',
+    agentCall: undefined,
+  });
   await row(runId, 'approval_request', { id: asked.requestId, questions });
   announce(built, runId);
   return asked;

@@ -305,12 +305,12 @@ describe('McpServerRuntime.stateOf', () => {
     expect(await stateOf(h, null, 'one')).toMatchObject({
       status: 'keys_missing',
       secretsMissing: ['Authorization'],
-      detail: '1 key is not in the Keychain',
+      detail: '1 key is not in the macOS Keychain',
     });
     expect(await stateOf(h, null, 'two')).toMatchObject({
       status: 'keys_missing',
       secretsMissing: ['Authorization', 'X-Api-Key'],
-      detail: '2 keys are not in the Keychain',
+      detail: '2 keys are not in the macOS Keychain',
     });
   });
 

@@ -125,6 +125,19 @@ describe('readSettings', () => {
     expect('unexpected' in settings).toBe(false);
   });
 
+  it('keeps the sign-ins whose end was not confirmed across a restart, and drops only a broken record', () => {
+    const record = {
+      id: '11111111-1111-4111-8111-111111111111',
+      signIn: 'codex',
+      machine: 'Dev server',
+      at: '2026-12-30T10:00:00.000Z',
+    };
+    writeRaw({ unendedSignIns: [record, { id: 'broken' }] });
+    expect(readSettings().unendedSignIns).toEqual([record]);
+    updateSettings({ unendedSignIns: [record] });
+    expect(readSettings().unendedSignIns).toEqual([record]);
+  });
+
   it('a non-object file still falls back to full defaults', () => {
     writeRaw(['not', 'an', 'object']);
 

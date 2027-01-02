@@ -54,6 +54,7 @@ export function RunMemberConnections({
         )
       }
       folder={run.cwd}
+      location={run.machine === null ? null : run.location}
       open
       onOpenChange={(isOpen) => {
         if (!isOpen) {

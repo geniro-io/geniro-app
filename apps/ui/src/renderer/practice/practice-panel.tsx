@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { PRACTICE_STEP_IDS, type PracticeStepId } from '../../shared/contracts';
 import { AttentionBar } from '../components/attention-bar';
+import { Confetti, CONFETTI_MS, RewardBurst } from '../components/reward';
 import { Button } from '../components/ui/button';
 import { Menu } from '../components/ui/menu';
 import { Row } from '../components/ui/row';
@@ -29,18 +30,6 @@ import type { PracticeController, PracticeReward } from './use-practice';
 const TOTAL = PRACTICE_STEP_IDS.length;
 const RING_RADIUS = 12;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
-const BURST_DOTS = 12;
-const BURST_HUES = ['bg-success', 'bg-violet', 'bg-info'] as const;
-const CONFETTI_PIECES = 26;
-const CONFETTI_HUES = [
-  'bg-success',
-  'bg-violet',
-  'bg-info',
-  'bg-attention',
-] as const;
-/** The confetti's longest piece: its fall plus its latest start. */
-export const PRACTICE_CONFETTI_MS = 1900;
-
 export interface PracticePanelProps {
   controller: PracticeController;
   onShowMe: (step: PracticeStepId) => void;
@@ -113,29 +102,6 @@ function PracticeTitle({
           +1
         </span>
       ) : null}
-    </span>
-  );
-}
-
-function RewardBurst(): React.JSX.Element {
-  return (
-    <span aria-hidden="true" className="pointer-events-none absolute inset-0">
-      {Array.from({ length: BURST_DOTS }, (_, index) => {
-        const angle = (index / BURST_DOTS) * 2 * Math.PI;
-        return (
-          <span
-            key={index}
-            className={cn(
-              'practice-burst-dot absolute top-1/2 left-1/2 -mt-[3px] -ml-[3px] size-[6px] rounded-full',
-              BURST_HUES[index % BURST_HUES.length],
-            )}
-            style={{
-              ['--dx' as string]: `${Math.round(Math.cos(angle) * 22)}px`,
-              ['--dy' as string]: `${Math.round(Math.sin(angle) * 22)}px`,
-            }}
-          />
-        );
-      })}
     </span>
   );
 }
@@ -399,32 +365,6 @@ function StepList({
   );
 }
 
-function PracticeConfetti(): React.JSX.Element {
-  return (
-    <span
-      aria-hidden="true"
-      data-slot="practice-confetti"
-      className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
-      {Array.from({ length: CONFETTI_PIECES }, (_, index) => (
-        <span
-          key={index}
-          className={cn(
-            'practice-confetti-piece absolute -top-[8px] h-[9px] w-[6px] rounded-sm',
-            CONFETTI_HUES[index % CONFETTI_HUES.length],
-          )}
-          style={{
-            left: `${4 + ((index * 37) % 92)}%`,
-            animationDelay: `${(index % 7) * 40}ms`,
-            ['--dx' as string]: `${((index * 53) % 60) - 30}px`,
-            ['--dy' as string]: `${160 + ((index * 29) % 140)}px`,
-            ['--r' as string]: `${((index * 71) % 540) - 270}deg`,
-          }}
-        />
-      ))}
-    </span>
-  );
-}
-
 /** Plays the finale's confetti once, when the last step settles while the panel is open. */
 function useFinaleCelebration(settled: boolean): boolean {
   const [celebrating, setCelebrating] = useState(false);
@@ -436,10 +376,7 @@ function useFinaleCelebration(settled: boolean): boolean {
       return;
     }
     setCelebrating(true);
-    const timer = window.setTimeout(
-      () => setCelebrating(false),
-      PRACTICE_CONFETTI_MS,
-    );
+    const timer = window.setTimeout(() => setCelebrating(false), CONFETTI_MS);
     return () => window.clearTimeout(timer);
   }, [settled]);
   return celebrating && settled;
@@ -559,7 +496,7 @@ function PanelBody({
   const celebrating = useFinaleCelebration(settled);
   return (
     <>
-      {celebrating ? <PracticeConfetti /> : null}
+      {celebrating ? <Confetti /> : null}
       <PanelHeader controller={controller} onClose={onClose} />
       <div className="min-h-0 flex-1 overflow-y-auto px-[8px] pb-[14px]">
         {settled ? (

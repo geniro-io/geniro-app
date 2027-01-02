@@ -8,6 +8,7 @@ import {
   PLACEMENT,
 } from '../../agents/utils/instruction-policy';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import { ownStore } from '../../machines/__tests__/own-store';
 import {
   CALL,
   ordinaryChat,
@@ -20,10 +21,10 @@ import { knowledgeItemInstructions } from './knowledge-save/knowledge-save.instr
 import { KnowledgeSaveTool } from './knowledge-save/knowledge-save.tool';
 import { knowledgeSearchInstructions } from './knowledge-search/knowledge-search.instructions';
 
-const knowledge = {
+const knowledge = ownStore({
   enabled: true,
   agentsMayWrite: true,
-} as unknown as KnowledgeService;
+}) as unknown as KnowledgeService;
 
 describe('the knowledge tools tell the area and the duplicate rules from one source', () => {
   it('builds each description from the shared policy, so a direct call and a script read the same words', () => {

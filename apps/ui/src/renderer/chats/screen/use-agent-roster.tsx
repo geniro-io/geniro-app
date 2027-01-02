@@ -153,7 +153,7 @@ export function useAgentRoster({
   const { chatApi } = shell;
   const { streaming, liveText } = openRun;
   const { identities } = runGroups;
-  const { activeRun } = threadSearch;
+  const { activeRun, machineSilentSince } = threadSearch;
   const { runState, awaitingAnswer } = requestCards;
   const { nodeReadings, nodeLiveCosts, callClocks } = threadOpen;
   const { runLead, wfNodes } = vocabulary;
@@ -208,7 +208,7 @@ export function useAgentRoster({
           standing: {
             status: activeRunStatus,
             words: threadStatusPhrase({
-              ...threadWaitsOf(activeRun),
+              ...threadWaitsOf(activeRun, machineSilentSince),
               status: activeRunStatus,
               awaiting: activeRun.awaiting,
               activity: activeActivity,
@@ -872,6 +872,7 @@ export function useAgentRoster({
     threadTotals.outputTokens,
     threadTotals.cacheTokens,
     identities,
+    machineSilentSince,
   ]);
   const waterfallPeople = useMemo(
     (): WaterfallPeople =>

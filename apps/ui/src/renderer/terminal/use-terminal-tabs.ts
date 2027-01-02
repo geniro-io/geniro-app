@@ -7,11 +7,19 @@ import { randomId } from '../random-id';
 /** Longer names are cut: a tab is a label in a strip, not a place to write. */
 export const MAX_TERMINAL_TAB_NAME = 60;
 
-export interface TerminalTab {
+/** Where a shell starts. */
+export interface TerminalPlace {
+  /** Null is the home folder. */
+  readonly cwd: string | null;
+  /** The machine the folder is on; null is this computer. */
+  readonly machine: { readonly id: string; readonly name: string } | null;
+}
+
+const HOME: TerminalPlace = { cwd: null, machine: null };
+
+export interface TerminalTab extends TerminalPlace {
   /** React identity only — each mount of the view starts its own shell. */
   readonly key: string;
-  /** Where the shell starts; null is the home folder. */
-  readonly cwd: string | null;
   /** The user's own name for the tab; null shows the folder's name. */
   readonly name: string | null;
   /** A colour from the app's palette, or none. */
@@ -28,11 +36,11 @@ export interface TerminalTabsState {
 }
 
 export type TerminalTabsAction =
-  | { type: 'open-tab'; key: string; cwd: string | null }
+  | { type: 'open-tab'; key: string; place: TerminalPlace }
   | {
       type: 'open-agent';
       key: string;
-      cwd: string | null;
+      place: TerminalPlace;
       label: string;
       color: ProfileColor | null;
     }
@@ -41,8 +49,8 @@ export type TerminalTabsAction =
   | { type: 'exited'; key: string; exitCode: number }
   | { type: 'rename'; key: string; name: string }
   | { type: 'recolor'; key: string; color: ProfileColor | null }
-  | { type: 'toggle'; key: string; cwd: string | null }
-  | { type: 'toggle-folder'; key: string; cwd: string }
+  | { type: 'toggle'; key: string; place: TerminalPlace }
+  | { type: 'toggle-folder'; key: string; place: TerminalPlace }
   | { type: 'hide' };
 
 export const INITIAL_TERMINAL_TABS: TerminalTabsState = {
@@ -62,7 +70,7 @@ export function terminalTabsReducer(
           ...state.tabs,
           {
             key: action.key,
-            cwd: action.cwd,
+            ...placeOf(action.place),
             name: null,
             color: null,
             exitCode: null,
@@ -75,7 +83,9 @@ export function terminalTabsReducer(
       const label = action.label.trim().slice(0, MAX_TERMINAL_TAB_NAME);
       const running = state.tabs.find(
         (tab) =>
-          tab.name === label && tab.cwd === action.cwd && tab.exitCode === null,
+          tab.name === label &&
+          isAt(tab, action.place) &&
+          tab.exitCode === null,
       );
       if (running !== undefined) {
         return { ...state, activeKey: running.key, open: true };
@@ -85,7 +95,7 @@ export function terminalTabsReducer(
           ...state.tabs,
           {
             key: action.key,
-            cwd: action.cwd,
+            ...placeOf(action.place),
             name: label === '' ? null : label,
             color: action.color,
             exitCode: null,
@@ -137,7 +147,7 @@ export function terminalTabsReducer(
         ? terminalTabsReducer(state, {
             type: 'open-tab',
             key: action.key,
-            cwd: action.cwd,
+            place: action.place,
           })
         : { ...state, open: true };
     case 'toggle-folder': {
@@ -145,7 +155,7 @@ export function terminalTabsReducer(
         return { ...state, open: false };
       }
       const here = state.tabs.filter(
-        (tab) => tab.cwd === action.cwd && tab.exitCode === null,
+        (tab) => isAt(tab, action.place) && tab.exitCode === null,
       );
       const shown =
         here.find((tab) => tab.key === state.activeKey) ?? here.at(-1);
@@ -153,13 +163,21 @@ export function terminalTabsReducer(
         ? terminalTabsReducer(state, {
             type: 'open-tab',
             key: action.key,
-            cwd: action.cwd,
+            place: action.place,
           })
         : { ...state, activeKey: shown.key, open: true };
     }
     case 'hide':
       return { ...state, open: false };
   }
+}
+
+function placeOf({ cwd, machine }: TerminalPlace): TerminalPlace {
+  return { cwd, machine };
+}
+
+function isAt(tab: TerminalPlace, { cwd, machine }: TerminalPlace): boolean {
+  return tab.cwd === cwd && tab.machine?.id === machine?.id;
 }
 
 function updateTab(
@@ -175,17 +193,15 @@ function updateTab(
   };
 }
 
-export interface AgentTerminal {
+export interface AgentTerminal extends TerminalPlace {
   /** The tab's label, the agent's own name and role: "Tess · cursor". */
   label: string;
-  /** The agent's folder; null is the home folder. */
-  cwd: string | null;
   /** The agent's colour, worn by its tab. */
   color: ProfileColor | null;
 }
 
 export interface TerminalTabs extends TerminalTabsState {
-  openTab(cwd: string | null): void;
+  openTab(place: TerminalPlace): void;
   /** Opens the agent's own tab, or shows it when it is already running. */
   openAgentTab(agent: AgentTerminal): void;
   closeTab(key: string): void;
@@ -193,9 +209,9 @@ export interface TerminalTabs extends TerminalTabsState {
   markExited(key: string, exitCode: number): void;
   renameTab(key: string, name: string): void;
   setTabColor(key: string, color: ProfileColor | null): void;
-  toggle(cwd: string | null): void;
-  /** Hides the panel, or shows it on a shell running in `cwd`, started when there is none. */
-  toggleFolder(cwd: string): void;
+  toggle(place: TerminalPlace | null): void;
+  /** Hides the panel, or shows it on a shell running in `place`, started when there is none. */
+  toggleFolder(place: TerminalPlace): void;
   hide(): void;
 }
 
@@ -205,14 +221,14 @@ export function useTerminalTabs(): TerminalTabs {
     terminalTabsReducer,
     INITIAL_TERMINAL_TABS,
   );
-  const openTab = useLatestCallback((cwd: string | null) => {
-    dispatch({ type: 'open-tab', key: randomId(), cwd });
+  const openTab = useLatestCallback((place: TerminalPlace) => {
+    dispatch({ type: 'open-tab', key: randomId(), place });
   }, []);
   const openAgentTab = useLatestCallback((agent: AgentTerminal) => {
     dispatch({
       type: 'open-agent',
       key: randomId(),
-      cwd: agent.cwd,
+      place: agent,
       label: agent.label,
       color: agent.color,
     });
@@ -235,11 +251,11 @@ export function useTerminalTabs(): TerminalTabs {
     },
     [],
   );
-  const toggle = useLatestCallback((cwd: string | null) => {
-    dispatch({ type: 'toggle', key: randomId(), cwd });
+  const toggle = useLatestCallback((place: TerminalPlace | null) => {
+    dispatch({ type: 'toggle', key: randomId(), place: place ?? HOME });
   }, []);
-  const toggleFolder = useLatestCallback((cwd: string) => {
-    dispatch({ type: 'toggle-folder', key: randomId(), cwd });
+  const toggleFolder = useLatestCallback((place: TerminalPlace) => {
+    dispatch({ type: 'toggle-folder', key: randomId(), place });
   }, []);
   const hide = useLatestCallback(() => {
     dispatch({ type: 'hide' });
@@ -264,21 +280,24 @@ export function useTerminalTabs(): TerminalTabs {
  * on screen — someone working in a terminal wants the next one beside it — else
  * home.
  */
-export function newTerminalFolder(
-  chatFolder: string | null,
+export function newTerminalPlace(
+  chat: TerminalPlace | null,
   state: TerminalTabsState,
-): string | null {
-  if (chatFolder !== null) {
-    return chatFolder;
-  }
-  return state.tabs.find((tab) => tab.key === state.activeKey)?.cwd ?? null;
+): TerminalPlace {
+  return chat ?? state.tabs.find((tab) => tab.key === state.activeKey) ?? HOME;
 }
 
-/** What a tab is called: the user's name for it, else its folder's name. */
+/** What a tab is called: the user's name for it, else its folder's name and the machine it is on. */
 export function terminalTabLabel(
-  tab: Pick<TerminalTab, 'name' | 'cwd'>,
+  tab: Pick<TerminalTab, 'name' | 'cwd' | 'machine'>,
 ): string {
-  return tab.name ?? terminalTabTitle(tab.cwd);
+  return (
+    tab.name ??
+    [
+      terminalTabTitle(tab.cwd),
+      ...(tab.machine === null ? [] : [tab.machine.name]),
+    ].join(' · ')
+  );
 }
 
 /** A tab's default label: the folder's own name, which tells two tabs apart. */

@@ -18,6 +18,8 @@ import { ARTIFACT_LIBRARY_URLS } from '../../../agents/utils/artifact-runtime';
  * (`execute.instructions.ts`), so every tag and how it is written comes before
  * anything else, one line each.
  */
+const FOLDER_SHOWN = '(shows it in Finder)';
+
 export const SHOW_ARTIFACT_CATALOG =
   'Publish a PAGE you have written — one HTML document this app shows beside the conversation and ' +
   'opens full-screen. Build it ONLY from the Geniro components below: they lay the page out on a ' +
@@ -45,7 +47,7 @@ export const SHOW_ARTIFACT_CATALOG =
   '<g-code lang="ts">escaped text</g-code> — code, with a Copy button.\n' +
   '<g-compare><g-option title="…" pick><dl><dt>Risk</dt><dd>low</dd></dl></g-option>…</g-compare> — options side by side; pick marks the recommended one.\n' +
   '<g-choice name="key" label="…"><option value="A">…</option>…</g-choice> (multiple for several) and <g-field name="key" label="…" type="text|textarea|number"></g-field> — what the user picks or types, kept for artifact_answers.\n' +
-  '<g-button href="…">…</g-button> or <g-button open="/absolute/folder">…</g-button> (shows it in Finder); variant="secondary".\n' +
+  `<g-button href="…">…</g-button> or <g-button open="/absolute/folder">…</g-button> ${FOLDER_SHOWN}; variant="secondary".\n` +
   '<g-media><video controls src="/tmp/demo.mp4"></video></g-media> — audio or video, by absolute path.\n' +
   '<g-diagram>flowchart LR; a --> b</g-diagram> — a Mermaid diagram.\n' +
   '<g-custom label="…">any HTML with its own <style> and <script></g-custom> — ONLY for what no component expresses; it never widens the page and scrolls inside.\n';
@@ -66,9 +68,15 @@ export const SHOW_ARTIFACT_CATALOG =
 export function showArtifactInstructions(
   inTeamRun: boolean,
   shareOffered: boolean,
+  away = false,
 ): string {
   return (
-    SHOW_ARTIFACT_CATALOG +
+    (away
+      ? SHOW_ARTIFACT_CATALOG.replace(
+          FOLDER_SHOWN,
+          "(copies the folder's path)",
+        )
+      : SHOW_ARTIFACT_CATALOG) +
     '\n' +
     'Use it when the answer is a THING TO LOOK AT rather than something to read in order: a plan laid ' +
     'out as phases with their dependencies, a report with figures and tables, an acceptance check, a ' +
@@ -105,10 +113,13 @@ export function showArtifactInstructions(
     `${megabytes(MAX_ARTIFACT_PAGE_MEDIA_BYTES)} MB and ${MAX_ARTIFACT_PAGE_MEDIA} files per page; a file that ` +
     'breaks any of that refuses the page. They play in this app only — a saved or shared copy of the page ' +
     'has no audio or video. ' +
-    'FOLDER BUTTONS: <g-button open="/absolute/path"> (no ~) shows that path in Finder when ' +
-    'the user clicks it — a plain folder opens; a file, an app or a folder whose name has a dot extension ' +
-    'is selected in its folder instead, never opened or launched. It works on the user’s own click only, ' +
-    'on this Mac only, and a path that is not there tells the user so under the page. ' +
+    (away
+      ? 'FOLDER BUTTONS: <g-button open="/absolute/path"> (no ~) copies that path when the user clicks ' +
+        'it: the folder is on this server, not on their Mac, so nothing is opened. '
+      : 'FOLDER BUTTONS: <g-button open="/absolute/path"> (no ~) shows that path in Finder when ' +
+        'the user clicks it — a plain folder opens; a file, an app or a folder whose name has a dot extension ' +
+        'is selected in its folder instead, never opened or launched. It works on the user’s own click only, ' +
+        'on this Mac only, and a path that is not there tells the user so under the page. ') +
     'ANSWERS the user picks on the page are KEPT, so you can read them later with artifact_answers instead ' +
     'of asking the user to copy them into the chat — never add a "copy for chat" button. <g-choice> saves ' +
     'the value picked (a list with multiple), <g-field> what was typed, and <g-button name="key" value="…"> ' +

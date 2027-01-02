@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TASK_PROMPT_FILES_SHOWN } from '../tasks.types';
 import { reportImagePaths } from './report-images';
+import { EPIC_TASK_FINISH_EXAMPLE } from './task-handoff';
 import {
   attachedTaskLine,
   composeTaskInstructions,
@@ -37,6 +38,14 @@ describe('the report instructions — the board tool', () => {
       expect(text).toContain('`in_review`');
       expect(text).toMatch(/nothing moves the card/);
     }
+  });
+
+  it('has an agent on another machine work its card too, with the handoff of an initiative’s task', () => {
+    const text = composeTaskInstructions(null, 'machine', null, null, true);
+
+    expect(text).toContain('`get_task`');
+    expect(text).toContain('`update_task`');
+    expect(text).toContain(EPIC_TASK_FINISH_EXAMPLE);
   });
 
   it('tells a team member to leave the card to the agent that concludes', () => {

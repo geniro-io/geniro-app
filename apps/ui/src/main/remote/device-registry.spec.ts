@@ -183,6 +183,31 @@ describe('DeviceRegistry', () => {
     expect(registry.signedIn('guest', other)?.id).toBe(first!.id);
   });
 
+  it('joins no phone to an owner’s record, nor an owner to a phone’s, and keeps who the owner is', () => {
+    const registry = registryAt();
+    const owner = registry.add({
+      token: 'mac',
+      label: 'Macintosh',
+      owner: true,
+      accessId: 'key-1',
+    });
+    const phone = registry.add({
+      token: 'phone',
+      label: 'iPhone',
+      address: HOME,
+    });
+
+    expect(registry.join('phone', owner.id)).toBe(false);
+    expect(registry.join('mac', phone.id)).toBe(false);
+
+    expect(registry.signedIn('phone', HOME)).toEqual(phone);
+    expect(registry.signedIn('mac', HOME)).toMatchObject({
+      id: owner.id,
+      owner: true,
+      accessId: 'key-1',
+    });
+  });
+
   it('writes a use down once a minute, however many requests come', () => {
     let now = 0;
     const registry = registryAt(() => new Date(now).toISOString());

@@ -13,6 +13,7 @@ import {
   Put,
   Query,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -25,6 +26,7 @@ import { BaseException } from '@packages/common';
 import type { FastifyReply } from 'fastify';
 import { ZodResponse } from 'nestjs-zod';
 
+import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { cameViaRemote } from '../../../auth/remote-marker';
 import type {
   AccountPlanReadWire,
@@ -86,7 +88,9 @@ import {
   ChatTimelineDto,
   ChatTotalsDto,
   ChatUploadDto,
+  CopyChatFileDto,
   CreateChatDto,
+  DeleteRunQueryDto,
   HistoryQueryDto,
   ItemDto,
   KeepRecommendationsDto,
@@ -829,7 +833,20 @@ export class ChatController {
   @ApiOperation({ operationId: 'uploadChatFile' })
   @ZodResponse({ status: 201, type: ChatUploadDto })
   uploadFile(@Body() dto: UploadChatFileDto): Promise<ChatUploadWire> {
-    return this.uploads.store(dto.name, dto.data);
+    return this.uploads.store(dto.name, dto.data, dto.once);
+  }
+
+  /**
+   * Store a file of this Mac that was attached to a draft before its agent's
+   * computer was chosen, by the path the draft kept. This Mac's window alone:
+   * it reads any path.
+   */
+  @Post('uploads/copy')
+  @UseGuards(DesktopOnlyGuard)
+  @ApiOperation({ operationId: 'copyChatFile' })
+  @ZodResponse({ status: 201, type: ChatUploadDto })
+  copyFile(@Body() dto: CopyChatFileDto): Promise<ChatUploadWire> {
+    return this.uploads.storeCopy(dto.path, dto.once);
   }
 
   @Get(':runId/attachments/:attachmentId')
@@ -1059,7 +1076,10 @@ export class ChatController {
   @Delete(':runId')
   @ApiOperation({ operationId: 'deleteChat' })
   @ZodResponse({ status: 200, type: ChatDeletedDto })
-  delete(@Param('runId') runId: string): Promise<{ deleted: boolean }> {
+  delete(
+    @Param('runId') runId: string,
+    @Query() _query: DeleteRunQueryDto,
+  ): Promise<{ deleted: boolean }> {
     return this.chatService.delete(runId);
   }
 }

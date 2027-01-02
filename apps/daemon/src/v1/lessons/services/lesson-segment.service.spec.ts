@@ -92,6 +92,7 @@ function runOf(overrides: Partial<Run> = {}): Run {
     analysisTeamSlug: null,
     editsTeamSlug: null,
     editsProjectId: null,
+    home: null,
     reflectedThroughSeq: null,
     archivedAt: null,
     updatedAt: new Date(),
@@ -527,6 +528,7 @@ describe('LessonSegmentService', () => {
 
     it.each([
       ['a project chat', { editsProjectId: 'proj-1' }],
+      ['a chat of a Geniro this one works for', { home: '{}' }],
       ['a team builder chat', { editsTeamSlug: 'reviewers' }],
       ['a team analysis', { analysisTeamSlug: 'reviewers' }],
     ])('never queues %s', async (_, overrides) => {

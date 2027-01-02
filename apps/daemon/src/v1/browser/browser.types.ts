@@ -232,4 +232,6 @@ export type BrowserOutcome =
       failure?: HostToolFailure;
       /** The user's Stop ended it. */
       stopped?: true;
+      /** The Mac the chat was started from has not heard its user allow that host. */
+      unapproved?: true;
     };

@@ -18,6 +18,7 @@ import {
   type Server as TcpServer,
   type Socket,
 } from 'node:net';
+import type * as Os from 'node:os';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -28,6 +29,7 @@ import {
   type EgressProxy,
   PROXY_CONNECT_FAILED,
   proxyConnectFailure,
+  reachesHomeNetwork,
   reachesThisMac,
   startEgressProxy,
 } from './egress-proxy';
@@ -37,11 +39,27 @@ type Resolved = { address: string; family: number }[];
 const network = vi.hoisted(() => ({
   /** What a name resolves to, or null for the machine's own resolver. */
   resolve: null as ((name: string) => Resolved) | null,
+  /** Addresses of this Mac beside its real ones, each with the length of its network's prefix. */
+  own: [] as string[],
 }));
 
 /** An address no machine has: a connection to it is carried to 127.0.0.1, where the test servers listen. */
 const REMOTE = '192.0.2.10';
 
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof Os>();
+  return {
+    ...os,
+    networkInterfaces: () => ({
+      ...os.networkInterfaces(),
+      test0: network.own.map((cidr) => ({
+        address: cidr.split('/')[0],
+        family: cidr.includes(':') ? 'IPv6' : 'IPv4',
+        cidr,
+      })),
+    }),
+  };
+});
 vi.mock('node:dns', async (importOriginal) => {
   const dns = await importOriginal<typeof Dns>();
   return {
@@ -597,6 +615,166 @@ describe('egress proxy, over real sockets', () => {
   });
 });
 
+describe('egress proxy of the chats on another computer, over real sockets', () => {
+  let proxy: EgressProxy;
+  let there: HttpServer;
+  let asked: number[];
+
+  const get502 = (address: string): Promise<{ status: number; said: string }> =>
+    new Promise((resolve, reject) => {
+      get({ host: '127.0.0.1', port: proxy.port, path: address }, (answer) => {
+        let body = '';
+        answer.on('data', (chunk: Buffer) => (body += chunk.toString()));
+        answer.on('end', () =>
+          resolve({
+            status: answer.statusCode ?? 0,
+            said: body || (answer.statusMessage ?? ''),
+          }),
+        );
+      }).on('error', reject);
+    });
+
+  beforeEach(async () => {
+    asked = [];
+    there = createHttpServer((req, res) => res.end(`there: ${req.url}`));
+    const port = await listen(there);
+    proxy = await startEgressProxy({
+      elsewhere: (wanted) => {
+        asked.push(wanted);
+        return connect(port, '127.0.0.1');
+      },
+    });
+  });
+
+  afterEach(async () => {
+    network.resolve = null;
+    network.own = [];
+    await proxy.close();
+    await closeServer(there);
+  });
+
+  it.each([
+    'localhost',
+    'app.localhost',
+    '127.0.0.1',
+    '127.8.8.8',
+    '0.0.0.0',
+    '[::1]',
+  ])('leads %s to that computer, and never to this Mac', async (host) => {
+    const here = createHttpServer((_req, res) => res.end('this Mac'));
+    const port = await listen(here);
+    const address = `http://${host}:${port}/page`;
+
+    expect(await get502(address)).toEqual({
+      status: 200,
+      said: 'there: /page',
+    });
+    const tunnel = await sendConnect(proxy.port, `${host}:${port}`);
+    tunnel.socket.destroy();
+    await closeServer(here);
+
+    expect(tunnel.head).toMatch(/^HTTP\/1\.1 200 /);
+    expect(asked).toEqual([port, port]);
+    expect(proxy.leadsElsewhere(address)).toBe(true);
+  });
+
+  it('refuses a name that resolves to this Mac, and opens any other site from here', async () => {
+    const here = createHttpServer((_req, res) => res.end('a site'));
+    const port = await listen(here);
+    network.resolve = (name) => [
+      { address: name === 'rebound.test' ? '127.0.0.1' : REMOTE, family: 4 },
+    ];
+
+    expect((await get502(`http://rebound.test:${port}/`)).status).toBe(502);
+    expect(await get502(`http://site.test:${port}/`)).toEqual({
+      status: 200,
+      said: 'a site',
+    });
+    await closeServer(here);
+
+    expect(asked).toEqual([]);
+    expect(proxy.leadsElsewhere('https://site.test/')).toBe(false);
+  });
+
+  it.each([
+    '192.168.1.1',
+    '10.0.0.5',
+    '172.20.0.2',
+    '169.254.169.254',
+    '100.100.0.7',
+    '[fe80::1]',
+    '[fd00::7]',
+    '[::ffff:192.168.1.1]',
+    '[2001:db8::99]',
+  ])(
+    'opens %s neither as a page nor as a tunnel, and says so',
+    async (host) => {
+      network.own = ['2001:db8::99/128'];
+
+      const { status, said } = await get502(`http://${host}:8080/`);
+      const tunnel = await sendConnect(proxy.port, `${host}:8080`);
+      tunnel.socket.destroy();
+
+      expect(proxyConnectFailure(status, said)).toContain('home network');
+      expect(tunnel.head).toMatch(/^HTTP\/1\.1 502 /);
+      expect(proxy.tunnelFailure(`https://${host}:8080/`)).toContain(
+        'home network',
+      );
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it('opens no name that has an address of the home network, whatever else it has', async () => {
+    network.resolve = () => [
+      { address: REMOTE, family: 4 },
+      { address: '192.168.1.1', family: 4 },
+    ];
+
+    const { status, said } = await get502('http://printer.test:8080/');
+
+    expect(proxyConnectFailure(status, said)).toContain('home network');
+  });
+
+  it('says that nothing answered when the port there is not served', async () => {
+    await closeServer(there);
+    there = createHttpServer();
+    there.on('connection', (socket: Socket) => socket.destroy());
+    const port = await listen(there);
+    await proxy.close();
+    proxy = await startEgressProxy({
+      elsewhere: () => connect(port, '127.0.0.1'),
+    });
+
+    const { status, said } = await get502('http://localhost:3000/');
+    expect(proxyConnectFailure(status, said)).toBe(
+      'nothing answered on this port',
+    );
+  });
+});
+
+describe('reachesHomeNetwork', () => {
+  it.each([REMOTE, '1.1.1.1', '2606:4700::1111', '::ffff:1.1.1.1'])(
+    'does not hold for %s',
+    (address) => {
+      expect(reachesHomeNetwork(address)).toBe(false);
+    },
+  );
+
+  it.each([
+    ['2001:db8:1:2:aaaa::7/64', '2001:db8:1:2:bbbb::9', '2001:db8:1:3::9'],
+    ['203.0.113.7/28', '203.0.113.12', '203.0.113.20'],
+    ['203.0.113.7/28', '::ffff:203.0.113.12', '::ffff:203.0.113.20'],
+  ])(
+    'with this Mac at %s holds for its neighbour %s and not for %s',
+    (own, neighbour, beyond) => {
+      network.own = [own];
+
+      expect(reachesHomeNetwork(neighbour)).toBe(true);
+      expect(reachesHomeNetwork(beyond)).toBe(false);
+    },
+  );
+});
+
 describe('reachesThisMac', () => {
   it.each([
     '127.0.0.1',
@@ -649,7 +827,7 @@ describe('egress proxy with an allow list, over real sockets', () => {
       return [{ address: REMOTE, family: 4 }];
     };
     admit = vi.fn<AdmitTarget>(async () => true);
-    proxy = await startEgressProxy(admit);
+    proxy = await startEgressProxy({ admit });
     reached = 0;
     echo = createTcpServer((socket) => {
       reached += 1;

@@ -59,6 +59,7 @@ import {
 } from './review-comments-mark';
 import { pullRequestOutcomeKey } from './run-outcome';
 import {
+  isSilent,
   RunStatusIcon,
   threadStatusPhrase,
   type ThreadStatusReading,
@@ -598,6 +599,8 @@ export interface PullRequestGroup {
   /** The thread's own status beside its name, in the words its chat header and command center card use — so its pull requests' CI is not read as the thread's state. */
   status?: ThreadStatusReading | null;
   results: readonly PullRequestRefResult[];
+  /** The machine it runs on, whose login reads its pull requests. */
+  machine?: { id: string } | null;
   /** A team run's group, whose review goes through the team's route. */
   teamRun?: boolean;
 }
@@ -843,7 +846,10 @@ export function ThreadPullRequestChips({
                           data-status={group.status.status}
                           className="inline-flex shrink-0 items-center gap-1 self-center normal-case"
                           title={`Chat: ${threadStatusPhrase(group.status)}`}>
-                          <RunStatusIcon status={group.status.status} />
+                          <RunStatusIcon
+                            status={group.status.status}
+                            silent={isSilent(group.status)}
+                          />
                           {threadStatusPhrase(group.status)}
                         </span>
                       )}

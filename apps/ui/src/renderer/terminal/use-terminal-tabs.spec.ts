@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   INITIAL_TERMINAL_TABS,
   MAX_TERMINAL_TAB_NAME,
-  newTerminalFolder,
+  newTerminalPlace,
+  type TerminalPlace,
   terminalTabLabel,
   type TerminalTabsAction,
   terminalTabsReducer,
 } from './use-terminal-tabs';
+
+const at = (cwd: string | null): TerminalPlace => ({ cwd, machine: null });
 
 function run(...actions: TerminalTabsAction[]) {
   return actions.reduce(terminalTabsReducer, INITIAL_TERMINAL_TABS);
@@ -15,11 +18,18 @@ function run(...actions: TerminalTabsAction[]) {
 
 describe('terminalTabsReducer', () => {
   it('opens a tab, selects it and shows the panel', () => {
-    const state = run({ type: 'open-tab', key: 'a', cwd: '/proj' });
+    const state = run({ type: 'open-tab', key: 'a', place: at('/proj') });
 
     expect(state).toEqual({
       tabs: [
-        { key: 'a', cwd: '/proj', name: null, color: null, exitCode: null },
+        {
+          key: 'a',
+          cwd: '/proj',
+          machine: null,
+          name: null,
+          color: null,
+          exitCode: null,
+        },
       ],
       activeKey: 'a',
       open: true,
@@ -27,23 +37,23 @@ describe('terminalTabsReducer', () => {
   });
 
   it('starts a shell on the first toggle rather than showing an empty panel', () => {
-    const state = run({ type: 'toggle', key: 'a', cwd: '/proj' });
+    const state = run({ type: 'toggle', key: 'a', place: at('/proj') });
 
     expect(state.open).toBe(true);
     expect(state.tabs.map((tab) => tab.cwd)).toEqual(['/proj']);
   });
 
   it('hides and re-shows the panel without touching its tabs', () => {
-    const shown = run({ type: 'open-tab', key: 'a', cwd: '/proj' });
+    const shown = run({ type: 'open-tab', key: 'a', place: at('/proj') });
     const hidden = terminalTabsReducer(shown, {
       type: 'toggle',
       key: 'b',
-      cwd: '/other',
+      place: at('/other'),
     });
     const again = terminalTabsReducer(hidden, {
       type: 'toggle',
       key: 'c',
-      cwd: '/other',
+      place: at('/other'),
     });
 
     expect(hidden.open).toBe(false);
@@ -54,11 +64,11 @@ describe('terminalTabsReducer', () => {
 
   it('hides an open panel from the thread’s button, and shows it on the shell already running there', () => {
     const toggle = (key: string) =>
-      ({ type: 'toggle-folder', key, cwd: '/proj' }) as const;
+      ({ type: 'toggle-folder', key, place: at('/proj') }) as const;
     const shown = run(toggle('a'), {
       type: 'open-tab',
       key: 'other',
-      cwd: '/other',
+      place: at('/other'),
     });
     const hidden = terminalTabsReducer(shown, toggle('b'));
     const again = terminalTabsReducer(hidden, toggle('c'));
@@ -70,10 +80,10 @@ describe('terminalTabsReducer', () => {
 
   it('starts a shell from the thread’s button when the one in its folder has ended', () => {
     const state = run(
-      { type: 'open-tab', key: 'a', cwd: '/proj' },
+      { type: 'open-tab', key: 'a', place: at('/proj') },
       { type: 'exited', key: 'a', exitCode: 0 },
       { type: 'hide' },
-      { type: 'toggle-folder', key: 'b', cwd: '/proj' },
+      { type: 'toggle-folder', key: 'b', place: at('/proj') },
     );
 
     expect(state).toMatchObject({ open: true, activeKey: 'b' });
@@ -81,9 +91,9 @@ describe('terminalTabsReducer', () => {
 
   it('selects the neighbour that takes a closed active tab’s place', () => {
     const state = run(
-      { type: 'open-tab', key: 'a', cwd: null },
-      { type: 'open-tab', key: 'b', cwd: null },
-      { type: 'open-tab', key: 'c', cwd: null },
+      { type: 'open-tab', key: 'a', place: at(null) },
+      { type: 'open-tab', key: 'b', place: at(null) },
+      { type: 'open-tab', key: 'c', place: at(null) },
       { type: 'select', key: 'b' },
       { type: 'close-tab', key: 'b' },
     );
@@ -94,8 +104,8 @@ describe('terminalTabsReducer', () => {
 
   it('keeps the selection when a background tab closes', () => {
     const state = run(
-      { type: 'open-tab', key: 'a', cwd: null },
-      { type: 'open-tab', key: 'b', cwd: null },
+      { type: 'open-tab', key: 'a', place: at(null) },
+      { type: 'open-tab', key: 'b', place: at(null) },
       { type: 'close-tab', key: 'a' },
     );
 
@@ -104,7 +114,7 @@ describe('terminalTabsReducer', () => {
 
   it('closes the panel with its last tab', () => {
     const state = run(
-      { type: 'open-tab', key: 'a', cwd: null },
+      { type: 'open-tab', key: 'a', place: at(null) },
       { type: 'close-tab', key: 'a' },
     );
 
@@ -113,8 +123,8 @@ describe('terminalTabsReducer', () => {
 
   it('records a failed exit on its own tab only', () => {
     const state = run(
-      { type: 'open-tab', key: 'a', cwd: null },
-      { type: 'open-tab', key: 'b', cwd: null },
+      { type: 'open-tab', key: 'a', place: at(null) },
+      { type: 'open-tab', key: 'b', place: at(null) },
       { type: 'exited', key: 'a', exitCode: 127 },
     );
 
@@ -122,26 +132,71 @@ describe('terminalTabsReducer', () => {
   });
 });
 
-describe('newTerminalFolder', () => {
+describe('newTerminalPlace', () => {
   const state = run(
-    { type: 'open-tab', key: 'a', cwd: '/work/app' },
-    { type: 'open-tab', key: 'b', cwd: '/work/site' },
+    { type: 'open-tab', key: 'a', place: at('/work/app') },
+    { type: 'open-tab', key: 'b', place: at('/work/site') },
     { type: 'select', key: 'a' },
   );
 
   it('opens beside the open chat first', () => {
-    expect(newTerminalFolder('/work/chat', state)).toBe('/work/chat');
+    expect(newTerminalPlace(at('/work/chat'), state)).toEqual(at('/work/chat'));
   });
 
   it('opens at home with neither', () => {
-    expect(newTerminalFolder(null, INITIAL_TERMINAL_TABS)).toBeNull();
+    expect(newTerminalPlace(null, INITIAL_TERMINAL_TABS)).toEqual(at(null));
+  });
+
+  it('stays on the machine of the tab on screen', () => {
+    const there = { cwd: '/srv/shop', machine: { id: 'm', name: 'Dev' } };
+    const other = run({ type: 'open-tab', key: 'a', place: there });
+    expect(newTerminalPlace(null, other)).toMatchObject(there);
+  });
+});
+
+describe('a folder of the same path on another machine', () => {
+  const there: TerminalPlace = {
+    cwd: '/proj',
+    machine: { id: 'm', name: 'Dev server' },
+  };
+
+  it('has shells of its own, and says whose they are', () => {
+    const state = run(
+      { type: 'open-tab', key: 'here', place: at('/proj') },
+      { type: 'hide' },
+      { type: 'toggle-folder', key: 'there', place: there },
+      {
+        type: 'open-agent',
+        key: 'a',
+        place: at('/proj'),
+        label: 'Tess',
+        color: null,
+      },
+      {
+        type: 'open-agent',
+        key: 'b',
+        place: there,
+        label: 'Tess',
+        color: null,
+      },
+    );
+    expect(state.tabs.map(({ key }) => key)).toEqual([
+      'here',
+      'there',
+      'a',
+      'b',
+    ]);
+    expect(state.tabs.slice(0, 2).map(terminalTabLabel)).toEqual([
+      'proj',
+      'proj · Dev server',
+    ]);
   });
 });
 
 describe('naming and colouring a tab', () => {
   const two = run(
-    { type: 'open-tab', key: 'a', cwd: '/work/app' },
-    { type: 'open-tab', key: 'b', cwd: '/work/site' },
+    { type: 'open-tab', key: 'a', place: at('/work/app') },
+    { type: 'open-tab', key: 'b', place: at('/work/site') },
   );
 
   it('names one tab, trimmed, and leaves the others alone', () => {
@@ -189,7 +244,7 @@ describe('open-agent', () => {
     const state = run({
       type: 'open-agent',
       key: 'a',
-      cwd: '/proj/web',
+      place: at('/proj/web'),
       label: 'Tess · cursor',
       color: 'green',
     });
@@ -199,6 +254,7 @@ describe('open-agent', () => {
         {
           key: 'a',
           cwd: '/proj/web',
+          machine: null,
           name: 'Tess · cursor',
           color: 'green',
           exitCode: null,
@@ -214,14 +270,14 @@ describe('open-agent', () => {
       {
         type: 'open-agent',
         key: 'a',
-        cwd: '/proj/web',
+        place: at('/proj/web'),
         label: 'Tess',
         color: null,
       },
       {
         type: 'open-agent',
         key: 'b',
-        cwd: '/proj/web',
+        place: at('/proj/web'),
         label: 'Tess',
         color: null,
       },
@@ -236,7 +292,7 @@ describe('open-agent', () => {
       {
         type: 'open-agent',
         key: 'a',
-        cwd: '/proj/web',
+        place: at('/proj/web'),
         label: 'Tess',
         color: null,
       },
@@ -244,7 +300,7 @@ describe('open-agent', () => {
       {
         type: 'open-agent',
         key: 'b',
-        cwd: '/proj/web',
+        place: at('/proj/web'),
         label: 'Tess',
         color: null,
       },
@@ -256,11 +312,11 @@ describe('open-agent', () => {
 
   it("keeps the agent's folder apart from the thread's own tab of the same name", () => {
     const state = run(
-      { type: 'open-tab', key: 'a', cwd: '/proj/web' },
+      { type: 'open-tab', key: 'a', place: at('/proj/web') },
       {
         type: 'open-agent',
         key: 'b',
-        cwd: '/proj/web',
+        place: at('/proj/web'),
         label: 'web',
         color: null,
       },

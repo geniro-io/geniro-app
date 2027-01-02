@@ -1,6 +1,12 @@
-import { useSyncExternalStore } from 'react';
+import { createContext, useContext, useSyncExternalStore } from 'react';
 
 const SECOND_MS = 1_000;
+
+const floorToSecond = (at: number): number =>
+  Math.floor(at / SECOND_MS) * SECOND_MS;
+
+/** The moment every clock below stands on, for what a silent machine last said; null runs them. */
+export const HeldSecondContext = createContext<number | null>(null);
 
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -14,7 +20,7 @@ const hidden = (): boolean => document.visibilityState === 'hidden';
 
 /** The wall clock rounded down to a whole second: every readout shares it between two ticks. */
 function wholeSecond(): number {
-  return stoodAt ?? Math.floor(Date.now() / SECOND_MS) * SECOND_MS;
+  return stoodAt ?? floorToSecond(Date.now());
 }
 
 function arm(): void {
@@ -36,7 +42,7 @@ function wake(): void {
  * called: with the daemon out of reach nothing says the work still goes on.
  */
 export function holdSecond(): () => void {
-  stoodAt ??= wholeSecond();
+  stoodAt ??= floorToSecond(Date.now());
   holds += 1;
   let released = false;
   return () => {
@@ -95,10 +101,7 @@ const subscribeNothing = (): (() => void) => () => undefined;
 
 /** The wall clock floored to the shared whole second, redrawing its caller once a second while `active`. */
 export function useSecondNow(active: boolean): number {
-  return useSyncExternalStore(
-    active ? subscribeClock : subscribeNothing,
-    wholeSecond,
-  );
+  return useSecondClock(active, (now) => now);
 }
 
 /** `read` of the shared second, redrawing its caller only when that primitive changes, while `active`. */
@@ -106,7 +109,9 @@ export function useSecondClock<F>(
   active: boolean,
   read: (now: number) => F,
 ): F {
-  return useSyncExternalStore(active ? subscribeClock : subscribeNothing, () =>
-    read(wholeSecond()),
+  const heldAt = useContext(HeldSecondContext);
+  return useSyncExternalStore(
+    active && heldAt === null ? subscribeClock : subscribeNothing,
+    () => read(heldAt === null ? wholeSecond() : floorToSecond(heldAt)),
   );
 }

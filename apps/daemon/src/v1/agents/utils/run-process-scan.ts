@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 
 import { MACOS_CORE_ROOTS } from './macos-system-roots';
@@ -115,6 +116,11 @@ const PLAIN_ROW =
   /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\w{3}\s+\w{3}\s+\d{1,2}\s+\d{1,2}:\d{2}:\d{2}\s+\d{4})\s+(.*)$/;
 const ENV_ROW = /^\s*(\d+) (.*)$/;
 
+const PROC_READS_AT_ONCE = 64;
+/** How `ps` writes "no terminal": `??` on macOS, `?` on Linux. */
+const NO_TERMINAL = new Set(['', '-', '??', '?']);
+const TAG_PREFIXES = [`${RUN_ID_ENV}=`, `${RUN_OWNER_ENV}=`];
+
 /**
  * The process table with each row's environment, or null when it could not be
  * read — and an unreadable table attributes nothing.
@@ -123,6 +129,10 @@ const ENV_ROW = /^\s*(\d+) (.*)$/;
  * the plain one is what tells them apart (see {@link envSuffix}).
  */
 export async function scanProcessTable(): Promise<ScannedProcess[] | null> {
+  if (process.platform === 'linux') {
+    const rows = await scanPlainTable();
+    return rows === null ? null : await withProcEnvironments(rows);
+  }
   const [plain, withEnv] = await Promise.all([
     runPs(PLAIN_COLUMNS),
     // Every process's whole environment: a few MB on a busy machine.
@@ -153,6 +163,40 @@ export async function scanPlainTable(): Promise<PlainProcess[] | null> {
 }
 
 /**
+ * The rows with the run tags of each process's environment, read from
+ * `<procDir>/<pid>/environ`: `ps` on Linux has no `-E`. Only the two tag
+ * variables are kept, so a value that merely mentions a tag never reads as one.
+ * A process whose environment the kernel withholds carries none.
+ */
+export async function withProcEnvironments(
+  rows: readonly PlainProcess[],
+  procDir = '/proc',
+): Promise<ScannedProcess[]> {
+  const scanned: ScannedProcess[] = [];
+  for (let start = 0; start < rows.length; start += PROC_READS_AT_ONCE) {
+    scanned.push(
+      ...(await Promise.all(
+        rows.slice(start, start + PROC_READS_AT_ONCE).map(async (row) => ({
+          ...row,
+          env: await readFile(`${procDir}/${row.pid}/environ`, 'utf8').then(
+            runTagsOf,
+            () => '',
+          ),
+        })),
+      )),
+    );
+  }
+  return scanned;
+}
+
+function runTagsOf(environ: string): string {
+  return environ
+    .split('\0')
+    .filter((entry) => TAG_PREFIXES.some((prefix) => entry.startsWith(prefix)))
+    .join(' ');
+}
+
+/**
  * `ps -axww -o pid=,ppid=,pgid=,uid=,tt=,lstart=,args=` into rows. A line that
  * does not open the way it was asked to is skipped rather than guessed at —
  * this is another program's output, and a header read as a row would arrive as
@@ -170,14 +214,14 @@ export function parsePlainTable(plain: string): PlainProcess[] {
     if (!Number.isInteger(pid) || pid <= 0 || args === '') {
       continue;
     }
-    const tty = match[5] ?? '??';
+    const tty = match[5] ?? '';
     const startedAt = Date.parse(match[6] ?? '');
     rows.push({
       pid,
       ppid: Number(match[2]),
       pgid: Number(match[3]),
       uid: Number(match[4]),
-      tty: tty === '??' || tty === '-' ? null : tty,
+      tty: NO_TERMINAL.has(tty) ? null : tty,
       startedAt: Number.isNaN(startedAt) ? null : startedAt,
       args,
     });

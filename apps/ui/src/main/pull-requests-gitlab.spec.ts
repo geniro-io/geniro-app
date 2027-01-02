@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestRef } from '../shared/contracts';
+import { onPlatform } from './__tests__/on-platform';
 import type * as ResolveBinary from './resolve-binary';
 
 vi.mock('./code-account-env', async (importOriginal) =>
@@ -246,43 +247,57 @@ describe('readPullRequestsByRef for GitLab', () => {
     );
   });
 
-  it('says glab is missing for every GitLab ref when it is not installed', async () => {
-    binary.missing = true;
+  it.each([
+    ['darwin', ['brew', 'install', 'glab']],
+    ['linux', null],
+  ] as const)(
+    'says glab is missing for every GitLab ref when it is not installed: %s',
+    async (platform, command) => {
+      onPlatform(platform);
+      binary.missing = true;
 
-    const results = await readPullRequestsByRef([
-      ref('group/web', 1),
-      ref('other/app', 2, 'other.example.com'),
-    ]);
+      const results = await readPullRequestsByRef([
+        ref('group/web', 1),
+        ref('other/app', 2, 'other.example.com'),
+      ]);
 
-    expect(results.map((row) => row.access)).toEqual([
-      {
-        reason: 'cli-missing',
+      expect(results.map((row) => row.access)).toEqual([
+        {
+          reason: 'cli-missing',
+          cli: 'glab',
+          host: HOST,
+          command,
+        },
+        {
+          reason: 'cli-missing',
+          cli: 'glab',
+          host: 'other.example.com',
+          command,
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ['darwin', ['brew', 'upgrade', 'glab']],
+    ['linux', null],
+  ] as const)(
+    'says glab is outdated when its auth status is not JSON: %s',
+    async (platform, command) => {
+      onPlatform(platform);
+      installGlabShim('unknown flag: --output', answerOf([]));
+
+      const results = await readPullRequestsByRef([ref('group/web', 1)]);
+
+      expect(glabCalls().some((call) => call.startsWith('api '))).toBe(false);
+      expect(results[0]?.access).toEqual({
+        reason: 'outdated-cli',
         cli: 'glab',
         host: HOST,
-        command: ['brew', 'install', 'glab'],
-      },
-      {
-        reason: 'cli-missing',
-        cli: 'glab',
-        host: 'other.example.com',
-        command: ['brew', 'install', 'glab'],
-      },
-    ]);
-  });
-
-  it('says glab is outdated when its auth status is not JSON', async () => {
-    installGlabShim('unknown flag: --output', answerOf([]));
-
-    const results = await readPullRequestsByRef([ref('group/web', 1)]);
-
-    expect(glabCalls().some((call) => call.startsWith('api '))).toBe(false);
-    expect(results[0]?.access).toEqual({
-      reason: 'outdated-cli',
-      cli: 'glab',
-      host: HOST,
-      command: ['brew', 'upgrade', 'glab'],
-    });
-  });
+        command,
+      });
+    },
+  );
 
   it('asks for the wanted host alone when the status of every host never came, and blames no old glab', async () => {
     const signedIn = authStatus([{ host: HOST, state: 'success' }]);

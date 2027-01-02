@@ -1,8 +1,8 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
-import { CapabilitiesDto } from '../dto/capabilities.dto';
+import { CapabilitiesDto, CapabilitiesQueryDto } from '../dto/capabilities.dto';
 import { CapabilitiesService } from '../services/capabilities.service';
 import type { CapabilitiesWire } from '../teams.types';
 
@@ -21,7 +21,7 @@ export class CapabilitiesController {
   @Get()
   @ApiOperation({ operationId: 'getCapabilities' })
   @ZodResponse({ status: 200, type: CapabilitiesDto })
-  getCapabilities(): CapabilitiesWire {
+  getCapabilities(@Query() _query: CapabilitiesQueryDto): CapabilitiesWire {
     return this.capabilities.capabilitiesWire();
   }
 }

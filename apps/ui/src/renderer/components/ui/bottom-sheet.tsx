@@ -211,6 +211,8 @@ export function BottomSheet({
 export interface BottomSheetOption {
   value: string;
   label: string;
+  /** A second line under the label, muted: `MenuItem.subLabel`. */
+  subLabel?: string;
   /** Muted text at the row's right: a qualifier, a count, where the row works. */
   hint?: string;
   disabled?: boolean;
@@ -221,7 +223,7 @@ export interface BottomSheetOption {
  * one in the hover tone with a check at its right. A long label wraps, since a
  * touch screen has no tooltip to show its end. A hint stands before the
  * check in the muted ink, 13px, cut by an ellipsis at 45% of the row. A
- * disabled row dims its label only, never its hint: the hint is what says why.
+ * disabled row dims its label only, never its hint or second line: they say why.
  */
 export function BottomSheetOptions({
   options,
@@ -248,8 +250,17 @@ export function BottomSheetOptions({
               'group/option flex min-h-[46px] w-full cursor-pointer items-center gap-[12px] rounded-card px-[12px] text-left text-[15px] text-foreground transition-colors duration-fast ease-standard focus-outline disabled:cursor-not-allowed',
               selected && 'bg-accent',
             )}>
-            <span className="min-w-0 flex-1 py-[10px] break-words group-disabled/option:opacity-45">
-              {option.label}
+            <span className="flex min-w-0 flex-1 flex-col py-[10px] break-words">
+              <span className="group-disabled/option:opacity-45">
+                {option.label}
+              </span>
+              {option.subLabel === undefined ? null : (
+                <span
+                  data-slot="bottom-sheet-option-sublabel"
+                  className="text-[13px]/[18px] text-muted-foreground">
+                  {option.subLabel}
+                </span>
+              )}
             </span>
             {option.hint === undefined ? null : (
               <span

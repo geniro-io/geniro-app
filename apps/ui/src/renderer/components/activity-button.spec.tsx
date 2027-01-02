@@ -215,6 +215,26 @@ describe('ActivityButton', () => {
     expect(handlers.onOpenChange).toHaveBeenLastCalledWith(false);
   });
 
+  it('lists a chat whose machine is silent, and counts it apart from those at work', () => {
+    mount({
+      store: inboxStoreOf({
+        working: [
+          chat('a'),
+          chat('b', { silent: true, text: 'No answer. Working as of 3:03 PM' }),
+        ],
+      }),
+      jobs: NO_JOBS,
+    });
+
+    expect(query('[data-slot="activity-count"]')?.textContent).toBe('1');
+    expect(query(trigger)?.getAttribute('aria-label')).toBe(
+      'Activity — 1 chat working, 1 chat not answering',
+    );
+    expect(
+      chatRows().map((row) => row.querySelector('[data-status="silent"]')),
+    ).toEqual([null, expect.any(Element)]);
+  });
+
   it('never says "Nothing is running" before the chats were read, nor when they could not be', () => {
     mount({ store: inboxStoreOf({ working: null }), jobs: NO_JOBS });
     expect(document.body.textContent).toContain('Loading chats…');

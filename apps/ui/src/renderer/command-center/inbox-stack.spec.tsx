@@ -319,4 +319,25 @@ describe('InboxStack on a decision whose thread is still working', () => {
       slot(card, 'inbox-stack-open')?.getAttribute('aria-label'),
     ).toContain('Waiting on 2 monitors — decide now or later');
   });
+
+  it('draws no work going on while the chat’s machine does not answer', () => {
+    const el = draw(
+      inboxStoreOf({
+        ...WAITS,
+        stack: {
+          ...QUESTION,
+          kind: 'decision',
+          still: {
+            status: 'running',
+            silent: true,
+            words: 'No answer. Working as of 8:36 PM',
+            short: 'No answer',
+          },
+        },
+      }),
+    );
+
+    const mark = slot(el, 'inbox-stack-still')!.previousElementSibling!;
+    expect(mark.classList).toContain('lucide-circle');
+  });
 });

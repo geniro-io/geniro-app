@@ -80,7 +80,7 @@ function targetOf(
   return {
     delivered,
     staged,
-    remote: false,
+    remote: () => false,
     // Stages PNGs, hands back the rest — the shape `addFiles` answers in.
     stageImages: (files) => {
       staged.push(...files.filter((f) => f.type === 'image/png'));
@@ -125,7 +125,7 @@ describe('useFileAttach', () => {
     const upload = vi.fn((f: File) =>
       Promise.resolve(`/Mac/chat-uploads/u/${f.name}`),
     );
-    const target = targetOf({ remote: true, upload });
+    const target = targetOf({ remote: () => true, upload });
     const harness = mount(target);
 
     harness.attach([file('notes.txt', 'text/plain')]);
@@ -145,7 +145,7 @@ describe('useFileAttach', () => {
     let owner = 'run-1';
     let finish: (path: string) => void = () => {};
     const target = targetOf({
-      remote: true,
+      remote: () => true,
       currentOwner: () => owner,
       upload: () =>
         new Promise<string>((resolve) => {
@@ -168,7 +168,7 @@ describe('useFileAttach', () => {
 
   it('refuses an oversize file on a phone before sending its bytes', () => {
     const upload = vi.fn(() => Promise.resolve('/x'));
-    const target = targetOf({ remote: true, upload });
+    const target = targetOf({ remote: () => true, upload });
     const harness = mount(target);
 
     harness.attach([
@@ -181,7 +181,7 @@ describe('useFileAttach', () => {
 
   it('says so when an upload fails, and stops holding Send', async () => {
     const target = targetOf({
-      remote: true,
+      remote: () => true,
       upload: () => Promise.reject(new Error('daemon said no')),
     });
     const harness = mount(target);
@@ -258,7 +258,7 @@ describe('useFileAttach — pictures picked for a composer', () => {
 
   it('attaches a heavy screenshot and an iPhone photo as pictures on a phone', async () => {
     const upload = vi.fn(() => Promise.reject(new Error('unreachable')));
-    const composer = mountComposer(opens, { remote: true, upload });
+    const composer = mountComposer(opens, { remote: () => true, upload });
 
     composer.pick([
       file('IMG_7910.png', 'image/png', HEAVY),
@@ -281,7 +281,7 @@ describe('useFileAttach — pictures picked for a composer', () => {
   it('uploads what a phone cannot open, in the order picked, into the draft it was picked for', async () => {
     let owner = 'run-1';
     const composer = mountComposer(opensNothing, {
-      remote: true,
+      remote: () => true,
       currentOwner: () => owner,
       upload: (f) => Promise.resolve(`/Mac/${f.name}`),
     });
@@ -310,7 +310,7 @@ describe('useFileAttach — pictures picked for a composer', () => {
   it('attaches a light picture as it is on a phone that opens but cannot redraw it', async () => {
     const composer = mountComposer(
       { ...opens, encode: () => Promise.reject(new Error('no canvas')) },
-      { remote: true },
+      { remote: () => true },
     );
 
     composer.pick([file('shot.png', 'image/png')]);

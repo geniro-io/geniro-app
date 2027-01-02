@@ -1,4 +1,5 @@
 import { realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { TASK_ATTACHMENTS_DIR_NAME } from '../../tasks/utils/task-attachments';
@@ -59,6 +60,54 @@ export function isGeniroOwnData(
       ),
   ];
   return !target.some((spelling) => within(spelling, notOwn));
+}
+
+/**
+ * Whether a path opens a file with keys of this machine that Geniro made or
+ * wrote, under whatever name: a link to it, a hard link, its real path.
+ * TWIN: `keyFilesOf` in `apps/ui/src/main/key-files.ts`.
+ */
+export function isGeniroCredentialFile(
+  path: string,
+  files: readonly string[],
+): boolean {
+  const target = spellingsOf(path);
+  if (target.some(isKeptInConfig)) {
+    return true;
+  }
+  const place = placeOf(path);
+  return [...files, ...keptInConfig()].some(
+    (file) =>
+      spellingsOf(file).some((spelling) => target.includes(spelling)) ||
+      (place !== null && place === placeOf(file)),
+  );
+}
+
+/**
+ * What `geniro login` keeps an access key in on Linux, and `gh` and `glab`
+ * their sign-ins, under the user's own `XDG_CONFIG_HOME` when their shell sets one, which this
+ * process may not see.
+ * TWIN: `loginFile` in `packages/client/src/cli/login-store.ts` writes the first.
+ */
+const KEPT_IN_CONFIG = [
+  join('geniro', 'credentials.json'),
+  join('gh', 'hosts.yml'),
+  join('glab-cli', 'config.yml'),
+];
+
+function isKeptInConfig(path: string): boolean {
+  return KEPT_IN_CONFIG.some((name) => path.endsWith(`/${name}`));
+}
+
+function keptInConfig(): string[] {
+  const { XDG_CONFIG_HOME, GH_CONFIG_DIR, GLAB_CONFIG_DIR } = process.env;
+  return [
+    ...[XDG_CONFIG_HOME, join(homedir(), '.config')].flatMap((folder) =>
+      folder ? KEPT_IN_CONFIG.map((name) => join(folder, name)) : [],
+    ),
+    ...(GH_CONFIG_DIR ? [join(GH_CONFIG_DIR, 'hosts.yml')] : []),
+    ...(GLAB_CONFIG_DIR ? [join(GLAB_CONFIG_DIR, 'config.yml')] : []),
+  ];
 }
 
 function within(path: string, folders: readonly string[]): boolean {

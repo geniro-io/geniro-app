@@ -37,7 +37,8 @@ export interface WorkingThread {
   runId: string;
   /** The thread as its node on the graph shows it. */
   identity: ThreadIdentity;
-  status: 'working' | 'waiting';
+  /** `silent`: its machine does not answer, so it may work no more. */
+  status: 'working' | 'waiting' | 'silent';
   lastMessage: string | null;
   /** When the thread last moved. */
   lastAt: string;
@@ -50,6 +51,7 @@ const GROUPS: readonly { status: ThreadStatus; title: string; rail: string }[] =
   [
     { status: 'waiting', title: 'Waiting on you', rail: 'border-warning/50' },
     { status: 'working', title: 'Working', rail: 'border-success/50' },
+    { status: 'silent', title: 'No answer', rail: 'border-border' },
   ];
 
 /**
@@ -67,12 +69,16 @@ function summaryParts(threads: readonly WorkingThread[]): string[] {
     threads.filter((thread) => thread.status === status).length;
   const working = count('working');
   const waiting = count('waiting');
+  const silent = count('silent');
   const words: string[] = [];
   if (working > 0) {
     words.push(`${working} working`);
   }
   if (waiting > 0) {
     words.push(`${waiting} waiting on you`);
+  }
+  if (silent > 0) {
+    words.push(`${silent} not answering`);
   }
   return words;
 }
@@ -86,8 +92,10 @@ function scriptCallsLabel(tools: readonly string[]): string {
 /** What the thread still has running after its turn, one glyph and count each. */
 function ThreadBackground({
   background,
+  live,
 }: {
   background: WorkingThreadBackground;
+  live: boolean;
 }): React.JSX.Element | null {
   if (
     !background.held &&
@@ -103,31 +111,37 @@ function ThreadBackground({
     <span data-slot="working-thread-background" className="contents">
       {background.held ? (
         <span data-slot="working-thread-held" className={item}>
-          <CallGlyph live className="size-3.5 text-info" />
+          <CallGlyph
+            live={live}
+            className={cn('size-3.5', live && 'text-info')}
+          />
           Turn held for background work
         </span>
       ) : null}
       {(background.scripts ?? []).length === 0 ? null : (
         <span data-slot="working-thread-scripts" className={item}>
-          <CallGlyph live className="size-3.5 text-info" />
+          <CallGlyph
+            live={live}
+            className={cn('size-3.5', live && 'text-info')}
+          />
           {scriptCallsLabel(background.scripts ?? [])}
         </span>
       )}
       {background.subagents === 0 ? null : (
         <span data-slot="working-thread-subagents" className={item}>
-          <SubagentGlyph live className="size-3.5" />
+          <SubagentGlyph live={live} className="size-3.5" />
           {plural(background.subagents, 'sub-agent', 'sub-agents')}
         </span>
       )}
       {background.commands === 0 ? null : (
         <span data-slot="working-thread-commands" className={item}>
-          <TerminalGlyph live className="size-3.5" />
+          <TerminalGlyph live={live} className="size-3.5" />
           {plural(background.commands, 'command', 'commands')}
         </span>
       )}
       {background.monitors === 0 ? null : (
         <span data-slot="working-thread-monitors" className={item}>
-          <MonitorGlyph live className="size-3.5" />
+          <MonitorGlyph live={live} className="size-3.5" />
           {plural(background.monitors, 'monitor', 'monitors')}
         </span>
       )}
@@ -160,7 +174,10 @@ function ThreadMeta({
         className="whitespace-nowrap tabular-nums">
         {formatRelativeTime(thread.lastAt, now)}
       </span>
-      <ThreadBackground background={thread.background} />
+      <ThreadBackground
+        background={thread.background}
+        live={thread.status !== 'silent'}
+      />
     </div>
   );
 }

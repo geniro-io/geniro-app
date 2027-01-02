@@ -1,9 +1,11 @@
 import { ConfirmDialog } from '../../components/confirm-dialog';
 import { Dialog } from '../../components/ui/dialog';
-import { isRemoteRuntime } from '../../remote/remote-session';
+import { FolderHostContext, folderHostOf } from '../../folder-host';
+import { isGuestDevice } from '../../remote/remote-session';
 import { currentRunSettings } from '../../run-settings';
 import { RunPopups } from '../agents-panel';
 import { AnalyzeThreadDialog } from '../analyze-thread-dialog';
+import { useBringCode } from '../bring-code';
 import { CallConversationDialog } from '../call-conversation-dialog';
 import { ChangesReviewDialog } from '../changes-review-dialog';
 import { GlobalChatSearchDialog } from '../global-chat-search-dialog';
@@ -182,9 +184,11 @@ export function ChatDialogs({
     changesOpen,
     reviewFocus,
     closeChatChanges,
+    folderHost,
   } = threadSearch;
   const { loadShellOutput } = loaders;
-  const { archiveDialog, confirmDelete, resumeSession } = lifecycle;
+  const { archiveDialog, confirmDelete, resumeSession, deletingCopyWords } =
+    lifecycle;
   const { chatAgentName, runState } = requestCards;
   const {
     activeMerge,
@@ -234,6 +238,7 @@ export function ChatDialogs({
   const { renamedRun } = chatSections;
   const { callPopupRow, startedAgentsWork } = shelf;
   const { openThreadLabel } = threadComposer;
+  const bringCode = useBringCode(apis.machines, activeRun ?? null);
   return (
     <>
       {threadPlugins.readers}
@@ -360,25 +365,35 @@ export function ChatDialogs({
         busy={deleteBusy}
         error={deleteError}
         title={
-          deleting && isSavedTeamThread(deleting) ? 'Delete run' : 'Delete chat'
+          deletingCopyWords !== null
+            ? 'Remove from this Mac only'
+            : deleting && isSavedTeamThread(deleting)
+              ? 'Delete run'
+              : 'Delete chat'
         }
-        confirmLabel="Delete"
-        busyLabel="Deleting…"
+        confirmLabel={deletingCopyWords === null ? 'Delete' : 'Remove'}
+        busyLabel={deletingCopyWords === null ? 'Deleting…' : 'Removing…'}
         onCancel={() => setDeleting(null)}
         onConfirm={() => void confirmDelete()}>
         <>
-          Delete{' '}
+          {deletingCopyWords === null ? 'Delete' : 'Remove'}{' '}
           <strong>
             {deleting ? runLabel(deleting, teamNames, identities) : ''}
           </strong>
-          ? Its transcript, attachments and any live terminal go with it, and so
-          does the agent’s own saved copy of the conversation — except one you
-          imported from your terminal, which stays there. This cannot be undone
-          — unlike archiving, nothing is kept. Its token and cost totals stay on
-          the Usage page.
-          {deleting && deleting.teamId && !deleting.teamOrigin
-            ? ' The team itself stays in your library.'
-            : ''}
+          {deletingCopyWords === null ? (
+            <>
+              ? Its transcript, attachments and any live terminal go with it,
+              and so does the agent’s own saved copy of the conversation —
+              except one you imported from your terminal, which stays there.
+              This cannot be undone — unlike archiving, nothing is kept. Its
+              token and cost totals stay on the Usage page.
+              {deleting && deleting.teamId && !deleting.teamOrigin
+                ? ' The team itself stays in your library.'
+                : ''}
+            </>
+          ) : (
+            ` from this Mac? ${deletingCopyWords}`
+          )}
         </>
       </ConfirmDialog>
 
@@ -504,23 +519,26 @@ export function ChatDialogs({
                     fresh read (`refresh(true)`, past the freshness floor), which
                     is the behaviour the dialog documented for itself. */}
       {rosterReview !== null && rosterReviewPlan !== null ? (
-        <ChangesReviewDialog
-          open
-          folder=""
-          threadId={rosterReview.group.id}
-          threadName={rosterReview.group.name}
-          chatTitle={rosterReview.group.name}
-          startSha={null}
-          review={rosterReviewComments}
-          plan={rosterReviewPlan}
-          truncated={false}
-          unreadFolders={[]}
-          unavailableReason={null}
-          error={null}
-          loading={false}
-          onRefresh={noRosterRefresh}
-          onClose={() => setRosterReview(null)}
-        />
+        <FolderHostContext.Provider
+          value={folderHostOf(rosterReview.group.machine)}>
+          <ChangesReviewDialog
+            open
+            folder=""
+            threadId={rosterReview.group.id}
+            threadName={rosterReview.group.name}
+            chatTitle={rosterReview.group.name}
+            startSha={null}
+            review={rosterReviewComments}
+            plan={rosterReviewPlan}
+            truncated={false}
+            unreadFolders={[]}
+            unavailableReason={null}
+            error={null}
+            loading={false}
+            onRefresh={noRosterRefresh}
+            onClose={() => setRosterReview(null)}
+          />
+        </FolderHostContext.Provider>
       ) : null}
       {changesOpen && activeRun ? (
         <ChangesReviewDialog
@@ -528,12 +546,13 @@ export function ChatDialogs({
           folder={activeRun.cwd ?? ''}
           threadId={activeRun.id}
           chatTitle={openThreadLabel(activeRun)}
+          code={bringCode}
           startSha={activeRun.startSha}
           review={review}
           readFileLines={
-            isRemoteRuntime()
+            isGuestDevice()
               ? undefined
-              : (request) => window.geniro.readFileLines(request)
+              : (request) => folderHost.readFileLines(request)
           }
           focusComment={reviewFocus}
           archived={

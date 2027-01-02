@@ -38,6 +38,7 @@ import {
   SHARED_TEAM,
 } from '../../knowledge/__tests__/knowledge-world';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import { ownStore } from '../../machines/__tests__/own-store';
 import type { MemoryService } from '../../memory/services/memory.service';
 import { Project } from '../../projects/entity/project.entity';
 import type { ProjectScopeService } from '../../projects/services/project-scope.service';
@@ -57,6 +58,10 @@ import { NO_COMMANDS } from '../__tests__/no-commands';
 import { NO_STOPS } from '../__tests__/no-stops';
 import { notifyBrokerForSpecs } from '../__tests__/notify-broker';
 import { pluginProposal } from '../__tests__/plugin-proposal';
+import {
+  permittedMailbox,
+  returningMailbox,
+} from '../__tests__/thread-inbox-db';
 import { freshVocabularyStore } from '../adapters/__tests__/fresh-vocabulary-store';
 import type {
   AgentApprovalMode,
@@ -1589,7 +1594,7 @@ function setup(
     /** The analysis sink a turn installs, for the cases that drive an analysis chat. */
     analysisSink?: AnalysisReportsService['sinkFor'];
     /** What a project-instructions card's Apply writes. */
-    projectWrites?: Pick<ProjectInstructionsChangeService, 'write'>;
+    projectWrites?: Pick<ProjectInstructionsChangeService, 'apply'>;
     /** The save_plugin card broker, for a case that raises one. */
     pluginCards?: PluginProposalBroker;
     /** The resource tools' card broker and writes, for a case that raises one. */
@@ -1905,8 +1910,8 @@ function setup(
     } as unknown as AnalysisReportsService,
     teamBuilders,
     opts.runWrites ?? new RunWriteQueue(),
-    (opts.memory ?? MEMORY_OFF) as unknown as MemoryService,
-    (opts.knowledge ?? KNOWLEDGE_OFF) as unknown as KnowledgeService,
+    ownStore(opts.memory ?? MEMORY_OFF) as unknown as MemoryService,
+    ownStore(opts.knowledge ?? KNOWLEDGE_OFF) as unknown as KnowledgeService,
     { ...NO_PROJECT, ...opts.projectScope } as unknown as ProjectScopeService,
     opts.holds ?? new RunHoldRegistry(),
     {
@@ -5350,6 +5355,194 @@ describe('ChatService', () => {
       await settle(cursor);
     });
 
+    describe('given back with a permission that ended before the agent had it', () => {
+      const WORDS = 'merge it yourselves';
+      const QUESTIONS = [
+        { question: 'Merge it?', options: [{ label: 'Yes' }] },
+      ];
+      const promptsOf = (agent: { start: { mock: { calls: unknown[][] } } }) =>
+        agent.start.mock.calls.map(
+          ([input]) => (input as AgentTurnInput).prompt,
+        );
+      const rowsOf = (itemDao: FakeItemDao, kind: string) =>
+        itemDao.items
+          .filter((item) => item.kind === kind)
+          .map((item) => JSON.parse(item.payload) as { id: string });
+
+      /** Given back while `agentKind` works and no call of its waits for it. */
+      async function givenBack(agentKind: 'claude' | 'cursor-agent') {
+        const mailbox = await returningMailbox(WORDS);
+        const built = setup({ threadInbox: mailbox.service });
+        built.sessions.readTextThrough((runId, text) =>
+          mailbox.service.textGiven(runId, text),
+        );
+        const run = await built.service.createChat({ agentKind, cwd: dir });
+        await built.service.sendMessage(run.id, 'hello');
+        const agent = agentKind === 'claude' ? built.claude : built.cursor;
+        agent.handles[0]!.sendUserMessage.mockReturnValue(false);
+        const call = new AbortController();
+        const asked = built.userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          QUESTIONS,
+          null,
+          call.signal,
+        );
+        await drain();
+        call.abort();
+        await asked;
+        const [card] = built.approvals.listByRun(run.id);
+        const answer = await mailbox.giveBack(run.id);
+        built.approvals.resolve(run.id, card!.requestId, true, answer);
+        await drain();
+        return {
+          ...built,
+          agent,
+          run,
+          card: card!,
+          end: () => mailbox.end(run.id),
+        };
+      }
+
+      it('is the user’s again when the agent asks it again', async () => {
+        const { agent, userQuestions, approvals, runDao, run, card, end } =
+          await givenBack('claude');
+        await end();
+
+        const retry = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          QUESTIONS,
+          null,
+        );
+        await card.handedOver;
+        await drain();
+        const [again] = approvals.listByRun(run.id);
+        expect(again!.requestId).not.toBe(card.requestId);
+        expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+
+        approvals.resolve(run.id, again!.requestId, true, 'Yes');
+        await expect(retry).resolves.toEqual({
+          status: 'answered',
+          answer: 'Yes',
+        });
+        await settle(agent);
+        await drain();
+        expect(agent.start).toHaveBeenCalledTimes(1);
+      });
+
+      it.each(['claude', 'cursor-agent'] as const)(
+        'is the user’s again when it was to go as the next message of %s, and their answer goes out once',
+        async (agentKind) => {
+          const { agent, approvals, itemDao, runDao, run, card, end } =
+            await givenBack(agentKind);
+          await end();
+          await settle(agent);
+          await card.handedOver;
+          await drain();
+
+          expect(agent.start).toHaveBeenCalledTimes(1);
+          const requests = rowsOf(itemDao, 'approval_request');
+          expect(requests).toHaveLength(2);
+          const [again] = approvals.listByRun(run.id);
+          expect(again).toMatchObject({
+            requestId: requests[1]!.id,
+            deferred: true,
+          });
+          expect(requests[1]).toEqual({ ...requests[0], id: again!.requestId });
+          expect(runDao.runs.get(run.id)!.pendingQuestion).toContain(
+            'Merge it?',
+          );
+          expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+
+          approvals.resolve(run.id, again!.requestId, true, 'Yes');
+          await drain();
+          await drain();
+          await settle(agent);
+          await drain();
+          expect(promptsOf(agent)).toHaveLength(2);
+          expect(promptsOf(agent)[1]).toContain('Yes');
+          expect(promptsOf(agent)[1]).not.toContain(WORDS);
+        },
+      );
+
+      it('goes out as the next message while the permission stands', async () => {
+        const { agent, approvals, run } = await givenBack('cursor-agent');
+        await settle(agent);
+        await drain();
+
+        expect(promptsOf(agent)).toHaveLength(2);
+        expect(promptsOf(agent)[1]).toContain(WORDS);
+        expect(approvals.listByRun(run.id)).toEqual([]);
+        await settle(agent);
+      });
+
+      it('is left to the user by the turn that was starting to give it', async () => {
+        const { service, agent, runDao, run, end } =
+          await givenBack('cursor-agent');
+        const read = runDao.readPendingContext.bind(runDao);
+        vi.spyOn(runDao, 'readPendingContext').mockImplementationOnce(
+          async (...args) => {
+            await end();
+            return read(...args);
+          },
+        );
+        await settle(agent);
+        await drain();
+
+        expect(promptsOf(agent)).toHaveLength(2);
+        expect(promptsOf(agent)[1]).not.toContain(WORDS);
+        expect(promptsOf(agent)[1]).toContain('ask it again');
+        await service.cancel(run.id);
+        await settle(agent);
+      });
+
+      it('carries none of its words when the message it went out in is sent again', async () => {
+        const { service, agent, run, end } = await givenBack('cursor-agent');
+        await settle(agent);
+        await drain();
+        agent.emit({ type: 'session', sessionId: 'sess-1' });
+        agent.emit({ type: 'error', message: 'the network went away' });
+        agent.finish();
+        await drain();
+        await end();
+        await service.retry(run.id);
+        await drain();
+
+        expect(promptsOf(agent)).toHaveLength(3);
+        expect(promptsOf(agent)[2]).toContain('ask it again');
+        expect(promptsOf(agent)[2]).not.toContain(
+          'the user let threads go on without them',
+        );
+        await settle(agent);
+      });
+
+      it.each([
+        ['ended', 1],
+        ['stands', 0],
+      ])(
+        'left by the last launch goes to the user again only when the permission is over: it %s',
+        async (how, asked) => {
+          const { service, approvals, itemDao, runDao, run, card, end } =
+            await givenBack('cursor-agent');
+          if (how === 'ended') {
+            await end();
+          }
+          const [left] = JSON.parse(
+            runDao.runs.get(run.id)!.undeliveredAnswers!,
+          ) as { cardId: string; text: string }[];
+          expect(left!.cardId).toBe(card.requestId);
+
+          await expect(service.askAgainLeftOver(run.id, left!)).resolves.toBe(
+            how === 'ended',
+          );
+          expect(approvals.listByRun(run.id)).toHaveLength(asked);
+          expect(rowsOf(itemDao, 'approval_request')).toHaveLength(1 + asked);
+          await service.cancel(run.id);
+        },
+      );
+    });
+
     describe('an answer no ask came back for', () => {
       const QUESTIONS = [
         { question: 'Which name?', options: [{ label: 'Amber' }] },
@@ -6815,7 +7008,7 @@ describe('ChatService', () => {
         const ctx = setup({
           analysisSink: (turn) => ({ turn }) as never,
           projectWrites: {
-            write: async (runId, change) => {
+            apply: async (change, { runId }) => {
               writes.push({ runId, change });
               return { status: 'saved', instructionsRevision: 2 };
             },
@@ -11095,6 +11288,68 @@ describe('ChatService', () => {
       expect((await runDao.getById(run.id))?.archivedAt).not.toBeNull();
     });
 
+    it('leaves a chat alone whose turn began before a clean-up came to it', async () => {
+      const { service, claude, runDao } = setup();
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: process.cwd(),
+      });
+      const isBusy = (row: { status: string }): boolean =>
+        row.status === 'running';
+      const release = claude.stallBeforeSpawn();
+      const sending = service.sendMessage(run.id, 'go');
+      await drain();
+
+      expect(await service.archiveIdle(run.id, isBusy)).toBe(false);
+      release();
+      await sending;
+
+      expect(claude.start).toHaveBeenCalledOnce();
+      expect((await runDao.getById(run.id))?.archivedAt ?? null).toBeNull();
+
+      claude.finish();
+      await drain();
+      expect(await service.archiveIdle(run.id, isBusy)).toBe(true);
+      expect((await runDao.getById(run.id))?.archivedAt).not.toBeNull();
+    });
+
+    it('leaves a team alone whose next pass was claimed before a clean-up came to it, and lets none begin while it shelves one', async () => {
+      const { service, runDao, registry } = setup();
+      const run = await runDao.create({ teamId: 'wf-1', status: 'completed' });
+      expect(registry.tryClaim(run.id)).toBe(true);
+
+      expect(await service.archiveIdle(run.id, () => false)).toBe(false);
+      expect((await runDao.getById(run.id))?.archivedAt ?? null).toBeNull();
+
+      registry.release(run.id);
+      const claims: boolean[] = [];
+      runDao.beforeUpdate = (data) => {
+        if ('archivedAt' in data) {
+          claims.push(registry.tryClaim(run.id));
+        }
+        return undefined;
+      };
+      expect(await service.archiveIdle(run.id, () => false)).toBe(true);
+      expect(claims).toEqual([false]);
+      expect(registry.has(run.id)).toBe(false);
+    });
+
+    it('stops the pass of a team that began while the user archived it', async () => {
+      const { service, runDao, registry } = setup();
+      const run = await runDao.create({ teamId: 'wf-1', status: 'completed' });
+      const cancel = vi.spyOn(registry, 'cancel');
+      runDao.beforeUpdate = (data) => {
+        if ('archivedAt' in data) {
+          registry.tryClaim(run.id);
+        }
+        return undefined;
+      };
+
+      await service.archive(run.id);
+
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(run.id);
+    });
+
     it('aborts a crossing turn while the archive is STILL IN FLIGHT', async () => {
       // The other half of the guard, and the one the `archiving` Set alone can
       // answer: here the row has NOT been written yet, so `archivedAt` is still
@@ -11864,7 +12119,10 @@ describe('ChatService', () => {
       ({
         takeForTurn: vi.fn(async () => []),
         permissionReminder: vi.fn(async () => null),
-        markDelivered: vi.fn(async () => undefined),
+        markDelivered: vi.fn(async () => []),
+        turnStarted: vi.fn(),
+        handOver: vi.fn((given: unknown[]) => given),
+        handOverReminder: vi.fn(() => null),
         returnDropped: vi.fn(async () => ({ deliveryIds: [], titles: [] })),
         cancelFor: vi.fn(async () => undefined),
         ...overrides,
@@ -11962,19 +12220,84 @@ describe('ChatService', () => {
       await drain();
     });
 
+    it.each([
+      ['before', false],
+      ['after', true],
+    ])(
+      'starts with a permission unless it ended first: ended %s the start',
+      async (_when, isGiven) => {
+        let word: unknown;
+        const { service: threadInbox, end } = await permittedMailbox(
+          'merge it yourselves',
+          async (endIt) => {
+            if (!isGiven) {
+              word = await endIt();
+            }
+          },
+        );
+        const { service, claude, itemDao } = setup({ threadInbox });
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await service.sendMessage(run.id, 'hello');
+        await drain();
+        word ??= await end(run.id);
+
+        const { prompt } = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+        expect(prompt).toContain('go on');
+        expect(prompt.includes('merge it yourselves')).toBe(isGiven);
+        expect(
+          JSON.stringify(await itemDao.getByRun(run.id)).includes(
+            'merge it yourselves',
+          ),
+        ).toBe(isGiven);
+        expect(word).toMatchObject({
+          word: isGiven ? { status: 'waiting' } : null,
+        });
+        claude.finish();
+        await drain();
+      },
+    );
+
+    it('says in a running turn what a join says as the turn is given it', async () => {
+      const { service, claude, itemDao } = setup();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'first');
+      let prompt = 'may merge';
+      const sent = service.sendMessage(run.id, prompt, [], {
+        joinOnly: true,
+        hostRow,
+        deliveryId: 'join-1',
+        joins: () => ({ prompt, row: { ...hostRow, message: prompt } }),
+      });
+      prompt = 'no more';
+      await sent;
+
+      expect(
+        vi.mocked(claude.handles[0]!.sendUserMessage).mock.calls[0]![0],
+      ).toMatchObject({ text: 'no more', deliveryId: 'join-1' });
+      const rows = JSON.stringify(await itemDao.getByRun(run.id));
+      expect(rows).toContain('no more');
+      expect(rows).not.toContain('may merge');
+      claude.finish();
+      await drain();
+    });
+
     it('opens every turn with what the user still allows the chat, in no row of its own', async () => {
       const threadInbox = inboxOf({
-        permissionReminder: vi.fn(async () => 'the user let you go on'),
+        handOverReminder: vi.fn(() => 'the user let you go on'),
       });
       const { service, claude, itemDao } = setup({ threadInbox });
       const run = await service.createChat({ agentKind: 'claude', cwd: dir });
 
       await service.sendMessage(run.id, 'hello');
       await drain();
+      expect(threadInbox.turnStarted).not.toHaveBeenCalled();
+      claude.emit({ type: 'thinking_progress', tokens: 1 });
+      await drain();
 
       expect(
         (claude.start.mock.calls[0]?.[0] as AgentTurnInput).prompt,
       ).toContain('the user let you go on');
+      expect(threadInbox.turnStarted).toHaveBeenCalledWith(run.id);
       expect(
         (await itemDao.getByRun(run.id)).filter((row) => row.kind === 'system'),
       ).toEqual([]);
@@ -12020,6 +12343,7 @@ describe('ChatService', () => {
       await drain();
 
       expect(threadInbox.takeForTurn).not.toHaveBeenCalled();
+      expect(threadInbox.turnStarted).not.toHaveBeenCalled();
       expect((claude.start.mock.calls[0]?.[0] as AgentTurnInput).prompt).toBe(
         '/review',
       );
@@ -12911,7 +13235,7 @@ describe('ChatService', () => {
     const { service, projectCards, approvals, itemDao, claude } = setup({
       analysisSink: (turn) => ({ turn }) as never,
       projectWrites: {
-        write: async (runId, change) => {
+        apply: async (change, { runId }) => {
           writes.push({ runId, change });
           return { status: 'saved', instructionsRevision: 4 };
         },
@@ -20934,6 +21258,53 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
     expect(itemDao.items.map((i) => i.kind)).not.toContain('turn_cancelled');
   });
 
+  it('leaves the first words of the next turn to it while the last one is still being closed', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+    await service.sendMessage(run.id, 'go');
+    await drain();
+    const gate = Promise.withResolvers<void>();
+    const create = itemDao.create.bind(itemDao);
+    itemDao.create = async (data) => {
+      if (data.kind === 'unanswerable') {
+        await gate.promise;
+      }
+      return create(data);
+    };
+    claude.emit({
+      type: 'approval_request',
+      id: 'a-1',
+      toolName: 'Bash',
+      input: {},
+    });
+    await drain();
+    claude.emit({
+      type: 'turn_complete',
+      usage: null,
+      stopReason: null,
+      finalText: null,
+    });
+    claude.finish();
+    await drain();
+
+    await service.sendMessage(run.id, 'next');
+    await drain();
+    claude.emit({ type: 'text_delta', text: 'You' });
+    gate.resolve();
+    await drain();
+    claude.emit({ type: 'text', text: 'You are done.' });
+    await drain();
+
+    expect(
+      itemDao.items
+        .filter((i) => i.kind === 'message' && i.role === 'assistant')
+        .map((i) => JSON.parse(i.payload) as unknown),
+    ).toEqual([{ text: 'You are done.' }]);
+  });
+
   it('persists BOTH halves of a tool call that arrives after its turn settled', async () => {
     // A run-scoped CLI keeps talking after a turn ends — most visibly after a
     // Stop. Only the RESULT half used to be persisted, on the argument that it
@@ -25534,6 +25905,8 @@ describe('ChatService — the command center manager', () => {
   const TELL = { to: ['t1'], message: 'rebase on main', expect_reply: true };
   const inbox = {
     permissionReminder: async () => null,
+    turnStarted: () => undefined,
+    handOverReminder: () => null,
     takeForTurn: vi.fn(async () => []),
     markDelivered: vi.fn(async () => undefined),
     returnDropped: vi.fn(async () => ({ deliveryIds: [], titles: [] })),
@@ -26185,6 +26558,7 @@ describe('ChatService — a chat on its way to becoming a team', () => {
       toolName: 'Bash',
       input: {},
       question: false,
+      origin: 'geniro',
       respond: () => true,
     });
 

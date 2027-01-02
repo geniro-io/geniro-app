@@ -52,6 +52,7 @@ import { PullRequestCaptureService } from './v1/agents/services/pull-request-cap
 import { RunNoticeWriter } from './v1/agents/services/run-notice.writer';
 import { StrandedChildReaper } from './v1/agents/services/stranded-child-reaper.service';
 import { StrandedWorkReconcileService } from './v1/agents/services/stranded-work-reconcile.service';
+import { ThreadInboxService } from './v1/agents/services/thread-inbox.service';
 import { WallWorkService } from './v1/agents/services/wall-work.service';
 import {
   CHILD_JOURNAL_FILE_NAME,
@@ -71,6 +72,8 @@ import { createPinoSinkStream } from './v1/diagnostics/utils/pino-sink-stream';
 import { registerSecret } from './v1/diagnostics/utils/redact';
 import { SinkLogger } from './v1/diagnostics/utils/sink-logger';
 import { KnowledgeTextIndexService } from './v1/knowledge/services/knowledge-text-index.service';
+import { MachineCopiesService } from './v1/machine-chats/services/machine-copies.service';
+import { HomeStores } from './v1/machine-sync/services/home-stores.service';
 import { MemoryReviewService } from './v1/memory/services/memory-review.service';
 import { MemoryTextIndexService } from './v1/memory/services/memory-text-index.service';
 import { MemoryUsageBackfillService } from './v1/memory/services/memory-usage-backfill.service';
@@ -119,6 +122,7 @@ guardOutputStreams((stream, err) =>
 
 const startedAt = Date.now();
 const token = mintToken();
+const mainToken = mintToken();
 
 // BEFORE the bootstrapper, and before the token can reach a log line.
 //
@@ -134,6 +138,7 @@ configureDebugSink({
   dir: join(environment.userDataDir, DEBUG_LOG_DIR_NAME),
 });
 registerSecret(token, 'launch token');
+registerSecret(mainToken, 'main token');
 
 // The daemon logs down TWO paths and only one of them was going anywhere. The
 // vendored pino logger is teed by `createPinoSinkStream` below; everything
@@ -232,6 +237,7 @@ bootstrapper.addExtension(
           host,
           port,
           token,
+          mainToken,
           version: environment.version,
           // `process.argv[1]` and not the resolved module path: it is the file
           // the supervisor named on the command line, so it is the same string
@@ -277,6 +283,7 @@ bootstrapper.addExtension(
         if (!environment.standMode) {
           void shares?.republishOwedWakes();
           void threadDelivery?.republishOwed();
+          void threadDelivery?.endRunOutPermissions();
           void standingPermissions?.endRunOut();
         }
         // Off the boot path: pull requests a stop or an older build left without a record.
@@ -394,6 +401,8 @@ bootstrapper.addExtension(
       // reconciled, continued or woken here. The boot that creates it stamps
       // every run already in the database as this profile's.
       const profileId = await app.get(ProfileIdentityService).ownId();
+      await app.get(MachineCopiesService).load();
+      await app.get(HomeStores).load();
 
       // Reconcile chat runs left `running` by a prior crash / SIGKILL. Runs HERE
       // (after the schema sync, before listen), in this explicit order. Nest's
@@ -440,13 +449,21 @@ bootstrapper.addExtension(
       // answer that later" comes back. AFTER the schema sync for the same
       // reason as its neighbours; it reads the `runs` table.
       await app.get(ChatService).rehydrateDeferredQuestions();
-      // And say of every answer the last daemon accepted and never handed over
-      // that it was not sent.
-      await app.get(AnswerOutbox).reportLeftOver();
       // And every standing team proposal card, for the same reason.
       await app.get(TeamProposalService).rehydrate();
       // And a team lead's standing project-instructions card.
       await app.get(TeamCardsService).rehydrate();
+      // And say of every answer the last daemon accepted and never handed over
+      // that it was not sent; a question given back with a permission that is
+      // over goes to the user again.
+      await app.get(ThreadInboxService).restoreReturnable();
+      await app
+        .get(AnswerOutbox)
+        .reportLeftOver((run, answer) =>
+          app
+            .get(run.teamId === null ? ChatService : TeamCardsService)
+            .askAgainLeftOver(run.id, answer),
+        );
       // And the cards goals stand on, in chats and team runs alike.
       await app.get(GoalCardsService).rehydrate();
 
@@ -532,7 +549,7 @@ bootstrapper.setupLogger({
   // would need it.
   streams: [createPinoSinkStream()],
 });
-bootstrapper.addModules([AppModule.forRoot({ runtime })]);
+bootstrapper.addModules([AppModule.forRoot({ runtime, mainToken })]);
 
 /**
  * Boot: claim the userData dir, start recording spawned child groups, then hand

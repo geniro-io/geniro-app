@@ -24,7 +24,7 @@ alwaysApply: false
 
 ## Clocks
 
-- A live clock counts from a durable row's timestamp, never from its own mount, and takes its time from `useSecondNow` / `useSecondClock`, never `Date.now()` in render nor an interval of its own. A spec comparing with `Date.now()` pins it with `pinWholeSecond`.
+- A live clock counts from a durable row's timestamp, never from its own mount, and takes its time from `useSecondNow` / `useSecondClock`, never `Date.now()` in render nor an interval of its own. A silent machine stands only the clocks of its open thread (pane, Details, dialogs), at when it was last heard (`HeldSecondContext`): everything else runs on. A spec comparing with `Date.now()` pins it with `pinWholeSecond`.
 - What the chat worked and spent is one reading, `useMetricsReading` (`chats/thread-metrics.ts`), shown in Details, whose detail ticks there alone, so an open chat never redraws each second.
 - A thread total is the sum of its turns, never `updatedAt - createdAt`.
 - `opensOffTurnStretch` (`chats/turn-duration.ts`) is a twin of `ItemDao.openTurnStartedAt`: change both.

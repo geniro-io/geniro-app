@@ -3127,6 +3127,7 @@ describe('ClaudeAdapter — handing the conversation to the user', () => {
     // handed to a terminal to inspect any more.
     const { adapter, spawned } = recordingClaude();
     await adapter.runLogin({
+      browserReturns: true,
       configDir: '/profiles/work',
       timeoutMs: 1_000,
       onSpawn: () => undefined,
@@ -4660,6 +4661,7 @@ function recordingClaude(): {
     });
   };
   const adapter = new ClaudeAdapter({
+    platform: 'darwin',
     groupSpawnFn: spawnAnswering('', 4242, record),
     execFileFn: ((
       _command: string,

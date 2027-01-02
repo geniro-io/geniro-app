@@ -2,10 +2,12 @@ import { type RefObject, useEffect, useRef, useState } from 'react';
 
 import { CLI_KINDS, type CliKind } from '../../../shared/contracts';
 import { useLatestCallback } from '../../components/use-latest-callback';
+import { reportRendererIssue } from '../../debug/report-ui-errors';
 import { RemoteChannelDeniedError } from '../../remote/install-remote-bridge';
 import { currentRunSettings } from '../../run-settings';
 import { clearFailureFrom, type StripFailure } from '../../strip-failure';
 import { FOLDER_NEEDED_SOURCE, folderNeededStrip } from '../directory-select';
+import type { PressedPlace } from '../use-new-chat-place';
 import { withEntry } from '../use-remembered-picks';
 import type { ChatsLater } from './chats-later';
 import {
@@ -100,6 +102,8 @@ export function useComposerFolder({
       const picks = folderPicksRef.current;
       picks.started += 1;
       picks.open += 1;
+      picks.refused = null;
+      const pick = picks.started;
       const written = (): void => {
         picks.open -= 1;
         if (picks.open === 0) {
@@ -108,6 +112,14 @@ export function useComposerFolder({
       };
       void window.geniro
         .updateSettings({ projectFolder: chosen, recentFolders: next })
+        .catch((err: unknown) => {
+          reportRendererIssue("could not keep the new chat's folder", {
+            error: String(err),
+          });
+          if (picks.started === pick) {
+            picks.refused = {};
+          }
+        })
         .finally(written);
     },
     [recentFolders, setError, readFolderSettings],
@@ -469,24 +481,29 @@ export function useComposerFolder({
       composer: ReturnType<typeof composerChatFields>,
       firstMessage: string,
       runId: string,
+      at: PressedPlace,
     ) =>
-      chatApi.createChat({
-        createChatDto: {
-          runId,
-          ...composer,
-          cwd,
-          ...(firstMessage.trim()
-            ? { firstMessage: firstMessage.slice(0, 4000) }
-            : {}),
-          // Read at the MOMENT of creation rather than from mount-time state:
-          // the value is snapshotted onto the run, and the user may have
-          // edited it in Settings since this screen mounted. Caching it would
-          // start the chat on instructions the settings screen no longer
-          // shows. Omitted when empty so the daemon stores null.
-          ...(await currentRunSettings()),
-          ...(await chatGitStamp(cwd)),
+      chatApi.createChat(
+        {
+          createChatDto: {
+            runId,
+            ...composer,
+            cwd,
+            ...(firstMessage.trim()
+              ? { firstMessage: firstMessage.slice(0, 4000) }
+              : {}),
+            // Read at the MOMENT of creation rather than from mount-time state:
+            // the value is snapshotted onto the run, and the user may have
+            // edited it in Settings since this screen mounted. Caching it would
+            // start the chat on instructions the settings screen no longer
+            // shows. Omitted when empty so the daemon stores null.
+            ...(await currentRunSettings()),
+            ...(await chatGitStamp(cwd)),
+            ...(await at.fields(cwd)),
+          },
         },
-      }),
+        ...at.init(),
+      ),
     [chatApi],
   );
 

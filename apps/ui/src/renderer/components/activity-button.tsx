@@ -74,12 +74,16 @@ interface RowHandlers {
 
 function triggerLabel(
   chats: number,
+  silent: number,
   running: number,
   waiting: number,
   held: boolean,
 ): string {
   const parts = [
     chats === 0 ? null : `${chats} ${chats === 1 ? 'chat' : 'chats'} working`,
+    silent === 0
+      ? null
+      : `${silent} ${silent === 1 ? 'chat' : 'chats'} not answering`,
     running === 0 ? null : `${running} running or queued`,
     waiting === 0
       ? null
@@ -177,12 +181,13 @@ export function ActivityButton({
     [reading, agentSlots],
   );
   const chats = useLiveValueFact(store.view, workingOf);
-  const working = chats?.length ?? 0;
+  const silent = chats?.filter((chat) => chat.silent).length ?? 0;
+  const working = (chats?.length ?? 0) - silent;
   const running = jobs.data?.running ?? 0;
   const waiting = agentSlots?.waiting ?? 0;
   const tone = agentSlots?.tone ?? 'none';
   const held = (jobs.data?.holds.length ?? 0) > 0;
-  const label = triggerLabel(working, running, waiting, held);
+  const label = triggerLabel(working, silent, running, waiting, held);
 
   useLayoutEffect(() => {
     const from = shownPage.current;
@@ -442,7 +447,11 @@ function WorkingChatRow({
       onClick={() => onOpenThread?.(chat.runId)}
       className="flex h-[30px] w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50">
       <span className="flex size-3.5 shrink-0 items-center justify-center">
-        <RunStatusIcon status={chat.status} className="size-3.5" />
+        <RunStatusIcon
+          status={chat.status}
+          silent={chat.silent}
+          className="size-3.5"
+        />
       </span>
       <span className="min-w-0 flex-1 truncate font-medium text-foreground">
         {chat.title}

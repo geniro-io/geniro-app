@@ -3,7 +3,7 @@ import { FolderOpen } from 'lucide-react';
 import type { MenuGroup } from '../components/ui/menu';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
-import { macDialogRow } from '../remote/on-your-mac';
+import { folderDialogRow } from '../remote/on-your-mac';
 import type { StripFailure } from '../strip-failure';
 
 /**
@@ -127,7 +127,7 @@ export function directoryMenuGroups({
           label: browseLabel,
           icon: <FolderOpen />,
           action: true,
-          ...macDialogRow(),
+          ...folderDialogRow(),
         },
       ],
     },

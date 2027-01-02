@@ -538,9 +538,11 @@ export function AnalyzeThreadDialog({
               Choose a folder…
             </Button>
             <span className="text-[12px] text-muted-foreground">
-              {team === null
-                ? 'The chat’s folder no longer exists.'
-                : 'The newest run’s folder no longer exists.'}
+              {team !== null
+                ? 'The newest run’s folder no longer exists.'
+                : source?.machine?.folder === null
+                  ? `Started on ${source.machine.name}: your Mac has no folder of it.`
+                  : 'The chat’s folder no longer exists.'}
             </span>
           </div>
         ) : null}

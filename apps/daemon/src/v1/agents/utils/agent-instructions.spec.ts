@@ -473,6 +473,24 @@ describe('the composed block', () => {
     expect(geniroUiPreamble('classic', edits)).toBe(GENIRO_UI_PREAMBLE);
   });
 
+  it("speaks of the user's Mac, and of no Finder, to a chat started on a Mac that runs on a server", () => {
+    for (const mode of ['classic', 'code'] as const) {
+      const away = geniroUiPreamble(mode, undefined, 'user', true);
+
+      expect(away).toContain("This chat runs on a server of the user's");
+      expect(away).toContain("another thread on the user's Mac needs");
+      expect(away).toContain("copy a folder's path from a button");
+      expect(away).not.toContain('Finder');
+      expect(geniroUiPreamble(mode, undefined, 'user', false)).toBe(
+        geniroUiPreamble(mode),
+      );
+    }
+    expect(
+      composedBy(new ClaudeAdapter(), { ...TURN, awayFromMac: true }),
+    ).not.toContain('Finder');
+    expect(composedBy(new ClaudeAdapter(), TURN)).toContain('Finder');
+  });
+
   it('joins projectInstructions right after customInstructions', () => {
     const parts = turnInstructionParts({
       customInstructions: 'GLOBAL',

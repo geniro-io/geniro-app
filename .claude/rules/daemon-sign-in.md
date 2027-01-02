@@ -13,8 +13,9 @@ paths:
 ---
 # Sign-in, handoff and imported conversations
 
-- `v1/handoff` resolves and never runs; never reintroduce a PTY mirror. `shell-line.ts` and the UI's `open-terminal.ts` are twins.
+- `v1/handoff` resolves and never runs; never reintroduce a PTY mirror. For a chat on a machine the machine resolves it, and answers the `geniro continue` that runs it there: the sign-in stays on it (`…/launch`, its main alone). `shell-line.ts` and the UI's `open-terminal.ts` are twins.
 - Reaping a sign-in re-confirms each child before killing its group.
+- A sign-in with its browser on another computer (`browser: 'elsewhere'`): the CLI's page is kept through `BROWSER`, and what the browser brought back goes to the CLI's own port here, on whichever loopback address it listens.
 - claude answers "not logged in" both for a missing Keychain item and for one macOS refuses, so a refused turn asks `SavedLoginService`: `security find-generic-password` with its stdout thrown away, never polled, reading only its exit status.
 - An error with `recovery: 'cli-login'` names the account its own turn ran on.
 

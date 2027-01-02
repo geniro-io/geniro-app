@@ -1,12 +1,12 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it, onTestFinished } from 'vitest';
 
-import { parsePlaces, readProcessPlaces } from './process-places';
+import { parsePlaces, procFiles, readProcessPlaces } from './process-places';
 
 describe('parsePlaces', () => {
   it('reads each process its folder and its ports, one port on two addresses once', () => {
@@ -34,6 +34,30 @@ describe('parsePlaces', () => {
     expect(
       parsePlaces('p500\nfcwd\nnunknown (Permission denied)\n', 'p501\nn*:*\n'),
     ).toEqual(new Map([[501, { folder: null, ports: [], executable: null }]]));
+  });
+});
+
+describe('procFiles', () => {
+  it('finds the folder and the program of a process where there is no lsof, one replaced while it runs too', async () => {
+    const proc = mkdtempSync(join(tmpdir(), 'proc-'));
+    for (const [pid, exe] of [
+      ['500', '/usr/bin/node'],
+      ['501', '/srv/shop/server (deleted)'],
+    ] as const) {
+      mkdirSync(join(proc, pid));
+      symlinkSync('/srv/shop', join(proc, pid, 'cwd'));
+      symlinkSync(exe, join(proc, pid, 'exe'));
+    }
+
+    expect(parsePlaces(await procFiles([500, 501, 502], proc), '')).toEqual(
+      new Map([
+        [500, { folder: '/srv/shop', ports: [], executable: '/usr/bin/node' }],
+        [
+          501,
+          { folder: '/srv/shop', ports: [], executable: '/srv/shop/server' },
+        ],
+      ]),
+    );
   });
 });
 

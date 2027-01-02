@@ -369,7 +369,7 @@ export interface ConnectionActions {
   /** Turns it on in the agent app's own settings for the project's folder. */
   onTurnOnInApp?: (part: ConnectionPart) => void;
   /** Says that these are one connection, or each its own. */
-  onSame: (parts: readonly ConnectionPart[], same: boolean) => void;
+  onSame?: (parts: readonly ConnectionPart[], same: boolean) => void;
   /** Switches an account's connection for every agent. */
   onForEveryAgent?: SwitchForEveryAgent;
   onOpenServer: (server: McpRegistryServer) => void;
@@ -740,9 +740,11 @@ export function AppConnectionRow({
             : target
               ? `One row because the ${program ? 'command' : 'address'} is the same: ${program ? target : addressOf(target)}. `
               : 'One row because it is set up the same way. '}
-          <TextLink onClick={() => actions.onSame(parts, false)}>
-            Show apart
-          </TextLink>
+          {actions.onSame === undefined ? null : (
+            <TextLink onClick={() => actions.onSame?.(parts, false)}>
+              Show apart
+            </TextLink>
+          )}
         </p>
       )}
       <dl className="m-0 flex flex-col">
@@ -797,7 +799,7 @@ export function AppConnectionRow({
             onPick={(value) => {
               const other = sameAs.rows.find(({ id }) => value === `row:${id}`);
               if (other !== undefined) {
-                actions.onSame([...parts, ...other.parts], true);
+                actions.onSame?.([...parts, ...other.parts], true);
                 return;
               }
               const server = sameAs.servers.find(

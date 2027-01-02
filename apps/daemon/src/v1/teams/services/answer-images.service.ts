@@ -5,6 +5,7 @@ import {
   type BeforeApplicationShutdown,
   Injectable,
   Logger,
+  type OnModuleInit,
 } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 import {
@@ -30,6 +31,7 @@ import {
   type VerdictVia,
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
+import { messageImagesSchema } from '../../agents/dto/chat.dto';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import {
@@ -40,7 +42,9 @@ import {
 import { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import { ChatService } from '../../agents/services/chat.service';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { relayTargetOf } from '../../agents/utils/thread-question-relay';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { TeamExecutorService } from './team-executor.service';
 
 /** The waits between tries of pictures a run refuses RUN_BUSY; the last one repeats. */
@@ -71,6 +75,11 @@ export interface AnswerWithImages {
   spoken?: SpokenFor;
 }
 
+export interface TakenAnswer {
+  /** Settles once the agent has the answer; rejects where the machine of the chat did not take it. */
+  handedOver: Promise<void>;
+}
+
 export interface CardVerdict {
   allow: boolean;
   answer?: string;
@@ -91,10 +100,15 @@ export interface CardVerdict {
  * `TeamExecutorService`.
  */
 @Injectable()
-export class AnswerImagesService implements BeforeApplicationShutdown {
+export class AnswerImagesService
+  implements OnModuleInit, BeforeApplicationShutdown
+{
   private readonly logger = new Logger(AnswerImagesService.name);
-  /** Digest of each accepted answer, by run and request. */
-  private readonly accepted = new Map<string, string>();
+  /** Each accepted answer and what becomes of it, by run and request; one that was not taken after all is forgotten. */
+  private readonly accepted = new Map<
+    string,
+    TakenAnswer & { digest: string }
+  >();
   private readonly sends = new Set<Promise<void>>();
   /** Emits once the daemon begins to stop, to a later subscriber too. */
   private readonly quitting = new ReplaySubject<void>(1);
@@ -109,7 +123,46 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     private readonly notices: RunNoticeWriter,
     private readonly attachments: AttachmentStoreService,
     private readonly outbox: AnswerOutbox,
+    private readonly acts: MachineActs,
+    private readonly inbox: ThreadInboxService,
   ) {}
+
+  onModuleInit(): void {
+    this.acts.answers('answerCard', async (runId, { request, ...given }) => {
+      const { allow, answer, images = [], unsentAnswer, userWords } = given;
+      const spoken =
+        userWords === undefined
+          ? undefined
+          : {
+              userWords,
+              ...(given.returned ? { returned: true as const } : {}),
+            };
+      if (
+        answer !== undefined &&
+        (images.length > 0 || userWords !== undefined)
+      ) {
+        this.answer(
+          runId,
+          request,
+          {
+            text: answer,
+            images: messageImagesSchema.parse(images),
+            unsentText: unsentAnswer,
+            spoken,
+          },
+          userWords === undefined ? 'desktop' : 'manager',
+        );
+      } else {
+        this.verdict(
+          runId,
+          request,
+          { allow, answer, optionId: given.optionId },
+          'desktop',
+        );
+      }
+      return { taken: true };
+    });
+  }
 
   async beforeApplicationShutdown(): Promise<void> {
     this.quitting.next();
@@ -122,14 +175,21 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     requestId: string,
     { text, images, unsentText, spoken }: AnswerWithImages,
     via: VerdictVia,
-  ): void {
+  ): TakenAnswer {
     const key = `${runId}::${requestId}`;
     const digest = digestOf([text, images]);
-    if (this.accepted.get(key) === digest) {
-      return;
+    const earlier = this.accepted.get(key);
+    if (earlier?.digest === digest) {
+      return earlier;
     }
     const asked = this.cardBehind(runId, requestId);
-    if (asked === null) {
+    if (
+      asked === null ||
+      // One that runs elsewhere is asked there, when the answer comes.
+      (spoken?.returned === true &&
+        !this.acts.isElsewhere(asked.runId) &&
+        !this.inbox.returnsQuestion(asked.runId))
+    ) {
       throw questionClosed();
     }
     this.outbox.holdPictures(asked.runId, asked.requestId, images, unsentText);
@@ -142,15 +202,17 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       via,
       spoken,
     );
-    if (asked.handedOver === undefined) {
+    const { handedOver } = asked;
+    if (handedOver === undefined) {
       this.outbox.takePictures(asked.runId, asked.requestId);
       throw questionClosed();
     }
-    this.remember(key, digest);
-    if (images.length === 0) {
-      return;
+    this.remember(key, digest, handedOver);
+    // To a chat of another machine they went with the answer.
+    if (images.length === 0 || this.acts.isElsewhere(asked.runId)) {
+      return { handedOver };
     }
-    const send = this.send(asked, images, asked.handedOver)
+    const send = this.send(asked, images, handedOver)
       .catch((err: unknown) =>
         this.logger.error(
           `run ${asked.runId} could not send an answer's pictures: ${messageOf(err)}`,
@@ -158,6 +220,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
       )
       .finally(() => this.sends.delete(send));
     this.sends.add(send);
+    return { handedOver };
   }
 
   /** Accept the verdict or throw; the same one sent again is accepted once, a different one never replaces it. */
@@ -169,7 +232,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
   ): void {
     const key = `${runId}::${requestId}`;
     const digest = digestOf({ allow, answer, optionId });
-    if (this.accepted.get(key) === digest) {
+    if (this.accepted.get(key)?.digest === digest) {
       return;
     }
     if (this.approvals.waitsForMac(runId, requestId, allow, via)) {
@@ -186,7 +249,7 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     if (asked.handedOver === undefined) {
       throw requestClosed();
     }
-    this.remember(key, digest);
+    this.remember(key, digest, asked.handedOver);
   }
 
   /** The open request a card answers: the card itself, or the thread's own behind the manager's relay. */
@@ -209,8 +272,17 @@ export class AnswerImagesService implements BeforeApplicationShutdown {
     );
   }
 
-  private remember(key: string, digest: string): void {
-    this.accepted.set(key, digest);
+  private remember(
+    key: string,
+    digest: string,
+    handedOver: Promise<void>,
+  ): void {
+    this.accepted.set(key, { digest, handedOver });
+    handedOver.catch(() => {
+      if (this.accepted.get(key)?.handedOver === handedOver) {
+        this.accepted.delete(key);
+      }
+    });
     const [oldest] = this.accepted.keys();
     if (this.accepted.size > ANSWERS_REMEMBERED && oldest !== undefined) {
       this.accepted.delete(oldest);

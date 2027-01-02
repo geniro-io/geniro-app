@@ -22,6 +22,7 @@ export function agentPartOf(definition: OwnAgentDefinition): SavedAgent {
   const {
     project: _project,
     callable: _callable,
+    location: _location,
     insteadOf: _insteadOf,
     ...agent
   } = definition;
@@ -34,7 +35,15 @@ export function basedAgent(
   name: string,
   changes: SavedAgentChanges,
 ): { agent: SavedAgent; settingsAsleep: boolean } {
-  const { role, character, avatar, commitEmail, callable: _, ...run } = changes;
+  const {
+    role,
+    character,
+    avatar,
+    commitEmail,
+    callable: _callable,
+    location: _location,
+    ...run
+  } = changes;
   const { id: _id, ...laid } = changedMember({ id: 'agent', ...base }, run);
   return {
     agent: {

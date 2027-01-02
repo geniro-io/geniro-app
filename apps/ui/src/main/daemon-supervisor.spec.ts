@@ -97,6 +97,7 @@ function info(overrides: Partial<DaemonInfo> = {}): DaemonInfo {
     host: '127.0.0.1',
     port: 4823,
     token: 'tok',
+    mainToken: 'main-tok',
     version: '0.1.0',
     // The entry `make()` below resolves to. It does not exist on disk, so the
     // supervisor cannot stat its own copy and falls back to the version gate —
@@ -1126,6 +1127,9 @@ describe('DaemonSupervisor — a rebuilt daemon must not be adopted', () => {
     expect(handle.port).toBe(4823);
     expect(spawned.count).toBe(0);
     expect(kills).toEqual([]);
+    // A handle goes to every window, and this must not.
+    expect(JSON.stringify(handle)).not.toContain('main-tok');
+    expect(supervisor.mainToken()).toBe('main-tok');
   });
 
   it('replaces a daemon whose entry file has been rebuilt since it started', async () => {

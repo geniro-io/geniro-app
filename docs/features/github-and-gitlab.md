@@ -1,6 +1,6 @@
 # 🐙 GitHub and GitLab accounts
 
-Agents open pull requests from your own account. Geniro uses the logins that GitHub's `gh` and GitLab's `glab` keep on your Mac: it stores none of its own and never reads a token.
+Agents open pull requests from your own account. Geniro uses the logins that GitHub's `gh` and GitLab's `glab` keep on your Mac: it stores none of its own, except what it makes for [a server of yours](machines.md): one GitHub sign-in for all of them, and a GitLab token for each. None of them gets a login of your Mac ([more](../own-server.md#3-it-sets-itself-up)).
 
 - **Sign in without a terminal.** Setup's second step, **Connect your code**, and **Settings → Integrations** sign you in the same way. Press **Sign in** and Geniro shows a one-time code; **Copy code and open GitHub** copies it and opens the page that asks for it. The account appears by itself once GitHub has accepted the code. **Cancel** ends a sign-in, and one nobody finishes ends after 15 minutes.
 - **What you already have is there.** Accounts you signed in to in Terminal show by themselves, also when you come back to the window after signing in there. **Later** and **Continue** go past the step without a sign-in.
@@ -15,6 +15,7 @@ Agents open pull requests from your own account. Geniro uses the logins that Git
 - **Signed out is said only when it is so.** An account the server no longer accepts reads **Signed out**, with **Sign in** beside it. Without a network it reads **Couldn't check**.
 - **A warning before the work starts.** **Run task** says when you are not signed in where the task's code lives, and signs you in right there. It also says when the project's account can't push to the repository, and offers the one that can, a choice where several can, or **Add account** where none can. It never holds the run, and says nothing about a server it does not know or a task that opens no pull request.
 - **Signing out** asks first, because it signs `gh` or `glab` out in Terminal too, and names the projects left without their account.
+- **On a server of yours.** A chat you start on [your own server](../own-server.md) works as the account its project has here, when the server is signed in to it; otherwise GitHub refuses it there and the chat says so. Pull requests of such a chat are read and merged on your Mac, as the same account.
 - **What a chosen account does not reach:** an SSH host alias such as `git@github-work:…`, and an address with a token in it, go on as they are, and the project's row says so. The author of a commit stays the one your git settings name.
 
 On a [paired phone](your-phone.md) you can sign in by the code, install the tools, see every account and choose one for a project. Signing out and pasting an access token stay on your Mac. Your Mac tells a phone nothing about a folder no chat works in yet, so there **Run task** says that it could not check whether agents can push; it can on the Mac.

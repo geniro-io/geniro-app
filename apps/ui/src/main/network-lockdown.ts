@@ -156,11 +156,12 @@ export async function installSessionProxy(
 ): Promise<EgressProxy | null> {
   let proxy: EgressProxy | null = null;
   try {
-    proxy = await startEgressProxy(async (host, port, signal) =>
-      port === LIBRARY_PORT && LIBRARY_HOSTS.has(host)
-        ? true
-        : admitsSite(host, port, signal),
-    );
+    proxy = await startEgressProxy({
+      admit: async (host, port, signal) =>
+        port === LIBRARY_PORT && LIBRARY_HOSTS.has(host)
+          ? true
+          : admitsSite(host, port, signal),
+    });
     await session.setProxy({ proxyRules: `http://127.0.0.1:${proxy.port}` });
     return proxy;
   } catch (error) {
@@ -172,19 +173,19 @@ export async function installSessionProxy(
 }
 
 /**
- * Answers a site that asks a page of `ownSession` for a client certificate with
+ * Answers a site that asks a page of the app's own for a client certificate with
  * none: unanswered, Electron hands over the first one in the user's Keychain. So
  * does a request of no page, whose session cannot be told. Other sessions keep
  * Electron's answer.
  */
 export function refuseClientCertificates(
   app: Pick<App, 'on'>,
-  ownSession: () => Session,
+  isOwn: (contents: WebContents) => boolean,
 ): void {
   app.on(
     'select-client-certificate',
     (event, contents, _url, _certificates, callback) => {
-      if (contents === null || contents.session === ownSession()) {
+      if (contents === null || isOwn(contents)) {
         event.preventDefault();
         callback();
       }

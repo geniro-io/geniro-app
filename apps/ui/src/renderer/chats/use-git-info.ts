@@ -4,6 +4,7 @@ import type { GitInfo } from '../../shared/contracts';
 import type { BannerTone } from '../components/error-banner';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { reportRendererIssue } from '../debug/report-ui-errors';
+import { type FolderHost, THIS_COMPUTER } from '../folder-host';
 import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import { sameJson } from '../same-json';
 import { failureCause, stripFailureOf } from '../strip-failure';
@@ -76,11 +77,13 @@ export interface GitNotice {
  * branch changed, and on refusal the dirty flag the chip shows is exactly what
  * the user needs to see to understand the refusal. The branch also moves
  * without this app, so it is read again when `shown` turns true and when the
- * user comes back to the window.
+ * user comes back to the window. `host` holds the folder of a chat that works
+ * on another machine; the switch and its ways out are for a folder here.
  */
 export function useGitInfo(
   dir: string | null,
   shown = true,
+  host: FolderHost = THIS_COMPUTER,
 ): {
   info: GitInfo;
   notice: GitNotice | null;
@@ -123,7 +126,7 @@ export function useGitInfo(
     }
     const mine = ++reads.current;
     try {
-      const next = await window.geniro.getGitInfo(at);
+      const next = await host.getGitInfo(at);
       if (mine === reads.current && at === dirRef.current) {
         setAnswer((held) =>
           held?.dir === at && sameJson(held.info, next)
@@ -165,7 +168,7 @@ export function useGitInfo(
       window.removeEventListener('focus', onReturn);
       document.removeEventListener('visibilitychange', onReturn);
     };
-  }, [dir, shown, refresh]);
+  }, [dir, shown, host, refresh]);
 
   const switchTo = useLatestCallback(
     async (branch: string): Promise<boolean> => {

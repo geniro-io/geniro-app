@@ -49,7 +49,10 @@ const ADAPTERS: { name: string; adapter: AgentAdapter }[] = [
       vocabularyStore: freshVocabularyStore(),
     }),
   },
-  { name: 'codex', adapter: new CodexAdapter({ clientVersion: '1.0.0' }) },
+  {
+    name: 'codex',
+    adapter: new CodexAdapter({ clientVersion: '1.0.0', platform: 'darwin' }),
+  },
 ];
 
 /**
@@ -662,7 +665,11 @@ describe('AgentAdapter — the sign-in and sign-out argv each CLI declares', () 
     }
     const onSpawn = vi.fn();
     await expect(
-      new NoAuthAdapter().runLogin({ timeoutMs: 1_000, onSpawn }),
+      new NoAuthAdapter().runLogin({
+        browserReturns: true,
+        timeoutMs: 1_000,
+        onSpawn,
+      }),
     ).resolves.toBeNull();
     expect(onSpawn).not.toHaveBeenCalled();
   });
@@ -950,6 +957,14 @@ class BareAdapter extends AgentAdapter {
     return 'no-such-binary';
   }
 
+  machineLogin(): { unavailableReason: string } {
+    return { unavailableReason: 'a double has no account' };
+  }
+
+  ownFiles(): { unavailableReason: string } {
+    return { unavailableReason: 'a double has no account' };
+  }
+
   getConfig(): AdapterConfig {
     const base = new CursorAcpAdapter({
       vocabularyStore: freshVocabularyStore(),
@@ -989,6 +1004,14 @@ class SessionWithoutModeChangeAdapter extends AgentAdapter {
 
   protected get command(): string {
     return 'sessionful-cli';
+  }
+
+  machineLogin(): { unavailableReason: string } {
+    return { unavailableReason: 'a double has no account' };
+  }
+
+  ownFiles(): { unavailableReason: string } {
+    return { unavailableReason: 'a double has no account' };
   }
 
   getConfig(): AdapterConfig {
@@ -2017,6 +2040,7 @@ describe('AgentAdapter.runCommand converse / maxOutputChars', () => {
     }) as unknown as typeof spawn;
 
     const login = new RawCommandAdapter({ groupSpawnFn }).runLogin({
+      browserReturns: true,
       timeoutMs: 2_000,
       onSpawn: (child) => {
         child.stdin?.emit('error', new Error('write EPIPE'));
@@ -2787,6 +2811,28 @@ describe('AgentAdapter pty wrapper', () => {
     });
 
     expect(spawnedCommand).toBe('/usr/bin/script');
+  });
+
+  it("hands Linux's script the command as one quoted line that execs it", async () => {
+    let spawnedArgs: readonly string[] = [];
+    const groupSpawnFn = ((
+      _command: string,
+      args: readonly string[],
+    ): ChildProcess => {
+      spawnedArgs = args;
+      const fake = fakeGroupChild(9_300_301);
+      queueMicrotask(() => fake.close(0));
+      return fake.child;
+    }) as unknown as typeof spawn;
+
+    await new RawCommandAdapter({ groupSpawnFn, platform: 'linux' }).run(
+      ['login', "it's; rm -rf x"],
+      { pty: true, cwd: '/proj' },
+    );
+
+    expect(spawnedArgs.slice(0, 3)).toEqual(['-q', '-e', '-c']);
+    expect(spawnedArgs[3]).toMatch(/^exec \S+ login 'it'\\''s; rm -rf x'$/);
+    expect(spawnedArgs[4]).toBe('/dev/null');
   });
 
   describe('reaping the CLI under the pty', () => {

@@ -37,6 +37,7 @@ const runSchema = z.object({
   cwd: z.string().nullable(),
   startSha: z.string().nullish(),
   createdAt: z.string(),
+  location: z.string().nullish(),
 });
 
 const namedSchema = z.object({ named: z.array(z.string()) });
@@ -208,6 +209,10 @@ export class ThreadChangesReader {
     if (run === undefined) {
       this.lists.delete(runId);
       throw new Error('This chat no longer exists.');
+    }
+    // Its folder is that machine's: the same path here is another folder.
+    if (run.location !== null && run.location !== undefined) {
+      throw new Error('The files of this chat are on another machine.');
     }
     return run;
   }

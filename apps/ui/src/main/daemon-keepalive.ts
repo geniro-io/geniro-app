@@ -2,14 +2,21 @@ import { io, type Socket } from 'socket.io-client';
 
 import type { DaemonHandle } from '../shared/contracts';
 
-/** Why the daemon is held open: an armed project's autopilot, an approved thread start waiting, an enabled schedule, a plugin's schedule, a pull request still followed, or a place outside a message may come from. */
+/** Why the daemon is held open: an armed project's autopilot, an approved thread start waiting, an enabled schedule, a plugin's schedule, a pull request still followed, a place outside a message may come from, or a Geniro no window ever listens for. */
 export type KeepAliveReason =
   | 'armed-project'
   | 'thread-start'
   | 'schedules'
   | 'plugin-schedules'
   | 'pull-requests'
-  | 'triggers';
+  | 'triggers'
+  | 'windowless';
+
+/** One change of the board, as the daemon announces it. */
+export interface TaskChange {
+  taskId: string;
+  reason: string;
+}
 
 /**
  * One socket, held open so the daemon does not idle out while the autopilot
@@ -41,7 +48,9 @@ export class DaemonKeepAlive {
   private socket: Socket | null = null;
   private handle: DaemonHandle | null = null;
   private readonly reasons = new Set<KeepAliveReason>();
-  private readonly taskChangedListeners = new Set<() => void>();
+  private readonly taskChangedListeners = new Set<
+    (change: TaskChange) => void
+  >();
 
   constructor(
     private readonly log: (message: string) => void = () => undefined,
@@ -113,9 +122,9 @@ export class DaemonKeepAlive {
    * which is while no project is armed.
    *
    * TWIN PARSER: the daemon's `task_changed` broadcast
-   * (`notifications.gateway.ts`); only the event name is read.
+   * (`notifications.gateway.ts`), read defensively: a field it lost is empty.
    */
-  onTaskChanged(listener: () => void): () => void {
+  onTaskChanged(listener: (change: TaskChange) => void): () => void {
     this.taskChangedListeners.add(listener);
     return () => {
       this.taskChangedListeners.delete(listener);
@@ -146,9 +155,12 @@ export class DaemonKeepAlive {
       // most likely to stall, and the alternative is polling for one.
       reconnection: true,
     });
-    this.socket.on('task_changed', () => {
+    this.socket.on('task_changed', (change?: Partial<TaskChange>) => {
       for (const listener of this.taskChangedListeners) {
-        listener();
+        listener({
+          taskId: String(change?.taskId ?? ''),
+          reason: String(change?.reason ?? ''),
+        });
       }
     });
     this.log(`holding the daemon open on ${handle.host}:${handle.port}`);

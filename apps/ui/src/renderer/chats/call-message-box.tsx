@@ -13,7 +13,7 @@ import { holdsWords } from '../components/overlay-closers';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { readableDaemonError } from '../daemon-api';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { useFoldersElsewhere } from '../folder-host';
 import { callDraftOf, createCallDraft } from './call-draft';
 import { lostPicturesNotice } from './composer-draft-store';
 import { isComposerSendKey } from './composer-keys';
@@ -129,6 +129,7 @@ export function CallMessagePanel({
   const empty = useComposerTextFact(text, (now) => now === '');
   const hasText = useComposerTextFact(text, (now) => now.trim() !== '');
   const attachments = useAttachments(undefined, undefined, draft.images);
+  const elsewhere = useFoldersElsewhere();
   const restoreImages = attachments.restore;
   useEffect(() => {
     if (draft.lostImages > 0) {
@@ -137,7 +138,7 @@ export function CallMessagePanel({
     }
   }, [draft, restoreImages]);
   const fileAttach = useFileAttach({
-    remote: isRemoteRuntime(),
+    remote: () => elsewhere,
     stageImages: attachments.addFiles,
     resolvePath: (file) => window.geniro.filePath(file),
     upload: (file) =>

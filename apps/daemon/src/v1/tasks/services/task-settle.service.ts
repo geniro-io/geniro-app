@@ -1,5 +1,10 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 
 import { resumesUnattended } from '../../../utils/stop-cause';
 import type { RunWire } from '../../agents/chat.types';
@@ -12,6 +17,9 @@ import { RunIdleReapService } from '../../agents/services/run-idle-reap.service'
 import { RunTeardownService } from '../../agents/services/run-teardown.service';
 import { interruptionOf } from '../../agents/utils/run-interruption';
 import { rateLimitEndingOf } from '../../agents/utils/run-rate-limit';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { readMachineState } from '../../machines/utils/machine-state';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import {
@@ -100,9 +108,21 @@ export class TaskSettleService implements OnModuleInit {
     private readonly taskEvents: TaskEventBus,
     private readonly teardown: RunTeardownService,
     private readonly idleReap: RunIdleReapService,
+    /** Absent (the positional specs): every run works here. */
+    @Optional() private readonly acts?: MachineActs,
+    @Optional() private readonly links?: MachineLinks,
   ) {}
 
   onModuleInit(): void {
+    this.links?.onChanged(() => {
+      void this.endFinishedElsewhere().catch((error: unknown) => {
+        this.logger.warn(
+          `could not end the finished cards on a server: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      });
+    });
     this.tasks.useOwedReconcile((taskId) => {
       void this.reconcileTask(taskId).catch((error: unknown) => {
         this.logger.warn(
@@ -112,7 +132,7 @@ export class TaskSettleService implements OnModuleInit {
         );
       });
     });
-    this.bus.allStatuses().subscribe((event) => {
+    this.bus.allStatuses({ copies: true }).subscribe((event) => {
       if (event.status === 'running') {
         void this.followRunWorking(event.runId).catch((error: unknown) => {
           this.logger.warn(
@@ -158,7 +178,7 @@ export class TaskSettleService implements OnModuleInit {
       });
     });
 
-    this.bus.allChanged().subscribe((runs) => {
+    this.bus.allChanged({ copies: true }).subscribe((runs) => {
       void this.announceAttachedCards(runs).catch((error: unknown) => {
         this.logger.warn(
           `could not announce the cards attached to re-filed runs: ${
@@ -227,14 +247,50 @@ export class TaskSettleService implements OnModuleInit {
       return;
     }
     const runId = task.runId;
-    if (!(await this.sessions.closeFinishedRun(runId))) {
+    if (this.acts?.isElsewhere(runId)) {
+      await this.acts.done(runId, {
+        kind: 'finished',
+        keepFolder: task.runAttachedAt !== null,
+      });
       return;
+    }
+    await this.endProcesses(runId);
+  }
+
+  /** What a finished card does to the chat that worked it; false while a turn runs, which is left alone. */
+  async endProcesses(runId: string): Promise<boolean> {
+    if (!(await this.sessions.closeFinishedRun(runId))) {
+      return false;
     }
     await this.idleReap.afterExitGrace(runId);
-    if (this.teardown.hasEnded(runId)) {
-      return;
+    if (!this.teardown.hasEnded(runId)) {
+      await this.idleReap.reap(runId, 'finished-card');
     }
-    await this.idleReap.reap(runId, 'finished-card');
+    return true;
+  }
+
+  /** What a server that was silent did not hear: asked again once the list of servers changes. */
+  private async endFinishedElsewhere(): Promise<void> {
+    const em = this.em.fork();
+    for (const task of await this.taskDao.listAll(em)) {
+      const { id, runId, status } = task;
+      if (
+        runId === null ||
+        !isClosedStatus(status) ||
+        this.acts?.isElsewhere(runId) !== true
+      ) {
+        continue;
+      }
+      const run = await this.runDao.getById(runId, em);
+      const state = readMachineState(run?.remoteState ?? null);
+      if (
+        state !== null &&
+        state.ended === null &&
+        this.links?.open(state.machine.id)
+      ) {
+        await this.endFinishedWork(id);
+      }
+    }
   }
 
   /**

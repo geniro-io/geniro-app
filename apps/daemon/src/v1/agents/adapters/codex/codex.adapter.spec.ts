@@ -111,6 +111,7 @@ function adapterWith(
   return new ProbedCodexAdapter({
     versions,
     clientVersion: '1.0.0',
+    platform: 'darwin',
     ...options,
   });
 }
@@ -1344,6 +1345,62 @@ function fakeExecFile(output: string): {
   }) as unknown as NonNullable<CodexAdapterOptions['execFileFn']>;
   return { execFileFn, calls };
 }
+
+describe('codex’s sandbox on this machine', () => {
+  const REFUSED =
+    'bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces.';
+
+  it('is asked on Linux without a model, and a refusal marks every mode that needs it, with the way out', async () => {
+    const { execFileFn, calls } = fakeExecFile(REFUSED);
+    const adapter = adapterWith({ execFileFn, platform: 'linux' });
+
+    expect(adapter.approvalProbe()?.modes[0]).toMatchObject({
+      status: 'unknown',
+      requiresPass: false,
+    });
+    await vi.waitFor(() =>
+      expect(adapter.approvalProbe()).toMatchObject({
+        modes: ['ask', 'acceptEdits', 'plan'].map((mode) => ({
+          mode,
+          status: 'fail',
+          requiresPass: true,
+        })),
+        reason: expect.stringContaining('AppArmor'),
+      }),
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args.slice(0, 2)).toEqual(['sandbox', '--']);
+    expect(
+      adapter.resolveApprovalMode('ask', adapter.currentApprovalSupport()),
+    ).toEqual({ mode: 'ask', degradeReason: null });
+  });
+
+  it('keeps every mode where the sandbox starts, where codex cannot say, and on a Mac', async () => {
+    const statusOf = async (output: string) => {
+      const adapter = adapterWith({
+        execFileFn: fakeExecFile(output).execFileFn,
+        platform: 'linux',
+      });
+      adapter.approvalProbe();
+      await vi.waitFor(() =>
+        expect(adapter.approvalProbe()?.probedAt).not.toBeNull(),
+      );
+      return adapter.approvalProbe()?.modes[0];
+    };
+
+    expect(await statusOf('geniro-sandbox-works\n')).toEqual({
+      mode: 'ask',
+      status: 'pass',
+      requiresPass: false,
+    });
+    expect(await statusOf('error: unrecognized subcommand')).toEqual({
+      mode: 'ask',
+      status: 'unknown',
+      requiresPass: false,
+    });
+    expect(adapterWith({ platform: 'darwin' }).approvalProbe()).toBeNull();
+  });
+});
 
 const PROFILE = '/Users/x/.codex-work';
 const STDIO_SPEC = {

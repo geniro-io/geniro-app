@@ -24,9 +24,10 @@ export interface ProjectsList {
 /** What a picker needs of a project. */
 export type ProjectRef = Pick<ProjectDto, 'id' | 'name' | 'folder'>;
 
-/** A {@link ProjectRef} with who works there by default, which a new chat starts from. */
+/** A {@link ProjectRef} with who works there by default and where, which a new chat starts from. */
 export type ProjectTargetRef = ProjectRef &
-  Pick<ProjectDto, 'teamSlug' | 'agentId'>;
+  Pick<ProjectDto, 'teamSlug' | 'agentId'> &
+  Partial<Pick<ProjectDto, 'location'>>;
 
 /** A {@link ProjectTargetRef} with the chat group its chats go to. */
 export type ListedProjectRef = ProjectTargetRef & Pick<ProjectDto, 'groupId'>;
@@ -148,13 +149,14 @@ export function useProjects(
 }
 
 const refsOf = (list: ProjectDto[]): ListedProjectRef[] =>
-  list.map(({ id, name, folder, groupId, teamSlug, agentId }) => ({
+  list.map(({ id, name, folder, groupId, teamSlug, agentId, location }) => ({
     id,
     name,
     folder,
     groupId,
     teamSlug,
     agentId,
+    location,
   }));
 
 /** {@link useProjectRefs} with why the last read failed and a way to ask again. */

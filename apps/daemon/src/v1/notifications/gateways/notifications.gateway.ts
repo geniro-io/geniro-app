@@ -9,6 +9,7 @@ import {
   WebSocketGateway,
   type WsResponse,
 } from '@nestjs/websockets';
+import { BaseException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 import type { Server, Socket } from 'socket.io';
 import { z } from 'zod';
@@ -18,6 +19,7 @@ import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
 import { enforceWsHandshakeAuth } from '../../../auth/ws-auth';
 import { AgentLibraryEventBus } from '../../agent-library/services/agent-library-events.bus';
 import {
+  HOME_CARD_TOOLS,
   MAX_ANSWER_LENGTH,
   MAX_OPTION_ID_LENGTH,
 } from '../../agents/chat.types';
@@ -45,6 +47,16 @@ import { DebugLogService } from '../../diagnostics/services/debug-log.service';
 import { EmbeddingIndexService } from '../../embeddings/services/embedding-index.service';
 import { KnowledgeEventBus } from '../../knowledge/services/knowledge-events.bus';
 import { LessonsEventBus } from '../../lessons/services/lessons-events.bus';
+import { MachineForwardService } from '../../machine-chats/services/machine-forward.service';
+import { MachineSocketsService } from '../../machine-chats/services/machine-sockets.service';
+import { MachineSetup } from '../../machine-setup/services/machine-setup.service';
+import { HomeStores } from '../../machine-sync/services/home-stores.service';
+import {
+  HOME_ANSWER_MS,
+  HomeAsks,
+} from '../../machines/services/home-asks.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { McpRegistryEventBus } from '../../mcp-registry/services/mcp-registry-events.bus';
 import { MemoryEventBus } from '../../memory/services/memory-events.bus';
 import { PluginEventBus } from '../../plugins/services/plugin-events.bus';
@@ -60,6 +72,20 @@ import { TeamLibraryEventBus } from '../../teams/services/team-library-events.bu
 import { TriggerEventBus } from '../../triggers/services/trigger-events.bus';
 import { WsPresenceService } from '../services/ws-presence.service';
 
+interface VerdictAck {
+  runId: string | null;
+  requestId: string | null;
+  status: 'applied' | 'expired' | 'invalid';
+}
+
+interface ExtractedVerdict {
+  runId: string;
+  requestId: string;
+  allow: boolean;
+  answer?: string;
+  optionId?: string;
+}
+
 /**
  * Defensively read a `verdict` payload: `{runId, requestId, allow, answer?}`.
  * `answer` is the user's picked option / typed text for a question card
@@ -71,13 +97,7 @@ import { WsPresenceService } from '../services/ws-presence.service';
  * daemon↔renderer shared package exists, so a shape change here must be
  * mirrored there, and vice versa.
  */
-function extractVerdict(data: unknown): {
-  runId: string;
-  requestId: string;
-  allow: boolean;
-  answer?: string;
-  optionId?: string;
-} | null {
+function extractVerdict(data: unknown): ExtractedVerdict | null {
   if (!data || typeof data !== 'object') {
     return null;
   }
@@ -114,9 +134,11 @@ function extractVerdict(data: unknown): {
   };
 }
 
+const RUN_ROOM_PREFIX = 'run:';
+
 /** Socket.IO room a client joins to receive one run's streamed items. */
 function runRoom(runId: string): string {
-  return `run:${runId}`;
+  return `${RUN_ROOM_PREFIX}${runId}`;
 }
 
 /**
@@ -189,6 +211,7 @@ export class NotificationsGateway
     { socketId: string; expiry: ReturnType<typeof setTimeout> }
   >();
   private busSubscription?: Subscription;
+  private rowsMissedSubscription?: Subscription;
   private deltaSubscription?: Subscription;
   private statusSubscription?: Subscription;
   private activityTimeSubscription?: Subscription;
@@ -220,9 +243,12 @@ export class NotificationsGateway
   private agentLibrarySubscription?: Subscription;
   private resourceAlertSubscription?: Subscription;
   private stopSignInsChanged?: () => void;
+  private stopMachineSetupChanged?: () => void;
+  private stopHomeChanged?: () => void;
   private stopStandingsChanged?: () => void;
   private stopAppSettingsChanged?: () => void;
   private stopSuggestedRepliesChanged?: () => void;
+  private stopMachinesChanged?: () => void;
   /**
    * Debug fan-out failures, counted rather than logged.
    *
@@ -266,6 +292,13 @@ export class NotificationsGateway
     @Optional() private readonly suggestedReplies?: SuggestedReplyWriterService,
     @Optional() private readonly triggers?: TriggerEventBus,
     @Optional() private readonly teamAnalyses?: TeamAnalysisEventBus,
+    @Optional() private readonly machineRuns?: MachineRuns,
+    @Optional() private readonly machineSockets?: MachineSocketsService,
+    @Optional() private readonly machineChats?: MachineForwardService,
+    @Optional() private readonly machineLinks?: MachineLinks,
+    @Optional() private readonly machineSetup?: MachineSetup,
+    @Optional() private readonly homeStores?: HomeStores,
+    @Optional() private readonly homeAsks?: HomeAsks,
   ) {}
 
   afterInit(server: Server): void {
@@ -278,7 +311,7 @@ export class NotificationsGateway
     // Isolate per-emit failures: a single throw from `emit` (or a bus error)
     // must not terminate this subscription, or ALL live streaming would die
     // silently for the rest of the daemon's life.
-    this.busSubscription = this.bus.all().subscribe({
+    this.busSubscription = this.bus.all({ copies: true }).subscribe({
       next: ({ runId, item }) => {
         try {
           server.to(runRoom(runId)).emit('item', item);
@@ -291,11 +324,26 @@ export class NotificationsGateway
       error: (err: unknown) =>
         this.logger.error(`agent event bus errored: ${String(err)}`),
     });
+    this.rowsMissedSubscription = this.bus
+      .allRowsMissed({ copies: true })
+      .subscribe({
+        next: (missed) => {
+          try {
+            server.to(runRoom(missed.runId)).emit('rows_missed', missed);
+          } catch (err) {
+            this.logger.error(
+              `failed to emit rows_missed to ${runRoom(missed.runId)}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        },
+        error: (err: unknown) =>
+          this.logger.error(`missed rows bus errored: ${String(err)}`),
+      });
     // The EPHEMERAL live-text plane rides the same rooms, as its own event so
     // a client can ignore it entirely and still receive a complete transcript.
     // Isolated for the same reason as above: a throw here must not kill item
     // delivery, which is the durable half.
-    this.deltaSubscription = this.bus.allDeltas().subscribe({
+    this.deltaSubscription = this.bus.allDeltas({ copies: true }).subscribe({
       next: (delta) => {
         try {
           server.to(runRoom(delta.runId)).emit('agent_delta', delta);
@@ -312,7 +360,7 @@ export class NotificationsGateway
     // joins the run it is showing, so a background run's badge had no way to
     // learn it had settled and lied until the next refetch. Isolated like the
     // two above.
-    this.statusSubscription = this.bus.allStatuses().subscribe({
+    this.statusSubscription = this.bus.allStatuses({ copies: true }).subscribe({
       next: (status) => {
         try {
           server.emit('run_status', status);
@@ -327,19 +375,21 @@ export class NotificationsGateway
     });
     // A row's time rides the same event, from a stream of its own so the
     // daemon's status subscribers never see it (`announceRowWritten`).
-    this.activityTimeSubscription = this.bus.allActivityTimes().subscribe({
-      next: (status) => {
-        try {
-          server.emit('run_status', status);
-        } catch (err) {
-          this.logger.error(
-            `failed to broadcast run_status for ${status.runId}: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-      },
-      error: (err: unknown) =>
-        this.logger.error(`run activity time bus errored: ${String(err)}`),
-    });
+    this.activityTimeSubscription = this.bus
+      .allActivityTimes({ copies: true })
+      .subscribe({
+        next: (status) => {
+          try {
+            server.emit('run_status', status);
+          } catch (err) {
+            this.logger.error(
+              `failed to broadcast run_status for ${status.runId}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        },
+        error: (err: unknown) =>
+          this.logger.error(`run activity time bus errored: ${String(err)}`),
+      });
     // A task write goes to EVERY client, not to a run's room — a board is not
     // scoped to one run, and a card can move from a window that has none of
     // this project's runs open at all. Isolated like its neighbours.
@@ -376,7 +426,7 @@ export class NotificationsGateway
     // Goes to EVERY client, paired devices included: a phone reads the same
     // waiting list. The event names the thread, never a message.
     this.threadMessagesSubscription = this.bus
-      .allThreadMessageChanges()
+      .allThreadMessageChanges({ copies: true })
       .subscribe({
         next: (change) => {
           try {
@@ -392,7 +442,7 @@ export class NotificationsGateway
       });
     // Goes to EVERY client, paired devices included: a phone reviews too.
     this.reviewCommentsSubscription = this.bus
-      .allReviewCommentChanges()
+      .allReviewCommentChanges({ copies: true })
       .subscribe({
         next: (change) => {
           try {
@@ -724,7 +774,7 @@ export class NotificationsGateway
     //
     // TWIN PARSER: `parseChangedRuns` in apps/ui/src/renderer/daemon-client.ts
     // reads this `{runs}` envelope; a shape change here is mirrored there.
-    this.changedSubscription = this.bus.allChanged().subscribe({
+    this.changedSubscription = this.bus.allChanged({ copies: true }).subscribe({
       next: (runs) => {
         try {
           server.emit('runs_changed', { runs });
@@ -778,6 +828,26 @@ export class NotificationsGateway
         );
       }
     });
+    // TWIN PARSER: `onMachineSetupChanged` in apps/ui/src/renderer/daemon-client.ts
+    this.stopMachineSetupChanged = this.machineSetup?.onChanged(() => {
+      try {
+        server.emit('machine_setup_changed', {});
+      } catch (err) {
+        this.logger.error(
+          `failed to broadcast machine_setup_changed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    });
+    // TWIN PARSER: `MachineSocketsService`, on the Mac whose id it names.
+    this.stopHomeChanged = this.homeStores?.onChanged((home) => {
+      try {
+        server.emit('home_changed', { home });
+      } catch (err) {
+        this.logger.error(
+          `failed to broadcast home_changed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    });
     // No payload: a paired device re-reads the settings it draws, the theme
     // first, since no Electron push reaches it.
     //
@@ -804,6 +874,16 @@ export class NotificationsGateway
         }
       },
     );
+    this.stopMachinesChanged = this.machineLinks?.onChanged(() => {
+      server.emit('machines_changed', {});
+    });
+    if (this.machineSockets !== undefined) {
+      server.of('/').adapter.on('delete-room', (room: string) => {
+        if (room.startsWith(RUN_ROOM_PREFIX)) {
+          this.machineSockets?.unwatch(room.slice(RUN_ROOM_PREFIX.length));
+        }
+      });
+    }
     // No payload: an open team thread re-reads its notes, whose sheet and
     // settled pointers these decide.
     //
@@ -863,6 +943,7 @@ export class NotificationsGateway
     }
     this.cardReportSenders.clear();
     this.busSubscription?.unsubscribe();
+    this.rowsMissedSubscription?.unsubscribe();
     this.deltaSubscription?.unsubscribe();
     this.statusSubscription?.unsubscribe();
     this.activityTimeSubscription?.unsubscribe();
@@ -892,9 +973,12 @@ export class NotificationsGateway
     this.changedSubscription?.unsubscribe();
     this.groupsSubscription?.unsubscribe();
     this.stopSignInsChanged?.();
+    this.stopMachineSetupChanged?.();
+    this.stopHomeChanged?.();
     this.stopStandingsChanged?.();
     this.stopAppSettingsChanged?.();
     this.stopSuggestedRepliesChanged?.();
+    this.stopMachinesChanged?.();
     this.debugSubscription?.unsubscribe();
     this.usageSubscription?.unsubscribe();
   }
@@ -941,6 +1025,25 @@ export class NotificationsGateway
   handleDisconnect(client: Socket): void {
     this.presence.closed(client.id);
     this.browserBridge.unregister(client.id);
+    this.homeAsks?.left(client.id);
+  }
+
+  /**
+   * The Geniro of the owner's Mac says which one it is: chats it started here
+   * ask it what only it can answer. TWIN: `MachineSocketsService`.
+   */
+  @SubscribeMessage('home_here')
+  homeHere(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: unknown,
+  ): void {
+    const home = extractStringField(data, 'home');
+    if (home === null || cameViaRemote(client.handshake.headers ?? {})) {
+      return;
+    }
+    this.homeAsks?.arrived(home, client.id, (asked) =>
+      client.timeout(HOME_ANSWER_MS).emitWithAck('home_ask', asked),
+    );
   }
 
   /**
@@ -979,6 +1082,10 @@ export class NotificationsGateway
     const runId = extractRunId(data);
     if (runId) {
       await client.join(runRoom(runId));
+      if (this.machineRuns?.has(runId) === true) {
+        this.machineSockets?.watch(runId);
+        return { event: 'joined', data: { runId } };
+      }
       this.subagents.schedule(runId);
       // The live plane as it stands, to this socket alone. A delta is
       // published only when its figure changes and the room kept nothing for
@@ -1016,14 +1123,35 @@ export class NotificationsGateway
    * here must be mirrored there, and vice versa.
    */
   @SubscribeMessage('verdict')
-  verdict(
+  takeVerdict(
     @MessageBody() data: unknown,
-    @ConnectedSocket() client?: Socket,
-  ): WsResponse<{
-    runId: string | null;
-    requestId: string | null;
-    status: 'applied' | 'expired' | 'invalid';
-  }> {
+    @ConnectedSocket() client: Socket,
+  ): WsResponse<VerdictAck> | Promise<WsResponse<VerdictAck>> {
+    const parsed = extractVerdict(data);
+    return parsed !== null && this.machineRuns?.has(parsed.runId) === true
+      ? this.verdictElsewhere(
+          parsed,
+          cameViaRemote(client.handshake.headers ?? {}),
+          client.id,
+        )
+      : this.verdict(data, client);
+  }
+
+  /** A yes in this Geniro's own window to a card about what the Mac of its chat keeps. */
+  private waitsForHome({ runId, requestId, allow }: ExtractedVerdict): boolean {
+    return (
+      allow &&
+      this.homeAsks?.isAway(runId) === true &&
+      this.approvals
+        .listByRun(runId)
+        .some(
+          (card) =>
+            card.requestId === requestId && HOME_CARD_TOOLS.has(card.toolName),
+        )
+    );
+  }
+
+  verdict(data: unknown, client?: Socket): WsResponse<VerdictAck> {
     const parsed = extractVerdict(data);
     if (!parsed) {
       return {
@@ -1047,7 +1175,8 @@ export class NotificationsGateway
         parsed.requestId,
         parsed.allow,
         via,
-      )
+      ) ||
+      this.waitsForHome(parsed)
     ) {
       return {
         event: 'verdict_ack',
@@ -1106,6 +1235,37 @@ export class NotificationsGateway
     clearTimeout(sender.expiry);
     this.cardReportSenders.delete(key);
     this.cardReports?.report(parsed.data);
+  }
+
+  /** The card stands on another machine: what it says of the answer is what the window hears. */
+  private async verdictElsewhere(
+    { runId, requestId, ...verdict }: ExtractedVerdict,
+    guest: boolean,
+    socketId: string,
+  ): Promise<WsResponse<VerdictAck>> {
+    const status = await this.machineChats
+      ?.act({
+        runId,
+        method: 'POST',
+        path: `/v1/chats/${encodeURIComponent(runId)}/questions/${encodeURIComponent(requestId)}/verdict`,
+        body: verdict,
+        guest,
+      })
+      .then(
+        () => 'applied' as const,
+        (error: unknown) =>
+          error instanceof BaseException &&
+          error.errorCode === 'QUESTION_CLOSED'
+            ? ('expired' as const)
+            : ('invalid' as const),
+      );
+    if (status === 'applied') {
+      this.expectCardReport(runId, requestId, socketId);
+    }
+    return {
+      event: 'verdict_ack',
+      data: { runId, requestId, status: status ?? 'invalid' },
+    };
   }
 
   /** A card a window applied expects that window's report for the wait the daemon gives it. */

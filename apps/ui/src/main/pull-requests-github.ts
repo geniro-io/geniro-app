@@ -21,6 +21,7 @@ import {
   type ProviderCommits,
 } from './pull-request-commits';
 import {
+  brewCommand,
   githubSignedOut,
   numberOrNull,
   objectOf,
@@ -822,7 +823,7 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
     reason: 'cli-missing',
     cli: 'gh',
     host: GITHUB_HOST,
-    command: ['brew', 'install', 'gh'],
+    command: brewCommand('install', 'gh'),
   }),
   async read(refs, { run }) {
     const byRepo = new Map<

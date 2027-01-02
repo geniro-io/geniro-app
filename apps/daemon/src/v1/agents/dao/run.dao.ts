@@ -4,6 +4,7 @@ import { BaseDao } from '@packages/mikroorm';
 import { sql } from 'kysely';
 
 import { readOffThread } from '../../../db/off-thread-read';
+import { MACHINE_LOCATION_PREFIX } from '../../machines/machines.types';
 import { Run } from '../../runs/entity/run.entity';
 import type { AgentKind, TaskRunPlace } from '../../runs/runs.types';
 import { baseTeamSnapshotOf } from '../../teams/utils/team-snapshot';
@@ -39,6 +40,7 @@ import {
   windowBounds,
 } from '../utils/run-activity';
 import { readRunGoals } from '../utils/run-goals';
+import { AGENT_ORIGIN, CHAT_TEAM_ORIGIN } from '../utils/run-kind';
 import { workplaceOf } from '../utils/run-workplace';
 import { readRunStageProgress, stageLineOf } from '../utils/stage-progress';
 import {
@@ -250,6 +252,37 @@ export class RunDao extends BaseDao<Run> {
         ],
       },
       page,
+      txEm,
+    );
+  }
+
+  /**
+   * A page of the user's conversations with one agent, a bare CLI's and a saved
+   * agent's alike (`isChatRun`), newest first. Never a saved team's run, a chat
+   * of Geniro's own or an archived one.
+   */
+  conversations(
+    { projectId, ...page }: RunListPage & { projectId?: string },
+    txEm?: EntityManager,
+  ): Promise<Run[]> {
+    return this.listPage(
+      {
+        $and: [
+          CONVERSATION,
+          { archivedAt: null },
+          projectId === undefined ? {} : { projectId },
+        ],
+      },
+      page,
+      txEm,
+    );
+  }
+
+  /** One of them by its id, an archived one included. */
+  conversation(runId: string, txEm?: EntityManager): Promise<Run | null> {
+    return this.getOne(
+      { $and: [CONVERSATION, { id: runId }] },
+      undefined,
       txEm,
     );
   }
@@ -794,6 +827,7 @@ export class RunDao extends BaseDao<Run> {
       | 'title'
       | 'createdAt'
       | 'cwd'
+      | 'remoteState'
       | 'archivedAt'
       | 'projectId'
       | 'projectSource'
@@ -814,6 +848,7 @@ export class RunDao extends BaseDao<Run> {
           'title',
           'createdAt',
           'cwd',
+          'remoteState',
           'archivedAt',
           'projectId',
           'projectSource',
@@ -1231,12 +1266,24 @@ export class RunDao extends BaseDao<Run> {
     txEm?: EntityManager,
   ): Promise<Pick<
     Run,
-    'id' | 'status' | 'pendingQuestion' | 'archivedAt'
+    | 'id'
+    | 'status'
+    | 'pendingQuestion'
+    | 'archivedAt'
+    | 'location'
+    | 'remoteState'
   > | null> {
     return this.getRepo(txEm).findOne(
       { id: runId },
       {
-        fields: ['id', 'status', 'pendingQuestion', 'archivedAt'],
+        fields: [
+          'id',
+          'status',
+          'pendingQuestion',
+          'archivedAt',
+          'location',
+          'remoteState',
+        ],
         disableIdentityMap: true,
       },
     );
@@ -1796,13 +1843,42 @@ export class RunDao extends BaseDao<Run> {
   async listTaskInstructions(
     taskId: string,
     txEm?: EntityManager,
-  ): Promise<{ id: string; taskInstructions: string }[]> {
+  ): Promise<
+    { id: string; location: string | null; taskInstructions: string }[]
+  > {
     const rows = await this.getRepo(txEm).find(
       { taskId, taskInstructions: { $ne: null } },
-      { fields: ['id', 'taskInstructions'], disableIdentityMap: true },
+      {
+        fields: ['id', 'location', 'taskInstructions'],
+        disableIdentityMap: true,
+      },
     );
-    return rows.map(({ id, taskInstructions }) => ({
+    return rows.map(({ id, location, taskInstructions }) => ({
       id,
+      location,
+      taskInstructions: taskInstructions ?? '',
+    }));
+  }
+
+  /** The threads of cards that work on other machines, with the block each was last known to have. */
+  async cardThreadsElsewhere(): Promise<
+    { id: string; taskId: string; location: string; taskInstructions: string }[]
+  > {
+    const rows = await this.getRepo(this.em.fork()).find(
+      {
+        location: { $ne: null },
+        taskId: { $ne: null },
+        taskInstructions: { $ne: null },
+      },
+      {
+        fields: ['id', 'taskId', 'location', 'taskInstructions'],
+        disableIdentityMap: true,
+      },
+    );
+    return rows.map(({ id, taskId, location, taskInstructions }) => ({
+      id,
+      taskId: taskId ?? '',
+      location: location ?? '',
       taskInstructions: taskInstructions ?? '',
     }));
   }
@@ -1969,6 +2045,19 @@ export class RunDao extends BaseDao<Run> {
         ? { profileId: null }
         : { profileId: null, id: { $in: [...only] } },
       { profileId },
+    );
+  }
+
+  /** The chats kept here as a copy of another machine's. */
+  async listCopies(
+    txEm?: EntityManager,
+  ): Promise<Pick<Run, 'id' | 'title' | 'archivedAt' | 'remoteState'>[]> {
+    return this.getRepo(txEm).find(
+      { location: { $like: `${MACHINE_LOCATION_PREFIX}%` } },
+      {
+        fields: ['id', 'title', 'archivedAt', 'remoteState'],
+        disableIdentityMap: true,
+      },
     );
   }
 
@@ -2813,6 +2902,8 @@ const QUEUE_RUN_FIELDS = [
   'title',
   'teamId',
   'createdAt',
+  'location',
+  'remoteState',
 ] as const;
 
 const PLACED_RUN_FIELDS = [
@@ -2844,6 +2935,24 @@ export const NOT_LESSONS_REFLECTION = {
     { analysisPurpose: { $nin: [...LESSONS_PURPOSES] } },
   ],
 } satisfies FilterQuery<Run>;
+
+/** A chat of the user's with one agent, alone or with agents it called. */
+const CONVERSATION: FilterQuery<Run> = {
+  $and: [
+    {
+      $or: [
+        { teamId: null },
+        { teamOrigin: { $in: [AGENT_ORIGIN, CHAT_TEAM_ORIGIN] } },
+      ],
+    },
+    { analysisPurpose: null },
+  ],
+  commandCenter: null,
+  editsTeamSlug: null,
+  editsProjectId: null,
+  analysisSourceRunId: null,
+  analysisTeamSlug: null,
+};
 
 /** An analysis that is the user's own review, not a lessons reflection. */
 const REVIEW_PURPOSE: FilterQuery<Run> = {

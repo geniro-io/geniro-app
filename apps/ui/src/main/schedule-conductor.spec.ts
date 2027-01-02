@@ -17,7 +17,7 @@ const handle: DaemonHandle = {
 
 const START_SHA = 'c'.repeat(40);
 
-function dueFire(fireId: string) {
+function dueFire(fireId: string, over: { elsewhere?: boolean } = {}) {
   return {
     fireId,
     scheduleId: 's1',
@@ -26,6 +26,7 @@ function dueFire(fireId: string) {
     folder: '/repo',
     dueAt: '2026-12-04T03:00:00.000Z',
     branch: 'geniro/sched-nightly-20261204-0300',
+    ...over,
   };
 }
 
@@ -102,7 +103,36 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Lets the starts the sweep did not wait for go on. */
+const begun = (): Promise<void> =>
+  new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+
 describe('ScheduleConductor', () => {
+  it('starts the next run while a server still answers for the one before, and begins neither twice', async () => {
+    const { fetchMock, starts } = daemon([
+      dueFire('there', { elsewhere: true }),
+      dueFire('here'),
+    ]);
+    const clone = Promise.withResolvers<void>();
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/v1/schedules/fires/there/runs')) {
+        await clone.promise;
+      }
+      return fetchMock(url, init);
+    });
+    const conductor = new ScheduleConductor(deps());
+
+    await conductor.tick();
+    expect(starts.map(({ fireId }) => fireId)).toEqual(['here']);
+    await conductor.tick();
+
+    clone.resolve();
+    await begun();
+    expect(starts.filter(({ fireId }) => fireId === 'there')).toHaveLength(1);
+  });
+
   it('holds the daemon up for a plugin’s schedule with no schedule of a project, and through an unread answer', async () => {
     const { fetchMock } = daemon([], false);
     vi.stubGlobal('fetch', fetchMock);
@@ -140,6 +170,7 @@ describe('ScheduleConductor', () => {
           startSha: START_SHA,
           startDirty: false,
           folder: '/repo',
+          elsewhere: false,
           twelveHourClock: true,
         }),
       },
@@ -161,6 +192,31 @@ describe('ScheduleConductor', () => {
     await new ScheduleConductor(d).tick();
 
     expect(starts[0]?.body.branch).toBeNull();
+  });
+
+  it('starts a fire of an agent on another machine with no worktree to make or give back', async () => {
+    const { fetchMock, starts, failures, refuseWith } = daemon([
+      dueFire('f1', { elsewhere: true }),
+      dueFire('f2', { elsewhere: true }),
+    ]);
+    refuseWith.set('f2', { status: 400, body: '{"description":"No key"}' });
+    vi.stubGlobal('fetch', fetchMock);
+    const d = deps();
+
+    await new ScheduleConductor(d).tick();
+    await begun();
+
+    expect(d.prepareFireWorktree).not.toHaveBeenCalled();
+    expect(starts).toEqual([
+      {
+        fireId: 'f1',
+        body: expect.objectContaining({ branch: null, folder: '/repo' }),
+      },
+    ]);
+    expect(failures).toMatchObject([
+      { fireId: 'f2', reason: expect.stringContaining('No key') },
+    ]);
+    expect(d.discardFireWorktree).not.toHaveBeenCalled();
   });
 
   it('names the folder a standing worktree was cut from, not the one its project has by now', async () => {

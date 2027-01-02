@@ -55,6 +55,10 @@ export class Schedule extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   configDir: string | null = null;
 
+  /** Where its runs work (`RunPlaceSchema`); null says nothing. */
+  @Property({ type: 'text', nullable: true })
+  location: string | null = null;
+
   @Property({ type: 'string' })
   repeatKind!: ScheduleRepeatKind;
 

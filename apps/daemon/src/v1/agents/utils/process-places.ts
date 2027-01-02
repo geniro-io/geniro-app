@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { readlink } from 'node:fs/promises';
+import { join } from 'node:path';
 
 /** Where a process runs, as the operating system tells it, never from its command line. */
 export interface ProcessPlace {
@@ -84,6 +86,31 @@ export function parsePlaces(
   return places;
 }
 
+/** What `lsof -d cwd,txt` says, from `/proc`: a Linux server may have no `lsof`. */
+export async function procFiles(
+  pids: readonly number[],
+  procDir = '/proc',
+): Promise<string> {
+  const read = (pid: number, name: string): Promise<string | null> =>
+    readlink(join(procDir, String(pid), name)).catch(() => null);
+  const lines = await Promise.all(
+    pids.map(async (pid) => {
+      const [folder, executable] = await Promise.all([
+        read(pid, 'cwd'),
+        read(pid, 'exe'),
+      ]);
+      return [
+        `p${pid}`,
+        ...(folder === null ? [] : ['fcwd', `n${folder}`]),
+        ...(executable === null
+          ? []
+          : ['ftxt', `n${executable.replace(/ \(deleted\)$/, '')}`]),
+      ].join('\n');
+    }),
+  );
+  return lines.join('\n');
+}
+
 /** Empty for a process it could not read: a place only helps to recognise one. */
 export async function readProcessPlaces(
   pids: readonly number[],
@@ -92,7 +119,9 @@ export async function readProcessPlaces(
     return new Map();
   }
   const [files, listeners] = await Promise.all([
-    runLsof(pids, ['-d', 'cwd,txt']),
+    process.platform === 'linux'
+      ? procFiles(pids)
+      : runLsof(pids, ['-d', 'cwd,txt']),
     runLsof(pids, ['-iTCP', '-sTCP:LISTEN']),
   ]);
   return parsePlaces(files, listeners);

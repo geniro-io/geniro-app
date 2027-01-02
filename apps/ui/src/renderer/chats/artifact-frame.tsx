@@ -1,16 +1,20 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 
+import { writeClipboard } from '../clipboard';
 import { ErrorBanner } from '../components/error-banner';
 import { LoadFailed } from '../components/load-state';
+import { useStoredOn } from '../components/stored-on';
 import { ViewerCloseContext } from '../components/ui/dialog';
 import { ImageViewer } from '../components/ui/image-viewer';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useFoldersOnMachine } from '../folder-host';
 import {
   keepArtifactAnswer,
   watchArtifactAnswers,
   withUnsavedAnswers,
 } from './artifact-answers-outbox';
+import { PATH_LINK_NOTICE_MS } from './browser/chat-link';
 import {
   ArtifactAnswersContext,
   ArtifactUrlContext,
@@ -18,7 +22,11 @@ import {
 } from './published-artifact';
 import { useFrameLinks } from './use-frame-links';
 import { type FramedPageMessage, useFramedPage } from './use-framed-page';
-import { pathToOpen, useShowInFinder } from './use-show-in-finder';
+import {
+  pathToOpen,
+  userJustActed,
+  useShowInFinder,
+} from './use-show-in-finder';
 
 /**
  * One of the page's own pictures: a click on it, or on a link to it, opens it in
@@ -143,7 +151,16 @@ export function ArtifactFrame({
   const frameToken = useRef(Symbol('artifact frame'));
   const [picture, setPicture] = useState<FramePicture | null>(null);
   const finder = useShowInFinder();
+  const onMachine = useFoldersOnMachine();
   const [saveFailure, setSaveFailure] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  useEffect(() => {
+    if (copied === null) {
+      return;
+    }
+    const timer = setTimeout(() => setCopied(null), PATH_LINK_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [copied]);
   useFrameLinks(frame);
 
   const postAnswers = useLatestCallback(
@@ -209,9 +226,21 @@ export function ArtifactFrame({
     }
     if (message.type === 'open-path') {
       const path = pathToOpen(message.path);
-      if (path !== null) {
-        finder.show(path);
+      if (path === null) {
+        return;
       }
+      if (!onMachine) {
+        finder.show(path);
+        return;
+      }
+      if (!userJustActed()) {
+        return;
+      }
+      // The page's own words are never shown.
+      void writeClipboard(path).then(
+        () => setCopied('Path copied'),
+        () => setCopied('Couldn’t copy the path'),
+      );
     }
   };
 
@@ -231,6 +260,7 @@ export function ArtifactFrame({
       ? INITIAL_HEIGHT
       : page.height + ARTIFACT_FRAME_BORDER_PX;
   const { unloaded, retry } = page;
+  const storedOn = useStoredOn();
 
   useEffect(
     () =>
@@ -322,6 +352,7 @@ export function ArtifactFrame({
             className,
           )}
           what="the artifact"
+          title={storedOn ?? undefined}
           onRetry={retry}
         />
       )}
@@ -341,6 +372,16 @@ export function ArtifactFrame({
             />
           ))}
         </div>
+      )}
+      {copied !== null && (
+        <p
+          role="status"
+          className={cn(
+            'text-xs break-all text-muted-foreground',
+            fill ? 'relative shrink-0 p-2' : 'mt-2',
+          )}>
+          {copied}
+        </p>
       )}
       {picture !== null && (
         <ImageViewer

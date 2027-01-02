@@ -14,7 +14,9 @@ import {
   type McpGatewayTurnServers,
 } from '../../agents/services/mcp-gateway-directory';
 import { MCP_STEP_MEMBER, noteReason } from '../../agents/utils/mcp-gateway';
+import { RunHomes } from '../../machines/services/run-homes.registry';
 import { ProjectsService } from '../../projects/services/projects.service';
+import type { RunHome } from '../../runs/runs.types';
 import type {
   McpMovedFrom,
   McpServerStatus,
@@ -42,6 +44,8 @@ import {
   switchesCliOff,
 } from './mcp-server-runtime.service';
 import {
+  isForEveryProject,
+  listOfMac,
   mcpServerId,
   McpServerStoreService,
   type StoredMcpServer,
@@ -73,7 +77,7 @@ export type McpStepGrant = ReadonlyMap<string, { vouched: boolean }> | null;
 /** What one member of one run was offered, by registry name. */
 interface Offered {
   cwd: string;
-  /** The project a name resolves in, or null for the global list. */
+  /** The list a name resolves in: a project's, or one for every project. */
   servers: Map<string, string | null>;
   /** The CLI's own copies switched off for a server, by registry name. */
   copiesOff: Map<string, string[]>;
@@ -100,6 +104,16 @@ export const MCP_FIRST_CONTACT_WAIT_MS = 300;
 export const MCP_FIRST_LIST_WAIT_MS = LIST_LINGER_MS;
 
 const LATE = Symbol('late');
+
+/** The two lists a turn's servers come from, a project's own before the other of its name. */
+interface TurnLists {
+  everywhere: string | null;
+  project: string | null;
+  /** The servers of `everywhere` the project switched off. */
+  off: ReadonlySet<string>;
+  /** Another Geniro's project: nothing here knows its name. */
+  elsewhere: boolean;
+}
 
 /** Members' offers and runs' problems remembered at once; the oldest goes first. */
 const REMEMBERED_LIMIT = 500;
@@ -133,6 +147,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     private readonly runtime: McpServerRuntime,
     private readonly projects: ProjectsService,
     private readonly discovery: McpDiscoveryService,
+    private readonly homes: RunHomes,
   ) {}
 
   onModuleInit(): void {
@@ -151,6 +166,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     const placed = await this.place(query, {
       duplicates: true,
       reach: { runId: query.runId },
+      home: this.homes.of(query.runId),
     });
     this.remember(query.runId, query.memberId, {
       cwd: query.cwd,
@@ -281,7 +297,11 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
   }
 
   async forPlace(query: McpGatewayPlaceQuery): Promise<McpGatewayTurnServers> {
-    const placed = await this.place(query, { duplicates: true, reach: null });
+    const placed = await this.place(query, {
+      duplicates: true,
+      reach: null,
+      home: null,
+    });
     return {
       servers: [...placed.servers.keys()].sort(),
       cliOff: placed.cliOff,
@@ -303,7 +323,11 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
    */
   private async place(
     query: McpGatewayPlaceQuery,
-    options: { duplicates: boolean; reach: { runId: string } | null },
+    options: {
+      duplicates: boolean;
+      reach: { runId: string } | null;
+      home: RunHome | null;
+    },
   ): Promise<{
     servers: Map<string, string | null>;
     cliOff: string[];
@@ -316,22 +340,31 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       string,
       { projectId: string | null; stored: StoredMcpServer }
     >();
-    for (const stored of await this.store.files(null).list()) {
-      candidates.set(stored.key, { projectId: null, stored });
-    }
-    const projectDisabled = new Set(
-      query.projectId === null
-        ? []
-        : await this.projects.mcpRegistryDisabled(query.projectId),
-    );
-    if (query.projectId !== null) {
-      for (const stored of await this.store.files(query.projectId).list()) {
-        candidates.set(stored.key, { projectId: query.projectId, stored });
+    const lists = await this.listsOf(query.projectId, options.home);
+    for (const list of new Set([lists.everywhere, lists.project])) {
+      for (const stored of await this.store.files(list).list()) {
+        candidates.set(stored.key, { projectId: list, stored });
       }
     }
-    const offPlace = (projectId: string | null, name: string): boolean =>
-      query.memberDisabled.includes(mcpServerId(projectId, name)) ||
-      (projectId === null && projectDisabled.has(name));
+    const offPlace = (list: string | null, name: string): boolean => {
+      const everywhere = isForEveryProject(list);
+      return (
+        query.memberDisabled.includes(
+          mcpServerId(everywhere ? null : list, name),
+        ) ||
+        (everywhere && lists.off.has(name))
+      );
+    };
+    const told = (
+      list: string | null,
+      note: Omit<McpGatewayTurnNote, 'project'>,
+    ): Promise<McpGatewayTurnNote> =>
+      withProject(
+        this.projects,
+        lists.elsewhere || isForEveryProject(list) ? null : list,
+        note,
+        projectNames,
+      );
     if (options.reach !== null) {
       await this.reachFirst(query, options.reach.runId, candidates, offPlace);
     }
@@ -365,14 +398,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       const broken = !byUser && BROKEN.has(state.status) && !state.retrying;
       const reason = reasonOf(state);
       if (broken && !offered) {
-        notes.push(
-          await withProject(
-            this.projects,
-            projectId,
-            { server: name, copy: null, reason },
-            projectNames,
-          ),
-        );
+        notes.push(await told(projectId, { server: name, copy: null, reason }));
       }
       const failedHere =
         options.reach !== null &&
@@ -402,24 +428,12 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
           });
         } else if (broken) {
           notes.push(
-            await withProject(
-              this.projects,
-              projectId,
-              { server: name, copy: source.name, reason },
-              projectNames,
-            ),
+            await told(projectId, { server: name, copy: source.name, reason }),
           );
         }
       }
       if (failedHere && !notes.some((note) => note.server === name)) {
-        notes.push(
-          await withProject(
-            this.projects,
-            projectId,
-            { server: name, copy: null, reason },
-            projectNames,
-          ),
-        );
+        notes.push(await told(projectId, { server: name, copy: null, reason }));
       }
     }
     const copies = await this.copiesHere(
@@ -469,6 +483,31 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
         ...new Set(sameServers.flatMap(({ copies }) => copies)),
       ].sort(),
       sameServers,
+    };
+  }
+
+  private async listsOf(
+    projectId: string | null,
+    home: RunHome | null,
+  ): Promise<TurnLists> {
+    if (home !== null) {
+      const everywhere = listOfMac(home.geniroId);
+      return {
+        everywhere,
+        project: home.projectId ?? everywhere,
+        off: new Set(),
+        elsewhere: true,
+      };
+    }
+    return {
+      everywhere: null,
+      project: projectId,
+      off: new Set(
+        projectId === null
+          ? []
+          : await this.projects.mcpRegistryDisabled(projectId),
+      ),
+      elsewhere: false,
     };
   }
 

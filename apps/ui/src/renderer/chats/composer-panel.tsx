@@ -48,6 +48,8 @@ export interface PanelItem {
   tone?: 'destructive';
   disabled?: boolean;
   title?: string;
+  /** On a phone the label wraps instead of being cut: `MenuItem.wrap`. */
+  wrap?: boolean;
   /** A command rather than a value ("Choose folder…"): it closes the panel even where picks keep it open. */
   action?: boolean;
   /** `true` when the pointer or the keyboard focus enters the row, `false` when it leaves. */
@@ -131,6 +133,7 @@ export function menuGroupsToSections(
       ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
       ...(item.tone === undefined ? {} : { tone: item.tone }),
       ...(item.title === undefined ? {} : { title: item.title }),
+      ...(item.wrap === undefined ? {} : { wrap: item.wrap }),
       ...(item.action === true || item.closesMenu === true
         ? { action: true }
         : {}),
@@ -352,8 +355,13 @@ function PanelRowView({
               {item.icon}
             </span>
           )}
-          <span className="flex min-w-0 flex-1 flex-col">
-            <RowText>{item.label}</RowText>
+          <span
+            className={cn(
+              'flex min-w-0 flex-1 flex-col',
+              // What a level is called stays whole; the value beside it gives way.
+              opens && item.subLabel === undefined && 'min-w-fit',
+            )}>
+            <RowText wrapOnPhone={item.wrap}>{item.label}</RowText>
             {item.subLabel === undefined ? null : (
               <RowText className="text-[12px]/[16px] text-hint max-sm:text-[13px]/[18px]">
                 {item.subLabel}

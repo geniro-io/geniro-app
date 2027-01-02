@@ -200,6 +200,38 @@ describe('tellThreadsResultText', () => {
     expect(text).not.toContain('Each thread above got the message');
   });
 
+  it('does not claim a thread got the message when its computer went silent, nor that what the user allowed is gone', () => {
+    const text = tellThreadsResultText({
+      sent: [
+        { ...SENT.sent[0]!, outcome: 'unknown', code: 'MACHINE_ANSWER_LOST' },
+      ],
+      unresolved: [],
+      permission: {
+        status: 'given',
+        until: '2027-01-01T09:19:00.000Z',
+        leftOut: 0,
+      },
+    });
+    expect(text).toContain('No word from t1');
+    expect(text).toContain('not confirmed, and it ends nothing');
+    expect(text).toContain('until 2027-01-01T09:19:00.000Z');
+    expect(text).not.toContain('got the user');
+    expect(text).not.toContain('Each thread above got the message');
+  });
+
+  it('says for whom an ended permission is not over yet, while its computer is silent', () => {
+    const ended = (waiting: string[]) =>
+      tellThreadsResultText({
+        sent: [],
+        unresolved: [],
+        permission: { status: 'ended', waiting },
+      });
+    expect(ended([])).toContain('allowed these threads is over');
+    expect(ended([])).not.toContain('Not over yet');
+    expect(ended(['t1'])).toContain('Not over yet for t1');
+    expect(ended(['t1'])).not.toContain('allowed these threads is over');
+  });
+
   it('says a refused thread keeps its watch, and names only the delivered threads as watched', () => {
     const mixed: TellThreadsAnswer = {
       sent: [

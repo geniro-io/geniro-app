@@ -48,16 +48,16 @@ describe('readOffThread', () => {
     if (dbName !== ':memory:' && journal === 'wal') {
       (await pragmaOf(orm)).pragma('journal_mode = WAL');
     }
-    await orm.em.fork().insertMany(
-      Run,
-      Array.from({ length: 1500 }, (_, i) =>
-        Object.assign(new Run(), {
-          id: `run-${i}`,
-          title: `Title ${i}`,
-          status: 'completed' as const,
-        }),
-      ),
+    const runs = Array.from({ length: 1500 }, (_, i) =>
+      Object.assign(new Run(), {
+        id: `run-${i}`,
+        title: `Title ${i}`,
+        status: 'completed' as const,
+      }),
     );
+    for (let from = 0; from < runs.length; from += 100) {
+      await orm.em.fork().insertMany(Run, runs.slice(from, from + 100));
+    }
   }
 
   const db = () => orm.em.getKysely<Database>({ convertValues: false });

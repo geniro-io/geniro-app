@@ -5,6 +5,7 @@ import type { DaemonHandle } from '../../shared/contracts';
 import { IPC } from '../../shared/contracts';
 import {
   REMOTE_EVENT_DAEMON_STARTING,
+  REMOTE_EVENT_MACHINES,
   REMOTE_ROUTE_BRIDGE,
   REMOTE_ROUTE_EVENTS,
 } from '../../shared/remote';
@@ -689,6 +690,27 @@ describe('installRemoteBridge onDaemonStarting', () => {
       phase('starting'),
     );
     expect(heard).toEqual(['starting']);
+  });
+
+  it('reads the machines again when one of them changed on the Mac, and when a stream comes back after a drop', async () => {
+    await freshBridge();
+    subscriptions.push(window.geniro.onDaemonStarting(() => undefined));
+    const changed = vi.fn();
+    const stop = window.geniro.onMachinesChanged(changed);
+    expect(FakeEventSource.opened).toHaveLength(1);
+    const stream = FakeEventSource.opened[0]!;
+
+    stream.send(REMOTE_EVENT_MACHINES, '{}');
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    stream.fail(false);
+    stream.open();
+    expect(changed).toHaveBeenCalledTimes(2);
+
+    stop();
+    stream.send(REMOTE_EVENT_MACHINES, '{}');
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(stream.closed).toBe(false);
   });
 
   it('opens one stream for every listener and closes it with the last one', async () => {

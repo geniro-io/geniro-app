@@ -16,7 +16,12 @@ import {
   gitlabCommit,
   type ProviderCommits,
 } from './pull-request-commits';
-import { numberOrNull, objectOf, timeOrUndefined } from './pull-request-fields';
+import {
+  brewCommand,
+  numberOrNull,
+  objectOf,
+  timeOrUndefined,
+} from './pull-request-fields';
 import {
   collectFiles,
   failureSentence,
@@ -633,7 +638,7 @@ function loginOn(
         reason: 'outdated-cli',
         cli: 'glab',
         host,
-        command: ['brew', 'upgrade', 'glab'],
+        command: brewCommand('upgrade', 'glab'),
       },
     };
   }
@@ -783,7 +788,7 @@ export const GITLAB_PROVIDER: PullRequestProvider = {
     reason: 'cli-missing',
     cli: 'glab',
     host: ref.host,
-    command: ['brew', 'install', 'glab'],
+    command: brewCommand('install', 'glab'),
   }),
   async followLogin(host, { run }) {
     const logins = readLogins(

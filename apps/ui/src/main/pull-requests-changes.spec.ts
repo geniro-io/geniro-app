@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestRef } from '../shared/contracts';
+import { onPlatform } from './__tests__/on-platform';
 import type * as ResolveBinary from './resolve-binary';
 
 vi.mock('./code-account-env', async (importOriginal) =>
@@ -306,20 +307,27 @@ echo "[{\\"filename\\":\\"f$number.ts\\",\\"status\\":\\"added\\",\\"additions\\
     );
   });
 
-  it('says how to install gh when it is not on the machine', async () => {
-    binary.missing = ['gh'];
+  it.each([
+    ['darwin', ['brew', 'install', 'gh']],
+    ['linux', null],
+  ] as const)(
+    'says gh is missing, and names Homebrew on a Mac alone: %s',
+    async (platform, command) => {
+      onPlatform(platform);
+      binary.missing = ['gh'];
 
-    const [result] = await readPullRequestChanges([github(7)]);
+      const [result] = await readPullRequestChanges([github(7)]);
 
-    expect(result?.changes).toEqual([]);
-    expect(result?.unavailableReason).toBeTruthy();
-    expect(result?.access).toEqual({
-      reason: 'cli-missing',
-      cli: 'gh',
-      host: 'github.com',
-      command: ['brew', 'install', 'gh'],
-    });
-  });
+      expect(result?.changes).toEqual([]);
+      expect(result?.unavailableReason).toBeTruthy();
+      expect(result?.access).toEqual({
+        reason: 'cli-missing',
+        cli: 'gh',
+        host: 'github.com',
+        command,
+      });
+    },
+  );
 
   it('says gh is signed out, and asks no further pull request', async () => {
     installShim(

@@ -22,13 +22,13 @@ export class MemoryForgetTool extends MemoryMcpTool {
 
   protected async answer(
     args: Record<string, unknown>,
-    { place, actor }: MemoryCallScope,
+    { memory, place, actor }: MemoryCallScope,
   ): Promise<McpToolResult> {
     const read = readMemoryForgetArgs(args);
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    const outcome = await this.memory.forget(
+    const outcome = await memory.forget(
       actor,
       read.query.id,
       read.query.reason,

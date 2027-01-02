@@ -18,6 +18,8 @@ import type * as remoteSessionModule from '../remote/remote-session';
 import {
   type ThreadArchived,
   ThreadArchivedContext,
+  type ThreadBoard,
+  ThreadBoardContext,
 } from './thread-done-context';
 import { ThreadEventCard } from './thread-event-card';
 import {
@@ -132,6 +134,40 @@ function key(init: KeyboardEventInit): void {
 }
 
 const openReply = (): void => act(() => slot('thread-event-reply')!.click());
+
+it('sends a file dropped on the reply to a chat on a server along with it', async () => {
+  window.geniro = createPreloadStub({ filePath: () => '/Users/me/app.log' });
+  const sender = fakeSender();
+  const drop = async (): Promise<void> => {
+    const event = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', {
+      value: { types: ['Files'], files: [new File(['x'], 'app.log')] },
+    });
+    await act(async () => {
+      slot('composer-drop')!.dispatchEvent(event);
+    });
+    await flush();
+  };
+  const at = (machine: unknown): React.ReactElement => (
+    <ThreadBoardContext.Provider
+      value={
+        {
+          cards: new Map([['r-otter', { run: { id: 'r-otter', machine } }]]),
+        } as unknown as ThreadBoard
+      }>
+      {card(sender)}
+    </ThreadBoardContext.Provider>
+  );
+  act(() => root.render(at({ id: 'dev' })));
+  openReply();
+  await drop();
+  expect(field()!.value).toBe('/tmp/upload');
+
+  type('');
+  act(() => root.render(at(null)));
+  await drop();
+  expect(field()!.value).toBe('/Users/me/app.log');
+});
 
 describe('dictating a reply', () => {
   it('writes the words into the thread’s draft when its card closed while they were spoken', async () => {

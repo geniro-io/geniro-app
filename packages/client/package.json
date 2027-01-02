@@ -1,0 +1,41 @@
+{
+  "name": "@geniro/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Start and follow the chats of your own Geniro from JavaScript or a console",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "bin": {
+    "geniro": "./dist/cli/main.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./openapi.json": "./openapi.json"
+  },
+  "files": [
+    "dist",
+    "openapi.json",
+    "README.md"
+  ],
+  "scripts": {
+    "lint:fix": "pnpm oxlint --no-ignore=vcs --fix src; pnpm eslint src --fix && pnpm oxlint --no-ignore=vcs src",
+    "lint": "pnpm oxlint --no-ignore=vcs src && pnpm eslint src",
+    "build": "tsc -p tsconfig.build.json",
+    "prebuild": "rm -rf ./dist || true",
+    "check-types": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:unit": "vitest run --fileParallelism"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

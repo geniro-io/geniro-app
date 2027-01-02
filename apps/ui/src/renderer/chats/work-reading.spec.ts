@@ -116,6 +116,39 @@ describe('workReadingOf', () => {
     expect(read(live(RUNNING)).line).toBe(WHERE);
   });
 
+  it('says what holds an approved start back, instead of where it will run', () => {
+    expect(
+      workReadingOf(
+        startWork('a', { state: 'starting', runId: null }),
+        boardOf(),
+        undefined,
+        WHERE,
+        'Waits for Dev server to answer.',
+      ).line,
+    ).toBe('Waits for Dev server to answer.');
+  });
+
+  it('shows a chat whose server went silent as last heard, and never as at work', () => {
+    const quiet: BoardThread = {
+      ...live(RUNNING, { said: 'Reading the diff' }),
+      silentSince: '2026-12-29T10:02:00.000Z',
+    };
+    expect(read(quiet)).toMatchObject({
+      words: 'No answer',
+      silent: true,
+      plain: false,
+      clock: null,
+      line: expect.stringContaining('as of'),
+    });
+    expect(
+      read({
+        ...quiet,
+        column: 'idle',
+        run: { ...quiet.run, status: 'completed' },
+      }),
+    ).toMatchObject({ silent: false, line: 'Reading the diff' });
+  });
+
   it('never says a waiting chat is at work, and shows no clock while it waits on the user', () => {
     const asks = read(
       live(RUNNING, { said: 'One thing first', run: { awaiting: 'question' } }),

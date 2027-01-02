@@ -23,13 +23,14 @@ import {
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import type { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
-import type { AskAction } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import type { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
 import { EpicToolsBroker } from '../../agents/services/epic-tools.broker';
 import type { NotifyBroker } from '../../agents/services/notify.broker';
 import { readUserFlag, writeUserFlag } from '../../agents/utils/user-flag';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { readReportEpicCheckArgs } from '../../mcp/tools/report-epic-check/report-epic-check.reader';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -69,6 +70,8 @@ describe('EpicsService (in-memory sqlite)', () => {
   let checkDao: EpicCheckDao;
   let tasks: TasksService;
   let epics: EpicsService;
+  let runs: MachineRuns;
+  let acts: MachineActs;
   let broker: EpicToolsBroker;
   let project: Project;
   let statuses: Subject<{ runId: string; status: string }>;
@@ -137,6 +140,31 @@ describe('EpicsService (in-memory sqlite)', () => {
       await aRun(runId, 'running');
       return { runId };
     };
+    runs = new MachineRuns();
+    acts = new MachineActs(runs);
+    acts.answers('raiseFlag', async (runId, { message, action, replaces }) => {
+      if ((await standingFlag(runId)) !== null && !replaces) {
+        heldBack += 1;
+        return { seq: null };
+      }
+      told.push(message);
+      const seq = flags.push({ runId, action });
+      await runDao.updateById(
+        runId,
+        {
+          userFlag: writeUserFlag({
+            message,
+            seq,
+            at: new Date().toISOString(),
+            memberId: null,
+            action,
+          }),
+        },
+        em.fork(),
+      );
+      return { seq };
+    });
+    acts.answers('lowerFlag', () => Promise.resolve({ lowered: true }));
     epics = new EpicsService(
       em,
       taskDao,
@@ -172,32 +200,6 @@ describe('EpicsService (in-memory sqlite)', () => {
         list: async () => ({ agents: [{ id: 'rosa', projectId: null }] }),
       } as unknown as AgentLibraryStore,
       {
-        raiseByGeniro: async (
-          runId: string,
-          message: string,
-          { action, replaces }: { action: AskAction; replaces: boolean },
-        ) => {
-          if ((await standingFlag(runId)) !== null && !replaces) {
-            heldBack += 1;
-            return null;
-          }
-          told.push(message);
-          const seq = flags.push({ runId, action });
-          await runDao.updateById(
-            runId,
-            {
-              userFlag: writeUserFlag({
-                message,
-                seq,
-                at: new Date().toISOString(),
-                memberId: null,
-                action,
-              }),
-            },
-            em.fork(),
-          );
-          return seq;
-        },
         clear: async (runId: string, seq: number) => {
           lowered.push(seq);
           if ((await standingFlag(runId))?.seq === seq) {
@@ -209,6 +211,7 @@ describe('EpicsService (in-memory sqlite)', () => {
         allStatuses: () => statuses,
       } as unknown as AgentEventBus,
       broker,
+      acts,
     );
     epics.onModuleInit();
     project = await projectDao.create({
@@ -502,6 +505,62 @@ describe('EpicsService (in-memory sqlite)', () => {
 
       expect((await standingFlag(PLANNER))?.message).toBe('Which key?');
     });
+
+    describe('in a chat of another machine, which keeps the flag', () => {
+      const there: { flag: { seq: number; message: string } | null } = {
+        flag: null,
+      };
+      let refused: number;
+      let newer: TaskWire;
+
+      beforeEach(async () => {
+        there.flag = null;
+        refused = 0;
+        let seq = 0;
+        runs.add(PLANNER, 'dev');
+        acts.use({
+          ask: (_runId, ask) => {
+            if (ask.kind === 'lowerFlag' && there.flag?.seq === ask.seq) {
+              there.flag = null;
+            }
+            if (ask.kind !== 'raiseFlag') {
+              return Promise.resolve({ lowered: true });
+            }
+            if (there.flag !== null && !ask.replaces) {
+              refused += 1;
+              return Promise.resolve({ seq: null });
+            }
+            seq += 1;
+            there.flag = { seq, message: ask.message };
+            return Promise.resolve({ seq });
+          },
+        });
+        await broker.propose(PLANNER, plan(await anEpic('Older')));
+        newer = await anEpic('Newer');
+        await broker.propose(PLANNER, plan(newer));
+        expect(there.flag).toMatchObject({
+          message: expect.stringContaining('“Newer”'),
+        });
+      });
+
+      it('asks about the next one once the answered flag is down there', async () => {
+        await epics.approve(newer.id, 1);
+
+        await vi.waitFor(() =>
+          expect(there.flag?.message).toContain('“Older”'),
+        );
+        expect((await epics.ofThread(PLANNER, 3))?.title).toBe('Older');
+      });
+
+      it('leaves a flag the agent raised there since where it stands', async () => {
+        there.flag = { seq: 99, message: 'Which key?' };
+
+        await epics.approve(newer.id, 1);
+        await vi.waitFor(() => expect(refused).toBe(1));
+
+        expect(there.flag.message).toBe('Which key?');
+      });
+    });
   });
 
   it('two approvals pressed at once make one set of cards', async () => {
@@ -610,6 +669,33 @@ describe('EpicsService (in-memory sqlite)', () => {
     expect(said).toEqual([[PLANNER, 'Fewer tasks']]);
     expect(started[0]!.prompt).toContain('Fewer tasks');
     expect(await children(epic)).toEqual([]);
+  });
+
+  it('raises its flag, takes it down and says a refusal where the planning agent works', async () => {
+    const epic = await anEpic();
+    const asked: unknown[] = [];
+    runs.add(PLANNER, 'dev');
+    acts.use({
+      ask: (runId, ask) => {
+        asked.push([runId, { ...ask, messageId: undefined }]);
+        return Promise.resolve(ask.kind === 'raiseFlag' ? { seq: 7 } : {});
+      },
+      act: () => Promise.resolve(),
+      file: () => Promise.reject(new Error('no file')),
+    });
+
+    await broker.propose(PLANNER, plan(epic));
+    await epics.decline(epic.id, 1, 'Fewer tasks');
+
+    expect(asked).toEqual([
+      [
+        PLANNER,
+        expect.objectContaining({ kind: 'raiseFlag', action: 'approve' }),
+      ],
+      [PLANNER, { kind: 'message', text: 'Fewer tasks', byPerson: true }],
+    ]);
+    expect([flags, said]).toEqual([[], []]);
+    expect(lowered).toHaveLength(1);
   });
 
   it('keeps an approval possible once the planning thread is deleted', async () => {
@@ -821,6 +907,8 @@ describe('EpicsService (in-memory sqlite)', () => {
         {} as never,
         {} as never,
         { publishUsageSignal: () => undefined } as never,
+        { locationOf: async () => null } as never,
+        {} as never,
         {} as never,
         {} as never,
         root,

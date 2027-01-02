@@ -49,7 +49,7 @@ export interface KnowledgeToolGates extends ThreadToolGates {
  */
 export abstract class KnowledgeMcpTool extends BaseMcpTool {
   constructor(
-    protected readonly knowledge: KnowledgeService,
+    private readonly stores: KnowledgeService,
     protected readonly gates: KnowledgeToolGates,
   ) {
     super();
@@ -59,8 +59,13 @@ export abstract class KnowledgeMcpTool extends BaseMcpTool {
     return knowledgeNameablePlaces(this.gates, context);
   }
 
-  protected isOffered(): boolean {
-    return this.knowledge.enabled;
+  /** The knowledge a run works with. */
+  protected knowledgeOf({ runId }: McpListContext): KnowledgeService {
+    return this.stores.ofRun(runId);
+  }
+
+  protected isOffered(context: McpListContext): boolean {
+    return this.stores.isOnFor(context.runId);
   }
 
   /** What every chat reads about the tool. */
@@ -101,16 +106,14 @@ export abstract class KnowledgeMcpTool extends BaseMcpTool {
     args: Record<string, unknown>,
     context: McpCallContext,
   ): Promise<McpToolResult> {
-    if (!this.knowledge.enabled) {
+    if (!this.stores.isOnFor(context.runId)) {
       return this.text(
         'KNOWLEDGE_DISABLED: the user has turned knowledge off; work without it.',
         true,
       );
     }
-    const scope = await this.knowledge.callScope(
-      context.runId,
-      context.memberId,
-    );
+    const knowledge = this.knowledgeOf(context);
+    const scope = await knowledge.callScope(context.runId, context.memberId);
     const nameable = this.nameablePlaces(context);
     if (nameable === null) {
       return this.answer(args, scope, context);
@@ -123,7 +126,7 @@ export abstract class KnowledgeMcpTool extends BaseMcpTool {
     if (named === null) {
       return this.answer(rest, scope, context);
     }
-    const place = await this.knowledge.placeNamed(named);
+    const place = await knowledge.placeNamed(named);
     return 'code' in place
       ? this.masked(`${place.code}: ${place.reason}`, true)
       : this.answer(

@@ -22,6 +22,7 @@ import {
   AgentMcpListingDto,
   CopyPluginMcpServerDto,
   ListMcpServersQueryDto,
+  McpPlaceQueryDto,
   ReadMcpConfigQueryDto,
   RecheckMcpServerDto,
   SayMcpServersSameDto,
@@ -88,6 +89,8 @@ export class McpController {
   @ZodResponse({ status: 200, type: AgentMcpListingDto })
   setEnabled(
     @Body() body: SetMcpServerEnabledDto,
+    // Read by the interceptor, which makes the change there.
+    @Query() _place: McpPlaceQueryDto,
   ): Promise<AgentMcpListingWire> {
     return this.mcpService.setEnabled(
       body.agent,

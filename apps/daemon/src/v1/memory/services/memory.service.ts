@@ -38,6 +38,7 @@ import type {
   RunPlaceFacts,
 } from '../../projects/projects.types';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
+import type { HomeStoreLookup, RunHome } from '../../runs/runs.types';
 import { MemoryDao, type MemoryRankedMatch } from '../dao/memory.dao';
 import { MemoryReviewFindingDao } from '../dao/memory-review-finding.dao';
 import { Memory } from '../entity/memory.entity';
@@ -117,7 +118,7 @@ import {
 } from '../utils/memory-marks-fold';
 import { NEAR_DUPLICATE_PREFIX } from '../utils/memory-outcome';
 import { memoryTextHash } from '../utils/memory-pairs';
-import { referencedPathsOf, storedPaths } from '../utils/memory-references';
+import { markPaths, stampSource } from '../utils/memory-row-stamp';
 import {
   type MemorySearchCandidate,
   rankSearchCandidates,
@@ -173,6 +174,12 @@ interface WriteOptions {
 }
 
 const USER: MemoryActor = { kind: 'user' };
+const ANY_AGENT: MemoryActor = {
+  kind: 'agent',
+  runId: '',
+  agentKind: null,
+  model: null,
+};
 
 /** The writer the import preview checks a note as: never an agent. */
 const IMPORT_CHECK: MemoryActor = { kind: 'import', importedFrom: '' };
@@ -192,6 +199,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(MemoryService.name);
   private config: MemoryConfig = DEFAULT_MEMORY_CONFIG;
   private teamPlace: ((slug: string) => Promise<string | null>) | null = null;
+  private homes: HomeStoreLookup<MemoryService> | null = null;
   private configured = false;
   private writes: Promise<unknown> = Promise.resolve();
   private sweepFirst: ReturnType<typeof setTimeout> | null = null;
@@ -218,6 +226,26 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
    */
   useTeamPlace(lookup: (slug: string) => Promise<string | null>): void {
     this.teamPlace = lookup;
+  }
+
+  /** Registered where the stores of the user's other Geniros are kept. */
+  useHomes(homes: HomeStoreLookup<MemoryService>): void {
+    this.homes = homes;
+  }
+
+  /** The memory a run of `home` works with; null is a run of this Geniro's own. */
+  at(home: RunHome | null | undefined): MemoryService {
+    return home ? (this.homes?.at(home) ?? this) : this;
+  }
+
+  /** {@link at} for a run that is there. */
+  ofRun(runId: string): MemoryService {
+    return this.homes?.ofRun(runId) ?? this;
+  }
+
+  /** Whether the memory a run works with is there and switched on. */
+  isOnFor(runId: string): boolean {
+    return this.homes?.isGone(runId) !== true && this.ofRun(runId).enabled;
   }
 
   private async onBaseTeam<T extends { teamSlug?: string | null }>(
@@ -276,7 +304,12 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     }
     return this.serialize(async () => {
       const em = this.em.fork();
-      const filter = await autoForgetFilterOf(days, now, this.runs, em);
+      const filter = await autoForgetFilterOf(
+        days,
+        now,
+        this.runs,
+        this.runs.fork(),
+      );
       const ids = await this.memories.autoForgetIds(
         filter,
         MEMORY_FORGET_BATCH_MAX,
@@ -379,7 +412,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
           'a lessons reflection reports what entries did with propose_lessons',
         );
       }
-      const run = await this.runs.getById(actor.runId, this.em.fork());
+      const run = await this.runs.getById(actor.runId, this.runs.fork());
       const threadId = run?.analysisSourceRunId ?? actor.runId;
       const trimmed = reason.trim();
       if (trimmed.length === 0) {
@@ -419,11 +452,10 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
         );
       }
       const named = memoryHandle(row.handle);
-      const seen = await this.marks.seenIn(
-        actor.runId,
-        { id: row.id, handle: named },
-        em,
-      );
+      const seen = await this.marks.seenIn(actor.runId, {
+        id: row.id,
+        handle: named,
+      });
       if (seen === null) {
         return refused(
           'NOT_SEEN',
@@ -516,7 +548,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     limit: number,
   ): Promise<MemoryEntry[]> {
     const visible = await this.listVisible(place);
-    const seen = await this.marks.seenBy(runId, visible, this.em.fork());
+    const seen = await this.marks.seenBy(runId, visible);
     return visible.filter((entry) => seen.has(entry.id)).slice(0, limit);
   }
 
@@ -665,7 +697,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
 
   /** Where a run's memory is filed (`ProjectScopeService.placeOf`). */
   async scopeOf(runId: string): Promise<RunPlace> {
-    const run = await this.runs.getById(runId, this.em.fork());
+    const run = await this.runs.getById(runId, this.runs.fork());
     return run ? this.scope.placeOf(run) : { projectId: null, teamSlug: null };
   }
 
@@ -820,7 +852,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
    * the same review rule as any agent.
    */
   async actorOf(runId: string, memberId: string): Promise<MemoryActor> {
-    const em = this.em.fork();
+    const em = this.runs.fork();
     const run = await this.runs.getById(runId, em);
     const state = await this.nodeStates.getByRunNode(runId, memberId, em);
     const kind = run !== null && isAnalysisRun(run) ? 'analysis' : 'agent';
@@ -837,7 +869,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     if (actor.kind !== 'analysis') {
       return false;
     }
-    const run = await this.runs.getById(actor.runId, this.em.fork());
+    const run = await this.runs.getById(actor.runId, this.runs.fork());
     return (
       run?.analysisPurpose === 'lessons' ||
       run?.analysisPurpose === 'lessons_check'
@@ -1775,7 +1807,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       const held = await this.importedTexts(em);
       const skipped: MemoryImportResult['skipped'] = [];
       const now = new Date();
-      let handle = await this.memories.nextHandle(em);
+      const nextHandle = await this.memories.newHandles(em);
       let imported = 0;
       const written: string[] = [];
       for (const note of notes) {
@@ -1799,7 +1831,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
         }
         held.add(text);
         const row = new Memory();
-        row.handle = handle++;
+        row.handle = nextHandle();
         row.title = note.title.trim();
         row.body = note.body.trim();
         markPaths(row);
@@ -2071,9 +2103,34 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     return null;
   }
 
+  get settings(): MemoryConfig {
+    return this.config;
+  }
+
+  /** Why no agent may store this text here, or null when one may. */
+  refusalOfAgent(text: Pick<MemorySaveInput, 'title' | 'body'>): string | null {
+    return this.refuseInvalid(ANY_AGENT, text)?.reason ?? null;
+  }
+
+  /** What the marks of these entries lead to, inside the caller's own turn of {@link inOrder}. */
+  settleMarks(
+    memoryIds: readonly string[],
+    em: EntityManager,
+  ): Promise<number> {
+    return this.applyMarks(memoryIds, new Date(), em);
+  }
+
   /** Whether this writer's changes wait for the user's review. */
   private underReview(actor: MemoryActor): boolean {
     return isAgent(actor) && this.config.agentWrites === 'pending';
+  }
+
+  /** Tells of a write made inside {@link inOrder}. */
+  announce(row: Memory, change: MemoryChange): void {
+    if (change === 'created' || change === 'updated') {
+      this.embeddings?.enqueue('memory', [row.id]);
+    }
+    this.publish(row, change);
   }
 
   private publish(row: Memory, change: MemoryChange): void {
@@ -2259,7 +2316,6 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       condemned.flatMap((id) =>
         tallies.get(id)!.notUsefulThreads.map((vote) => vote.threadId),
       ),
-      em,
     );
     let forgotten = 0;
     for (const id of condemned) {
@@ -2334,6 +2390,11 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       teamSlug: row.teamSlug,
     });
     return { id, handle: memoryHandle(row.handle) };
+  }
+
+  /** Runs `work` alone among this memory's writes, as each of them runs. */
+  inOrder<T>(work: () => Promise<T>): Promise<T> {
+    return this.serialize(work);
   }
 
   private serialize<T>(work: () => Promise<T>): Promise<T> {
@@ -2459,34 +2520,11 @@ function targetPlace(
   );
 }
 
-/** Read the text for the repo paths it names. */
-function markPaths(row: Memory): void {
-  row.referencedPaths = storedPaths(referencedPathsOf(row.title, row.body));
-  row.referencesGone = null;
-  row.referencesCheckedAt = null;
-}
-
 function refusedForReflection(): Refusal {
   return refused(
     'REFLECTION_READ_ONLY',
     'a lessons reflection proposes lessons with propose_lessons; the user saves them',
   );
-}
-
-function stampSource(
-  row: Memory,
-  actor: MemoryActor,
-  lesson?: MemoryLessonSource,
-): void {
-  row.approvedAt = null;
-  row.promotedAt = null;
-  row.sourceActor = actor.kind;
-  row.sourceAgentKind = 'agentKind' in actor ? actor.agentKind : null;
-  row.sourceModel = 'model' in actor ? actor.model : null;
-  row.sourceRunId =
-    lesson?.sourceRunId ?? ('runId' in actor ? actor.runId : null);
-  row.sourceImportedFrom = actor.kind === 'import' ? actor.importedFrom : null;
-  row.lessonProposalId = lesson?.proposalId ?? null;
 }
 
 /**

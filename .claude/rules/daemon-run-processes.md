@@ -33,7 +33,7 @@ paths:
 - `RunProcessReaper` signals explicit pids only, each re-confirmed by start time before TERM and KILL; nothing over `RUN_PROCESS_CAP` or when `ps` fails.
 - An agent's stop action (`stopCandidates` / `stopRecorded`) is the one path that may stop a process under a LIVE CLI: never the CLI or its own process group (its MCP servers).
 - A detached command's Stop (`ChatShellsService.kill`) signals only what a fresh reading confirms as the run's, and never what the session recorded for another command. Any doubt ends nothing, says so and keeps the row.
-- **Names.** What a run runs is named by its programs (`processName`: the file the kernel started, since a process may rewrite everything `ps` prints), its folder, ports and pid, never by an argument or its environment: any of them can be a secret, a paired phone reads the answer too, and no list of patterns is complete.
+- **Names.** What a run runs is named by its programs (`processName`: the file the kernel started, on Linux from `/proc`, since a process may rewrite everything `ps` prints), its folder, ports and pid, never by an argument or its environment: any of them can be a secret, a paired phone reads the answer too, and no list of patterns is complete.
 - Archive and delete end everything a run started through `RunTeardownService.endProcesses`.
 
 ## Left commands

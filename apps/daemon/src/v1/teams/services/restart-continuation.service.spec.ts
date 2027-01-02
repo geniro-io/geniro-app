@@ -12,6 +12,9 @@ import {
   nodeSessionKey,
 } from '../../agents/utils/session-keys';
 import type { UntakenMessage } from '../../agents/utils/untaken-message';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import type { MachineLinks } from '../../machines/services/machine-links.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import type { Run } from '../../runs/entity/run.entity';
 import {
   RESTART_CONTINUE_ATTEMPTS,
@@ -51,10 +54,19 @@ const CHAT_RECORD: RestartContinuation = {
 
 const OWN_PROFILE = 'own-profile';
 
-function setup(runs: Partial<Run>[], profiled = false) {
+function setup(
+  runs: Partial<Run>[],
+  profiled = false,
+  elsewhere: {
+    acts?: MachineActs;
+    links?: MachineLinks;
+    copies?: Partial<Run>[];
+  } = {},
+) {
   const rows = new Map(runs.map((run) => [run.id!, { ...run } as Run]));
   const runDao = {
     getById: vi.fn(async (id: string) => rows.get(id) ?? null),
+    listCopies: vi.fn(async () => elsewhere.copies ?? []),
     listRunsWithRestartContinuation: vi.fn(async () =>
       [...rows.values()].filter((run) => run.restartContinuation !== null),
     ),
@@ -96,6 +108,9 @@ function setup(runs: Partial<Run>[], profiled = false) {
     teams as unknown as TeamExecutorService,
     sessions as unknown as AgentSessionRegistry,
     profiled ? profileOwning(OWN_PROFILE) : undefined,
+    undefined,
+    elsewhere.acts,
+    elsewhere.links,
   );
   return { service, runDao, chats, teams, sessions, rows };
 }
@@ -779,5 +794,109 @@ describe('RestartContinuationService with runs a crash cut off', () => {
       true,
     );
     expect(ctx.rows.get('team-1')!.restartContinuation).toBeNull();
+  });
+});
+
+describe('RestartContinuationService with a chat that runs on a server', () => {
+  const copy = (
+    id: string,
+    machine: string,
+    state: Record<string, unknown> = {},
+  ): Partial<Run> => ({
+    id,
+    title: id,
+    archivedAt: null,
+    remoteState: JSON.stringify({
+      machine: { id: machine, name: machine, geniroId: machine },
+      wire: {},
+      heardAt: '2026-12-31T00:00:00.000Z',
+      held: 'crash',
+      ...state,
+    }),
+  });
+  const links = {
+    open: (id: string) => (id === 'quiet' ? null : { id }),
+  } as unknown as MachineLinks;
+  const actsOn = (runIds: string[], asked: unknown[]) => {
+    const runs = new MachineRuns();
+    for (const id of runIds) {
+      runs.add(id, 'dev');
+    }
+    const acts = new MachineActs(runs);
+    acts.use({
+      ask: async (runId, ask) => {
+        asked.push({ runId, ask });
+        return { answered: true };
+      },
+      act: async () => undefined,
+      file: () => Promise.reject(new Error('unused')),
+    });
+    return acts;
+  };
+
+  it('lists the chats an answering server holds, not ones of a silent server, gone there or archived', async () => {
+    const { service } = setup([], false, {
+      links,
+      copies: [
+        copy('there', 'dev'),
+        copy('silent', 'quiet'),
+        copy('gone', 'dev', { gone: true }),
+        { ...copy('shelved', 'dev'), archivedAt: new Date() },
+        copy('working', 'dev', { held: null }),
+      ],
+    });
+
+    expect(await service.listHeld()).toEqual([
+      { runId: 'there', title: 'there', cause: 'crash' },
+    ]);
+  });
+
+  it('sends the choice on a chat of a server to it, and continues nothing here', async () => {
+    const asked: unknown[] = [];
+    const ctx = setup([], false, {
+      links,
+      acts: actsOn(['go', 'stop'], asked),
+      copies: [copy('go', 'dev'), copy('stop', 'dev')],
+    });
+
+    expect(
+      await ctx.service.answerHeld({
+        continueRunIds: ['go'],
+        declineRunIds: ['stop'],
+      }),
+    ).toEqual({ continued: ['go'], declined: ['stop'] });
+    expect(asked).toEqual([
+      { runId: 'go', ask: { kind: 'held', proceed: true } },
+      { runId: 'stop', ask: { kind: 'held', proceed: false } },
+    ]);
+    expect(ctx.teams.continueAfterRestart).not.toHaveBeenCalled();
+    expect(ctx.teams.abandonRestartContinuation).not.toHaveBeenCalled();
+  });
+
+  it('on the server, continues the run its Mac chose to go on with', async () => {
+    const acts = new MachineActs(new MachineRuns());
+    const ctx = setup(
+      [
+        {
+          id: 'team-1',
+          teamId: 'crew',
+          status: 'running',
+          archivedAt: null,
+          restartContinuation: JSON.stringify({
+            ...TEAM_RECORD,
+            cause: 'crash',
+            held: true,
+          }),
+        },
+      ],
+      false,
+      { acts },
+    );
+    ctx.service.onModuleInit();
+
+    expect(
+      await acts.perform('team-1', { kind: 'held', proceed: true }),
+    ).toEqual({ answered: true });
+    expect(ctx.teams.continueAfterRestart).toHaveBeenCalledTimes(1);
   });
 });

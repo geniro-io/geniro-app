@@ -93,7 +93,9 @@ export class ProposeTeamTool extends BaseMcpTool {
     const query = read.query;
     const origin = rowOriginOf(context);
     if ('team' in query) {
-      return this.answer(await this.proposals.propose(runId, query, origin));
+      return this.answer(
+        await this.proposals.propose(runId, query, origin, memberId),
+      );
     }
     let ownTeam: string | null = null;
     let ownProject =
@@ -127,6 +129,7 @@ export class ProposeTeamTool extends BaseMcpTool {
             ...ids,
           },
           origin,
+          memberId,
         ),
       );
     }
@@ -143,8 +146,8 @@ export class ProposeTeamTool extends BaseMcpTool {
     };
     return this.answer(
       target.slug === ownTeam
-        ? await this.proposals.proposeChange(runId, change, origin)
-        : await this.proposals.proposeEdits(runId, change, origin),
+        ? await this.proposals.proposeChange(runId, change, origin, memberId)
+        : await this.proposals.proposeEdits(runId, change, origin, memberId),
     );
   }
 

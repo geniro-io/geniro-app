@@ -21,7 +21,11 @@ export function waitsFor(names: readonly string[]): string {
 
 /** Why a task cannot start, in one plain sentence; `after` names the tasks it waits for. */
 export function blockedSentence(
-  { kind, retryInMs }: Pick<BlockedTask, 'kind' | 'retryInMs'>,
+  {
+    kind,
+    reason,
+    retryInMs,
+  }: Pick<BlockedTask, 'kind' | 'reason' | 'retryInMs'>,
   after: readonly string[],
 ): string {
   const again = retryInMs === null ? '' : ' Autopilot tries again by itself.';
@@ -42,6 +46,8 @@ export function blockedSentence(
       return 'Its team or agent settings can’t be read.';
     case BlockedTaskKind.Checkout:
       return `The project folder isn’t free yet.${again}`;
+    case BlockedTaskKind.Machine:
+      return `${reason}${again}`;
     default:
       return `It couldn’t start.${again}`;
   }
@@ -52,7 +58,8 @@ export function blockedDetails(
   { kind, reason, detail }: Pick<BlockedTask, 'kind' | 'reason' | 'detail'>,
   after: readonly string[],
 ): string | null {
-  return kind === BlockedTaskKind.Dependency && after.length > 0
+  return (kind === BlockedTaskKind.Dependency && after.length > 0) ||
+    kind === BlockedTaskKind.Machine
     ? null
     : [reason, detail].filter((part) => part !== undefined).join('\n');
 }

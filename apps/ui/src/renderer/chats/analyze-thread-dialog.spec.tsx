@@ -458,6 +458,37 @@ describe('AnalyzeThreadDialog', () => {
     expect(document.body.textContent).toContain('no longer exists');
   });
 
+  it("says a chat of a server's own window has no folder of the Mac, not that one is gone", async () => {
+    const analyzeThread = vi
+      .fn()
+      .mockRejectedValue(
+        new Error(
+          'daemon POST /v1/chats/source/analyses failed (409): {"code":"ANALYSIS_FOLDER_GONE","message":"pick a folder to run the analysis in"}',
+        ),
+      );
+    await render(
+      source({
+        cwd: null,
+        machine: {
+          id: 'm1',
+          name: 'dev-server',
+          heardAt: '2026-01-01T00:00:00.000Z',
+          gone: false,
+          folder: null,
+          brought: null,
+        },
+      }),
+      analyzeThread,
+    );
+
+    await press('Start analysis');
+
+    expect(document.body.textContent).toContain(
+      'Started on dev-server: your Mac has no folder of it.',
+    );
+    expect(document.body.textContent).not.toContain('no longer exists');
+  });
+
   it('keeps the dialog open with the daemon’s sentence on any other refusal', async () => {
     const analyzeThread = vi
       .fn()

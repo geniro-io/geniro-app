@@ -29,6 +29,7 @@ const wire = (id: string, name: string): SavedAgentWire => ({
   agent: { name, agent: 'claude', approval: 'ask' },
   changes: null,
   settingsAsleep: false,
+  location: null,
 });
 
 const read = (over: Partial<SavedAgentsRead> = {}): SavedAgentsRead => ({

@@ -33,6 +33,7 @@ import type {
   KeptSessionConfigDto,
   KeptSessionConfigStateDto,
   ModelPriceAnswerDto,
+  ProfileIdentityDto,
   RecheckMcpServerDto,
   ReportPullRequestStandingsDto,
   SayMcpServersSameDto,
@@ -57,6 +58,7 @@ export interface AgentsApiGetModelPriceRequest {
 export interface AgentsApiListAgentMcpServersRequest {
     agent: AgentKind;
     cwd?: string;
+    location?: string;
     configDir?: string;
     refresh?: string;
     listed?: string;
@@ -72,12 +74,14 @@ export interface AgentsApiListAgentSessionsRequest {
 export interface AgentsApiListAgentSkillsRequest {
     agent: AgentKind;
     cwd: string;
+    location?: string;
     configDir?: string;
 }
 
 export interface AgentsApiListAgentVocabularyRequest {
     agent: AgentKind;
     model?: string;
+    location?: string;
     configDir?: string;
 }
 
@@ -100,6 +104,7 @@ export interface AgentsApiSayAgentMcpServersSameRequest {
 
 export interface AgentsApiSetAgentMcpServerEnabledRequest {
     setMcpServerEnabledDto: SetMcpServerEnabledDto;
+    location?: string;
 }
 
 export interface AgentsApiSetAgentOptionsRequest {
@@ -394,6 +399,43 @@ export class AgentsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async getProfileIdentityRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ProfileIdentityDto>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/profile-identity`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async getProfileIdentity(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ProfileIdentityDto> {
+        const response = await this.getProfileIdentityRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async listAgentMcpServersRaw(requestParameters: AgentsApiListAgentMcpServersRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AgentMcpListingDto>> {
         if (requestParameters['agent'] == null) {
             throw new runtime.RequiredError(
@@ -410,6 +452,10 @@ export class AgentsApi extends runtime.BaseAPI {
 
         if (requestParameters['cwd'] != null) {
             queryParameters['cwd'] = requestParameters['cwd'];
+        }
+
+        if (requestParameters['location'] != null) {
+            queryParameters['location'] = requestParameters['location'];
         }
 
         if (requestParameters['configDir'] != null) {
@@ -543,6 +589,10 @@ export class AgentsApi extends runtime.BaseAPI {
             queryParameters['cwd'] = requestParameters['cwd'];
         }
 
+        if (requestParameters['location'] != null) {
+            queryParameters['location'] = requestParameters['location'];
+        }
+
         if (requestParameters['configDir'] != null) {
             queryParameters['configDir'] = requestParameters['configDir'];
         }
@@ -597,6 +647,10 @@ export class AgentsApi extends runtime.BaseAPI {
 
         if (requestParameters['model'] != null) {
             queryParameters['model'] = requestParameters['model'];
+        }
+
+        if (requestParameters['location'] != null) {
+            queryParameters['location'] = requestParameters['location'];
         }
 
         if (requestParameters['configDir'] != null) {
@@ -874,6 +928,10 @@ export class AgentsApi extends runtime.BaseAPI {
         }
 
         const queryParameters: any = {};
+
+        if (requestParameters['location'] != null) {
+            queryParameters['location'] = requestParameters['location'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 

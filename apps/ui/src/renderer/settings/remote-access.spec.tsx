@@ -14,6 +14,8 @@ import {
 
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import type * as hostNameModule from '../remote/host-name';
+import type * as remoteSessionModule from '../remote/remote-session';
 import { REMOTE_ACCESS_SETTINGS } from './catalog/remote-access';
 import {
   REMOTE_ACCESS_ANSWER_MS,
@@ -21,6 +23,19 @@ import {
   REMOTE_ACCESS_POLL_WINDOW_MS,
   RemoteAccess,
 } from './remote-access';
+
+const page = vi.hoisted(() => ({
+  guest: false,
+  server: null as string | null,
+}));
+vi.mock('../remote/host-name', async (importOriginal) => ({
+  ...(await importOriginal<typeof hostNameModule>()),
+  serverName: () => page.server,
+}));
+vi.mock('../remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof remoteSessionModule>()),
+  isGuestDevice: () => page.guest,
+}));
 
 /**
  * The same `d` attribute `QrCode` would draw for `value` — built straight
@@ -298,6 +313,43 @@ describe('RemoteAccess', () => {
     ).toBe('The new number is on your Mac’s screen.');
   });
 
+  it('shows a server’s owner the code to type on a phone', async () => {
+    page.server = 'box';
+    onTestFinished(() => {
+      page.server = null;
+    });
+    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+    await mount({ remote: true });
+
+    expect(container.textContent).toContain('482 917');
+    expect(container.textContent).not.toContain('Run geniro pair');
+    // A server listens on its loopback alone, so these would open nothing.
+    expect(container.textContent).not.toContain('192.168.1.42');
+    expect(container.textContent).not.toContain('Link outside your Wi-Fi');
+  });
+
+  it('gives a paired phone no press that would end the owner’s session', async () => {
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...LISTENING,
+      devices: [
+        ...LISTENING.devices,
+        { ...LISTENING.devices[0]!, id: 'o', label: 'Ann’s Mac', owner: true },
+      ],
+    });
+    page.guest = true;
+    onTestFinished(() => {
+      page.guest = false;
+    });
+    await mount({ remote: true });
+
+    expect(container.textContent).toContain('Ann’s Mac');
+    expect(
+      [...container.querySelectorAll('button[aria-label^="Remove"]')].map(
+        (button) => button.getAttribute('aria-label'),
+      ),
+    ).toHaveLength(1);
+  });
+
   it('on the desktop, an absent number still reads "No number yet"', async () => {
     geniro.getRemoteAccess.mockResolvedValue({
       ...LISTENING,
@@ -507,10 +559,30 @@ describe('RemoteAccess — the old devices', () => {
     expect(geniro.removeOldRemoteDevices).not.toHaveBeenCalled();
   });
 
+  it('is offered to a server’s owner, whose own session is never old', async () => {
+    const mac = {
+      ...used('mac', 30),
+      label: 'Ann’s Mac',
+      owner: true as const,
+    };
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...WITH_OLD,
+      devices: [...WITH_OLD.devices, mac],
+    });
+    await mount({ remote: true });
+    await act(async () => removeOld()!.click());
+
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Phone b');
+    expect(dialog.textContent).not.toContain('Ann’s Mac');
+  });
+
   it('is not offered on a paired device, nor with nothing old', async () => {
     geniro.getRemoteAccess.mockResolvedValue(WITH_OLD);
+    page.guest = true;
     await mount({ remote: true });
     expect(removeOld()).toBeUndefined();
+    page.guest = false;
     await act(async () => root?.unmount());
     container.remove();
 

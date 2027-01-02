@@ -1,10 +1,13 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { type Observable, Subject } from 'rxjs';
+import { filter, map, type Observable, Subject } from 'rxjs';
 
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import type {
+  CopiedRows,
   PullRequestsCapturedEvent,
   ReplyCreditSpent,
   ReviewCommentsChange,
+  RowsMissed,
   RunCreatedEvent,
   RunDeltaEvent,
   RunItemEvent,
@@ -20,6 +23,15 @@ import { RunContextRegistry } from './run-context.registry';
 
 /** The shortest gap between two `activityAt` announces of one run. */
 export const ACTIVITY_AT_EVERY_MS = 1_000;
+
+/**
+ * Who a stream is for. A chat that runs on another machine is only copied here,
+ * and what happens in it was counted, named and followed there. So nobody hears
+ * of it unless they ask to, as the windows, the board and the schedules do.
+ */
+export interface Hearing {
+  copies?: boolean;
+}
 
 /** One run's open `activityAt` window: the newest row time not announced yet. */
 interface ActivityAtWindow {
@@ -41,10 +53,14 @@ export class AgentEventBus {
    * the stamp. A bus without the registry publishes exactly what it is handed,
    * which is the pre-existing behaviour rather than a degraded one.
    */
-  constructor(@Optional() private readonly contexts?: RunContextRegistry) {}
+  constructor(
+    @Optional() private readonly contexts?: RunContextRegistry,
+    @Optional() private readonly machineRuns?: MachineRuns,
+  ) {}
 
   private readonly subject = new Subject<RunItemEvent>();
   private readonly deltas = new Subject<RunDeltaEvent>();
+  private readonly missedRows = new Subject<RowsMissed>();
   private readonly statuses = new Subject<RunStatusEvent>();
   private readonly activityTimes = new Subject<RunStatusEvent>();
   private readonly activityAtWindows = new Map<string, ActivityAtWindow>();
@@ -54,6 +70,7 @@ export class AgentEventBus {
   private readonly threadMessageChanges = new Subject<ThreadMessagesChange>();
   private readonly reviewCommentChanges = new Subject<ReviewCommentsChange>();
   private readonly threadMessagesSent = new Subject<ThreadMessageSent>();
+  private readonly copiedRows = new Subject<CopiedRows>();
   private readonly replyCreditsSpent = new Subject<ReplyCreditSpent>();
   private readonly suggestedRepliesClosed = new Subject<SuggestedReplyClosed>();
   private readonly sideSpends = new Subject<SideSpend>();
@@ -69,8 +86,17 @@ export class AgentEventBus {
   }
 
   /** All run-item events, for a single fan-out subscriber (the gateway). */
-  all(): Observable<RunItemEvent> {
-    return this.subject.asObservable();
+  all(hearing: Hearing = {}): Observable<RunItemEvent> {
+    return this.heard(this.subject, hearing);
+  }
+
+  /** Rows of a copied run that no {@link publish} told of, for the windows that show it. */
+  publishRowsMissed(missed: RowsMissed): void {
+    this.missedRows.next(missed);
+  }
+
+  allRowsMissed(hearing: Hearing = {}): Observable<RowsMissed> {
+    return this.heard(this.missedRows, hearing);
   }
 
   /**
@@ -88,8 +114,8 @@ export class AgentEventBus {
   }
 
   /** All live-text events, for the same single fan-out subscriber. */
-  allDeltas(): Observable<RunDeltaEvent> {
-    return this.deltas.asObservable();
+  allDeltas(hearing: Hearing = {}): Observable<RunDeltaEvent> {
+    return this.heard(this.deltas, hearing);
   }
 
   /**
@@ -164,8 +190,8 @@ export class AgentEventBus {
   }
 
   /** The announces {@link announceRowWritten} and {@link announceRead} send, for the gateway alone. */
-  allActivityTimes(): Observable<RunStatusEvent> {
-    return this.activityTimes.asObservable();
+  allActivityTimes(hearing: Hearing = {}): Observable<RunStatusEvent> {
+    return this.heard(this.activityTimes, hearing);
   }
 
   private closeActivityAtWindowLater(runId: string): void {
@@ -243,8 +269,10 @@ export class AgentEventBus {
     this.threadMessageChanges.next({ runId });
   }
 
-  allThreadMessageChanges(): Observable<ThreadMessagesChange> {
-    return this.threadMessageChanges.asObservable();
+  allThreadMessageChanges(
+    hearing: Hearing = {},
+  ): Observable<ThreadMessagesChange> {
+    return this.heard(this.threadMessageChanges, hearing);
   }
 
   /** A run's review comments changed. Names the run, never a comment. */
@@ -252,8 +280,19 @@ export class AgentEventBus {
     this.reviewCommentChanges.next({ runId });
   }
 
-  allReviewCommentChanges(): Observable<ReviewCommentsChange> {
-    return this.reviewCommentChanges.asObservable();
+  allReviewCommentChanges(
+    hearing: Hearing = {},
+  ): Observable<ReviewCommentsChange> {
+    return this.heard(this.reviewCommentChanges, hearing);
+  }
+
+  /** Rows of a chat of another machine were written here, and tables beside them put in place. */
+  publishCopiedRows(copied: CopiedRows): void {
+    this.copiedRows.next(copied);
+  }
+
+  allCopiedRows(): Observable<CopiedRows> {
+    return this.copiedRows.asObservable();
   }
 
   /** A message between threads was written. Names both ends, never the text. */
@@ -291,8 +330,8 @@ export class AgentEventBus {
   }
 
   /** All run-status changes, for the single fan-out subscriber. */
-  allStatuses(): Observable<RunStatusEvent> {
-    return this.statuses.asObservable();
+  allStatuses(hearing: Hearing = {}): Observable<RunStatusEvent> {
+    return this.heard(this.statuses, hearing);
   }
 
   /**
@@ -336,8 +375,26 @@ export class AgentEventBus {
   }
 
   /** Re-filed run rows, for the gateway's fan-out and every module that follows archives. */
-  allChanged(): Observable<RunWire[]> {
-    return this.changed.asObservable();
+  allChanged({ copies = false }: Hearing = {}): Observable<RunWire[]> {
+    return copies
+      ? this.changed.asObservable()
+      : this.changed.pipe(
+          map((runs) => runs.filter(({ id }) => !this.isCopy(id))),
+          filter((runs) => runs.length > 0),
+        );
+  }
+
+  private heard<Event extends { runId: string }>(
+    stream: Subject<Event>,
+    { copies = false }: Hearing,
+  ): Observable<Event> {
+    return copies
+      ? stream.asObservable()
+      : stream.pipe(filter(({ runId }) => !this.isCopy(runId)));
+  }
+
+  private isCopy(runId: string): boolean {
+    return this.machineRuns?.has(runId) === true;
   }
 
   /**

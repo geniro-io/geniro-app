@@ -611,10 +611,10 @@ describe('a project’s board', () => {
 
   it('keeps the cards and says why when a later read of the board fails', async () => {
     const client = new DaemonClient(handle, {});
-    const listeners: Parameters<DaemonClient['onTaskChanged']>[0][] = [];
+    const listeners = new Set<Parameters<DaemonClient['onTaskChanged']>[0]>();
     vi.spyOn(client, 'onTaskChanged').mockImplementation((listener) => {
-      listeners.push(listener);
-      return () => void listeners.splice(listeners.indexOf(listener), 1);
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     });
     const el = await board({ client });
 
@@ -1254,9 +1254,11 @@ describe('a card of another project than the chosen one', () => {
           repository: true,
           branch: 'main',
           mainBranch: true,
+          continues: false,
           workingThreads: [],
           changedFiles: 0,
           existing: null,
+          location: null,
         },
       }),
     });
@@ -2677,9 +2679,11 @@ describe('running a card', () => {
         repository: true,
         branch: 'feature/x',
         mainBranch: false,
+        continues: false,
         workingThreads: [],
         changedFiles: 2,
         existing: null,
+        location: null,
       },
     }));
     const el = await board();
@@ -2997,10 +3001,10 @@ describe('on a phone', () => {
       rows(TaskStatus.Todo, TaskStatus.Todo),
     );
     const client = new DaemonClient(handle, {});
-    const listeners: Parameters<DaemonClient['onTaskChanged']>[0][] = [];
+    const listeners = new Set<Parameters<DaemonClient['onTaskChanged']>[0]>();
     vi.spyOn(client, 'onTaskChanged').mockImplementation((listener) => {
-      listeners.push(listener);
-      return () => void listeners.splice(listeners.indexOf(listener), 1);
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     });
     const el = await board({ client });
     await openBoard(el);

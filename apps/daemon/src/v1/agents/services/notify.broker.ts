@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { Subscription } from 'rxjs';
 
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import type { ItemKind } from '../../runs/runs.types';
 import type {
   AskAction,
@@ -119,11 +120,22 @@ export class NotifyBroker
     @Optional() private readonly itemDao?: ItemDao,
     @Optional() private readonly calls?: ItemCallIndexService,
     @Optional() private readonly seqs?: ItemSeqAllocator,
+    @Optional() private readonly acts?: MachineActs,
   ) {
     super();
   }
 
   onModuleInit(): void {
+    this.acts?.answers('lowerFlag', async (runId, { seq }) => {
+      await this.clear(runId, seq);
+      return { lowered: true };
+    });
+    this.acts?.answers(
+      'raiseFlag',
+      async (runId, { message, action, replaces }) => ({
+        seq: await this.raiseByGeniro(runId, message, { action, replaces }),
+      }),
+    );
     this.subscription = this.bus.all().subscribe(({ runId, item }) => {
       if (isUserMessageToThread(item)) {
         void this.lower(runId, null, 'message');
@@ -272,8 +284,7 @@ export class NotifyBroker
         for (const message of await this.messages.listByIds(messageIds, em)) {
           const sender = await this.runDao.getById(message.fromRunId, em);
           if (
-            sender !== null &&
-            speaksForUser(sender) &&
+            (sender === null ? message.forUser : speaksForUser(sender)) &&
             message.createdAt.getTime() >= raisedAt
           ) {
             return true;

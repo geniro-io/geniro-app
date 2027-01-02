@@ -22,6 +22,8 @@ export interface PermissionEnded {
   threads: number;
   title: string | null;
   by: PermissionOver;
+  /** The user had ended it, and its server did not hear before the time ran out. */
+  unheard: boolean;
 }
 
 const overOf = (value: unknown): PermissionOver | null =>
@@ -48,11 +50,16 @@ export function readPermissionGiven(payload: unknown): PermissionGiven | null {
 
 /** TWIN PARSER: `HostRowWire.permissionEnded` in `apps/daemon/src/v1/agents/chat.types.ts`. */
 export function readPermissionEnded(payload: unknown): PermissionEnded | null {
-  const { threads, title, by } =
+  const { threads, title, by, unheard } =
     recordOf(recordOf(payload)?.permissionEnded) ?? {};
   const over = overOf(by);
   return typeof threads === 'number' && over !== null
-    ? { threads, title: typeof title === 'string' ? title : null, by: over }
+    ? {
+        threads,
+        title: typeof title === 'string' ? title : null,
+        by: over,
+        unheard: unheard === true,
+      }
     : null;
 }
 

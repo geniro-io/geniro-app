@@ -125,6 +125,12 @@ export class UsageObserverService implements OnModuleInit {
     this.bus.all().subscribe((event) => {
       void this.observe(event);
     });
+    // A chat of another machine is counted as its copy is written, not as it is heard.
+    this.bus.allCopiedRows().subscribe(({ runId, items }) => {
+      for (const item of items) {
+        void this.observe({ runId, item });
+      }
+    });
     this.bus.allRunCreated().subscribe((event) => {
       void this.observeRunCreated(event);
     });

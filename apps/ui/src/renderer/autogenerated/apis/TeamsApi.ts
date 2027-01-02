@@ -132,6 +132,7 @@ export interface TeamsApiDeleteTeamRequest {
 
 export interface TeamsApiDeleteTeamRunRequest {
     runId: string;
+    copy?: DeleteTeamRunCopyEnum;
 }
 
 export interface TeamsApiDismissTeamActionRequest {
@@ -886,6 +887,10 @@ export class TeamsApi extends runtime.BaseAPI {
         }
 
         const queryParameters: any = {};
+
+        if (requestParameters['copy'] != null) {
+            queryParameters['copy'] = requestParameters['copy'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 
@@ -3287,6 +3292,13 @@ export const DeleteTeamKnowledgeEnum = {
     Delete: 'delete'
 } as const;
 export type DeleteTeamKnowledgeEnum = typeof DeleteTeamKnowledgeEnum[keyof typeof DeleteTeamKnowledgeEnum];
+/**
+ * @export
+ */
+export const DeleteTeamRunCopyEnum = {
+    Only: 'only'
+} as const;
+export type DeleteTeamRunCopyEnum = typeof DeleteTeamRunCopyEnum[keyof typeof DeleteTeamRunCopyEnum];
 /**
  * @export
  */

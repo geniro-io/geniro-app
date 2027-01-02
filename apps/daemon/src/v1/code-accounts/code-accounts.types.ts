@@ -180,7 +180,7 @@ export const ResolvedCodeAccountsSchema = z.object({
 });
 export type ResolvedCodeAccounts = z.infer<typeof ResolvedCodeAccountsSchema>;
 
-/** GitHub's and GitLab's one-time codes both lapse after about this long. */
+/** As long as GitHub's one-time code works; GitLab's works for 5 minutes, and `glab` ends with it. */
 export const CODE_SIGN_IN_TIMEOUT_MS = 15 * 60_000;
 
 export type CodeCommandRunner = (

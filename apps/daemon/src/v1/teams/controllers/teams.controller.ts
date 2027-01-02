@@ -38,6 +38,7 @@ import {
   AnalyzeTeamDto,
   CancelledDto,
   ChangeChatsDto,
+  DeleteRunQueryDto,
   ItemDto,
   ListChatsQueryDto,
   PressActionDto,
@@ -549,7 +550,10 @@ export class TeamsController {
   @Delete('runs/:runId')
   @ApiOperation({ operationId: 'deleteTeamRun' })
   @ZodResponse({ status: 200, type: TeamDeletedDto })
-  deleteRun(@Param('runId') runId: string): Promise<{ deleted: boolean }> {
+  deleteRun(
+    @Param('runId') runId: string,
+    @Query() _query: DeleteRunQueryDto,
+  ): Promise<{ deleted: boolean }> {
     return this.executor.deleteRun(runId);
   }
 

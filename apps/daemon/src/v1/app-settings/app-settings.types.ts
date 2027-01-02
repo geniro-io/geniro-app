@@ -3,11 +3,14 @@ import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 import {
+  CodeModeBridgesSchema,
   CustomInstructionsSchema,
+  GeniroToolsModeSchema,
   MAX_KEPT_SESSION_IDLE_MINUTES,
   MAX_KEPT_SESSION_LIMIT,
   MIN_KEPT_SESSION_IDLE_MINUTES,
   MIN_KEPT_SESSION_LIMIT,
+  PullRequestFixConfigSchema,
   REPLY_LANGUAGE_MAX_LENGTH,
   ReplyLanguageSchema,
 } from '../agents/chat.types';
@@ -18,6 +21,7 @@ import {
   COMMIT_TEMPLATE_MAX_LENGTH,
 } from '../agents/utils/commit-identity';
 import { AgentKind } from '../runs/runs.types';
+import { SuggestedRepliesConfigSchema } from '../suggested-replies/suggested-replies.types';
 
 /**
  * The settings an agent reads and changes through a card: the copy the app
@@ -83,6 +87,29 @@ export const THEME_IDS = ['system', 'light', 'dark'] as const;
 /** The most called agents one run may be told to work at once (`Settings.agentsAtOnce`). */
 export const MAX_AGENTS_AT_ONCE = 64;
 const agentsAtOnce = z.number().int().min(1).max(MAX_AGENTS_AT_ONCE).nullable();
+
+/** The settings of a Mac that its chats on a machine go by. */
+export const HomeAppSettingsSchema = z.object({
+  agentsAtOnce,
+  tools: z
+    .object({ mode: GeniroToolsModeSchema, bridges: CodeModeBridgesSchema })
+    .nullable()
+    .default(null)
+    .describe('How its agents reach Geniro’s own tools'),
+  agentsMayShare: z
+    .boolean()
+    .default(false)
+    .describe('Whether its agents may share the pages they publish'),
+  pullRequestFix: PullRequestFixConfigSchema.nullable()
+    .default(null)
+    .describe('Its general switch of fixing pull requests'),
+  suggestedReplies: SuggestedRepliesConfigSchema.nullable()
+    .default(null)
+    .describe(
+      'Who drafts the next message of its chats, without its account folder',
+    ),
+});
+export type HomeAppSettings = z.infer<typeof HomeAppSettingsSchema>;
 
 export const MAX_RUN_CONFIGS = 50;
 export const MAX_RUN_CONFIG_NAME = 80;

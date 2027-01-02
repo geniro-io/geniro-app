@@ -128,6 +128,45 @@ describe('Select on a narrow viewport', () => {
     expect(onValueChange).toHaveBeenCalledWith('cursor-agent');
   });
 
+  it('says under an option what the menu says there, a withheld one included', () => {
+    narrow.phone = true;
+    const el = render(
+      <Select
+        groups={[
+          {
+            items: [
+              { value: 'mac', label: 'This Mac' },
+              { value: 'dev', label: 'dev', subLabel: 'No answer' },
+              {
+                value: 'old',
+                label: 'old',
+                subLabel: 'Needs an update',
+                disabled: true,
+              },
+            ],
+          },
+        ]}
+        value="mac"
+        onValueChange={vi.fn()}
+        aria-label="Runs on"
+      />,
+    );
+
+    open(el);
+
+    expect(
+      [
+        ...document.querySelectorAll(
+          '[data-slot="bottom-sheet"] [role="option"]',
+        ),
+      ].map(
+        (option) =>
+          option.querySelector('[data-slot="bottom-sheet-option-sublabel"]')
+            ?.textContent,
+      ),
+    ).toEqual([undefined, 'No answer', 'Needs an update']);
+  });
+
   it('states a long row value on a line of its own, and beside the label on a wide window', () => {
     const draw = (): HTMLElement =>
       render(

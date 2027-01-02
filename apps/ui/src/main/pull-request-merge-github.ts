@@ -7,6 +7,7 @@ import type { PullRequestRef } from '../shared/pull-request-ref';
 import {
   GITHUB_SIGNED_OUT,
   githubSignedOut,
+  HERE,
   objectOf,
 } from './pull-request-fields';
 import { parseJson } from './pull-request-files';
@@ -415,7 +416,7 @@ export function githubMergeAnswer({ stderr, ended }: CliResult): MergeAnswer {
     return {
       kind: 'refused',
       reason: 'signed-out',
-      text: 'gh is not signed in on this Mac',
+      text: `gh is not signed in on ${HERE}`,
     };
   }
   if (

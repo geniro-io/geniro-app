@@ -6,6 +6,7 @@ import { reportRendererIssue } from '../../debug/report-ui-errors';
 import { rewriteSetting } from '../../rewrite-setting';
 import { stripFailureOf, stripMessageOf } from '../../strip-failure';
 import { withCleanup } from '../../with-cleanup';
+import { failedModeReason } from '../approval-mode-select';
 import { PROJECT_TARGET, savedAgentIdOf, teamSlugOf } from '../composer-values';
 import type { SavedConfigurationActions } from '../new-chat-button';
 import {
@@ -113,6 +114,8 @@ export function useNewChatSetups({
     setRunConfigPickerMode,
     pendingSends,
     runConfigBranchNotice,
+    placing,
+    savedAgent,
   } = choices;
   const { setComposerFocusRequests, composerFocusRequests, composerFieldRef } =
     place;
@@ -139,7 +142,7 @@ export function useNewChatSetups({
     targetAgentGone,
     brokenRecipient,
   } = recipient;
-  const { runConfigEditsRef } = agentFacts;
+  const { runConfigEditsRef, composerApprovalCapability } = agentFacts;
   const {
     projectFolder,
     branchMoveRef,
@@ -226,6 +229,7 @@ export function useNewChatSetups({
       modelParameters,
       approval: approvalMode,
       agentPicks: ownPicks,
+      location: placing.picked,
       projectId,
     });
     return {
@@ -326,9 +330,11 @@ export function useNewChatSetups({
             modelParameters,
             approval: approvalMode,
             agentPicks: ownPicks,
+            location: placing.picked,
             projectId: composerProject.projectId,
           }),
     [
+      placing,
       composerProject,
       folder,
       target,
@@ -367,6 +373,7 @@ export function useNewChatSetups({
         return;
       }
       changeTarget(seed.target);
+      placing.pick(seed.target, seed.location);
       const agentId = savedAgentIdOf(seed.target);
       if (agentId !== null) {
         setAgentPicks({
@@ -392,6 +399,7 @@ export function useNewChatSetups({
       rememberModelParameters(seed.agentKind, seed.modelParameters);
     },
     [
+      placing,
       changeTarget,
       chooseConfigDir,
       changeApprovalMode,
@@ -676,7 +684,17 @@ export function useNewChatSetups({
         : brokenRecipient !== null
           ? brokenRecipientWords(brokenRecipient)
           : null;
-  const composerNotice: GitNotice | null =
+  /** Said before the first message, not after the agent's first command failed; the mode stays as it is. */
+  const modeNotice =
+    teamSlug !== null
+      ? null
+      : failedModeReason(
+          composerApprovalCapability,
+          savedAgent === null
+            ? approvalMode
+            : (ownPicks?.approval ?? savedAgent.agent.approval ?? null),
+        );
+  const ownNotice: GitNotice | null =
     sendWaitsFor !== null
       ? {
           message: sendWaitsFor,
@@ -716,6 +734,17 @@ export function useNewChatSetups({
                   // answer does not name. The sentence still says where it is.
                   useFolder: null,
                 }));
+  const composerNotice: GitNotice | null =
+    ownNotice ??
+    (modeNotice === null
+      ? null
+      : {
+          message: modeNotice,
+          tone: 'warning',
+          offerPull: false,
+          carryTo: null,
+          useFolder: null,
+        });
   /**
    * The worktree the strip is offering, hoisted out of the notice so the click
    * handler closes over a `const` string: TypeScript drops the narrowing of a
@@ -748,6 +777,7 @@ export function useNewChatSetups({
   };
 
   return {
+    ownNotice,
     dismissError,
     transcriptError,
     newChatPlace,

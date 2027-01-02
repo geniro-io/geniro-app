@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -27,6 +28,7 @@ import {
   readSafeConfig,
   SAFE_CONFIG,
 } from './git-safe-config';
+import { settingsFileMark } from './settings-file-mark';
 import { isTriggerStart } from './trigger-conductor';
 import { serverBaseOf } from './worktree-base';
 import { copyWorktreeIncludeFiles, type WorktreeLog } from './worktree-include';
@@ -46,6 +48,9 @@ const execFileAsync = promisify(execFile);
  * `commitUnfinishedWork` for the hooks).
  */
 
+/** Paths are names, whatever they are spelled with. */
+const LITERAL = ['--literal-pathspecs'];
+
 /** Long enough for a worktree checkout of a large repository. */
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -57,6 +62,8 @@ export interface TaskWorktreeRecord {
   /** The repository the worktree was cut from — what `git worktree` is run in. */
   folder: string;
   createdAt: string;
+  /** Why it outlived its finished card, as the last attempt to collect it found. */
+  kept?: string;
 }
 
 /** The worktree of one scheduled fire, or of one chat a message started (`isTriggerStart`), keyed by the fire rather than a task. */
@@ -70,10 +77,81 @@ export interface FireWorktreeRecord {
   createdAt: string;
 }
 
-export type WorktreeRecord = TaskWorktreeRecord | FireWorktreeRecord;
+/** The folder of a chat another Geniro of the user's started here. */
+export interface ChatWorktreeRecord {
+  owner: 'chat';
+  runId: string;
+  path: string;
+  branch: string;
+  folder: string;
+  createdAt: string;
+  /** Files of settings and keys laid into it beside the code: no commit made here takes them, whatever git ignores by then. */
+  settingsFiles?: string[];
+  /** By path, the {@link settingsFileMark} of each as it was laid. One without a mark is taken for changed. */
+  settingsMarks?: Record<string, string>;
+}
+
+export type WorktreeRecord =
+  TaskWorktreeRecord | FireWorktreeRecord | ChatWorktreeRecord;
+
+/** Which of these the daemon says are over; null when it could not say, and then nothing is collected. */
+export type FinishedOracle = (
+  ids: string[],
+) => Promise<ReadonlySet<string> | null>;
+
+type OwnerKind = 'task' | 'schedule-fire' | 'chat';
+
+/** Who says, for each kind of owner, that its work is over. A kind without one is kept. */
+export type FinishedOracles = Partial<Record<OwnerKind, FinishedOracle>>;
+
+interface OwnerWords {
+  unasked: string;
+  open: string;
+  rescue: string;
+}
+
+const OWNER_WORDS: Record<OwnerKind, OwnerWords> = {
+  task: {
+    unasked: 'the app could not ask whether its card is finished',
+    open: 'its card is still open — finish or delete the card first',
+    rescue: 'task',
+  },
+  'schedule-fire': {
+    unasked: 'the app could not ask whether its scheduled run is finished',
+    open: 'its scheduled run is still working',
+    rescue: 'scheduled run',
+  },
+  chat: {
+    unasked: 'the app could not ask whether its chat is over',
+    open: 'its chat is still open — archive or delete the chat first',
+    rescue: 'chat',
+  },
+};
+
+/** A chat a message started has its copy under a fire's record. */
+const MESSAGE_WORDS: OwnerWords = {
+  unasked: 'the app could not ask whether its chat is finished',
+  open: 'its chat still works there — archive or delete the chat first',
+  rescue: 'chat',
+};
+
+function wordsOf(record: WorktreeRecord): OwnerWords {
+  return isFireRecord(record) && isTriggerStart(record.fireId)
+    ? MESSAGE_WORDS
+    : OWNER_WORDS[ownerOf(record).kind];
+}
+
+function ownerOf(record: WorktreeRecord): { kind: OwnerKind; id: string } {
+  if (!('owner' in record)) {
+    return { kind: 'task', id: record.taskId };
+  }
+  return record.owner === 'chat'
+    ? { kind: 'chat', id: record.runId }
+    : { kind: 'schedule-fire', id: record.fireId };
+}
 
 function isFireRecord(record: WorktreeRecord): record is FireWorktreeRecord {
-  return 'owner' in record;
+  return ownerOf(record).kind === 'schedule-fire';
 }
 
 export interface TaskWorktreeInput {
@@ -151,10 +229,23 @@ function readAllRows(): WorktreeRecord[] {
       ) {
         return false;
       }
-      return record.owner === 'schedule-fire'
-        ? typeof record.fireId === 'string' &&
+      switch (record.owner) {
+        case 'schedule-fire':
+          return (
+            typeof record.fireId === 'string' &&
             typeof record.scheduleId === 'string'
-        : record.owner === undefined && typeof record.taskId === 'string';
+          );
+        case 'chat':
+          return (
+            typeof record.runId === 'string' &&
+            (record.settingsFiles === undefined ||
+              Array.isArray(record.settingsFiles))
+          );
+        default:
+          return (
+            record.owner === undefined && typeof record.taskId === 'string'
+          );
+      }
     });
   } catch {
     return [];
@@ -164,7 +255,7 @@ function readAllRows(): WorktreeRecord[] {
 /** The task worktrees; a fire's row is never among them. */
 export function readRegistry(): TaskWorktreeRecord[] {
   return readAllRows().filter(
-    (row): row is TaskWorktreeRecord => !isFireRecord(row),
+    (row): row is TaskWorktreeRecord => ownerOf(row).kind === 'task',
   );
 }
 
@@ -173,12 +264,26 @@ export function readFireRegistry(): FireWorktreeRecord[] {
   return readAllRows().filter(isFireRecord);
 }
 
+const keptListeners = new Set<() => void>();
+
+/** Heard whenever what {@link readKeptReasons} answers has changed, whoever collected. */
+export function onKeptReasonsChanged(listener: () => void): () => void {
+  keptListeners.add(listener);
+  return () => keptListeners.delete(listener);
+}
+
 function writeRegistry(rows: WorktreeRecord[]): void {
+  const before = JSON.stringify(readKeptReasons());
   const path = registryPath();
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp`;
   writeFileSync(tmp, JSON.stringify(rows, null, 2), 'utf8');
   renameSync(tmp, path);
+  if (JSON.stringify(readKeptReasons()) !== before) {
+    for (const listener of keptListeners) {
+      listener();
+    }
+  }
 }
 
 function remember(record: WorktreeRecord): void {
@@ -259,46 +364,38 @@ async function inWorktreeTurn<T>(
 }
 
 /**
- * Take one worktree down, and stop recording it.
- *
- * `--force` because the agent worked in there: an unmerged branch and a dirty
- * tree are the NORMAL end state of a task run, and a plain remove refuses
- * both. The branch itself is deliberately left behind — it holds the work,
- * which is the entire point of the run.
- *
- * The registry entry is dropped whether or not git succeeded. A path git
- * cannot remove is one this app will never remove either, and keeping the row
- * would make every future reaper pass retry it forever.
+ * Take one worktree down and stop recording it, or answer why it still stands.
+ * Git looks again right before it deletes, so a file written after the caller
+ * looked keeps the whole folder; what git refuses is never forced, since
+ * forcing skips that look. The branch is left behind.
  */
-export async function removeWorktree(record: WorktreeRecord): Promise<void> {
+async function removeWorktree(record: WorktreeRecord): Promise<string | null> {
   if (!isInsideWorktreesRoot(record.path)) {
     // Drop the row so it stops being offered to this function, and delete
     // nothing: a path outside the worktrees directory is not this app's to
     // remove, whatever the registry claims.
     forget(record.path);
-    return;
+    return NOT_DELETED;
   }
-  try {
-    // `--` so a path beginning with `-` is a path rather than an option. An
-    // argv array stops a shell reading it; it does not stop git doing so.
-    await git(record.folder, [
-      'worktree',
-      'remove',
-      '--force',
-      '--',
-      record.path,
-    ]);
-  } catch {
-    // Fall through to the directory removal below: a worktree whose repository
-    // has itself been deleted cannot be removed by git, and the directory is
-    // still ours to clear.
-  }
-  try {
-    rmSync(record.path, { recursive: true, force: true });
-  } catch {
-    // Nothing further to try; the registry entry is dropped either way.
+  // The setting is named, because the user's own may hide untracked files from git's check.
+  const refusal = await git(record.folder, [
+    '-c',
+    'status.showUntrackedFiles=normal',
+    'worktree',
+    'remove',
+    '--',
+    record.path,
+  ]).then(
+    () => null,
+    (error: unknown) => gitRefusal(error),
+  );
+  if (existsSync(record.path)) {
+    return (await isDirty(record.path)) === false
+      ? (refusal ?? NOT_DELETED)
+      : CHANGED_MEANWHILE;
   }
   forget(record.path);
+  return null;
 }
 
 /**
@@ -442,7 +539,7 @@ const OPERATION_MARKERS = [
  * Where this worktree's HEAD is, and whether an operation is stopped in it —
  * or null when git cannot say, which every caller reads as "keep it".
  *
- * Collecting a worktree ends in `worktree remove --force`, which deletes
+ * Collecting a worktree ends in `git worktree remove`, which deletes
  * whatever HEAD alone holds, and the rescue commit before it lands on whatever
  * HEAD names. So "the agent's work is on the task's branch" — the whole
  * justification for removing a worktree — is only true on the task's own
@@ -721,7 +818,7 @@ async function prepareTaskWorktree(
             : `this task's worktree at ${path} is ${head === 'detached' ? 'on a detached HEAD' : 'in the middle of a merge or rebase'} — finish or clear it before running it again`,
         );
       }
-      await removeWorktree(
+      const standing = await removeWorktree(
         existing ?? {
           taskId: input.taskId,
           path,
@@ -730,6 +827,11 @@ async function prepareTaskWorktree(
           createdAt: '',
         },
       );
+      if (standing !== null) {
+        throw new Error(
+          `this task's worktree at ${path} could not be cleared: ${standing} — clear it before running it again`,
+        );
+      }
     }
   }
 
@@ -874,6 +976,195 @@ export async function prepareFireWorktree(
   return { path, branch, reused: false, folder: input.folder };
 }
 
+export function chatWorktreePath(runId: string): string {
+  return join(worktreesRoot(), `chat-${runId}`);
+}
+
+function chatRecordOf(runId: string): ChatWorktreeRecord | undefined {
+  return readAllRows().find(
+    (row): row is ChatWorktreeRecord =>
+      'owner' in row && row.owner === 'chat' && row.runId === runId,
+  );
+}
+
+/** Set in the repository before a chat's branch is made, and gone once the changes of its start lie in the folder: such a branch alone is never opened. */
+function unfinishedKey(branch: string): string {
+  return `branch.${branch}.geniroUnfinished`;
+}
+
+function isBranchUnfinished(folder: string, branch: string): Promise<boolean> {
+  return exitsWell(folder, [
+    'config',
+    '--local',
+    '--get',
+    unfinishedKey(branch),
+  ]);
+}
+
+/** Whether every commit of `ref` is in the history of `commit` too. */
+function holdsAllOf(
+  folder: string,
+  commit: string,
+  ref: string,
+): Promise<boolean> {
+  return exitsWell(folder, ['merge-base', '--is-ancestor', ref, commit]);
+}
+
+/** The yes or no git says by its exit code, 1 being no. Any other failure is no answer, and throws. */
+async function exitsWell(folder: string, args: string[]): Promise<boolean> {
+  try {
+    await git(folder, args);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 1) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/**
+ * The folder a chat another Geniro of the user's starts here works in, cut from
+ * the commit it names, with `work` in it as changes not committed. The
+ * project's own checkout is not touched. The same chat gets the same folder,
+ * and after an archive took it, the same branch with what was left on it.
+ */
+export async function prepareChatWorktree(
+  input: {
+    runId: string;
+    folder: string;
+    head: string;
+    work: string | null;
+    settingsFiles: readonly string[];
+  },
+  options: PrepareWorktreeOptions = {},
+): Promise<PreparedWorktree> {
+  const path = chatWorktreePath(input.runId);
+  const log = options.log ?? logToConsole;
+  return inWorktreeTurn(path, async () => {
+    const branch = `geniro/chat-${input.runId}`;
+    await clearUnfinishedCopy(input.folder, path);
+    const isUnfinished = await isBranchUnfinished(input.folder, branch);
+    const standing = existsSync(path)
+      ? await branchCheckedOutAt(input.folder, path)
+      : null;
+    const known = chatRecordOf(input.runId);
+    if (standing !== null && known !== undefined && !isUnfinished) {
+      remember({
+        ...known,
+        settingsFiles: [
+          ...new Set([...(known.settingsFiles ?? []), ...input.settingsFiles]),
+        ],
+      });
+      return { path, branch: standing, reused: true };
+    }
+    if (existsSync(path) && readdirSync(path).length > 0) {
+      throw new Error(
+        `a folder already exists at ${path}, and nothing says it holds this chat's code whole. Geniro deletes nothing in it: save what you need, remove it, then start again`,
+      );
+    }
+    mkdirSync(worktreesRoot(), { recursive: true });
+    const hasBranch = await branchExists(input.folder, branch);
+    if (hasBranch) {
+      await releaseBranchFromMissingWorktree(input.folder, branch);
+    }
+    const isNew = !hasBranch || isUnfinished;
+    if (!isNew) {
+      await addFullCopy(input.folder, path, [path, branch], log);
+    } else {
+      if (
+        hasBranch &&
+        !(await holdsAllOf(input.folder, input.head, `refs/heads/${branch}`))
+      ) {
+        throw new Error(
+          `the branch ${branch} is left in ${input.folder} from a start that did not finish, and holds commits this one does not. Rename or delete it, then start again`,
+        );
+      }
+      await git(input.folder, ['config', unfinishedKey(branch), 'true']);
+      await addFullCopy(
+        input.folder,
+        path,
+        ['--no-track', hasBranch ? '-B' : '-b', branch, path, input.head],
+        log,
+      );
+      if (input.work !== null) {
+        await git(path, ['read-tree', '-m', '-u', input.head, input.work]);
+        await git(path, ['reset', '--quiet']);
+      }
+    }
+    remember({
+      owner: 'chat',
+      runId: input.runId,
+      path,
+      branch,
+      folder: input.folder,
+      createdAt: new Date().toISOString(),
+      settingsFiles: [...input.settingsFiles],
+    });
+    if (isNew) {
+      await git(input.folder, ['config', '--unset', unfinishedKey(branch)]);
+    }
+    await copyWorktreeIncludeFiles({
+      folder: input.folder,
+      worktree: path,
+      log,
+    });
+    return { path, branch, reused: false };
+  });
+}
+
+/** Notes how the settings files stood that were just laid into a chat's folder. */
+export function noteSettingsLaid(
+  runId: string,
+  marks: Readonly<Record<string, string>>,
+): void {
+  const record = chatRecordOf(runId);
+  if (record !== undefined && Object.keys(marks).length > 0) {
+    remember({
+      ...record,
+      settingsMarks: { ...record.settingsMarks, ...marks },
+    });
+  }
+}
+
+/** The settings files laid there that hold something else by now, or whose first text is not known: no commit takes them, and the computer they came from has not got it. */
+function changedSettings(record: WorktreeRecord): string[] {
+  if (!('owner' in record) || record.owner !== 'chat') {
+    return [];
+  }
+  return (record.settingsFiles ?? []).filter((path) => {
+    const full = join(record.path, path);
+    const stands = lstatSync(full, { throwIfNoEntry: false });
+    return (
+      stands !== undefined &&
+      !(
+        stands.isFile() &&
+        settingsFileMark(readFileSync(full)) === record.settingsMarks?.[path]
+      )
+    );
+  });
+}
+
+function changedSettingsWords(paths: readonly string[]): string {
+  return `it holds settings files changed there, which no commit keeps: ${paths.join(', ')}`;
+}
+
+/** What was laid into a chat's folder beside its code. */
+export function chatSettingsFiles(runId: string): readonly string[] {
+  return chatRecordOf(runId)?.settingsFiles ?? [];
+}
+
+/** When each standing chat folder was made: a chat its daemon has not heard of yet may be about to start in one. */
+export function readChatWorktrees(): ReadonlyMap<string, string> {
+  return new Map(
+    readAllRows().flatMap((row): [string, string][] =>
+      'owner' in row && row.owner === 'chat'
+        ? [[row.runId, row.createdAt]]
+        : [],
+    ),
+  );
+}
+
 /**
  * Judged on the filesystem: git's refusal is translated prose, and its exit
  * code does not tell "not a repository" from its other failures.
@@ -966,8 +1257,7 @@ async function inspect(
  * registry does not name is never touched.
  */
 export async function reapFinishedWorktrees(
-  isFinishedTasks: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
-  isFinishedFires?: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
+  oracles: FinishedOracles,
 ): Promise<{ removed: string[]; kept: string[] }> {
   const removed: string[] = [];
   const kept: string[] = [];
@@ -991,25 +1281,21 @@ export async function reapFinishedWorktrees(
   if (standing.length === 0) {
     return { removed, kept };
   }
-  const taskIds = standing.flatMap((record) =>
-    isFireRecord(record) ? [] : [record.taskId],
-  );
-  const fireIds = standing.flatMap((record) =>
-    isFireRecord(record) ? [record.fireId] : [],
-  );
-  const finishedTasks =
-    taskIds.length === 0
-      ? null
-      : await isFinishedTasks(taskIds).catch(() => null);
-  // A fire row with no fire oracle is kept: nothing can say its run is over.
-  const finishedFires =
-    fireIds.length === 0 || isFinishedFires === undefined
-      ? null
-      : await isFinishedFires(fireIds).catch(() => null);
+  const finished = new Map<OwnerKind, ReadonlySet<string>>();
+  for (const [kind, ids] of Map.groupBy(
+    standing.map(ownerOf),
+    (owner) => owner.kind,
+  )) {
+    const over = await oracles[kind]?.(ids.map(({ id }) => id)).catch(
+      () => null,
+    );
+    if (over !== undefined && over !== null) {
+      finished.set(kind, over);
+    }
+  }
   for (const record of standing) {
-    const finished = isFireRecord(record) ? finishedFires : finishedTasks;
-    const id = isFireRecord(record) ? record.fireId : record.taskId;
-    if (finished === null || !finished.has(id)) {
+    const { kind, id } = ownerOf(record);
+    if (finished.get(kind)?.has(id) !== true) {
       kept.push(record.path);
       continue;
     }
@@ -1021,12 +1307,10 @@ export async function reapFinishedWorktrees(
       kept.push(record.path);
       continue;
     }
-    const outcome = isFireRecord(record)
-      ? await settleFinishedFireWorktree(
-          record.fireId,
-          isFinishedFires ?? (async () => null),
-        )
-      : await settleFinishedWorktree(record.taskId, isFinishedTasks);
+    const outcome = await SETTLE_FINISHED[kind](
+      id,
+      oracles[kind] ?? (async () => null),
+    );
     (outcome.removed ? removed : kept).push(record.path);
   }
   return { removed, kept };
@@ -1098,8 +1382,7 @@ async function pruneRecord(record: WorktreeRecord): Promise<boolean> {
   ) {
     return false;
   }
-  await removeWorktree(record);
-  return true;
+  return (await removeWorktree(record)) === null;
 }
 
 /**
@@ -1111,9 +1394,7 @@ async function pruneRecord(record: WorktreeRecord): Promise<boolean> {
  * rescued.
  */
 function rescueCommitMessage(record: WorktreeRecord): string {
-  return isFireRecord(record)
-    ? `chore(geniro): unfinished work from ${isTriggerStart(record.fireId) ? 'chat' : 'scheduled run'} ${record.fireId}`
-    : `chore(geniro): unfinished work from task ${record.taskId}`;
+  return `chore(geniro): unfinished work from ${wordsOf(record).rescue} ${ownerOf(record).id}`;
 }
 
 /**
@@ -1131,9 +1412,30 @@ function rescueCommitMessage(record: WorktreeRecord): string {
  * somebody the user did not choose is worse than a directory left on disk.
  */
 async function commitUnfinishedWork(record: WorktreeRecord): Promise<boolean> {
+  const apart =
+    'owner' in record && record.owner === 'chat'
+      ? (record.settingsFiles ?? [])
+      : [];
   try {
     await git(record.path, ['add', '-A']);
-    await git(record.path, ['commit', '-m', rescueCommitMessage(record)]);
+    if (apart.length > 0) {
+      await git(record.path, [...LITERAL, 'reset', '--quiet', '--', ...apart]);
+    }
+    const hasMore = await git(record.path, [
+      'diff',
+      '--cached',
+      '--quiet',
+    ]).then(
+      () => false,
+      () => true,
+    );
+    if (hasMore || apart.length === 0) {
+      await git(record.path, ['commit', '-m', rescueCommitMessage(record)]);
+    }
+    if (apart.length > 0) {
+      // Copies of the files on the user's own computer, which git may show by now.
+      await git(record.path, [...LITERAL, 'clean', '-fxq', '--', ...apart]);
+    }
     return true;
   } catch {
     return false;
@@ -1176,7 +1478,26 @@ async function settleTaskRecord(
   taskId: string,
 ): Promise<TaskWorktreeSettleResult> {
   const record = readRegistry().find((row) => row.taskId === taskId);
-  return record === undefined ? NOTHING_SETTLED : settleRecord(record);
+  if (record === undefined) {
+    return NOTHING_SETTLED;
+  }
+  const outcome = await settleRecord(record);
+  if (outcome.kept !== null && outcome.kept !== record.kept) {
+    remember({ ...record, kept: outcome.kept });
+  }
+  return outcome;
+}
+
+/**
+ * Why the copies of finished cards are still here, by card. Kept beside the
+ * copy, since the attempt that found it may have run with no window open.
+ */
+export function readKeptReasons(): Record<string, string> {
+  return Object.fromEntries(
+    readRegistry().flatMap(({ taskId, kept }) =>
+      typeof kept === 'string' ? [[taskId, kept]] : [],
+    ),
+  );
 }
 
 /**
@@ -1218,6 +1539,14 @@ const HOLDS_REPOSITORY =
   'it holds another git repository, whose commits could be lost';
 const COMMIT_REFUSED =
   'its unsaved changes could not be committed to its branch';
+const CHANGED_MEANWHILE = 'its files changed while it was being put away';
+const NOT_DELETED = 'its folder could not be deleted';
+
+function gitRefusal(error: unknown): string {
+  return `git refused: ${gitFailureLine(error, 'it did not say why')
+    .replace(/^(fatal|error): /, '')
+    .replace(/;$/, '')}`;
+}
 
 async function settleRecord(
   record: WorktreeRecord,
@@ -1231,6 +1560,10 @@ async function settleRecord(
   if (!existsSync(record.path)) {
     await removeWorktree(record);
     return { removed: true, committed: false, kept: null };
+  }
+  const changed = changedSettings(record);
+  if (changed.length > 0) {
+    return keptBecause(changedSettingsWords(changed));
   }
   const dirty = await isDirty(record.path);
   if (dirty === null) {
@@ -1264,10 +1597,17 @@ async function settleRecord(
   if (dirty && !committed) {
     return keptBecause(COMMIT_REFUSED);
   }
-  await removeWorktree(record);
-  return existsSync(record.path)
-    ? { ...keptBecause('its folder could not be deleted'), committed }
-    : { removed: true, committed, kept: null };
+  if (committed) {
+    const now = await readHeadState(record.path, record.branch);
+    if (now !== 'task-branch') {
+      const why = now === null ? UNREADABLE_WORKTREE : HEAD_KEEPS[now];
+      return { ...keptBecause(why), committed };
+    }
+  }
+  const standing = await removeWorktree(record);
+  return standing === null
+    ? { removed: true, committed, kept: null }
+    : { ...keptBecause(standing), committed };
 }
 
 /**
@@ -1278,33 +1618,54 @@ async function settleRecord(
  */
 export async function settleFinishedWorktree(
   taskId: string,
-  isFinished: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
+  isFinished: FinishedOracle,
 ): Promise<TaskWorktreeSettleResult> {
-  return inWorktreeTurn(taskWorktreePath(taskId), async () => {
-    const finished = await isFinished([taskId]).catch(() => null);
-    if (finished === null || !finished.has(taskId)) {
-      return NOTHING_SETTLED;
-    }
-    return settleTaskRecord(taskId);
+  return onceFinished(taskWorktreePath(taskId), taskId, isFinished, () =>
+    settleTaskRecord(taskId),
+  );
+}
+
+/** {@link settleFinishedWorktree} for a scheduled fire. */
+export async function settleFinishedFireWorktree(
+  fireId: string,
+  isFinished: FinishedOracle,
+): Promise<TaskWorktreeSettleResult> {
+  return onceFinished(fireWorktreePath(fireId), fireId, isFinished, () =>
+    settleFireRecord(fireId),
+  );
+}
+
+/** {@link settleFinishedWorktree} for a chat another Geniro started here. */
+export async function settleFinishedChatWorktree(
+  runId: string,
+  isFinished: FinishedOracle,
+): Promise<TaskWorktreeSettleResult> {
+  return onceFinished(chatWorktreePath(runId), runId, isFinished, async () => {
+    const record = chatRecordOf(runId);
+    return record === undefined ? NOTHING_SETTLED : settleRecord(record);
   });
 }
 
-/**
- * {@link settleFireWorktree}, once the daemon says, right before it, that the
- * fire's run is finished. An answer that could not be had collects nothing.
- */
-export async function settleFinishedFireWorktree(
-  fireId: string,
-  isFinished: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
+async function onceFinished(
+  path: string,
+  id: string,
+  isFinished: FinishedOracle,
+  settle: () => Promise<TaskWorktreeSettleResult>,
 ): Promise<TaskWorktreeSettleResult> {
-  return inWorktreeTurn(fireWorktreePath(fireId), async () => {
-    const finished = await isFinished([fireId]).catch(() => null);
-    if (finished === null || !finished.has(fireId)) {
-      return NOTHING_SETTLED;
-    }
-    return settleFireRecord(fireId);
+  return inWorktreeTurn(path, async () => {
+    const finished = await isFinished([id]).catch(() => null);
+    return finished?.has(id) === true ? settle() : NOTHING_SETTLED;
   });
 }
+
+const SETTLE_FINISHED: Record<
+  OwnerKind,
+  (id: string, isFinished: FinishedOracle) => Promise<TaskWorktreeSettleResult>
+> = {
+  task: settleFinishedWorktree,
+  'schedule-fire': settleFinishedFireWorktree,
+  chat: settleFinishedChatWorktree,
+};
 
 /**
  * Remove one entry of the worktrees directory because the user pressed
@@ -1323,46 +1684,28 @@ export async function settleFinishedFireWorktree(
  */
 export async function removeWorktreeOnRequest(
   name: string,
-  isFinishedTasks: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
-  isFinishedFires?: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
+  oracles: FinishedOracles,
 ): Promise<WorktreeRemoval> {
   const path = join(worktreesRoot(), name);
-  return inWorktreeTurn(path, () =>
-    removeStandingWorktree(path, isFinishedTasks, isFinishedFires),
-  );
+  return inWorktreeTurn(path, () => removeStandingWorktree(path, oracles));
 }
 
 async function removeStandingWorktree(
   path: string,
-  isFinishedTasks: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
-  isFinishedFires?: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
+  oracles: FinishedOracles,
 ): Promise<WorktreeRemoval> {
   if (!isInsideWorktreesRoot(path) || !existsSync(path)) {
     return { removed: false, reason: 'it is no longer there' };
   }
   const record = readAllRows().find((row) => resolve(row.path) === path);
   if (record !== undefined) {
-    const fire = isFireRecord(record);
-    const id = fire ? record.fireId : record.taskId;
-    const oracle = fire ? isFinishedFires : isFinishedTasks;
-    const finished = await oracle?.([id]).catch(() => null);
+    const { kind, id } = ownerOf(record);
+    const finished = await oracles[kind]?.([id]).catch(() => null);
     if (finished === undefined || finished === null) {
-      return {
-        removed: false,
-        reason: fire
-          ? `the app could not ask whether its ${isTriggerStart(id) ? 'chat' : 'scheduled run'} is finished`
-          : 'the app could not ask whether its card is finished',
-      };
+      return { removed: false, reason: wordsOf(record).unasked };
     }
     if (!finished.has(id)) {
-      return {
-        removed: false,
-        reason: fire
-          ? isTriggerStart(id)
-            ? 'its chat still works there — archive or delete the chat first'
-            : 'its scheduled run is still working'
-          : 'its card is still open — finish or delete the card first',
-      };
+      return { removed: false, reason: wordsOf(record).open };
     }
   }
   if (record !== undefined && !existsSync(record.folder)) {
@@ -1399,6 +1742,13 @@ async function removeStandingWorktree(
       reason: `${HOLDS_REPOSITORY} — move it out or delete it first`,
     };
   }
+  const changed = record === undefined ? [] : changedSettings(record);
+  if (changed.length > 0) {
+    return {
+      removed: false,
+      reason: `${changedSettingsWords(changed)} — move them out or delete them first`,
+    };
+  }
   const dirty = await isDirty(path);
   if (dirty === null) {
     return {
@@ -1418,21 +1768,19 @@ async function removeStandingWorktree(
       ? { removed: true, reason: null }
       : {
           removed: false,
-          reason: COMMIT_REFUSED,
+          reason: outcome.kept ?? COMMIT_REFUSED,
         };
   }
   if (record !== undefined) {
-    await removeWorktree(record);
-    return { removed: true, reason: null };
+    const standing = await removeWorktree(record);
+    return { removed: standing === null, reason: standing };
   }
   try {
     await git(folder, ['worktree', 'remove', '--', path]);
   } catch (error) {
     return {
       removed: false,
-      reason: `git refused: ${gitFailureLine(error, 'it did not say why')
-        .replace(/^(fatal|error): /, '')
-        .replace(/;$/, '')}`,
+      reason: gitRefusal(error),
     };
   }
   return { removed: true, reason: null };

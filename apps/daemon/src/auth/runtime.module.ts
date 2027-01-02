@@ -1,7 +1,7 @@
 import { type DynamicModule, Global, Module } from '@nestjs/common';
 
 import { CallTokenRegistry } from './call-token.registry';
-import { RUNTIME_TOKEN, type RuntimeInfo } from './runtime';
+import { MAIN_TOKEN, RUNTIME_TOKEN, type RuntimeInfo } from './runtime';
 
 /**
  * Exposes the per-launch {@link RuntimeInfo} (loopback token, version,
@@ -14,12 +14,16 @@ import { RUNTIME_TOKEN, type RuntimeInfo } from './runtime';
 @Global()
 @Module({})
 export class RuntimeModule {
-  static forRoot(runtime: RuntimeInfo): DynamicModule {
-    const provider = { provide: RUNTIME_TOKEN, useValue: runtime };
+  static forRoot(runtime: RuntimeInfo, mainToken: string): DynamicModule {
+    const provided = [
+      { provide: RUNTIME_TOKEN, useValue: runtime },
+      { provide: MAIN_TOKEN, useValue: mainToken },
+      CallTokenRegistry,
+    ];
     return {
       module: RuntimeModule,
-      providers: [provider, CallTokenRegistry],
-      exports: [provider, CallTokenRegistry],
+      providers: provided,
+      exports: provided,
     };
   }
 }

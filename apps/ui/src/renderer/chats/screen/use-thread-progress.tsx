@@ -143,6 +143,7 @@ export function useThreadProgress({
     known: pluginBlocksKnown,
     failed: pluginBlocksFailed,
     refresh: refreshPluginBlocks,
+    noFolder: pluginNoFolder,
   } = usePluginBlocks(apis.plugins, pluginEvents, activeRun?.id ?? null);
   const pluginsOffline = useDisconnected(client);
   const [pluginQueue] = useState(createPluginQueue);
@@ -161,6 +162,8 @@ export function useThreadProgress({
       failed: pluginBlocksFailed,
       runs: pluginRuns,
       refresh: refreshPluginBlocks,
+      server: activeRun?.machine?.name ?? null,
+      noFolder: pluginNoFolder,
     },
     everywhere: managerChat,
     projects: projectRefs,

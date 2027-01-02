@@ -25,8 +25,14 @@ describe('readThreadStartsCard', () => {
   it('reads each chat the card asks for', () => {
     expect(readThreadStartsCard({ groupId: 'g1', works: [work] })).toEqual({
       groupId: 'g1',
-      works: [{ ...work, identifier: null }],
+      works: [{ ...work, identifier: null, location: null }],
     });
+    expect(
+      readThreadStartsCard({
+        groupId: 'g1',
+        works: [{ ...work, location: 'machine:dev' }],
+      })?.works[0]?.location,
+    ).toBe('machine:dev');
   });
 
   it.each([

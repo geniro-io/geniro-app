@@ -50,14 +50,21 @@ export function runsUnattended(
  * asks when ANY of its pool members does — a call may land on any of them.
  */
 export function membersThatAsk(team: Team): string[] {
+  return team.members.filter(mayAsk).map((member) => member.name);
+}
+
+/** The ids of the others. */
+export function membersThatNeverAsk(team: Team): string[] {
   return team.members
-    .filter((member) =>
-      Array.from(
-        { length: poolSize(member) },
-        (_, i) => poolMemberNode(member, i + 1)!.approval,
-      ).some((approval) => !isUnattendedApproval(approval)),
-    )
-    .map((member) => member.name);
+    .filter((member) => !mayAsk(member))
+    .map((member) => member.id);
+}
+
+function mayAsk(member: Team['members'][number]): boolean {
+  return Array.from(
+    { length: poolSize(member) },
+    (_, i) => poolMemberNode(member, i + 1)!.approval,
+  ).some((approval) => !isUnattendedApproval(approval));
 }
 
 /**

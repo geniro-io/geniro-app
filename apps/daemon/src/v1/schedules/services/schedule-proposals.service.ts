@@ -13,10 +13,13 @@ import {
   type HostToolFailure,
   type OwnedCardHost,
   type RowOrigin,
+  SINGLE_AGENT_NODE,
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ChatService } from '../../agents/services/chat.service';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
+import { HomeCards } from '../../machines/services/home-cards.service';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import type { AgentKind } from '../../runs/runs.types';
@@ -144,7 +147,23 @@ export class ScheduleProposalsService {
     private readonly fires: ScheduleFiresService,
     private readonly teamCards: TeamCardsService,
     private readonly profiles: ProfileIdentityService,
+    private readonly acts: MachineActs,
+    private readonly home: HomeCards,
   ) {
+    this.home.keeps<ScheduleProposalRequest, KeptSchedule, string>('schedule', {
+      prepare: async (request, { runId }) => {
+        const card = await this.checked(runId, request);
+        return 'refused' in card
+          ? { ok: false, ...card.refused }
+          : {
+              ok: true,
+              toolName: HOST_PROPOSE_SCHEDULE_TOOL,
+              input: card.card,
+              card: { request, card: card.card },
+            };
+      },
+      write: (kept, press) => this.writeKept(kept, press),
+    });
     this.fires.onRunRefused(({ cards, name }, why) => {
       for (const card of cards) {
         void this.deliverRefusal(card, name, why).catch((error: unknown) =>
@@ -217,6 +236,7 @@ export class ScheduleProposalsService {
     runId: string,
     request: ScheduleProposalRequest,
     origin?: RowOrigin,
+    memberId = SINGLE_AGENT_NODE,
   ): Promise<ScheduleProposalOutcome> {
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null) {
@@ -225,22 +245,11 @@ export class ScheduleProposalsService {
     if (run.archivedAt !== null) {
       return ARCHIVED_REFUSAL;
     }
-    let prepared: PreparedScheduleProposal;
-    try {
-      prepared = await this.prepare(request, run.projectId);
-    } catch (error) {
-      if (error instanceof BaseException) {
-        return refused(error.errorCode, error.message);
-      }
-      this.logger.error(
-        `run ${runId} schedule proposal check failed: ${messageOf(error)}`,
-      );
-      return {
-        status: 'refused',
-        code: 'CHECK_FAILED',
-        message: 'the proposal could not be checked',
-        failure: 'internal',
-      };
+    const prepared = this.home.isAway(runId)
+      ? await this.checkedThere({ runId, memberId }, request)
+      : await this.checked(runId, request);
+    if ('refused' in prepared) {
+      return { status: 'refused', ...prepared.refused };
     }
     const { card, apply } = prepared;
     const requestId = randomUUID();
@@ -281,6 +290,66 @@ export class ScheduleProposalsService {
       };
     }
     return { status: 'shown', proposal: card };
+  }
+
+  /** Checked for the project the chat has here. */
+  private async checked(
+    runId: string,
+    request: ScheduleProposalRequest,
+  ): Promise<PreparedScheduleProposal | RefusedSchedule> {
+    try {
+      const run = await this.runDao.getById(runId, this.em.fork());
+      return await this.prepare(request, run?.projectId ?? null);
+    } catch (error) {
+      if (error instanceof BaseException) {
+        return { refused: { code: error.errorCode, message: error.message } };
+      }
+      this.logger.error(
+        `run ${runId} schedule proposal check failed: ${messageOf(error)}`,
+      );
+      return {
+        refused: {
+          code: 'CHECK_FAILED',
+          message: 'the proposal could not be checked',
+          failure: 'internal',
+        },
+      };
+    }
+  }
+
+  /** Checked and written by the Geniro that keeps the schedules of this chat. */
+  private async checkedThere(
+    asker: { runId: string; memberId: string },
+    request: ScheduleProposalRequest,
+  ): Promise<PreparedScheduleProposal | RefusedSchedule> {
+    const there = await this.home.prepareThere<KeptSchedule>(
+      'schedule',
+      asker,
+      request,
+    );
+    return there.ok
+      ? {
+          card: there.card.card,
+          apply: (raised) => this.home.writeThere<string>('schedule', raised),
+        }
+      : { refused: { code: there.code, message: there.message } };
+  }
+
+  /** The press on a card shown on another machine: written only while the schedule still reads as it did. */
+  private async writeKept(
+    { request, card }: KeptSchedule,
+    { runId, requestId }: RaisedCard,
+  ): Promise<string> {
+    const now = await this.checked(runId, request);
+    if ('refused' in now) {
+      throw new BaseException(now.refused.code, 409, {
+        description: now.refused.message,
+      });
+    }
+    if (JSON.stringify(now.card) !== JSON.stringify(card)) {
+      throw new ScheduleChangedException();
+    }
+    return now.apply({ runId, requestId });
   }
 
   private async prepare(
@@ -563,6 +632,15 @@ export class ScheduleProposalsService {
     scheduleName: string,
     why: Error,
   ): Promise<void> {
+    if (this.acts.isElsewhere(runId)) {
+      await this.acts.ask(runId, {
+        kind: 'message',
+        text: notAppliedText('run_now', scheduleName, why.message, why),
+        messageId: randomUUID(),
+        byPerson: false,
+      });
+      return;
+    }
     if ((await this.profiles.ownedIdsOf([runId])).length === 0) {
       return;
     }
@@ -600,6 +678,16 @@ interface PreparedScheduleProposal {
   card: ScheduleProposalCard;
   /** Carries the approved change out and says, for the agent, what was done. */
   apply: (raised: RaisedCard) => Promise<string>;
+}
+
+interface RefusedSchedule {
+  refused: { code: string; message: string; failure?: HostToolFailure };
+}
+
+/** A card for a chat on another machine: what was asked, and how the schedule stood. */
+interface KeptSchedule {
+  request: ScheduleProposalRequest;
+  card: ScheduleProposalCard;
 }
 
 type RaisedCard = ApprovedRun['cards'][number];

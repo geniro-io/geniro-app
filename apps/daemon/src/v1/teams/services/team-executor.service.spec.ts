@@ -46,6 +46,10 @@ import { NO_STOPS } from '../../agents/__tests__/no-stops';
 import { notifyBrokerForSpecs } from '../../agents/__tests__/notify-broker';
 import { pluginProposal } from '../../agents/__tests__/plugin-proposal';
 import { teamNoteBrokerOver } from '../../agents/__tests__/team-note-broker';
+import {
+  permittedMailbox,
+  returningMailbox,
+} from '../../agents/__tests__/thread-inbox-db';
 import { execFileAnswering } from '../../agents/adapters/__tests__/fake-exec-file';
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
 import type {
@@ -237,6 +241,7 @@ import { BrowserHostApprovals } from '../../browser/services/browser-host-approv
 import { chosenAccount } from '../../code-accounts/__tests__/chosen-account';
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import { ownStore } from '../../machines/__tests__/own-store';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { ProjectScopeService } from '../../projects/services/project-scope.service';
 import type { Item } from '../../runs/entity/item.entity';
@@ -2309,18 +2314,22 @@ function setup(
     ),
     wallTurns as unknown as WallTurnDao,
     kindRowsPassthrough(itemDao),
-    (opts.memory ?? {
-      runSnapshot: async () => ({
-        nativeMemoryOff: false,
-        memoryIndex: null,
-        indexIds: [],
-      }),
-      countIndexShows: async () => undefined,
-      briefText: async () => null,
-    }) as unknown as MemoryService,
-    (opts.knowledge ?? {
-      runSnapshot: async () => ({ knowledgeIndex: null }),
-    }) as unknown as KnowledgeService,
+    ownStore(
+      opts.memory ?? {
+        runSnapshot: async () => ({
+          nativeMemoryOff: false,
+          memoryIndex: null,
+          indexIds: [],
+        }),
+        countIndexShows: async () => undefined,
+        briefText: async () => null,
+      },
+    ) as unknown as MemoryService,
+    ownStore(
+      opts.knowledge ?? {
+        runSnapshot: async () => ({ knowledgeIndex: null }),
+      },
+    ) as unknown as KnowledgeService,
     {
       placeNewRun: async () => ({
         projectId: null,
@@ -3050,8 +3059,13 @@ describe('TeamExecutorService', () => {
     const inboxOf = (taken: (typeof entry)[] = []) =>
       ({
         takeForTurn: vi.fn(async () => taken),
-        permissionReminder: vi.fn(async () => 'the user let you go on'),
+        permissionReminder: vi.fn(async () => entry),
         markDelivered: vi.fn(async () => undefined),
+        turnStarted: vi.fn(),
+        handOver: vi.fn((given: unknown[]) => given),
+        handOverReminder: vi.fn((reminder: unknown) =>
+          reminder === null ? null : 'the user let you go on',
+        ),
       }) as unknown as ThreadInboxService;
     const row: HostRowWire = {
       severity: 'info',
@@ -3070,8 +3084,7 @@ describe('TeamExecutorService', () => {
       { name: 'calls' },
     );
     const join = (onDropped: () => void = () => undefined) => ({
-      prompt: 'fenced text',
-      row,
+      words: () => ({ prompt: 'fenced text', row }),
       deliveryId: 'join-1',
       overBudget: false,
       onDropped,
@@ -3145,6 +3158,7 @@ describe('TeamExecutorService', () => {
         toolName: 'AskUserQuestion',
         input: null,
         question: true,
+        origin: 'geniro',
         respond: () => true,
       });
 
@@ -3174,12 +3188,14 @@ describe('TeamExecutorService', () => {
         memberId: 'helper',
         requestId: 'q-1',
         question: true,
+        origin: 'geniro',
       });
       approvals.track({
         ...card,
         memberId: 'a',
         requestId: 'p-1',
         question: false,
+        origin: 'geniro',
       });
 
       await expect(service.joinThreadMessage(run.id, join())).resolves.toBe(
@@ -3546,6 +3562,7 @@ describe('TeamExecutorService', () => {
       completeTurn(claude.starts.at(-1)!, 'read it');
       await drain();
       expect(threadInbox.markDelivered).toHaveBeenCalledWith(run.id, ['m1']);
+      expect(threadInbox.turnStarted).toHaveBeenCalledWith(run.id);
       expect(threadRows(itemDao, run.id)).toHaveLength(rowsBefore + 1);
     });
 
@@ -3641,6 +3658,44 @@ describe('TeamExecutorService', () => {
       await drain();
 
       expect(after.claude.starts).toHaveLength(0);
+    });
+
+    it('starts again, once its CLI refused to, without a permission that ended since', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const { service: threadInbox, end } = await permittedMailbox(
+        'merge it yourselves',
+        async () => undefined,
+      );
+      const { service, claude } = setup(4870, { threadInbox });
+      const run = await service.startRun({
+        slug: 's',
+        team: teamOf([member('a')], { name: 's' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const [first] = claude.starts;
+      expect(first!.input.prompt).toContain('merge it yourselves');
+
+      first!.emit({
+        type: 'error',
+        message: 'policy unread',
+        startRefused: { cause: 'Policy unread.' },
+      });
+      first!.finish();
+      await drain();
+      await end(run.id);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await drain();
+
+      const second = claude.starts[1]!;
+      expect(second.input.prompt).toContain('go on');
+      expect(second.input.prompt).not.toContain('merge it yourselves');
+      completeTurn(second, 'done');
+      await drain();
     });
 
     it('drains only into the lead’s own conversation, never a callee’s', async () => {
@@ -5969,6 +6024,7 @@ describe('TeamExecutorService', () => {
       toolName: 'save_project_instructions',
       input: {},
       question: false,
+      origin: 'geniro',
       deferred: true,
       respond: () => true,
     });
@@ -7549,7 +7605,6 @@ describe('TeamExecutorService — Retry in a chat an agent leads', () => {
     );
     await service.openCallPass(
       chat.id,
-      { severity: 'info', message: 'Dev starts' },
       () =>
         void callBroker.callAgent(chat.id, 'agent', {
           title: 'ask',
@@ -9256,6 +9311,52 @@ describe('TeamExecutorService — follow-up messages', () => {
       'this run is archived',
     );
   });
+
+  it.each([
+    [
+      'while its archive holds the claim',
+      'RUN_BUSY',
+      ({ registry }: ReturnType<typeof setup>, runId: string) => {
+        expect(registry.tryClaim(runId)).toBe(true);
+      },
+    ],
+    [
+      'archived after the message was let in',
+      'RUN_ARCHIVED',
+      ({ registry, runDao }: ReturnType<typeof setup>, runId: string) => {
+        const { tryClaim } = registry;
+        vi.spyOn(registry, 'tryClaim').mockImplementationOnce((id) => {
+          runDao.runs.get(runId)!.archivedAt = new Date();
+          return tryClaim.call(registry, id);
+        });
+      },
+    ],
+  ])(
+    'keeps nothing of a message to a settled run %s, and starts no turn',
+    async (_when, errorCode, archive) => {
+      const ctx = setup();
+      const { service, claude, itemDao } = ctx;
+      const run = await service.startRun({
+        slug: 'linear',
+        team: LINEAR,
+        cwd: dir,
+        prompt: 'x',
+      });
+      await drain();
+      completeTurn(claude.starts[0]!, 'A1');
+      await drain();
+      const turns = claude.starts.length;
+      archive(ctx, run.id);
+
+      await expect(service.sendMessage(run.id, 'hi')).rejects.toMatchObject({
+        errorCode,
+      });
+
+      await drain();
+      expect(claude.starts).toHaveLength(turns);
+      expect(userTexts(itemDao, run.id)).toEqual(['x']);
+    },
+  );
 
   it('refuses a follow-up with neither words nor a picture', async () => {
     const { service } = setup();
@@ -14251,6 +14352,46 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
   });
 
+  it('works a run of a Mac at the limit of that Mac, not of this machine', async () => {
+    const appSettings = settingsWith(4);
+    let ofTheMac = 1;
+    appSettings.useHomes(() => ({
+      agentsAtOnce: ofTheMac,
+      tools: null,
+      agentsMayShare: false,
+      pullRequestFix: null,
+      suggestedReplies: null,
+    }));
+    const { service, claude, callBroker } = setup(4870, { appSettings });
+    const ids = [1, 2, 3];
+    const run = await service.startRun({
+      slug: 'fanout',
+      team: teamOf([member('orch'), ...ids.map((i) => member(`h${i}`))], {
+        name: 'fanout',
+      }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    for (const i of ids) {
+      void callBroker.callAgent(run.id, 'orch', {
+        title: 'why',
+        agent: `h${i}`,
+        message: `call ${i}`,
+        mode: 'async',
+      });
+    }
+    await drain();
+    expect(claude.starts.slice(1)).toHaveLength(1);
+
+    ofTheMac = 3;
+    appSettings.homesChanged();
+    await drain();
+    expect(claude.starts.slice(1)).toHaveLength(3);
+    await service.cancel(run.id);
+    await drain();
+  });
+
   it('takes a queued call out of the queue on the run’s Stop, even while no slot frees', async () => {
     const { service, claude, callBroker } = setup(4870, {
       appSettings: settingsWith(1),
@@ -17587,6 +17728,44 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
     });
 
+    it('hands the next member a question given back to member 1 without a permission that ended since', async () => {
+      const mailbox = await returningMailbox('merge it yourselves');
+      const { service, claude, cursor, sessions } = setup(4870, {
+        threadInbox: mailbox.service,
+      });
+      sessions.readTextThrough((runId, text) =>
+        mailbox.service.textGiven(runId, text),
+      );
+      const run = await service.startRun({
+        slug: 'root-pool',
+        team: ROOT_POOL_WF,
+        cwd: dir,
+        prompt: 'first',
+      });
+      await drain();
+      completeTurn(claude.starts[0]!, 'first done');
+      await drain();
+      await service.sendMessage(run.id, await mailbox.giveBack(run.id));
+      await drain();
+      expect(claude.starts[1]!.input.prompt).toContain(
+        'the user let threads go on without them',
+      );
+
+      await mailbox.end(run.id);
+      claude.starts[1]!.emit({
+        type: 'error',
+        message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+      });
+      claude.starts[1]!.finish();
+      await drain();
+
+      const { prompt } = cursor.starts[0]!.input;
+      expect(prompt).toContain('ask it again');
+      expect(prompt).not.toContain('the user let threads go on without them');
+      completeTurn(cursor.starts[0]!, 'done');
+      await drain();
+    });
+
     it('starts a new run on member 2 while member 1 is still spent from another run', async () => {
       const { service, claude, cursor, callBroker, itemDao } = setup();
       const first = await service.startRun({
@@ -19285,6 +19464,52 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
     });
 
+    it('starts both conversations of a member without what its Mac switched off last, though an older answer comes after it', async () => {
+      const { service, claude, callBroker, runDao, run } = await startPoolRun();
+      runDao.runs.get(run.id)!.home = '{}';
+      let connected = true;
+      const answers: ((switches: object) => void)[] = [];
+      Object.assign((service as unknown as { runTeams: object }).runTeams, {
+        home: {
+          isConnected: () => connected,
+          ask: () =>
+            new Promise((resolve) => {
+              answers.push((switches) => resolve({ switches }));
+            }),
+        },
+      });
+      const converse = async (title: string) => {
+        await callBroker.callAgent(run.id, 'orch', {
+          title,
+          agent: 'helper',
+          message: title,
+          mode: 'async',
+        });
+        await drain();
+      };
+      await converse('one');
+      await converse('two');
+      expect(answers).toHaveLength(2);
+
+      const OFF = { mcpDisabled: ['figma'] };
+      answers[1]!(OFF);
+      await drain();
+      answers[0]!({});
+      await drain();
+      answers[2]?.(OFF);
+      await drain();
+      connected = false;
+      await converse('three');
+
+      expect(
+        claude.starts.slice(1).map(({ input }) => input.mcpDisabled),
+      ).toEqual([['figma'], ['figma'], ['figma']]);
+      for (const start of claude.starts) {
+        completeTurn(start, 'done');
+      }
+      await drain();
+    });
+
     it('starts on the member the caller NAMED and hands the call on when that member hits its usage limit', async () => {
       const { claude, cursor, callBroker, itemDao, run } = await startPoolRun();
 
@@ -19467,21 +19692,35 @@ describe('TeamExecutorService — agent calls', () => {
         'another agent app',
         { agent: 'cursor-agent' as const },
         'Error: RetriableError: [resource_exhausted] Error',
+        false,
       ],
       [
         'the same one on another account',
         { agent: 'claude' as const },
         "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+        false,
+      ],
+      [
+        'the same one on another account, in a team a Mac started on this server',
+        { agent: 'claude' as const },
+        "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+        true,
       ],
     ])(
       'starts the backup that takes over from %s without what is off for every agent',
-      async (_from, primary, limit) => {
+      async (_from, primary, limit, isOfMac) => {
         const accounts = new AccountConnections(
           new AgentAdapterRegistry([new ClaudeAdapter()]),
-          { file: join(dir, 'account-connections.json') },
+          { file: join(dir, `account-connections-${isOfMac}.json`) },
         );
-        accounts.set('claude', 'claude.ai Gmail', true);
-        accounts.set('claude', null, true);
+        if (isOfMac) {
+          accounts.useHomes(() => ({
+            claude: { all: true, names: ['claude.ai Gmail'] },
+          }));
+        } else {
+          accounts.set('claude', 'claude.ai Gmail', true);
+          accounts.set('claude', null, true);
+        }
         const { service, claude, cursor, callBroker } = setup(4870, {
           mcpGateway: new McpGatewayDirectory(accounts),
         });
@@ -32198,6 +32437,44 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       },
     );
 
+    it.each([
+      ['a saved agent', 'grace', 'NEEDS_PERSON'],
+      ['a team', null, 'started'],
+    ])(
+      'holds a scheduled start sent by another computer to asking only for %s',
+      async (_name, agentId, expected) => {
+        const { service: overlays } = await overlaysFor({});
+        const { service, runDao } = setup(4868, {
+          overlays,
+          projectScope: placedIn(null),
+        });
+
+        const outcome = await service
+          .startGivenTeam({
+            slug: 'grace',
+            team: teamOf([member('a', { approval: 'ask' })]),
+            given: {
+              name: 'Grace',
+              agentId,
+              projectInstructions: null,
+              commitIdentity: null,
+              home: null,
+            },
+            cwd: dir,
+            prompt: 'go',
+            startedUnattended: true,
+          })
+          .then(
+            () => 'started',
+            (error: unknown) => (error as BaseException).errorCode,
+          );
+        await drain();
+
+        expect(outcome).toBe(expected);
+        expect(runDao.runs.size).toBe(expected === 'started' ? 1 : 0);
+      },
+    );
+
     it('keeps on every message of a saved agent’s chat when a person typed it', async () => {
       const { library, service: overlays } = await overlaysFor({});
       const { id } = await library.agents.create({
@@ -32689,9 +32966,12 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     { question: 'Which database?', options: [{ label: 'Postgres' }] },
   ];
 
-  function questionSetup(answerOutbox?: AnswerOutbox) {
+  function questionSetup(
+    answerOutbox?: AnswerOutbox,
+    threadInbox?: ThreadInboxService,
+  ) {
     const userQuestions = new UserQuestionBroker();
-    const harness = setup(4870, { userQuestions, answerOutbox });
+    const harness = setup(4870, { userQuestions, answerOutbox, threadInbox });
     const deferred: {
       memberId: string;
       title: string | null;
@@ -32972,6 +33252,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
             toolName: HOST_QUESTION_TOOL,
             input: {},
             question: true,
+            origin: 'geniro',
             deferred: true,
             standing: true,
             respond: () => true,
@@ -34903,6 +35184,53 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     await drain();
   });
 
+  it('puts a question given back with a permission to the user again when it ended before the agent asked again', async () => {
+    const mailbox = await returningMailbox('merge it yourselves');
+    const { service, cursor, userQuestions, approvals } = questionSetup(
+      undefined,
+      mailbox.service,
+    );
+    cursor.holdsQuestionCallsOpen = true;
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const gaveUp = new AbortController();
+    const first = userQuestions.ask(
+      run.id,
+      'a',
+      QUESTIONS,
+      null,
+      gaveUp.signal,
+    );
+    await drain();
+    gaveUp.abort();
+    await first;
+    const [card] = approvals.listByRun(run.id);
+    approvals.resolve(
+      run.id,
+      card!.requestId,
+      true,
+      await mailbox.giveBack(run.id),
+    );
+    await mailbox.end(run.id);
+
+    const retry = userQuestions.ask(run.id, 'a', QUESTIONS, null);
+    await drain();
+    const [again] = approvals.listByRun(run.id);
+    expect(again!.requestId).not.toBe(card!.requestId);
+    approvals.resolve(run.id, again!.requestId, true, 'Postgres');
+    await expect(retry).resolves.toEqual({
+      status: 'answered',
+      answer: 'Postgres',
+    });
+    completeTurn(cursor.starts[0]!, 'done');
+    await drain();
+  });
+
   it.each([
     ['the turn completes', 'completed'],
     ['the user stops the run', 'stopped'],
@@ -35091,7 +35419,6 @@ describe('TeamExecutorService — chat teams', () => {
     expect(await service.promoteChat(chat.id, team)).toBe(true);
     await service.openCallPass(
       chat.id,
-      { severity: 'info', message: 'Started Dev.', agentCalls: {} },
       () =>
         void callBroker.callAgent(chat.id, 'agent', {
           agent: 'dev',
@@ -35123,6 +35450,67 @@ describe('TeamExecutorService — chat teams', () => {
     await drain();
     expect(claude.starts[1]!.input.resumeSessionId).toBe('sess-chat');
   });
+
+  it.each([
+    ['before its pass is claimed', 'getById'],
+    ['while its pass is made ready', 'listByRun'],
+  ] as const)(
+    'says of a chat stopped %s neither that an agent started nor starts one',
+    async (_when, at) => {
+      const { service, claude, runDao, nodeDao, itemDao } = setup();
+      const chat = await runDao.create({
+        teamId: null,
+        status: 'completed',
+        agentKind: 'claude',
+        cwd: dir,
+      });
+      await nodeDao.createPending(chat.id, 'agent');
+      await service.promoteChat(
+        chat.id,
+        teamOf([member('agent'), member('dev', { name: 'Dev' })]),
+      );
+      let isStopped = false;
+      service.onStopped(() => {
+        isStopped = true;
+      });
+      const stop = () => service.cancel(chat.id);
+      const began = vi.fn();
+      if (at === 'getById') {
+        const read = runDao.getById.bind(runDao);
+        vi.spyOn(runDao, 'getById').mockImplementationOnce(async (id) => {
+          const run = await read(id);
+          await stop();
+          return run;
+        });
+      } else {
+        const read = nodeDao.listByRun.bind(nodeDao);
+        vi.spyOn(nodeDao, 'listByRun').mockImplementationOnce(async (id) => {
+          await stop();
+          return read(id);
+        });
+      }
+
+      await service.openCallPass(chat.id, () => {
+        if (!isStopped) {
+          began();
+        }
+      });
+      await drain();
+
+      expect(isStopped).toBe(true);
+      expect(began).not.toHaveBeenCalled();
+      expect(claude.starts).toEqual([]);
+      expect(service.isInPass(chat.id)).toBe(false);
+      expect(
+        itemDao.items.filter(({ kind, payload }) =>
+          kind === 'system'
+            ? String(payload).includes('Started')
+            : kind === 'message',
+        ),
+      ).toEqual([]);
+      expect(runDao.runs.get(chat.id)?.status).not.toBe('running');
+    },
+  );
 
   it('tells a promoted chat’s lead its team instructions in its first team turn, since the resumed chat session keeps the chat’s', async () => {
     const { service, claude, runDao, nodeDao } = setup();
@@ -35348,6 +35736,7 @@ describe('TeamExecutorService — chat teams', () => {
       toolName: 'AskUserQuestion',
       input: {},
       question: true,
+      origin: 'geniro',
       respond: () => true,
     });
 
@@ -36129,6 +36518,7 @@ describe('TeamExecutorService — chat teams', () => {
       toolName: 'run_team',
       input: {},
       question: false,
+      origin: 'geniro',
       deferred: true,
       standing: true,
       respond: () => {

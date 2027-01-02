@@ -63,9 +63,9 @@ export function useTeamSnapshot({
   const { cliDetections } = choices;
   const { setError, items, activeRunId, activeRunIdRef, error } = openRun;
   const { identities } = runGroups;
-  const { configDirReasonFor, approvalCapabilityFor, capabilities } =
+  const { configDirReasonFor, placedApprovalCapabilityFor, capabilities } =
     agentFacts;
-  const { activeRun } = threadSearch;
+  const { activeRun, placedAgentsApi } = threadSearch;
   const { settleSettingsChange } = composerFolder;
   const {
     setSnapshotRunId,
@@ -322,13 +322,13 @@ export function useTeamSnapshot({
               error.source === memberSettingsSource(settableRunId, memberId)
                 ? error.message
                 : null,
-            agentsApi: apis.agents,
+            agentsApi: placedAgentsApi,
             cliDetections,
             configDirReasonFor: (agent) => configDirReasonFor(agent) ?? null,
             ...(wfNodes.leadTakesApproval === true
               ? {
                   approval: {
-                    capabilityFor: approvalCapabilityFor,
+                    capabilityFor: placedApprovalCapabilityFor,
                     apply: applyMemberApproval,
                   },
                 }
@@ -345,10 +345,10 @@ export function useTeamSnapshot({
       applyMemberAutoCompact,
       applyMemberApproval,
       error,
-      apis.agents,
+      placedAgentsApi,
       cliDetections,
       configDirReasonFor,
-      approvalCapabilityFor,
+      placedApprovalCapabilityFor,
       memberRows,
       resetWakes,
     ],

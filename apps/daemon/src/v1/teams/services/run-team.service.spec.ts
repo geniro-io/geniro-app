@@ -6,7 +6,9 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunDao } from '../../agents/dao/run.dao';
+import type { HomeAsks } from '../../machines/services/home-asks.service';
 import type { Run } from '../../runs/entity/run.entity';
+import { schedulesDb } from '../../schedules/__tests__/schedules-db';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { Team } from '../teams.types';
 import { teamSnapshotOf } from '../utils/team-snapshot';
@@ -274,6 +276,117 @@ describe('RunTeamService', () => {
         mcpByAccount: [
           { agent: 'claude', mcpRegistryDisabled: ['global/figma'] },
         ],
+      });
+    });
+
+    it('are asked of the Mac a chat on a server was started from, and stay as it last said while it is away', async () => {
+      const { service: there, updates } = service(
+        { ...TEAM, home: '{}' },
+        () => {
+          throw new Error('a library of that server');
+        },
+      );
+      const home = {
+        isConnected: vi.fn(() => true),
+        ask: vi.fn(async () => ({
+          switches: { mcpDisabled: ['figma'] } as object | null,
+        })),
+      };
+      Object.assign(there, { home });
+      await expect(there.connectionSwitchesOf('run-1', kept)).resolves.toEqual({
+        mcpDisabled: ['figma'],
+      });
+      expect(updates[0]!.teamSnapshot).toContain('figma');
+      home.ask.mockResolvedValue({ switches: null });
+      await expect(there.connectionSwitchesOf('run-1', kept)).resolves.toEqual({
+        mcpDisabled: ['linear'],
+      });
+    });
+
+    describe('of two members of a chat on a server, asked of its Mac at once', () => {
+      let db: Awaited<ReturnType<typeof schedulesDb>>;
+      let there: RunTeamService;
+      let connected: boolean;
+      let answers: {
+        member: string;
+        say: (switches: object) => void;
+      }[];
+      const engineer = member('engineer');
+      const reviewer = member('reviewer');
+
+      beforeEach(async () => {
+        db = await schedulesDb();
+        await db.seedRun('run-1', {
+          ...TEAM,
+          home: '{}',
+          teamSnapshot: teamSnapshotOf(
+            teamOf([engineer, reviewer], { name: 'Dev Team' }),
+          ),
+        });
+        connected = true;
+        answers = [];
+        there = new RunTeamService(
+          db.em,
+          db.runDao,
+          {} as TeamStoreService,
+          undefined,
+          {
+            isConnected: () => connected,
+            ask: (_runId: string, asked: { member: { id: string } }) =>
+              new Promise((resolve) => {
+                answers.push({
+                  member: asked.member.id,
+                  say: (switches) => resolve({ switches }),
+                });
+              }),
+          } as unknown as HomeAsks,
+        );
+      });
+
+      afterEach(async () => {
+        await db.orm.close(true);
+      });
+
+      it.each([
+        ['in the order they were asked', [0, 1]],
+        ['the other way round', [1, 0]],
+      ])('hold for both once it is away, answered %s', async (_how, order) => {
+        const asked = [engineer, reviewer].map((one) =>
+          there.connectionSwitchesOf('run-1', one),
+        );
+        await vi.waitFor(() => expect(answers).toHaveLength(2));
+        for (const at of order) {
+          const { member: id, say } = answers[at]!;
+          say({ mcpRegistryDisabled: [`global/off-for-${id}`] });
+        }
+        await Promise.all(asked);
+
+        connected = false;
+        for (const one of [engineer, reviewer]) {
+          await expect(
+            there.connectionSwitchesOf('run-1', one),
+          ).resolves.toEqual({
+            mcpRegistryDisabled: [`global/off-for-${one.id}`],
+          });
+        }
+      });
+
+      it('are those it said last for both conversations of one, though an older answer comes after it', async () => {
+        const first = there.connectionSwitchesOf('run-1', engineer);
+        await vi.waitFor(() => expect(answers).toHaveLength(1));
+        const second = there.connectionSwitchesOf('run-1', engineer);
+        await vi.waitFor(() => expect(answers).toHaveLength(2));
+        answers[1]!.say({ mcpDisabled: ['figma'] });
+        await expect(second).resolves.toEqual({ mcpDisabled: ['figma'] });
+        answers[0]!.say({});
+        await vi.waitFor(() => expect(answers).toHaveLength(3));
+        answers[2]!.say({ mcpDisabled: ['figma'] });
+        await expect(first).resolves.toEqual({ mcpDisabled: ['figma'] });
+
+        connected = false;
+        await expect(
+          there.connectionSwitchesOf('run-1', engineer),
+        ).resolves.toEqual({ mcpDisabled: ['figma'] });
       });
     });
 

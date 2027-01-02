@@ -170,7 +170,7 @@ export function Select({
         'relative',
         row ? 'flex min-h-row max-sm:min-h-[52px]' : 'inline-flex',
         ghost ? 'w-auto' : 'w-full',
-        flexible && 'min-w-0 shrink',
+        flexible && 'max-w-full min-w-0 shrink',
       )}>
       <button
         ref={triggerRef}
@@ -233,6 +233,7 @@ export function Select({
                 .map((item) => ({
                   value: item.value,
                   label: item.label,
+                  subLabel: item.subLabel,
                   hint: item.hint,
                   disabled: item.disabled,
                 })),

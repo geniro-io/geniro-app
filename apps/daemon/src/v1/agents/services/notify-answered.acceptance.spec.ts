@@ -47,8 +47,14 @@ describe('a flag answered through the command center’s manager', () => {
   });
 
   /** The row a turn writes once its agent holds the message, whichever way it came. */
-  const agentReceives = async (fromRunId: string, createdAt: Date) =>
-    agentTakes(rowEntryOf(await db.seedMessage({ fromRunId, createdAt })));
+  const agentReceives = async (
+    fromRunId: string,
+    createdAt: Date,
+    forUser = false,
+  ) =>
+    agentTakes(
+      rowEntryOf(await db.seedMessage({ fromRunId, createdAt, forUser })),
+    );
 
   const agentTakes = async (message: ThreadMessageRowEntry) => {
     const item: ItemWire = {
@@ -84,6 +90,15 @@ describe('a flag answered through the command center’s manager', () => {
     await agentReceives('manager', BEFORE);
 
     expect(await standingFlag()).toBe('Turn the VPN on');
+  });
+
+  it.each([
+    ['is lowered by what the manager of another Geniro passed on', true, null],
+    ['stands when a thread of another Geniro wrote', false, 'Turn the VPN on'],
+  ])('%s', async (_what, forUser, left) => {
+    await agentReceives('manager-elsewhere', AFTER, forUser);
+
+    expect(await standingFlag()).toBe(left);
   });
 
   it('stands when the manager’s thread only heard that a permission ended', async () => {

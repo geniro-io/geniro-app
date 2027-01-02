@@ -27,10 +27,16 @@ function nextStepOf(answer: TellThreadsAnswer): string {
   }
   const refused = answer.sent.filter((row) => row.outcome === 'refused');
   const waiting = answer.sent.filter((row) => row.outcome === 'waiting');
+  const unknown = answer.sent.filter((row) => row.outcome === 'unknown');
   const lines: string[] = [];
   if (refused.length > 0) {
     lines.push(
       `Not delivered to ${refused.map((row) => `${row.to} (${row.code ?? 'refused'})`).join(', ')}: those threads did not get the message, and their watch is unchanged. Tell the user, or try again once the cause is fixed.`,
+    );
+  }
+  if (unknown.length > 0) {
+    lines.push(
+      `No word from ${unknown.map((row) => row.to).join(', ')}: the computer that thread runs on went silent before it said whether the message arrived, so the thread may have it. Tell the user so.${answer.permission?.status === 'given' ? ` So what the user allowed now is not confirmed, and it ends nothing they allowed before: such a thread may still work by the earlier permission. Both stay above the message box, this one (until ${answer.permission.until}) as not confirmed, until Geniro hears from that computer which of them stands. Tell the user that, and never that the earlier one is over or replaced. If their new words take something back, offer to end it all (\`permission\` with \`end\`): the thread hears that as soon as its computer answers.` : ''}`,
     );
   }
   if (waiting.length > 0) {
@@ -39,10 +45,10 @@ function nextStepOf(answer: TellThreadsAnswer): string {
     );
   }
   const delivered = answer.sent
-    .filter((row) => row.outcome !== 'refused')
+    .filter((row) => row.outcome !== 'refused' && row.outcome !== 'unknown')
     .map((row) => row.to)
     .join(', ');
-  if (answer.permission?.status === 'given') {
+  if (answer.permission?.status === 'given' && delivered !== '') {
     lines.push(
       `${delivered} may go on without the user until ${answer.permission.until}: each got the user's whole message and decides what it covers; what it does not cover still comes to the user as a question. A question one of them stood on went back to it: do not answer it, and do not ask the user about it. Tell the user only whom it went to and until when: not what a thread will do with it, which you do not know, and no request to confirm or object. The user sees and ends it above the message box.`,
     );
@@ -52,21 +58,31 @@ function nextStepOf(answer: TellThreadsAnswer): string {
       );
     }
   } else if (answer.permission?.status === 'ended') {
+    const { waiting: untold } = answer.permission;
+    if (untold.length > 0) {
+      lines.push(
+        `Not over yet for ${untold.join(', ')}: the computer that thread runs on did not take the word, so its agents may still go by the permission, and merge. It stays above the message box as not ended, with what it waits for, until that computer hears. Tell the user so, and never that it is over there.`,
+      );
+    }
     lines.push(
-      'What the user had allowed these threads is over. They and the agents at work in them are told so. Work under way at this moment may still land: do not tell the user that nothing will be merged after it.',
+      `What the user had allowed ${untold.length === 0 ? 'these threads' : 'the others, if any,'} is over. They and the agents at work in them are told so. Work under way at this moment may still land: do not tell the user that nothing will be merged after it.`,
     );
   }
+  const reached = answer.sent
+    .filter((row) => row.outcome !== 'refused')
+    .map((row) => row.to)
+    .join(', ');
   if (answer.watch === true) {
     lines.push(
-      `Watching ${delivered}: the next finish of each wakes you once, and that wake ends its watch.`,
+      `Watching ${reached}: the next finish of each wakes you once, and that wake ends its watch.`,
     );
   } else if (answer.watch === false) {
     lines.push(
-      `No longer watching ${delivered}: a finish only puts a Done card in your chat.`,
+      `No longer watching ${reached}: a finish only puts a Done card in your chat.`,
     );
   }
   lines.push(
-    refused.length + waiting.length === 0
+    refused.length + waiting.length + unknown.length === 0
       ? 'Each thread above got the message. A reply reaches you as a message of your own; do not poll for it.'
       : 'A reply from a thread that got the message reaches you as a message of your own; do not poll for it.',
   );

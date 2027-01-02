@@ -159,7 +159,7 @@ export function useThreadComposer({
   const { identities } = runGroups;
   const { handleDeleteRun } = runActions;
   const { teamTargetMembers } = agentFacts;
-  const { activeRun, activeTeamId } = threadSearch;
+  const { activeRun, activeTeamId, folderHost } = threadSearch;
   const { send } = newTurn;
   const { sendFollowUp, deliverFollowUp } = followUps;
   const { managerChat, openRequests, openRequestId, transcriptRows } =
@@ -207,9 +207,7 @@ export function useThreadComposer({
       ),
     };
     const git =
-      cwd === null
-        ? null
-        : await window.geniro.getGitInfo(cwd).catch(() => null);
+      cwd === null ? null : await folderHost.getGitInfo(cwd).catch(() => null);
     return { ...around, branch: git?.branch };
   }, []);
   const sendPending = pendingSends.boxes.has(composerBox);

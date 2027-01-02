@@ -815,7 +815,7 @@ export class TeamOverlayService
     agentId: string,
     projectId: string | null,
     settings?: TeamOverlayMemberSettings,
-  ): Promise<{ agentId: string; team: Team }> {
+  ): Promise<{ agentId: string; team: Team; location: string | null }> {
     const files = await this.store.files();
     const project =
       projectId === null
@@ -844,10 +844,14 @@ export class TeamOverlayService
         `${namesOf(found.entries)} all stand in for '${agentId}' in this project. Pick the one that works here by default.`,
       );
     }
-    const { agent } = this.store.agents.wireOf(files.agents, found.id);
+    const { agent, location } = this.store.agents.wireOf(
+      files.agents,
+      found.id,
+    );
     const member = { id: found.id, ...agent };
     return {
       agentId: found.id,
+      location,
       team: {
         name: agent.name,
         members: [
@@ -896,6 +900,20 @@ export class TeamOverlayService
       project?.agentId ?? null,
     );
     return found.kind === 'found' ? found.id : agentId;
+  }
+
+  /** Whether a run of this agent goes to another machine, so nothing is cut for it here. */
+  async worksElsewhere(agentId: string, projectId: string): Promise<boolean> {
+    return (await this.locationOf(agentId, projectId)) !== null;
+  }
+
+  /** The machine a run of this agent goes to; null for this Mac. One that cannot be read says so at its start. */
+  async locationOf(agentId: string, projectId: string): Promise<string | null> {
+    try {
+      return (await this.agentAlone(agentId, projectId)).location;
+    } catch {
+      return null;
+    }
   }
 
   /** Why the saved agent cannot start in `projectId`, or null. */

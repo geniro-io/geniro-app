@@ -16,6 +16,8 @@ import { useWayAround } from './app/use-way-around';
 import { useWindowState } from './app/use-window-state';
 import { AgentsApiContext } from './chats/agents-api-context';
 import { BeforeSendGuardsContext } from './chats/before-send-guards';
+import { MachineFilesQuestionProvider } from './chats/machine-files-question';
+import { MachinePlacesContext } from './chats/machine-places';
 import { PluginHostContext } from './chats/plugin-host-context';
 import {
   PluginPageUrlContext,
@@ -44,10 +46,11 @@ import { Onboarding } from './onboarding/Onboarding';
 import { PracticeColumn } from './practice/practice-panel';
 import { PracticeProjectPresetContext } from './practice/practice-project-preset';
 import { PracticeSampleContext } from './practice/practice-sample-context';
+import { FolderPromptDialog } from './remote/folder-prompt-dialog';
 import { EpicAskContext } from './tasks/epic-thread-ask';
 import { TerminalDock } from './terminal/terminal-dock';
 import { TerminalPanel } from './terminal/terminal-panel';
-import { newTerminalFolder } from './terminal/use-terminal-tabs';
+import { newTerminalPlace } from './terminal/use-terminal-tabs';
 import { CapabilitiesContext } from './use-capabilities';
 
 const LibraryMovedDialog = lazy(() =>
@@ -144,6 +147,7 @@ export function App(): React.JSX.Element {
     heldRuns,
     pluginPageUrl,
     savedAgents,
+    machinePlaces,
   } = shellData;
   const {
     offerSettled,
@@ -359,7 +363,7 @@ export function App(): React.JSX.Element {
                               terminals={terminals}
                               onNewTab={() =>
                                 terminals.openTab(
-                                  newTerminalFolder(
+                                  newTerminalPlace(
                                     view === 'chats' ? chatFolder : null,
                                     terminals,
                                   ),
@@ -383,6 +387,7 @@ export function App(): React.JSX.Element {
                             ) : null}
                           </div>
                           <NoticeHost />
+                          <FolderPromptDialog />
                         </TaskOpenContext.Provider>
                       </main>
                       {practiceShown && !showStartup ? (
@@ -445,12 +450,16 @@ export function App(): React.JSX.Element {
             <PluginsApiContext.Provider value={apis?.plugins ?? null}>
               <PluginHostContext.Provider value={pluginHost}>
                 <AgentsApiContext.Provider value={apis?.agents ?? null}>
-                  <SavedAgentsContext.Provider value={savedAgents.agents}>
-                    <SavedAgentsUnreadContext.Provider
-                      value={savedAgentsUnreadOf(savedAgents)}>
-                      {shell}
-                    </SavedAgentsUnreadContext.Provider>
-                  </SavedAgentsContext.Provider>
+                  <MachinePlacesContext.Provider value={machinePlaces}>
+                    <SavedAgentsContext.Provider value={savedAgents.agents}>
+                      <SavedAgentsUnreadContext.Provider
+                        value={savedAgentsUnreadOf(savedAgents)}>
+                        <MachineFilesQuestionProvider>
+                          {shell}
+                        </MachineFilesQuestionProvider>
+                      </SavedAgentsUnreadContext.Provider>
+                    </SavedAgentsContext.Provider>
+                  </MachinePlacesContext.Provider>
                   {onboarding === null ? null : (
                     <div
                       role="dialog"

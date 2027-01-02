@@ -8,7 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as environments from '../../../environments';
 import type { SavedAgent } from '../../agent-library/agent-library.types';
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
+import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
+import { MachineAnswerLost } from '../../machines/services/machine-client.service';
+import { unreachable } from '../../machines/services/machine-links.service';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
+import { TaskWorkplaceService } from '../../tasks/services/task-workplace.service';
 import type { ProjectRunStart } from '../../tasks/tasks.types';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
@@ -38,6 +42,7 @@ const at = (hour: number, minute = 0, day = 15): Date =>
 const START: StartScheduleFireInput = {
   branch: 'geniro/sched-nightly-20300115-1158',
   folder: '/tmp/geniro-schedules-repo',
+  elsewhere: false,
 };
 
 describe('ScheduleFiresService (in-memory sqlite)', () => {
@@ -96,6 +101,7 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
           folder: project.folder,
           dueAt: at(11, 58).toISOString(),
           branch: 'geniro/sched-nightly-20300115-1158',
+          elsewhere: false,
         },
       ]);
       expect(anyEnabled).toBe(true);
@@ -829,6 +835,208 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       });
     });
 
+    it('holds up no other schedule while a server start waits for its code', async () => {
+      h.worksElsewhere.mockResolvedValue(true);
+      const nightly = await claimed();
+      const weekly = await claimed({ name: 'Weekly' });
+      const clone = Promise.withResolvers<{ runId: string }>();
+      h.startProjectRun.mockImplementationOnce(() => clone.promise);
+      const onServer = { ...START, elsewhere: true };
+      const slow = h.fires.start(nightly.fire.id, onServer);
+      await vi.waitFor(() => expect(h.startProjectRun).toHaveBeenCalledOnce());
+
+      await expect(
+        h.fires.start(weekly.fire.id, onServer),
+      ).resolves.toMatchObject({ state: 'started' });
+      await expect(h.fires.runNow(nightly.schedule.id)).rejects.toMatchObject({
+        errorCode: 'SCHEDULE_RUN_ACTIVE',
+      });
+
+      vi.setSystemTime(at(12, 30));
+      await h.fires.claimDue();
+      expect(await db.fireDao.read(nightly.fire.id)).toMatchObject({
+        state: 'started',
+        runId: null,
+      });
+      clone.resolve({ runId: 'slow-run' });
+      await expect(slow).resolves.toMatchObject({
+        state: 'started',
+        runId: 'slow-run',
+      });
+    });
+
+    describe('whose server took the start and never said so', () => {
+      const lost = async () => {
+        const { schedule, fire } = await claimed({
+          nextFireAt: at(9, 0, 16),
+        });
+        let runId = '';
+        h.startProjectRun.mockImplementationOnce(async (input) => {
+          ({ runId } = input as { runId: string });
+          await db.machineStartDao.save({
+            id: runId,
+            machineId: 'dev',
+            taskId: null,
+            worker: 'agent:ada',
+            mac: '{}',
+            source: '{}',
+            unattended: null,
+          });
+          throw new MachineAnswerLost('Dev server');
+        });
+        await expect(
+          h.fires.start(fire.id, { ...START, branch: null, elsewhere: true }),
+        ).resolves.toMatchObject({ state: 'started', runId: null });
+        return { schedule, fire, runId };
+      };
+      const found = async (
+        runId: string,
+        fireId: string,
+        scheduleId: string,
+        status: 'running' | 'completed',
+      ) => {
+        await db.seedRun(runId, {
+          status,
+          scheduleId,
+          scheduleFireId: fireId,
+        });
+        await db.machineStartDao.forget(runId);
+      };
+
+      it('is no skipped run: it holds the schedule, also for a daemon started anew, until its chat is found', async () => {
+        const { schedule, fire, runId } = await lost();
+        h = buildSchedules(db);
+
+        await h.fires.settleAsked();
+        await expect(h.fires.runNow(schedule.id)).rejects.toMatchObject({
+          errorCode: 'SCHEDULE_RUN_ACTIVE',
+        });
+        vi.setSystemTime(at(9, 1, 16));
+        expect((await h.fires.claimDue()).fires).toEqual([]);
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'started',
+          runId: null,
+        });
+
+        await found(runId, fire.id, schedule.id, 'running');
+        await h.fires.settleAsked();
+
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'started',
+          runId,
+          reason: null,
+        });
+        expect(h.openFound).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ id: runId }),
+          'tidy the repo',
+        );
+        await expect(h.fires.runNow(schedule.id)).rejects.toMatchObject({
+          errorCode: 'SCHEDULE_RUN_ACTIVE',
+        });
+      });
+
+      it('holds the schedule when its chat turns up in the middle of the check', async () => {
+        const { schedule, fire, runId } = await lost();
+        const getById = db.runDao.getById.bind(db.runDao);
+        vi.spyOn(db.runDao, 'getById').mockImplementationOnce(
+          async (id, em) => {
+            const none = await getById(id, em);
+            await found(runId, fire.id, schedule.id, 'running');
+            return none;
+          },
+        );
+
+        await h.fires.settleAsked();
+
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'started',
+          runId: null,
+        });
+        await expect(h.fires.runNow(schedule.id)).rejects.toMatchObject({
+          errorCode: 'SCHEDULE_RUN_ACTIVE',
+        });
+
+        await h.fires.settleAsked();
+
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'started',
+          runId,
+          reason: null,
+        });
+        await expect(h.fires.runNow(schedule.id)).rejects.toMatchObject({
+          errorCode: 'SCHEDULE_RUN_ACTIVE',
+        });
+      });
+
+      it('opens its chat with the words it was asked with, and the next run with the edited ones', async () => {
+        const { schedule, fire, runId } = await lost();
+        await h.schedules.update(schedule.id, { prompt: 'write the notes' });
+        await found(runId, fire.id, schedule.id, 'running');
+
+        await h.fires.settleAsked();
+
+        expect(h.openFound).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ id: runId }),
+          'tidy the repo',
+        );
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          runId,
+          askedPrompt: null,
+        });
+
+        await db.runDao.updateById(
+          runId,
+          { status: 'completed' },
+          db.em.fork(),
+        );
+        const next = await h.fires.runNow(schedule.id);
+        await h.fires.start(next.id, {
+          ...START,
+          branch: null,
+          elsewhere: true,
+        });
+
+        expect(h.startProjectRun).toHaveBeenLastCalledWith(
+          expect.objectContaining({ prompt: 'write the notes' }),
+        );
+      });
+
+      it('is done when its chat is found over', async () => {
+        const { schedule, fire, runId } = await lost();
+        h.settle.onModuleInit();
+        await found(runId, fire.id, schedule.id, 'completed');
+
+        await h.fires.settleAsked();
+
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'done',
+          runId,
+          reason: null,
+          detail: null,
+        });
+      });
+
+      it('is skipped alone once the server says it made no chat', async () => {
+        const { schedule, fire, runId } = await lost();
+        const other = await db.seedFire(schedule.id, { state: 'done' });
+        await db.machineStartDao.forget(runId);
+
+        await h.fires.settleAsked();
+
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'skipped',
+          reason: expect.stringContaining('Dev server stopped answering'),
+        });
+        expect(await db.fireDao.read(other.id)).toMatchObject({
+          state: 'done',
+          reason: null,
+        });
+        await expect(h.fires.runNow(schedule.id)).resolves.toMatchObject({
+          state: 'claimed',
+        });
+      });
+    });
+
     it('refuses a fire that does not exist', async () => {
       await expect(h.fires.start('nope', START)).rejects.toMatchObject({
         errorCode: 'SCHEDULE_FIRE_NOT_FOUND',
@@ -989,11 +1197,23 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
           {} as never,
           {} as never,
           { publishUsageSignal: () => undefined } as never,
-          {} as never,
+          new TaskWorkplaceService(
+            db.em,
+            {} as never,
+            db.projectDao,
+            {} as never,
+            {} as never,
+            new TeamOverlayService(store, db.projectDao, db.em),
+          ),
           new TeamOverlayService(store, db.projectDao, db.em),
+          noMachineActs(),
+          {} as never,
         );
         h.startProjectRun.mockImplementation((input) =>
           runs.startProjectRun(input as ProjectRunStart),
+        );
+        h.worksElsewhere.mockImplementation((named, of) =>
+          runs.worksElsewhere(named, of),
         );
       });
 
@@ -1012,13 +1232,58 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
         );
         const { fire } = await claimed();
         const outcome = await h.fires
-          .start(fire.id, { branch: null, folder: project.folder })
+          .start(fire.id, {
+            branch: null,
+            folder: project.folder,
+            elsewhere: false,
+          })
           .then(
             () => 'started',
             (error: unknown) => (error as BaseException).errorCode,
           );
         return { outcome, fire: (await db.fireDao.read(fire.id))! };
       };
+
+      it.each([
+        ['this Mac', 'machine:dev', null],
+        ['a server', null, 'machine:dev'],
+      ])(
+        'hands it out again when its agent was moved to %s meanwhile',
+        async (_where, from, to) => {
+          await agents.create({
+            agent: { name: 'Grace', agent: 'claude', approval: 'auto' },
+            location: from,
+          });
+          await db.projectDao.updateById(
+            project.id,
+            { agentId: 'grace' },
+            db.em.fork(),
+          );
+          const { fire } = await claimed();
+          const [ready] = (await h.fires.claimDue()).fires;
+          await agents.save('grace', {
+            agent: { name: 'Grace', agent: 'claude', approval: 'auto' },
+            location: to,
+          });
+
+          await expect(
+            h.fires.start(fire.id, {
+              branch: from === null ? ready!.branch : null,
+              folder: project.folder,
+              elsewhere: ready!.elsewhere,
+            }),
+          ).rejects.toMatchObject({ errorCode: 'SCHEDULE_FIRE_TAKEN' });
+
+          expect(startAgentRun).not.toHaveBeenCalled();
+          expect(await db.fireDao.read(fire.id)).toMatchObject({
+            state: 'claimed',
+            branch: null,
+          });
+          expect((await h.fires.claimDue()).fires).toMatchObject([
+            { fireId: fire.id, elsewhere: to !== null },
+          ]);
+        },
+      );
 
       it('starts it as a run nobody watches', async () => {
         const { outcome, fire } = await fired({});
@@ -1067,6 +1332,7 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
             h.fires.start(fire.id, {
               branch: null,
               folder: fires[0]!.folder,
+              elsewhere: false,
             }),
           ).rejects.toMatchObject({
             errorCode: 'RUN_PROJECT_MOVED',
@@ -1149,6 +1415,27 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       expect(read?.lastRun).toMatchObject({
         state: 'failed',
         reason: 'no worktree',
+      });
+    });
+
+    it('skips a run its server did not answer, however many times, and stays on', async () => {
+      const schedule = await db.seedSchedule(project.id);
+      h.startProjectRun.mockRejectedValue(unreachable('Dev server'));
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const fire = await db.seedFire(schedule.id, { state: 'claimed' });
+        await expect(h.fires.start(fire.id, START)).rejects.toThrow(
+          'Dev server is not answering',
+        );
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'skipped',
+          reason: expect.stringContaining('Dev server is not answering'),
+        });
+      }
+
+      expect(await db.scheduleOf(schedule.id)).toMatchObject({
+        enabled: true,
+        pausedReason: null,
+        failureStreak: 0,
       });
     });
 

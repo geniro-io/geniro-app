@@ -1,5 +1,16 @@
 import type { CliResult } from './pull-requests';
 
+/** The computer the CLIs run on, in a sentence of main's: a server is no Mac. */
+export const HERE = process.platform === 'darwin' ? 'this Mac' : 'this machine';
+
+/** The Homebrew command that puts a CLI right on a Mac; null on a server, whose owner installs it their own way. */
+export function brewCommand(
+  verb: 'install' | 'upgrade',
+  cli: 'gh' | 'glab',
+): string[] | null {
+  return process.platform === 'darwin' ? ['brew', verb, cli] : null;
+}
+
 /** What `gh`, or an account's own `gh` (TWIN: `ghScript` in the daemon's `code-account-env.ts`), prints when it has no login to use. */
 export const GITHUB_SIGNED_OUT =
   /gh auth login|not logged in|authentication|is signed out, so gh was not run/iu;

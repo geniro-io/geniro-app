@@ -42,6 +42,7 @@ import { primaryKeys } from '../../shared/shortcuts';
 import type { ThemePreference } from '../../shared/themes';
 import { agentDisplayName } from '../agent-identity';
 import type {
+  AgentKind,
   BackgroundJobListDto,
   IssueTrackerKind,
   KeptSessionConfigStateDto,
@@ -54,6 +55,7 @@ import { openSystemChat } from '../chats/system-chat';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
 import { useWayBack } from '../components/came-from';
+import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
@@ -102,7 +104,8 @@ import { pageChunk, preloadPages } from '../page-chunk';
 import type { PracticeController } from '../practice/use-practice';
 import { useProjects } from '../projects/use-projects';
 import { randomId } from '../random-id';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { serverName } from '../remote/host-name';
+import { isGuestDevice, isRemoteRuntime } from '../remote/remote-session';
 import { rewriteSetting } from '../rewrite-setting';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { useThemePreference } from '../theme/apply-theme';
@@ -116,6 +119,7 @@ import { useUpdateState } from '../updates/use-update-state';
 import { useSharedCapabilities } from '../use-capabilities';
 import { signInAfterInstall, useCliInstall } from '../use-cli-install';
 import { isLoginOver, loginBesideAccount, useCliLogin } from '../use-cli-login';
+import { AccessKeys } from './access-keys';
 import { AgentsAtOnceSelect } from './agents-at-once-select';
 import { AGENTS_SETTINGS, SCRIPT_RIGHTS_HELP } from './catalog/agents';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
@@ -141,6 +145,7 @@ import { GitCommits } from './git-commits';
 import { IntegrationsSettings } from './integrations';
 import { Knowledge } from './knowledge';
 import { MacOnlySections } from './mac-only-sections';
+import { Machines } from './machines';
 import { Memory } from './memory';
 import {
   NotificationEventRows,
@@ -315,6 +320,8 @@ const OWN_SECTIONS: readonly SettingsSection[] = [
   'general',
   'notifications',
   'fast-actions',
+  'machines',
+  'access-keys',
 ];
 
 export type { SettingsSection } from './settings-sections';
@@ -467,7 +474,10 @@ export function Settings({
   practice,
   onStartPractice,
   onContinuePractice,
+  onStartMachineChat = null,
 }: {
+  /** A new chat with an agent on a machine of the user's, from the window that set it up. */
+  onStartMachineChat?: ((agent: AgentKind, machineId: string) => void) | null;
   /** Settings → General's Set up Geniro again: the shell opens onboarding at its first step. */
   onRunOnboarding: () => void;
   /** How many threads a restart into an installed update would stop; null while it cannot be known. */
@@ -523,6 +533,7 @@ export function Settings({
   onTrackerConnectRequestDone?: () => void;
 }): React.JSX.Element {
   const remote = isRemoteRuntime();
+  const guest = isGuestDevice();
   const narrowViewport = useNarrowViewport();
   useEffect(() => preloadPages(PAGES_AHEAD), []);
   const [listHidden, setListHidden] = useSideColumnHidden('settings');
@@ -588,14 +599,21 @@ export function Settings({
             !cli.unreadableProfiles?.length,
         ).length;
   const [listed, setListed] = useState<ListedValues | null>(null);
+  const onServer = serverName() !== null;
+  const hiddenSections: readonly SettingsSection[] = [
+    // A machine of the user's own keeps no list of others.
+    ...(onServer ? (['machines'] as const) : []),
+    ...(remote ? (['voice'] as const) : []),
+  ];
   const saveState = useSettingsSaveState();
   const searchQuery = useOwnLiveValue('');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const searchResultsOf = (text: string): readonly CatalogEntry[] =>
     searchSettings(SETTINGS_CATALOG, text, remote).filter(
       (entry) =>
-        entry.id !== MEMORY_SETTINGS.waitingForReview.id ||
-        (memoryWaiting ?? 0) > 0,
+        !hiddenSections.includes(entry.section) &&
+        (entry.id !== MEMORY_SETTINGS.waitingForReview.id ||
+          (memoryWaiting ?? 0) > 0),
     );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [bannerSlot, setBannerSlot] = useState<HTMLElement | null>(null);
@@ -843,7 +861,7 @@ export function Settings({
   const hostPreamble = capabilities?.hostPreamble;
 
   useEffect(() => {
-    if (!apis || remote) {
+    if (!apis || guest) {
       return;
     }
     let live = true;
@@ -860,7 +878,7 @@ export function Settings({
     return () => {
       live = false;
     };
-  }, [apis, remote]);
+  }, [apis, guest]);
   const shownKeptSessionLimit =
     keptSessionLimit ?? keptSessionFigures?.automaticLimit ?? null;
   // The per-CLI half of the same block, composed right after the preamble.
@@ -1643,7 +1661,9 @@ export function Settings({
         : { agents: `${readyAgents} ready` }),
     ...(appVersion === null ? {} : { changelog: appVersion }),
   };
-  const macOnlyHere = remote && MAC_ONLY_SECTIONS.includes(section);
+  const macOnlyHere =
+    (guest && MAC_ONLY_SECTIONS.includes(section)) ||
+    (remote && section === 'voice');
   const pageTitle = lessonsShown
     ? MEMORY_SETTINGS.learn.label
     : SECTION_LABEL[section];
@@ -1658,7 +1678,8 @@ export function Settings({
                 section={section}
                 sectionOpen={sectionOpen}
                 narrow={narrowViewport}
-                remote={remote}
+                remote={guest}
+                hidden={hiddenSections}
                 onOpen={(key) => {
                   onSectionChange?.(key);
                   onSectionOpenChange?.(true);
@@ -1672,7 +1693,12 @@ export function Settings({
                 macOnlySectionsOf={(text) =>
                   remote
                     ? searchSettings(SETTINGS_CATALOG, text, false)
-                        .filter((entry) => entry.desktopOnly)
+                        .filter(
+                          (entry) =>
+                            entry.desktopOnly ||
+                            (!onServer &&
+                              hiddenSections.includes(entry.section)),
+                        )
                         .map((entry) => entry.section)
                     : []
                 }
@@ -1791,7 +1817,7 @@ export function Settings({
                             void commitBinaryPath(kind)
                           }
                           onBrowse={(kind) => void browse(kind)}
-                          pathLocked={remote}
+                          pathLocked={guest}
                           // Withheld until the daemon answers: `AgentConfigList` renders no
                           // control for an absent handler, which is the honest state on a slow
                           // launch. Passed unconditionally, the button would resolve nothing
@@ -1801,7 +1827,7 @@ export function Settings({
                             apis ? (kind) => void signInToCli(kind) : undefined
                           }
                           onSignOut={
-                            apis && !remote
+                            apis && !guest
                               ? (kind) => void signOutFromCli(kind)
                               : undefined
                           }
@@ -1893,12 +1919,12 @@ export function Settings({
                                       : undefined
                                   }
                                   onSignOut={
-                                    apis && !remote
+                                    apis && !guest
                                       ? (dir) => void signOutFromCli(kind, dir)
                                       : undefined
                                   }
                                   onCreateNew={
-                                    apis && !remote
+                                    apis && !guest
                                       ? () => newAccount.ask(kind)
                                       : undefined
                                   }
@@ -1956,15 +1982,17 @@ export function Settings({
                       </SettingsGroup>
                       <SettingsGroup title="While they work">
                         <SettingsPanel>
-                          <SettingsPanelRow
-                            {...settingRow(AGENTS_SETTINGS.preventSleep)}
-                            htmlFor="settings-prevent-sleep">
-                            <Switch
-                              id="settings-prevent-sleep"
-                              checked={preventSleepWhileWorking}
-                              onCheckedChange={onTogglePreventSleep}
-                            />
-                          </SettingsPanelRow>
+                          {onServer ? null : (
+                            <SettingsPanelRow
+                              {...settingRow(AGENTS_SETTINGS.preventSleep)}
+                              htmlFor="settings-prevent-sleep">
+                              <Switch
+                                id="settings-prevent-sleep"
+                                checked={preventSleepWhileWorking}
+                                onCheckedChange={onTogglePreventSleep}
+                              />
+                            </SettingsPanelRow>
+                          )}
                           <SettingsPanelRow
                             {...settingRow(AGENTS_SETTINGS.keepIdleAgent)}>
                             <Stepper
@@ -1977,7 +2005,7 @@ export function Settings({
                               aria-label="Minutes to keep an idle agent running"
                             />
                           </SettingsPanelRow>
-                          {remote ? null : (
+                          {guest ? null : (
                             <SettingsPanelRow
                               {...settingRow(AGENTS_SETTINGS.keptRunningAtOnce)}
                               description={
@@ -2206,7 +2234,7 @@ export function Settings({
                         capabilitiesLoading={capabilitiesLoading}
                         cliDetections={clis}
                         login={login}
-                        remote={remote}
+                        remote={guest}
                       />
                       <SettingsGroup title="Updates">
                         <SettingsPanel>
@@ -2449,6 +2477,19 @@ export function Settings({
                         )
                       }
                     />
+                  ) : hiddenSections.includes(section) ? (
+                    <EmptyState>
+                      Machines are kept in Geniro on a Mac.
+                    </EmptyState>
+                  ) : section === 'machines' ? (
+                    <Machines
+                      api={apis?.machineSetup ?? null}
+                      client={client}
+                      codeAccounts={apis?.codeAccounts ?? null}
+                      onStartChat={onStartMachineChat}
+                    />
+                  ) : section === 'access-keys' ? (
+                    <AccessKeys />
                   ) : section === 'sharing' ? (
                     <Sharing api={apis?.shares ?? null} />
                   ) : section === 'integrations' ? (

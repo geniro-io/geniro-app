@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 
 import {
@@ -17,7 +18,6 @@ import { browserWindowHash } from '../shared/browser-window-route';
 import {
   type DaemonHandle,
   IPC,
-  type Settings,
   TRAFFIC_LIGHT_INSET,
 } from '../shared/contracts';
 import { SPEECH_MODEL_DIR_NAME } from '../shared/dictation';
@@ -26,37 +26,28 @@ import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { isSlackAppLink } from '../shared/slack-links';
 import { type ThemeId, themeWindowBackground } from '../shared/themes';
 import {
-  FIRST_READING_MAX_AGE_MS,
-  shareAccountReadings,
-} from './account-readings-push';
-import { AgentOptionsPush } from './agent-options-push';
-import {
   installApplicationMenu,
   sendPageChord,
   showInMainWindow,
 } from './app-menu';
-import { appSettingsSnapshotOf } from './app-settings';
-import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
 import {
   type ArtifactPreviewDeps,
   renderArtifactPreview,
   renderPluginPicture,
 } from './artifact-preview';
-import { AutopilotConductor } from './autopilot-conductor';
+import { BackgroundWork } from './background-work';
+import { BrowserProxies } from './browser/browser-proxies';
 import { BrowserService } from './browser/browser-service';
 import {
   chatPartitionDir,
   runStillExists,
   sweepOrphanedBrowserPartitions,
 } from './browser/browser-sessions';
-import { type EgressProxy, startEgressProxy } from './browser/egress-proxy';
-import { readClis } from './cli-detect';
-import { dropInheritedAccount, useCodeAccountDaemon } from './code-account-env';
+import type { EgressProxy } from './browser/egress-proxy';
+import { dropInheritedAccount } from './code-account-env';
 import { sweepCodeStampLeftovers } from './code-stamp';
-import { CommandCenterInstructionsPush } from './command-center-instructions-push';
 import { installContextMenu } from './context-menu';
-import { DaemonKeepAlive } from './daemon-keepalive';
 import type { DaemonQuitCause } from './daemon-pidfile';
 import {
   notifyDaemonMigrating,
@@ -67,18 +58,33 @@ import {
   DaemonSupervisor,
 } from './daemon-supervisor';
 import { installFetchDispatcher } from './fetch-dispatcher';
-import { readFinishedFires } from './finished-fires';
-import { readFinishedTasks } from './finished-tasks';
-import { geniroToolsConfigOf, GeniroToolsPush } from './geniro-tools-push';
-import { countChangedFiles, readGitStamp } from './git-info';
+import { pushFirstAccountReading } from './first-account-reading';
 import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
-import { KeptSessionConfigPush } from './kept-session-config-push';
-import { KnowledgeConfigPush } from './knowledge-config-push';
-import { LessonsConfigPush } from './lessons-config-push';
+import { guardProfileFolders, hideDataFolder } from './key-files';
 import { flushWindowsThen } from './line-measurement-flush';
-import { memoryConfigOf, MemoryConfigPush } from './memory-config-push';
+import { CodeDoor } from './machine-code/code-door';
+import {
+  askChatMachine,
+  askLastLook,
+  askMachinePlaces,
+  type MachineLinksConfig,
+  MachineLinksPush,
+} from './machine-links-push';
+import { machineProviders } from './machines/machine-providers';
+import { machineIdentity, openRelay } from './machines/machine-relay';
+import { MachineWindows } from './machines/machine-windows';
+import { MachinesService } from './machines/machines.service';
+import { OwnGitIdentity } from './machines/own-git-identity';
+import { daemonKeyring } from './machines/own-server/keyring';
+import {
+  knownAddresses,
+  resolvedAddress,
+} from './machines/own-server/known-addresses';
+import { SshWay } from './machines/own-server/ssh-way';
+import { UnfinishedJoins } from './machines/own-server/unfinished-joins';
+import { isMachineContents, ownWindows } from './machines/own-windows';
 import {
   applyFakeMicrophone,
   askMicrophoneAccess,
@@ -102,23 +108,12 @@ import { dockBadge } from './notifications/dock-badge';
 import { NotificationService } from './notifications/notifications.service';
 import { daemonAdmitsSite } from './plugin-site-admission';
 import { adoptLoginShellPath } from './process-path';
-import {
-  pullRequestFixConfigOf,
-  PullRequestFixConfigPush,
-} from './pull-request-fix-config-push';
-import { PullRequestFollowWatcher } from './pull-request-follow-watcher';
-import { PullRequestMerger } from './pull-request-merge';
-import { PullRequestMergeWatcher } from './pull-request-merge-watcher';
-import { PullRequestStateWatcher } from './pull-request-state-watcher';
 import { teardownThenQuit } from './quit-teardown';
+import { AccessKeys } from './remote/access-keys';
+import { AccessKeysService, apiGateOf } from './remote/access-keys.service';
+import { LocalApi } from './remote/local-api';
 import { RemoteAccess } from './remote/remote-access';
-import { ResourceAlertsConfigPush } from './resource-alerts-config-push';
-import { ScheduleConductor } from './schedule-conductor';
-import {
-  type SearchConfig,
-  searchConfigOf,
-  SearchConfigPush,
-} from './search-config-push';
+import { type SearchConfig, searchConfigOf } from './search-config-push';
 import searchModelManifest from './search-model/search-model.manifest.json';
 import { SearchModelService } from './search-model/search-model.service';
 import {
@@ -128,33 +123,19 @@ import {
 import {
   onSettingsWritten,
   readSettings,
-  rememberMergeMethod,
   stampFollowSince,
   updateSettings,
 } from './settings';
 import { migrateSettingsFile } from './settings-migrations';
+import { SettingsPushes } from './settings-pushes';
 import {
   settingsWritten,
   type SettingsWrittenEffect,
 } from './settings-written';
-import { ShareConfigPush } from './share-config-push';
-import {
-  type SpeechConfig,
-  speechConfigOf,
-  SpeechConfigPush,
-} from './speech-config-push';
+import { type SpeechConfig, speechConfigOf } from './speech-config-push';
 import speechModelManifest from './speech-model/speech-model.manifest.json';
 import { SpeechModelService } from './speech-model/speech-model.service';
-import {
-  suggestedRepliesConfigOf,
-  SuggestedRepliesConfigPush,
-} from './suggested-replies-config-push';
-import { currentTwelveHourClock } from './system-clock';
-import type { RunStartDeps } from './task-run-start';
 import { TerminalSessions } from './terminal-sessions';
-import { ThreadStartConductor } from './thread-start-conductor';
-import { ToolUsageConfigPush } from './tool-usage-config-push';
-import { TriggerConductor } from './trigger-conductor';
 import { reportUncaughtErrors } from './uncaught-error-report';
 import {
   discardEditsQuestion,
@@ -170,15 +151,7 @@ import {
   shouldReloadAfterRendererGone,
 } from './window-diagnostics';
 import { reloadFocused } from './window-reload';
-import {
-  prepareFireWorktree,
-  prepareWorktree,
-  pruneFireWorktree,
-  pruneWorktreeForTask,
-  readFireRegistry,
-  reapFinishedWorktrees,
-  settleFireWorktree,
-} from './worktree-service';
+import { onKeptReasonsChanged } from './worktree-service';
 
 /**
  * Product display name. Set before anything reads it: it drives
@@ -242,7 +215,11 @@ applyNetworkLockdownSwitches(app.commandLine);
 const fakeMicrophone = readFakeMicrophone(process.env, app.isPackaged);
 applyFakeMicrophone(app.commandLine, fakeMicrophone);
 installWebContentsLockdown(app);
-refuseClientCertificates(app, () => session.defaultSession);
+refuseClientCertificates(
+  app,
+  (contents) =>
+    contents.session === session.defaultSession || isMachineContents(contents),
+);
 
 /** Absolute path to the app icon (the lightbulb-robot mascot). */
 const ICON_PATH = join(app.getAppPath(), 'resources', 'icon.png');
@@ -282,156 +259,132 @@ reportUncaughtErrors((message, context) => {
     source: 'main-process',
   });
 });
-/**
- * The sharing settings live in settings.json and the daemon holds them in
- * memory only, so every daemon is told on start, after a restart from
- * Settings, and after any write that changed them.
- */
-const shareConfigPush = new ShareConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'share-config',
-  });
-});
-/**
- * The kept-session idle window and limit, the same way: the daemon holds it in memory
- * (an hour until the first push), so every daemon is told on start, after a
- * restart from Settings, and after any write that changed it.
- */
-const keptSessionConfigPush = new KeptSessionConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'kept-session-config',
-  });
-});
-/**
- * The tool log's retention, the same way: the daemon deletes nothing until the
- * first push, so every daemon is told on start and after any write that changed it.
- */
-const toolUsageConfigPush = new ToolUsageConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'tool-usage-config',
-  });
-});
-const agentOptionsPush = new AgentOptionsPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'agent-options',
-  });
-});
-const geniroToolsPush = new GeniroToolsPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'geniro-tools',
-  });
-});
-const commandCenterInstructionsPush = new CommandCenterInstructionsPush(
-  (message) => {
-    void reportMainLog(supervisor.getHandle(), 'warn', message, {
-      source: 'command-center-instructions',
-    });
+const settingsPushes = new SettingsPushes({
+  report: (source, message) => {
+    void reportMainLog(supervisor.getHandle(), 'warn', message, { source });
   },
-);
-/**
- * The memory settings, the same way: the daemon holds them in memory (memory
- * on, agent writes active until the first push), so every daemon is told on
- * start, after a restart from Settings, and after any write that changed them.
- */
-const memoryConfigPush = new MemoryConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'memory-config',
-  });
-});
-/**
- * The search switch and the models it searches with, the same way: the daemon
- * holds them in memory, so every daemon is told on start and after each change.
- */
-const searchConfigPush = new SearchConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'search-config',
-  });
-});
-const speechConfigPush = new SpeechConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'speech-config',
-  });
-});
-const lessonsConfigPush = new LessonsConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'lessons-config',
-  });
-});
-const suggestedRepliesConfigPush = new SuggestedRepliesConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'suggested-replies-config',
-  });
-});
-const knowledgeConfigPush = new KnowledgeConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'knowledge-config',
-  });
-});
-const resourceAlertsConfigPush = new ResourceAlertsConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'resource-alerts-config',
-  });
-});
-const pullRequestFixConfigPush = new PullRequestFixConfigPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'pull-request-follow',
-  });
-});
-const appSettingsSnapshotPush = new AppSettingsSnapshotPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'app-settings-snapshot',
-  });
+  searchConfig: () => searchConfigNow(),
+  speechConfig: () => speechConfigNow(),
 });
 const settingsWrittenEffects: readonly SettingsWrittenEffect[] = [
-  (settings, handle) =>
-    appSettingsSnapshotPush.pushIfChanged(
-      handle,
-      appSettingsSnapshotOf(settings),
-    ),
-  (settings, handle) => shareConfigPush.pushIfChanged(handle, settings.sharing),
-  (settings, handle) =>
-    keptSessionConfigPush.pushIfChanged(handle, {
-      idleMinutes: settings.keptSessionIdleMinutes,
-      limit: settings.keptSessionLimit,
-    }),
-  (settings, handle) =>
-    toolUsageConfigPush.pushIfChanged(handle, {
-      toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
-    }),
-  (settings, handle) =>
-    agentOptionsPush.pushIfChanged(handle, { options: settings.agentOptions }),
-  (settings, handle) =>
-    geniroToolsPush.pushIfChanged(handle, geniroToolsConfigOf(settings)),
-  (settings, handle) =>
-    commandCenterInstructionsPush.pushIfChanged(handle, {
-      instructions: settings.commandCenterInstructions,
-    }),
-  (settings, handle) =>
-    memoryConfigPush.pushIfChanged(handle, memoryConfigOf(settings)),
-  (settings, handle) =>
-    lessonsConfigPush.pushIfChanged(handle, settings.lessons),
-  (settings, handle) =>
-    suggestedRepliesConfigPush.pushIfChanged(
-      handle,
-      suggestedRepliesConfigOf(settings.suggestedReplies),
-    ),
-  (settings, handle) =>
-    knowledgeConfigPush.pushIfChanged(handle, settings.knowledge),
-  (settings, handle) =>
-    resourceAlertsConfigPush.pushIfChanged(handle, settings.resourceAlerts),
-  (settings, handle) => {
-    const config = pullRequestFixConfigOf(settings);
-    return config === null
-      ? undefined
-      : pullRequestFixConfigPush.pushIfChanged(handle, config);
-  },
-  () => pushSearchConfig(),
+  ...settingsPushes.effects(),
   (settings) => keepAwake.setEnabled(settings.preventSleepWhileWorking),
   () => dockBadge.refresh(),
 ];
+const machineWindows = new MachineWindows({
+  guard: guardRendererWindow,
+  background: () => themeWindowBackground(resolvedTheme(readSettings().theme)),
+  icon: () => (existsSync(ICON_PATH) ? ICON_PATH : undefined),
+  onProxyFailed: (error) => {
+    void reportMainLog(
+      supervisor.getHandle(),
+      'error',
+      `could not start the proxy of a machine's window: ${String(error)}`,
+      { source: 'machines' },
+    );
+  },
+});
+
+const machineLinksPush = new MachineLinksPush(
+  () => supervisor.mainToken(),
+  (message) => {
+    void reportMainLog(supervisor.getHandle(), 'warn', message, {
+      source: 'machines',
+    });
+  },
+);
+/** How this Mac is named in a machine's list of those it lets in. */
+const DEVICE_LABEL = `Geniro on ${hostname().replace(/\.local$/, '')}`;
+const machineKeyring = daemonKeyring(supervisor);
+const machines = new MachinesService({
+  machines: () => readSettings().machines,
+  save: (list) => {
+    updateSettings({ machines: list });
+  },
+  unended: () => readSettings().unendedSignIns,
+  saveUnended: (records) => {
+    updateSettings({ unendedSignIns: records });
+  },
+  providers: machineProviders({
+    way: (door) => new SshWay(door, machineKeyring),
+    keyring: machineKeyring,
+    knownAddresses,
+    resolvedAddress,
+    deviceLabel: DEVICE_LABEL,
+    unfinished: new UnfinishedJoins(
+      join(app.getPath('userData'), 'unfinished-machines.json'),
+    ),
+  }),
+  relay: openRelay,
+  identity: machineIdentity,
+  session: machineWindows,
+  windows: machineWindows,
+  places: () => askMachinePlaces(supervisor.getHandle()),
+  lastLook: (id) => askLastLook(supervisor.getHandle(), id),
+  deviceLabel: DEVICE_LABEL,
+  appVersion: app.getVersion(),
+  changed: () => {
+    for (const win of ownWindows()) {
+      win.webContents.send(IPC.onMachinesChanged);
+    }
+    remoteAccess?.machinesChanged();
+  },
+  linked: () => pushMachineLinks(),
+  log: (message) => {
+    void reportMainLog(supervisor.getHandle(), 'warn', message, {
+      source: 'machines',
+    });
+  },
+});
+
+const codeDoor = new CodeDoor({
+  token: () => supervisor.mainToken(),
+  machine: (id) => (channel, args, timeoutMs) =>
+    machines.ask(id, channel, args, {
+      guest: false,
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    }),
+  mayTake: (project) => readSettings().machineFiles[project] === true,
+  log: (message) => {
+    void reportMainLog(supervisor.getHandle(), 'info', message, {
+      source: 'machines',
+    });
+  },
+});
+const ownGitIdentity = new OwnGitIdentity(
+  () => readSettings().machines.length > 0,
+  () => pushMachineLinks(),
+);
+function machineLinks(): MachineLinksConfig {
+  return {
+    machines: machines.links(),
+    gitIdentity: ownGitIdentity.current(),
+    codeDoor: codeDoor.port(),
+  };
+}
+function pushMachineLinks(): void {
+  void machineLinksPush.pushIfChanged(supervisor.getHandle(), machineLinks());
+}
+
+/** Programs' own door on this Mac: its keys, the check at it and the loopback port it stands on. */
+const apiKeys = new AccessKeys(
+  join(app.getPath('userData'), 'access-keys.json'),
+);
+const apiGate = apiGateOf(apiKeys, supervisor, readSettings);
+const localApi = new LocalApi({
+  keys: apiKeys,
+  gate: apiGate,
+});
+const accessKeys = new AccessKeysService(
+  apiKeys,
+  apiGate,
+  localApi,
+  app.isPackaged ? join(process.resourcesPath, 'cli', 'bin') : null,
+);
+
 onSettingsWritten((settings) => {
   settingsWritten(settings, {
-    windows: () => BrowserWindow.getAllWindows(),
+    windows: ownWindows,
     handle: () => supervisor.getHandle(),
     reportAnnounce: (message) => {
       void reportMainLog(supervisor.getHandle(), 'warn', message, {
@@ -466,10 +419,10 @@ const searchModel = new SearchModelService({
       modelsDir: join(app.getPath('userData'), SEARCH_MODEL_DIR_NAME),
     }).download(manifest, input),
   pendingIndexComplete: () =>
-    searchConfigPush.pendingIndexComplete(supervisor.getHandle()),
+    settingsPushes.search.pendingIndexComplete(supervisor.getHandle()),
   pushConfig: () => pushSearchConfig(),
   broadcast: (state) => {
-    for (const win of BrowserWindow.getAllWindows()) {
+    for (const win of ownWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send(IPC.onSearchModelState, state);
       }
@@ -497,10 +450,14 @@ const speechModel = new SpeechModelService({
       modelsDir: join(app.getPath('userData'), SPEECH_MODEL_DIR_NAME),
     }).download(manifest, input),
   pushConfig: () =>
-    speechConfigPush.pushIfChanged(supervisor.getHandle(), speechConfigNow()),
-  busyModelDir: () => speechConfigPush.busyModelDir(supervisor.getHandle()),
+    settingsPushes.speech.pushIfChanged(
+      supervisor.getHandle(),
+      speechConfigNow(),
+    ),
+  busyModelDir: () =>
+    settingsPushes.speech.busyModelDir(supervisor.getHandle()),
   broadcast: (state) => {
-    for (const win of BrowserWindow.getAllWindows()) {
+    for (const win of ownWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send(IPC.onSpeechModelState, state);
       }
@@ -530,20 +487,20 @@ const updates = createUpdateService(
   },
   () => readSettings().updateChannel,
 );
-/**
- * The autopilot's two halves, both owned by main.
- *
- * The keep-alive holds one authenticated client so the daemon cannot idle out
- * between two tasks; the conductor is the recurring tick that starts them.
- * Neither needs an IPC channel of its own: arming a project is an ordinary
- * PATCH the renderer already has a generated client for, and the tick reads it
- * back from the daemon — so the two windows and the timer all learn the same
- * answer from the same row.
- */
-const keepAlive = new DaemonKeepAlive((message) => {
-  void reportMainLog(supervisor.getHandle(), 'info', message, {
-    source: 'autopilot-keepalive',
-  });
+onKeptReasonsChanged(() => {
+  for (const win of ownWindows()) {
+    win.webContents.send(IPC.onKeptWorktreesChanged);
+  }
+  remoteAccess?.keptWorktreesChanged();
+});
+
+/** What goes on with every window closed; a Geniro without a window runs the same set. */
+const background = new BackgroundWork({
+  handle: () => supervisor.getHandle(),
+  report: (level, message, source) => {
+    void reportMainLog(supervisor.getHandle(), level, message, { source });
+  },
+  windowless: false,
 });
 
 const keepAwake = new KeepAwake({
@@ -556,205 +513,8 @@ const keepAwake = new KeepAwake({
   },
 });
 
-const runStartDeps: RunStartDeps = {
-  prepareWorktree: (input) =>
-    prepareWorktree(input, {
-      log: (level, message) => {
-        void reportMainLog(supervisor.getHandle(), level, message, {
-          source: 'worktree',
-        });
-      },
-    }),
-  discardWorktree: pruneWorktreeForTask,
-  gitStamp: readGitStamp,
-  changedFiles: countChangedFiles,
-  agentOptions: () => readSettings().agentOptions,
-  customInstructions: () => readSettings().customInstructions,
-  replyLanguage: () => readSettings().replyLanguage,
-};
-
-const autopilot = new AutopilotConductor({
-  ...runStartDeps,
-  handle: () => supervisor.getHandle(),
-  armedProjects: readArmedProjects,
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'info', message, {
-      source: 'autopilot',
-    });
-  },
-});
-keepAlive.onTaskChanged(() => autopilot.nudge());
-
-/**
- * The drain that starts the threads the command center's manager filed and the
- * user approved. It holds the same keep-alive the armed projects do, for as long
- * as a start waits.
- */
-const threadStarts = new ThreadStartConductor({
-  ...runStartDeps,
-  handle: () => supervisor.getHandle(),
-  holdDaemon: (waiting) => {
-    keepAlive.useDaemon(supervisor.getHandle());
-    keepAlive.hold('thread-start', waiting);
-  },
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'info', message, {
-      source: 'thread-starts',
-    });
-  },
-});
-
-function prepareLoggedFireWorktree(
-  input: Parameters<typeof prepareFireWorktree>[0],
-): ReturnType<typeof prepareFireWorktree> {
-  return prepareFireWorktree(input, {
-    log: (level, message) => {
-      void reportMainLog(supervisor.getHandle(), level, message, {
-        source: 'worktree',
-      });
-    },
-  });
-}
-
-/**
- * The tick that starts the runs of due schedules and collects the worktrees of
- * the ones that are over. It holds the same keep-alive for as long as any
- * schedule is enabled.
- */
-const schedules = new ScheduleConductor({
-  ...runStartDeps,
-  handle: () => supervisor.getHandle(),
-  holdDaemon: (held) => {
-    keepAlive.useDaemon(supervisor.getHandle());
-    keepAlive.hold('schedules', held);
-  },
-  holdForPlugins: (held) => {
-    keepAlive.useDaemon(supervisor.getHandle());
-    keepAlive.hold('plugin-schedules', held);
-  },
-  prepareFireWorktree: prepareLoggedFireWorktree,
-  discardFireWorktree: pruneFireWorktree,
-  settleFireWorktree,
-  twelveHourClock: currentTwelveHourClock,
-  standingFireIds: () => readFireRegistry().map((row) => row.fireId),
-  finishedFires: readFinishedFires,
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'info', message, {
-      source: 'schedules',
-    });
-  },
-});
-
-/** The tick that starts the chats the user asked for from outside, such as in Slack. */
-const triggers = new TriggerConductor({
-  ...runStartDeps,
-  handle: () => supervisor.getHandle(),
-  holdDaemon: (held) => {
-    keepAlive.useDaemon(supervisor.getHandle());
-    keepAlive.hold('triggers', held);
-  },
-  prepareFireWorktree: prepareLoggedFireWorktree,
-  discardFireWorktree: pruneFireWorktree,
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'info', message, {
-      source: 'triggers',
-    });
-  },
-});
-
-/**
- * The board's OTHER unattended timer, and the counterpart of the conductor
- * above: that one starts the work, this one ends it.
- *
- * It belongs to main for the same reasons and one sharper — `gh` runs here.
- * The daemon knows which pull requests a card's agent opened and cannot ask
- * GitHub what became of them, because it holds no login and shells out to
- * nothing; this process holds both. Like the conductor it needs no IPC channel:
- * it reads its cards from the daemon and reports a merge back to it, so a
- * window being open changes nothing about what it does.
- */
-const mergeWatcher = new PullRequestMergeWatcher({
-  handle: () => supervisor.getHandle(),
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'info', message, {
-      source: 'merge-watcher',
-    });
-  },
-});
-
-useCodeAccountDaemon(() => supervisor.getHandle());
-
-const pullRequestMerger = new PullRequestMerger({
-  handle: () => supervisor.getHandle(),
-  onMerged: () => void mergeWatcher.sweepAgain(),
-  lastMethod: (repository) =>
-    readSettings().pullRequests.mergeMethods[repository] ?? null,
-  rememberMethod: rememberMergeMethod,
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'warn', message, {
-      source: 'pull-request-merge',
-    });
-  },
-});
-
-/** Reads where the team threads' pull requests stand, for the daemon's notes. */
-const stateWatcher = new PullRequestStateWatcher({
-  handle: () => supervisor.getHandle(),
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'warn', message, {
-      source: 'pull-request-states',
-    });
-  },
-});
-
-const followWatcher = new PullRequestFollowWatcher({
-  handle: () => supervisor.getHandle(),
-  holdDaemon: (held) => {
-    keepAlive.useDaemon(supervisor.getHandle());
-    keepAlive.hold('pull-requests', held);
-  },
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'warn', message, {
-      source: 'pull-request-follow',
-    });
-  },
-});
-
 /** The shells behind the terminal panel, across every window. */
 const terminals = new TerminalSessions();
-
-/**
- * Which projects are armed, and — as a side effect the name says out loud —
- * whether the daemon must be held open for them.
- *
- * One read answers both questions, and doing it here rather than on a timer of
- * the keep-alive's own is what keeps them from disagreeing: the socket is
- * released in the same pass that finds nothing armed.
- */
-async function readArmedProjects(): Promise<{ id: string }[]> {
-  const handle = supervisor.getHandle();
-  if (handle === null) {
-    return [];
-  }
-  keepAlive.useDaemon(handle);
-  const res = await fetch(`http://${handle.host}:${handle.port}/v1/projects`, {
-    headers: { authorization: `Bearer ${handle.token}` },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) {
-    throw new Error(`GET /v1/projects answered ${res.status}`);
-  }
-  const projects = (await res.json()) as {
-    id: string;
-    autopilotEnabled?: boolean;
-  }[];
-  const armed = projects.filter((project) => project.autopilotEnabled === true);
-  keepAlive.setArmed(armed.length > 0);
-  // The FOLDER is deliberately not read here: a card may name a checkout of
-  // its own, so where a run is cut from is a per-task answer the queue handout
-  // already carries, resolved against the project's default by the daemon.
-  return armed.map((project) => ({ id: project.id }));
-}
 
 let mainWindow: BrowserWindow | null = null;
 /**
@@ -776,7 +536,7 @@ let teardownDone = false;
  */
 let remoteAccess: RemoteAccess | null = null;
 
-let egressProxy: EgressProxy | null = null;
+let browserProxies: BrowserProxies | null = null;
 let sessionProxy: EgressProxy | null = null;
 let browser: BrowserService | null = null;
 let browserSweepStarted = false;
@@ -1041,6 +801,21 @@ async function mayLeaveEdits(leaving: Leaving): Promise<boolean> {
   }
 }
 
+async function mayQuit(): Promise<boolean> {
+  if (!(await mayLeaveEdits('quit'))) {
+    return false;
+  }
+  return machineWindows.mayLeave().catch((error: unknown) => {
+    void reportMainLog(
+      supervisor.getHandle(),
+      'error',
+      `could not ask about unsaved edits on a server: ${String(error)}`,
+      { source: 'unsaved-edits' },
+    );
+    return true;
+  });
+}
+
 function createWindow(): void {
   // Asked, not applied: `themeSource` is already current (set at launch and by
   // every theme change), so this path only needs to KNOW what is being painted.
@@ -1164,46 +939,6 @@ function createWindow(): void {
   load();
 }
 
-/**
- * Collect the worktrees whose card's work is finished, once a daemon is there
- * to say which those are — see `reapFinishedWorktrees`.
- *
- * On every daemon start rather than once per launch: it acts only on a card
- * the daemon calls finished, so a second pass costs a registry read and a git
- * call per entry, and a window re-opened after a while is exactly when a run
- * that settled under a Done card with nobody watching is waiting to be
- * collected. One pass at a time, so two quick re-ensures cannot both try to
- * commit and remove the same checkout.
- */
-let reaping = false;
-function reapWorktrees(handle: DaemonHandle): void {
-  if (reaping) {
-    return;
-  }
-  reaping = true;
-  void reapFinishedWorktrees(
-    (taskIds) => readFinishedTasks(handle, taskIds),
-    (fireIds) => readFinishedFires(handle, fireIds),
-  )
-    .then(({ removed }) => {
-      if (removed.length > 0) {
-        void reportMainLog(
-          handle,
-          'info',
-          `worktree reaper cleared ${removed.length} finished or vanished task worktree(s)`,
-          { source: 'worktrees' },
-        );
-      }
-    })
-    .catch(() => {
-      // A reaper that cannot run costs disk and nothing else; a launch that
-      // fails because of one would cost the user their app.
-    })
-    .finally(() => {
-      reaping = false;
-    });
-}
-
 /** What the daemon searches with right now: the switch, what it indexes, the models on disk and the power source. */
 function searchConfigNow(): SearchConfig {
   const { model, pendingModel } = searchModel.daemonModels();
@@ -1220,7 +955,7 @@ function searchConfigNow(): SearchConfig {
 
 /** Hands the daemon the search settings; resolves true once it holds them. */
 function pushSearchConfig(): Promise<boolean> {
-  return searchConfigPush.pushIfChanged(
+  return settingsPushes.search.pushIfChanged(
     supervisor.getHandle(),
     searchConfigNow(),
   );
@@ -1233,54 +968,9 @@ function speechConfigNow(): SpeechConfig {
 /** Hand a daemon that just came up every setting it holds in memory only. */
 function pushDaemonConfig(handle: DaemonHandle): void {
   const settings = readSettings();
-  void shareConfigPush.push(handle, settings.sharing);
-  void keptSessionConfigPush.push(handle, {
-    idleMinutes: settings.keptSessionIdleMinutes,
-    limit: settings.keptSessionLimit,
-  });
-  void toolUsageConfigPush.push(handle, {
-    toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
-  });
-  void agentOptionsPush.push(handle, { options: settings.agentOptions });
-  void geniroToolsPush.push(handle, geniroToolsConfigOf(settings));
-  void commandCenterInstructionsPush.push(handle, {
-    instructions: settings.commandCenterInstructions,
-  });
-  void memoryConfigPush.push(handle, memoryConfigOf(settings));
-  void searchConfigPush.push(handle, searchConfigNow());
-  void speechConfigPush.push(handle, speechConfigNow());
-  void lessonsConfigPush.push(handle, settings.lessons);
-  void suggestedRepliesConfigPush.push(
-    handle,
-    suggestedRepliesConfigOf(settings.suggestedReplies),
-  );
-  void knowledgeConfigPush.push(handle, settings.knowledge);
-  void resourceAlertsConfigPush.push(handle, settings.resourceAlerts);
-  const pullRequestFixes = pullRequestFixConfigOf(settings);
-  if (pullRequestFixes !== null) {
-    void pullRequestFixConfigPush.push(handle, pullRequestFixes);
-  }
-  void appSettingsSnapshotPush.push(handle, appSettingsSnapshotOf(settings));
+  settingsPushes.pushAll(handle, settings);
+  void machineLinksPush.push(handle, machineLinks());
   void pushFirstAccountReading(handle, settings);
-}
-
-/** The daemon holds queued messages back until it has read who is signed in. */
-async function pushFirstAccountReading(
-  handle: DaemonHandle,
-  settings: Settings,
-): Promise<void> {
-  const report = (message: string): void => {
-    void reportMainLog(handle, 'warn', message, { source: 'account-readings' });
-  };
-  try {
-    await shareAccountReadings(
-      handle,
-      await readClis(settings, FIRST_READING_MAX_AGE_MS),
-      report,
-    );
-  } catch (error) {
-    report(`the agents could not be read: ${String(error)}`);
-  }
 }
 
 /**
@@ -1297,11 +987,7 @@ function daemonCameUp(handle: DaemonHandle): void {
   // The window is opened BEFORE the first one, so whatever it already reported
   // about its own load has been waiting for an address to send it to.
   void flushMainLogs(handle);
-  reapWorktrees(handle);
-  void schedules.tick();
-  void triggers.tick();
-  void stateWatcher.tick();
-  void followWatcher.tick();
+  background.daemonCameUp(handle);
   keepAwake.poke();
 }
 
@@ -1359,6 +1045,17 @@ function ensureDaemon(): void {
 }
 
 function migrateSettingsOnLaunch(): void {
+  hideDataFolder(app.getPath('userData'));
+  guardProfileFolders(() => {
+    const { configDirs, recentConfigDirs, configProfiles, runConfigs } =
+      readSettings();
+    return [
+      ...Object.values(configDirs),
+      ...Object.values(recentConfigDirs).flat(),
+      ...configProfiles.map(({ dir }) => dir),
+      ...runConfigs.flatMap(({ configDir }) => configDir ?? []),
+    ];
+  });
   try {
     const result = migrateSettingsFile(app.getPath('userData'));
     if (result !== null) {
@@ -1461,40 +1158,42 @@ function main(): void {
     // builds (so the gateway proxies to the SAME handlers this app's own
     // window uses), and that registry does not exist until `registerIpc`
     // returns, so passing the instance directly would be circular.
-    const ipcRegistry = registerIpc(
+    const ipcRegistry = registerIpc({
       supervisor,
       updates,
       searchModel,
       terminals,
-      () => {
+      remoteAccess: () => {
         if (remoteAccess === null) {
           throw new Error('remote access is not set up yet');
         }
         return remoteAccess;
       },
-      (handle) => {
+      afterRestart: (handle) => {
         if (handle !== null) {
           pushDaemonConfig(handle);
         }
       },
-      () => {
+      browser: () => {
         if (browser === null) {
           throw new Error('the browser is not available');
         }
         return browser;
       },
-      runStartDeps,
-      () => void schedules.tick(),
-      () => autopilot.nudge(),
-      {
+      cardRuns: background.runStart,
+      nudgeSchedules: () => background.nudgeSchedules(),
+      nudgeAutopilot: () => background.nudgeAutopilot(),
+      voiceInput: {
         model: speechModel,
         askMicrophoneAccess: () =>
           askMicrophoneAccess(systemPreferences, fakeMicrophone),
         openMicrophoneSettings: () =>
           shell.openExternal(MICROPHONE_SETTINGS_URL),
       },
-      () => pullRequestMerger,
-    );
+      merger: () => background.merger,
+      machines: () => machines,
+      accessKeys: () => accessKeys,
+    });
     const access = new RemoteAccess({
       ipcRegistry,
       daemonHandle: () => supervisor.getHandle(),
@@ -1507,6 +1206,21 @@ function main(): void {
     // Never awaited: a listener that cannot bind is a degraded feature, not a
     // reason to delay the window — see `RemoteAccess.sync`'s own doc block.
     void access.sync();
+    machines.start();
+    void codeDoor.open().then(
+      () => pushMachineLinks(),
+      (error: unknown) => {
+        void reportMainLog(
+          supervisor.getHandle(),
+          'error',
+          `no chat can be started on a machine: ${String(error)}`,
+          { source: 'machines' },
+        );
+      },
+    );
+    ownGitIdentity.start();
+    void localApi.sync();
+    powerMonitor.on('resume', () => machines.checkNow());
     updates.restoreLastAttempt();
     // Armed here, but the first check is deliberately delayed inside the
     // service — launch is busy enough, and an update banner is worth nothing
@@ -1535,17 +1249,7 @@ function main(): void {
     // off still has whatever the last update left on their disk.
     void updates.sweepDebris();
     void sweepCodeStampLeftovers();
-    // Worktrees are collected once a daemon is up to say which cards are
-    // finished — `reapWorktrees`, from `ensureDaemon`. The autopilot never
-    // starts a card whose work is finished, so the two cannot meet over one
-    // worktree and neither has to wait for the other.
-    autopilot.start();
-    threadStarts.start();
-    schedules.start();
-    triggers.start();
-    mergeWatcher.start();
-    stateWatcher.start();
-    followWatcher.start();
+    background.start();
     installMicrophonePermission(
       session.defaultSession,
       () => mainWindow?.webContents ?? null,
@@ -1574,45 +1278,39 @@ function main(): void {
       lockdownFailed('could not install the black-hole proxy', err);
       return null;
     });
-    try {
-      egressProxy = await startEgressProxy();
-      const downloadNotices = new NotificationService(readSettings);
-      browser = new BrowserService({
-        onDownload: (download) => {
-          downloadNotices.announceDownload(download, () =>
-            shell.showItemInFolder(download.path),
-          );
-          void download.done.then((state) => {
-            if (state === 'completed') {
-              app.dock?.downloadFinished(download.path);
-            }
-          });
-        },
-        proxyPort: egressProxy.port,
-        tunnelFailure: (url) => egressProxy?.tunnelFailure(url) ?? null,
-        ready: browserReady,
-        mainWindow: () => mainWindow,
-        createPopout: createBrowserPopout,
-        previewArtifact: (pages, signal) =>
-          renderArtifactPreview(hiddenPageDeps, pages, signal),
-        picturePlugin: (page, signal) =>
-          renderPluginPicture(hiddenPageDeps, page, signal),
-        hasJarOnDisk: (runId) =>
-          existsSync(chatPartitionDir(app.getPath('userData'), runId)),
-        log: (message) => {
-          void reportMainLog(supervisor.getHandle(), 'warn', message, {
-            source: 'browser',
-          });
-        },
-      });
-    } catch (err) {
-      void reportMainLog(
-        supervisor.getHandle(),
-        'error',
-        `could not start the browser's egress proxy: ${err instanceof Error ? err.message : String(err)}`,
-        { source: 'browser' },
-      );
-    }
+    const proxies = new BrowserProxies({
+      machineOf: (runId) => askChatMachine(supervisor.getHandle(), runId),
+      dial: (machineId, port) => machines.dial(machineId, port),
+    });
+    browserProxies = proxies;
+    const downloadNotices = new NotificationService(readSettings);
+    browser = new BrowserService({
+      onDownload: (download) => {
+        downloadNotices.announceDownload(download, () =>
+          shell.showItemInFolder(download.path),
+        );
+        void download.done.then((state) => {
+          if (state === 'completed') {
+            app.dock?.downloadFinished(download.path);
+          }
+        });
+      },
+      proxyOf: (runId) => proxies.of(runId),
+      ready: browserReady,
+      mainWindow: () => mainWindow,
+      createPopout: createBrowserPopout,
+      previewArtifact: (pages, signal) =>
+        renderArtifactPreview(hiddenPageDeps, pages, signal),
+      picturePlugin: (page, signal) =>
+        renderPluginPicture(hiddenPageDeps, page, signal),
+      hasJarOnDisk: (runId) =>
+        existsSync(chatPartitionDir(app.getPath('userData'), runId)),
+      log: (message) => {
+        void reportMainLog(supervisor.getHandle(), 'warn', message, {
+          source: 'browser',
+        });
+      },
+    });
     await loadDevToolsExtension();
 
     // Open the window FIRST and let the daemon boot in parallel: first paint
@@ -1630,7 +1328,7 @@ function main(): void {
       // rather than a second one created beside it.
       if (mainWindow && !mainWindow.isDestroyed()) {
         showWindow(mainWindow);
-      } else if (BrowserWindow.getAllWindows().length === 0) {
+      } else if (ownWindows().length === 0) {
         createWindow();
       }
       // The daemon may be gone even though the app is not: on macOS, closing
@@ -1649,7 +1347,7 @@ function main(): void {
   // been merged somewhere else — the user was just in their browser. The sweep
   // keeps its own five-minute floor, so a burst of focus changes costs one.
   app.on('browser-window-focus', () => {
-    void mergeWatcher.sweepIfStale();
+    background.nudgeMerges();
   });
 
   app.on('window-all-closed', () => {
@@ -1671,7 +1369,7 @@ function main(): void {
       return;
     }
     quitAsked = true;
-    void mayLeaveEdits('quit').then((leave) => {
+    void mayQuit().then((leave) => {
       if (leave) {
         quitNow();
         return;
@@ -1691,20 +1389,17 @@ function main(): void {
         // including the relaunch an installed update triggers, which quits
         // through exactly this path.
         () => updates.stop(),
-        // Quitting is not an armed state — the daemon goes back to its ordinary
-        // idle window rather than being held open by a process that is ending.
-        () => autopilot.stop(),
-        () => threadStarts.stop(),
-        () => schedules.stop(),
-        () => triggers.stop(),
-        () => mergeWatcher.stop(),
-        () => stateWatcher.stop(),
-        () => followWatcher.stop(),
-        () => keepAlive.dispose(),
+        () =>
+          machineWindows.shutdown().finally(() => {
+            ownGitIdentity.stop();
+            codeDoor.close();
+            machines.stop();
+          }),
+        ...background.stops(),
         () => keepAwake.dispose(),
         () => terminals.disposeAll(),
         () => browser?.shutdown(),
-        () => egressProxy?.close(),
+        () => browserProxies?.close(),
         () => sessionProxy?.close(),
         // The daemon and the gateway together, not one after the other:
         // neither owns the other, and the app must not quit while either is
@@ -1712,11 +1407,12 @@ function main(): void {
         // line measurements it is still holding.
         () =>
           flushWindowsThen(
-            BrowserWindow.getAllWindows(),
+            ownWindows(),
             () => supervisor.getHandle(),
             () => supervisor.stop(quitCause),
           ),
         () => remoteAccess?.stop(),
+        () => localApi.stop(),
       ],
       () => {
         teardownDone = true;

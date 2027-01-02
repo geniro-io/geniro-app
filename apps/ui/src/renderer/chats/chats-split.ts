@@ -37,7 +37,7 @@ export interface PaneSurface {
   askAgent: (runId: string, row: RunAgentRow | null) => void;
   savedSetups: () => SavedConfigurationActions;
   continueSession: () => void;
-  startWith: (target: string) => void;
+  startWith: (target: string, at: string | null) => void;
   /** What only the pane with the chat list does, for a thread in either. */
   renameRun: (runId: string) => void;
   archiveRun: (runId: string) => void;

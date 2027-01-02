@@ -11,6 +11,7 @@ import { ConflictException, NotFoundException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import { readMachineState } from '../../machines/utils/machine-state';
 import { MemoryService } from '../../memory/services/memory.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import {
@@ -31,6 +32,7 @@ import {
   resolveValidDirectory,
 } from '../utils/resolve-directory';
 import {
+  folderHereOf,
   runSnapshotOf,
   type RunSnapshotReaders,
   teamRunSnapshots,
@@ -176,19 +178,23 @@ export class ThreadAnalysisService
     // is the user's call, made in the dialog.
     // A folder the user picked is checked with the reason said; only the
     // source's own folder going missing asks for one.
+    const here = folderHereOf(source);
     const cwd =
       input.cwd !== undefined
         ? resolveValidDirectory(input.cwd, {
             errorCode: 'ANALYSIS_FOLDER_GONE',
             noun: 'folder',
           })
-        : source.cwd === null
+        : here === null
           ? null
-          : existingDirectory(source.cwd);
+          : existingDirectory(here);
     if (cwd === null) {
+      const machine = readMachineState(source.remoteState ?? null)?.machine;
       throw new ConflictException(
         'ANALYSIS_FOLDER_GONE',
-        "the chat's folder no longer exists — pick a folder to run the analysis in",
+        here === null && machine !== undefined
+          ? `this chat was started on ${machine.name}, so this Mac holds no folder of it — pick a folder to run the analysis in`
+          : "the chat's folder no longer exists — pick a folder to run the analysis in",
       );
     }
     const { snapshotSeq, working } = await runSnapshotOf(

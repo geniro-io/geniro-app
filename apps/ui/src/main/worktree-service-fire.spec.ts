@@ -304,16 +304,16 @@ describe('reapFinishedWorktrees with fire rows', () => {
       const askedTasks: string[][] = [];
       const askedFires: string[][] = [];
 
-      const { removed } = await reapFinishedWorktrees(
-        (ids) => {
+      const { removed } = await reapFinishedWorktrees({
+        task: (ids) => {
           askedTasks.push(ids);
           return noneFinished();
         },
-        (ids) => {
+        'schedule-fire': (ids) => {
           askedFires.push(ids);
           return allFinished(ids);
         },
-      );
+      });
 
       expect(askedTasks).toEqual([['t1']]);
       expect(askedFires[0]).toEqual(['fire-12345678-abcd']);
@@ -329,10 +329,10 @@ describe('reapFinishedWorktrees with fire rows', () => {
       const made = await prepareFireWorktree(fire());
       const askedTasks = vi.fn(allFinished);
 
-      const { removed, kept } = await reapFinishedWorktrees(
-        askedTasks,
-        noneFinished,
-      );
+      const { removed, kept } = await reapFinishedWorktrees({
+        task: askedTasks,
+        'schedule-fire': noneFinished,
+      });
 
       expect(askedTasks).not.toHaveBeenCalled();
       expect(removed).toEqual([]);
@@ -347,7 +347,9 @@ describe('reapFinishedWorktrees with fire rows', () => {
     async () => {
       const made = await prepareFireWorktree(fire());
 
-      const { removed, kept } = await reapFinishedWorktrees(allFinished);
+      const { removed, kept } = await reapFinishedWorktrees({
+        task: allFinished,
+      });
 
       expect(removed).toEqual([]);
       expect(kept).toEqual([made.path]);
@@ -364,12 +366,13 @@ describe('removeWorktreeOnRequest with a fire row', () => {
       const made = await prepareFireWorktree(fire());
       const name = 'sched-fire-12345678-abcd';
 
-      const none = await removeWorktreeOnRequest(name, allFinished);
-      const live = await removeWorktreeOnRequest(
-        name,
-        allFinished,
-        noneFinished,
-      );
+      const none = await removeWorktreeOnRequest(name, {
+        task: allFinished,
+      });
+      const live = await removeWorktreeOnRequest(name, {
+        task: allFinished,
+        'schedule-fire': noneFinished,
+      });
 
       expect(none.removed).toBe(false);
       expect(none.reason).toMatch(/scheduled run/);
@@ -387,8 +390,7 @@ describe('removeWorktreeOnRequest with a fire row', () => {
 
       const outcome = await removeWorktreeOnRequest(
         'sched-fire-12345678-abcd',
-        noneFinished,
-        allFinished,
+        { task: noneFinished, 'schedule-fire': allFinished },
       );
 
       expect(outcome).toEqual({ removed: true, reason: null });

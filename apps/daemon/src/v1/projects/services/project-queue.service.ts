@@ -20,6 +20,9 @@ import type { ProjectQueueRaw, RawActiveTask } from '../projects.types';
 import { isBreakerOpen, limitHoldUntil } from '../utils/breaker';
 import { taskIdentifier } from '../utils/project-key';
 
+/** What says whether a run whose turn ended still holds a slot. */
+export type SlotRun = Pick<QueueRunFacts, 'id' | 'location' | 'remoteState'>;
+
 /**
  * What one project's autopilot may start right now.
  *
@@ -39,10 +42,13 @@ import { taskIdentifier } from '../utils/project-key';
  */
 @Injectable()
 export class ProjectQueueService {
-  private holdsSlotBetweenTurns: (runId: string) => boolean = () => false;
+  private holdsSlotBetweenTurns: (run: SlotRun) => boolean = () => false;
   private decisionsStanding: (
     runIds: readonly string[],
   ) => Promise<ReadonlySet<string>> = () => Promise.resolve(new Set());
+
+  /** Cards picked whose chat on a server is not made yet, by project. */
+  private readonly starting = new Map<string, Set<string>>();
 
   constructor(
     private readonly em: EntityManager,
@@ -53,12 +59,28 @@ export class ProjectQueueService {
   ) {}
 
   /**
+   * Keeps a slot for a card whose start waits for a machine, from the moment it
+   * was picked; the returned function gives it back.
+   */
+  holdSlot(projectId: string, taskId: string): () => void {
+    const held = this.starting.get(projectId) ?? new Set<string>();
+    held.add(taskId);
+    this.starting.set(projectId, held);
+    return () => {
+      held.delete(taskId);
+      if (held.size === 0) {
+        this.starting.delete(projectId);
+      }
+    };
+  }
+
+  /**
    * What says a run whose turn ended still holds its card's slot: a card of
    * it waits on the user, or work it left running (a monitor, a background
    * command or sub-agent) is still out. Installed by `v1/agents`, which this
    * module may not import.
    */
-  useSlotHoldsBetweenTurns(reader: (runId: string) => boolean): void {
+  useSlotHoldsBetweenTurns(reader: (run: SlotRun) => boolean): void {
     this.holdsSlotBetweenTurns = reader;
   }
 
@@ -90,9 +112,7 @@ export class ProjectQueueService {
 
   /** A run in a turn, or one whose ended turn left something that holds it. */
   private isAtWork(run: QueueRunFacts): boolean {
-    return (
-      !isTerminalRunStatus(run.status) || this.holdsSlotBetweenTurns(run.id)
-    );
+    return !isTerminalRunStatus(run.status) || this.holdsSlotBetweenTurns(run);
   }
 
   async readRaw(projectId: string): Promise<ProjectQueueRaw> {
@@ -119,7 +139,10 @@ export class ProjectQueueService {
         ...cancelled,
       ]),
     ];
-    const running = active.length;
+    const pending = [...(this.starting.get(projectId) ?? [])].filter(
+      (taskId) => !active.some((entry) => entry.id === taskId),
+    );
+    const running = active.length + pending.length;
     const breakerOpen = isBreakerOpen(project);
     const heldUntil = limitHoldUntil(project);
     const freeSlots = Math.max(0, project.autopilotMaxConcurrent - running);
@@ -142,6 +165,7 @@ export class ProjectQueueService {
       intakeStatus: project.autopilotIntakeStatus,
       cap: project.autopilotMaxConcurrent,
       running,
+      startingTaskIds: pending,
       statusCounts: countByStatus(tasks),
       breakerOpen,
       failureStreak: project.autopilotFailureStreak,
@@ -151,11 +175,13 @@ export class ProjectQueueService {
       folder: project.folder,
       teamSlug: project.teamSlug,
       agentId: project.agentId,
+      location: project.location,
       createWorktree: project.createWorktree,
       runSettings: JSON.stringify([
         project.folder,
         project.teamSlug,
         project.agentId,
+        project.location,
         project.createWorktree,
       ]),
       waitingTasks,

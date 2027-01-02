@@ -10,10 +10,10 @@ import {
   daemonErrorTechnical,
   daemonNotReached,
   describeDaemonError,
-  ONLY_ON_YOUR_MAC,
   transportCause,
 } from './daemon-api';
 import { RemoteChannelDeniedError } from './remote/install-remote-bridge';
+import { ONLY_ON_YOUR_MAC } from './remote/on-your-mac';
 
 /** What an error strip says: the sentence, the technical text behind Details, and who raised it. */
 export interface StripFailure {

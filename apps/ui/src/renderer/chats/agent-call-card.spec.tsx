@@ -32,6 +32,7 @@ const GRACE: SavedAgentWire = {
   agent: { name: 'Grace', agent: 'claude', approval: 'ask' },
   changes: null,
   settingsAsleep: false,
+  location: null,
 };
 
 const LEAD: TeamMember = {

@@ -44,11 +44,16 @@ vi.mock('../utils/local-media-roots', () => ({
       : [...mediaRoots.system, runFolder],
 }));
 
+let home: string;
 let inside: string;
 let outside: string;
 
 class LocalFileServiceIn extends LocalFileService {
   protected override readonly dataFolder: string;
+  protected override readonly credentialFiles = [
+    join(home, 'config', 'geniro', 'server.env'),
+    join(home, 'config', 'data', 'secrets.json'),
+  ];
 
   constructor(
     dataFolder: string,
@@ -83,14 +88,79 @@ beforeEach(() => {
   inside = realpathSync(mkdtempSync(join(tmpdir(), 'file-view-in-')));
   outside = realpathSync(mkdtempSync(join(tmpdir(), 'file-view-out-')));
   dataFolder = realpathSync(mkdtempSync(join(tmpdir(), 'file-view-data-')));
+  home = realpathSync(mkdtempSync(join(tmpdir(), 'file-view-home-')));
   mediaRoots.system = [];
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   rmSync(inside, { recursive: true, force: true });
   rmSync(outside, { recursive: true, force: true });
   rmSync(dataFolder, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true });
+});
+
+describe('LocalFileService.read — a server’s own credentials', () => {
+  const TOKEN = 'synthetic-token-marker';
+
+  describe.each([
+    'geniro/server.env',
+    'geniro/credentials.json',
+    'gh/hosts.yml',
+    'gh-elsewhere/hosts.yml',
+    'glab-cli/config.yml',
+    'glab-elsewhere/config.yml',
+    'data/secrets.json',
+  ])('%s', (name) => {
+    it.each([
+      ['its own path', (file: string) => file],
+      [
+        'a link',
+        (file: string) => {
+          symlinkSync(file, join(inside, 'notes.md'));
+          return join(inside, 'notes.md');
+        },
+      ],
+      [
+        'a hard link',
+        (file: string) => {
+          linkSync(file, join(inside, 'copy.md'));
+          return join(inside, 'copy.md');
+        },
+      ],
+    ])(
+      'never answers a file with keys of Geniro through %s, with the home folder open and after a confirm',
+      (_how, asPath) => {
+        vi.stubEnv('XDG_CONFIG_HOME', join(home, 'config'));
+        vi.stubEnv('GH_CONFIG_DIR', join(home, 'config', 'gh-elsewhere'));
+        vi.stubEnv('GLAB_CONFIG_DIR', join(home, 'config', 'glab-elsewhere'));
+        const file = join(home, 'config', name);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, `key=${TOKEN}\n`);
+        const path = asPath(file);
+
+        expect(() =>
+          service().read('run:a', path, [home, inside], { confirm: 'any' }),
+        ).toThrow(
+          expect.objectContaining({
+            errorCode: 'FILE_GENIRO_OWN_DATA',
+            message: expect.not.stringContaining(TOKEN),
+          }),
+        );
+      },
+    );
+  });
+
+  it('asks before it shows any other file of environment values', () => {
+    const file = join(inside, 'prod.env');
+    writeFileSync(file, `KEY=${TOKEN}\n`);
+
+    const answer = service().read('run:a', file, [inside]);
+
+    expect(answer).toMatchObject({ state: 'confirm', text: null });
+    expect(JSON.stringify(answer)).not.toContain(TOKEN);
+  });
 });
 
 describe('LocalFileService.read — inside the folders', () => {

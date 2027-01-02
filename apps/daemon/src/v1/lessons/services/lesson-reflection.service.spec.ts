@@ -88,6 +88,7 @@ function runOf(overrides: Partial<Run>): Run {
     analysisTeamSlug: null,
     editsTeamSlug: null,
     editsProjectId: null,
+    home: null,
     reflectedThroughSeq: null,
     archivedAt: null,
     ...overrides,

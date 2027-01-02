@@ -1,0 +1,15 @@
+#!/bin/sh
+here=$(dirname "$(readlink -f "$0")")/..
+# Geniro answers the user it runs as, so root asks as that user.
+if [ "$(id -u)" = 0 ]; then
+  user=$(sed -n 's/^User=//p' /etc/systemd/system/geniro.service 2>/dev/null)
+  if [ -n "$user" ] && [ "$user" != root ]; then
+    exec runuser -u "$user" -- env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_RUNTIME_DIR \
+      HOME="$(getent passwd "$user" | cut -d: -f6)" "$here/bin/geniro" "$@"
+  fi
+fi
+case "${1-}" in
+  login|logout|chat|list|read|watch|send|answer|stop) main=client/dist/cli/main.js ;;
+  *) main=ui/out/server/index.js ;;
+esac
+exec "$here/node/bin/node" "$here/$main" "$@"

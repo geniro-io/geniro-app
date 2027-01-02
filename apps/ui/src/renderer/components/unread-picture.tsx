@@ -1,6 +1,7 @@
-import { ImageOff } from 'lucide-react';
+import { ImageOff, Server } from 'lucide-react';
 import { useRef } from 'react';
 
+import { useStoredOn } from './stored-on';
 import { useFocusHandOff } from './ui/return-focus';
 import { Spinner } from './ui/spinner';
 import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
@@ -10,22 +11,31 @@ import { cn } from './ui/utils';
 export function UnreadPictureFace({
   busy = false,
   retry = true,
+  stored = false,
   className,
   children,
 }: {
   busy?: boolean;
   retry?: boolean;
+  /** Nothing is wrong with it: its machine does not answer. */
+  stored?: boolean;
   className?: string;
   children?: React.ReactNode;
 }): React.JSX.Element {
   return (
     <span
       className={cn(
-        'flex size-full min-w-0 flex-col rounded-[inherit] items-center justify-center gap-[2px] bg-destructive-soft px-[4px] text-center text-[12px] leading-[16px] text-foreground',
+        'flex size-full min-w-0 flex-col rounded-[inherit] items-center justify-center gap-[2px] px-[4px] text-center text-[12px] leading-[16px] text-foreground',
+        stored ? 'bg-muted' : 'bg-destructive-soft',
         className,
       )}>
       {busy ? (
         <Spinner className="size-[16px] shrink-0" />
+      ) : stored ? (
+        <Server
+          aria-hidden="true"
+          className="size-[16px] shrink-0 text-muted-foreground"
+        />
       ) : (
         <ImageOff
           aria-hidden="true"
@@ -63,7 +73,11 @@ export function UnreadPicture({
 }): React.JSX.Element {
   const ref = useRef<HTMLButtonElement | null>(null);
   useFocusHandOff(ref);
-  const label = `${what} could not be read. Retry`;
+  const storedOn = useStoredOn();
+  const label =
+    storedOn === null
+      ? `${what} could not be read. Retry`
+      : `${what}: ${storedOn}. Retry`;
   return (
     <button
       ref={ref}
@@ -82,12 +96,17 @@ export function UnreadPicture({
       <UnreadPictureFace
         busy={busy}
         retry={!iconOnly}
+        stored={storedOn !== null}
         className={
           quiet
             ? 'bg-transparent [@container(max-height:33px)]:flex-row [@container(max-height:33px)]:gap-[4px]'
             : undefined
         }>
-        {children}
+        {storedOn === null ? (
+          children
+        ) : iconOnly ? null : (
+          <span className="max-w-full truncate">{storedOn}</span>
+        )}
       </UnreadPictureFace>
     </button>
   );

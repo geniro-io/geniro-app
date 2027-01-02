@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { createContext, useRef, useState } from 'react';
 
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { PickedImageOptions } from './use-attachments';
@@ -30,10 +30,15 @@ export function appendPaths(text: string, paths: readonly string[]): string {
   return /\s$/.test(text) ? `${text}${joined}` : `${text}\n${joined}`;
 }
 
+/** Stores a file's bytes where Geniro runs and answers with its path there; null where nothing can. */
+export const FileUploadContext = createContext<
+  ((file: File) => Promise<string>) | null
+>(null);
+
 /** What {@link useFileAttach} needs from the composer it serves. */
 export interface FileAttachTarget {
-  /** Whether this is a browser on another device, which has no paths here. */
-  remote: boolean;
+  /** Whether the agent is on another computer than the file, so a path of it names nothing there. Asked at each pick. */
+  remote: () => boolean;
   /**
    * Stage what can travel as image bytes and answer with the rest —
    * `useAttachments().addFiles`.
@@ -52,6 +57,8 @@ export interface FileAttachTarget {
    * screen would be sent from the wrong conversation.
    */
   deliver: (owner: string, paths: readonly string[]) => void;
+  /** Records files that stay on this Mac as attached to the draft their paths were just added to. */
+  keep?: (owner: string, paths: readonly string[]) => void;
 }
 
 /**
@@ -74,6 +81,8 @@ export interface FileAttachTarget {
 export function useFileAttach(target: FileAttachTarget): {
   attach: (files: readonly File[]) => void;
   uploading: boolean;
+  /** Something uploads, for this draft or another. */
+  uploadingAny: boolean;
   error: string | null;
   clearError: () => void;
 } {
@@ -131,7 +140,7 @@ export function useFileAttach(target: FileAttachTarget): {
     // Whose draft these were picked for, captured NOW: an upload can outlive
     // the switch to another thread.
     const owner = current.currentOwner();
-    if (current.remote) {
+    if (current.remote()) {
       const rest = current.stageImages(files, {
         shrink: true,
         giveBack: (unstaged) => uploadAll(unstaged, owner),
@@ -143,13 +152,15 @@ export function useFileAttach(target: FileAttachTarget): {
     if (rest.length === 0) {
       return;
     }
-    const paths = rest
-      .map((file) => current.resolvePath(file))
-      .filter((path): path is string => path !== null && path.length > 0);
+    const paths = rest.flatMap((file) => {
+      const path = current.resolvePath(file);
+      return path === null || path === '' ? [] : [path];
+    });
     if (paths.length < rest.length) {
       setError('some of those files have no path on this Mac');
     }
     current.deliver(owner, paths);
+    current.keep?.(owner, paths);
   }, []);
 
   const clearError = useLatestCallback((): void => setError(null), []);
@@ -157,5 +168,11 @@ export function useFileAttach(target: FileAttachTarget): {
   const onScreen = target.currentOwner();
   const uploading = pending.some((entry) => entry.owner === onScreen);
 
-  return { attach, uploading, error, clearError };
+  return {
+    attach,
+    uploading,
+    uploadingAny: pending.length > 0,
+    error,
+    clearError,
+  };
 }

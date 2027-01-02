@@ -99,7 +99,13 @@
     // read the process table too often to share the cores with them. Many of them read the
     // repository as a whole (every rule path, spec and lint config), so any file
     // git tracks is an input: the default for a root task.
+    // `server-flow.test.mjs` starts the built server and the built client package.
     "//#test:scripts": {
+      "dependsOn": [
+        "@geniro/ui#build",
+        "@geniro/daemon#build",
+        "@geniro/client#build"
+      ],
       "outputs": []
     },
     "build:tests": {

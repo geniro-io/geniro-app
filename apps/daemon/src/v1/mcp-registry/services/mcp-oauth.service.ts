@@ -20,6 +20,8 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
+import { environment } from '../../../environments';
+import { SECRETS_NOUN } from '../../../utils/host-noun';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import {
@@ -55,14 +57,17 @@ const CLIENT_REFUSALS: ReadonlySet<string> = new Set([
   'invalid_client',
   'unauthorized_client',
 ]);
-const KEYCHAIN_SAVE_FAILED =
-  'Geniro could not save the sign-in to the macOS Keychain.';
+const KEYCHAIN_SAVE_FAILED = `Geniro could not save the sign-in to ${SECRETS_NOUN}.`;
 const SIGNED_OUT_DURING_SIGN_IN = 'You signed out before this sign-in finished';
 const OTHER_ISSUER =
   'The sign-in came back from a different provider than the one Geniro opened';
 const SIGN_IN_OFFER_TIMEOUT_MS = 5_000;
 /** An access token this close to its end is refreshed before it is used. */
 const REFRESH_MARGIN_MS = 60_000;
+/** A sign-in that came from a Mac has nothing to renew itself with. */
+const RAN_OUT = environment.windowless
+  ? 'The sign-in ran out — your Mac renews it once Geniro is open there'
+  : 'The sign-in expired — sign in again';
 const OFFLINE_ACCESS = 'offline_access';
 
 interface PendingSignIn {
@@ -598,7 +603,7 @@ export class McpOAuthService {
     ) {
       return {
         final: true,
-        detail: 'The sign-in expired — sign in again',
+        detail: RAN_OUT,
         since: tokens.expiresAt,
       };
     }
@@ -614,7 +619,10 @@ export class McpOAuthService {
     id: string,
     server: McpServerFile,
     bundle: McpSecretBundle | null,
-    signal?: AbortSignal,
+    {
+      signal,
+      aheadMs = REFRESH_MARGIN_MS,
+    }: { signal?: AbortSignal; aheadMs?: number } = {},
   ): Promise<string> {
     const problem = this.signInProblem(id, server, bundle);
     const tokens = bundle?.tokens;
@@ -624,7 +632,7 @@ export class McpOAuthService {
         problem?.detail ?? 'Not signed in',
       );
     }
-    if (problem === null && !this.renewalDue(id, tokens)) {
+    if (problem === null && !this.renewalDue(id, tokens, aheadMs)) {
       return tokens.accessToken;
     }
     if (tokens.refreshToken === undefined || bundle?.client === undefined) {
@@ -633,11 +641,9 @@ export class McpOAuthService {
         error: 'no refresh token',
         final: true,
         at: Date.now(),
+        detail: RAN_OUT,
       });
-      throw new BadRequestException(
-        'MCP_SERVER_NOT_SIGNED_IN',
-        'The sign-in expired — sign in again',
-      );
+      throw new BadRequestException('MCP_SERVER_NOT_SIGNED_IN', RAN_OUT);
     }
     const running = this.refreshing.get(id);
     if (running !== undefined) {
@@ -647,9 +653,13 @@ export class McpOAuthService {
     const askers = [signal ?? null];
     const stillWanted = (): boolean =>
       askers.some((asker) => asker?.aborted !== true);
-    const renewal = this.refresh(id, bundle, tokens, stillWanted).finally(() =>
-      this.refreshing.delete(id),
-    );
+    const renewal = this.refresh(
+      id,
+      bundle,
+      tokens,
+      aheadMs,
+      stillWanted,
+    ).finally(() => this.refreshing.delete(id));
     this.refreshing.set(id, { renewal, askers });
     return renewal;
   }
@@ -772,11 +782,15 @@ export class McpOAuthService {
   }
 
   /** Refused by the server, or about to end. */
-  private renewalDue(id: string, tokens: McpOAuthTokens): boolean {
+  private renewalDue(
+    id: string,
+    tokens: McpOAuthTokens,
+    aheadMs: number,
+  ): boolean {
     return (
       this.rejected.get(id) === tokens.accessToken ||
       (tokens.expiresAt !== undefined &&
-        tokens.expiresAt - REFRESH_MARGIN_MS <= Date.now())
+        tokens.expiresAt - aheadMs <= Date.now())
     );
   }
 
@@ -789,6 +803,7 @@ export class McpOAuthService {
     id: string,
     held: McpSecretBundle,
     heldTokens: McpOAuthTokens,
+    aheadMs: number,
     stillWanted: () => boolean,
   ): Promise<string> {
     const stored = await this.secrets.read(id).catch(() => undefined);
@@ -806,7 +821,7 @@ export class McpOAuthService {
     const tokens = bundle.tokens ?? heldTokens;
     if (
       tokens.accessToken !== heldTokens.accessToken &&
-      !this.renewalDue(id, tokens)
+      !this.renewalDue(id, tokens, aheadMs)
     ) {
       return tokens.accessToken;
     }
@@ -879,6 +894,7 @@ export class McpOAuthService {
     if (kept === renewed) {
       this.refreshFailures.delete(id);
       this.rejected.delete(id);
+      this.events.publish({ scope: mcpServerScopeOf(id), reason: 'changed' });
       return renewed.accessToken;
     }
     await this.revokeQuietly(id, renewed, client);

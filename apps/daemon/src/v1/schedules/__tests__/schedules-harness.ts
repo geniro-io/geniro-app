@@ -4,7 +4,11 @@ import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.r
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { ChatService } from '../../agents/services/chat.service';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
+import type { Run } from '../../runs/entity/run.entity';
 import { fakeLiveWork } from '../../tasks/__tests__/fake-live-work';
 import type { TaskRunsService } from '../../tasks/services/task-runs.service';
 import type { SchedulesChangedEvent } from '../schedules.types';
@@ -31,18 +35,39 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
     listByRun: (runId: string) => (approvalRuns.has(runId) ? [{}] : []),
   } as unknown as ApprovalRegistry;
   const archive = vi.fn(async (_runId: string) => undefined);
-  const chats = { archive } as unknown as ChatService;
+  const chats = {
+    archive,
+    archiveIdle: async (runId: string, isBusy: (run: Run) => boolean) => {
+      const run = await db.runDao.getById(runId, db.em.fork());
+      if (run === null || isBusy(run)) {
+        return false;
+      }
+      await archive(runId);
+      return true;
+    },
+  } as unknown as ChatService;
   let started = 0;
   const startProjectRun = vi.fn(async (_input: unknown) => ({
     runId: `started-run-${(started += 1)}`,
   }));
-  const taskRuns = { startProjectRun } as unknown as TaskRunsService;
+  const openFound = vi.fn(async (_run: Run, _prompt: string) => undefined);
+  const worksElsewhere = vi.fn(
+    async (..._asked: Parameters<TaskRunsService['worksElsewhere']>) => false,
+  );
+  const taskRuns = {
+    startProjectRun,
+    openFound,
+    worksElsewhere,
+  } as unknown as TaskRunsService;
   const adapters = {
     for: () => adapterReadingLimits,
     all: () => new Map([['claude', adapterReadingLimits]]),
   } as unknown as AgentAdapterRegistry;
 
-  const bus = new AgentEventBus();
+  const machineRuns = new MachineRuns();
+  const bus = new AgentEventBus(undefined, machineRuns);
+  const machineActs = new MachineActs(machineRuns);
+  const machineLinks = new MachineLinks();
   const runs = new ScheduleRunsService(
     db.em,
     db.runDao,
@@ -52,6 +77,8 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
     chats,
     bus,
     events,
+    machineActs,
+    machineLinks,
   );
   const schedules = new SchedulesService(
     db.em,
@@ -85,14 +112,19 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
     events,
   );
   return {
+    machineRuns,
+    machineActs,
+    machineLinks,
     events,
     emitted,
     projectEvents,
     live,
     approvalRuns,
     archive,
+    worksElsewhere,
     bus,
     startProjectRun,
+    openFound,
     schedules,
     runs,
     fires,

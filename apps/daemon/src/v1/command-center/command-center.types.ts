@@ -227,6 +227,11 @@ export const CommandCenterStartSchema = z
         .describe(
           "Whether the run works in that folder's current checkout, with no worktree cut for it",
         ),
+      elsewhere: z
+        .boolean()
+        .describe(
+          'Whether its agent works on another machine, so no worktree is cut here',
+        ),
       startedBy: StartedBySchema,
     }),
     z.object({
@@ -276,6 +281,8 @@ export const StartGroupWorkSchema = z.object({
   title: z.string(),
   projectId: z.string(),
   runsAs: StartRunsAsSchema,
+  /** The machine it starts on, as the user was asked; null is this Mac. */
+  location: z.string().nullable().default(null),
   /** When it was asked for: what tells a card's request from a later one. */
   requestedAt: z.string(),
   runId: z.string().nullable(),
@@ -304,6 +311,12 @@ export const StartGroupWorkWireSchema = z
     project: z.string(),
     brief: z.string(),
     runsAs: StartRunsAsSchema,
+    location: z
+      .string()
+      .nullable()
+      .describe(
+        'Where it works, or is to work once it starts: `machine:<id>`; null is this Mac',
+      ),
     state: StartGroupWorkStateSchema,
     reason: z
       .string()
@@ -552,7 +565,12 @@ export const PERMISSION_MAX_MS = 7 * 24 * HOUR_MS;
 export const PERMISSION_END_TOLD_MS = 24 * HOUR_MS;
 
 export type PermissionEnd =
-  PermissionOver | 'replaced' | 'withdrawn' | 'archived' | 'deleted';
+  | PermissionOver
+  | 'replaced'
+  | 'withdrawn'
+  | 'archived'
+  | 'deleted'
+  | 'removed';
 
 export const StandingPermissionSchema = z
   .object({
@@ -564,6 +582,15 @@ export const StandingPermissionSchema = z
       z.object({
         runId: z.string(),
         title: z.string(),
+        state: z
+          .enum(['stands', 'unconfirmed', 'ending', 'out-of-reach'])
+          .describe(
+            '`unconfirmed`: nobody knows yet whether the thread got it. `ending`: it was ended, and the machine has not taken the word, so the thread may still go by it. `out-of-reach`: the machine was taken out of Geniro first, and only its time ends it there',
+          ),
+        machine: z
+          .string()
+          .nullable()
+          .describe('The machine the thread runs on; null for this one'),
       }),
     ),
   })

@@ -22,19 +22,15 @@ export class MemorySearchTool extends MemoryMcpTool {
 
   protected async answer(
     args: Record<string, unknown>,
-    { place }: MemoryCallScope,
+    { memory, place }: MemoryCallScope,
   ): Promise<McpToolResult> {
     const read = readMemorySearchArgs(args);
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    const hits = await this.memory.search(
-      read.query.query,
-      place,
-      read.query.limit,
-    );
+    const hits = await memory.search(read.query.query, place, read.query.limit);
     return this.masked(
-      memorySearchResultText(read.query.query, hits, this.memory.meaningNote()),
+      memorySearchResultText(read.query.query, hits, memory.meaningNote()),
     );
   }
 }

@@ -74,7 +74,7 @@ export function useThreadVocabulary({
   threadOpen: ThreadOpeningPart;
 }) {
   const { onTitleChange } = screen;
-  const { apis, agentsApi } = shell;
+  const { apis } = shell;
   const { composerText, attachments, setInput } = composerDrafts;
   const {
     teamSlug,
@@ -91,7 +91,7 @@ export function useThreadVocabulary({
   const { teamNames } = recipient;
   const { identities } = runGroups;
   const { triggers, triggerId, teamTargetMembers, capabilities } = agentFacts;
-  const { activeRun } = threadSearch;
+  const { activeRun, placedAgentsApi } = threadSearch;
   const { onNewChatPage } = lifecycle;
   const {
     skillsRef,
@@ -267,7 +267,7 @@ export function useThreadVocabulary({
   const skillCwd = activeRunId !== null ? (activeRun?.cwd ?? null) : folder;
   const skillQuery = useComposerTextFact(composerText, slashQuery);
   const skills = useAgentSkills(
-    agentsApi,
+    placedAgentsApi,
     skillTargets,
     skillCwd,
     // Refreshed as the `/` popup opens, so it never shows a stale first read.
@@ -365,7 +365,7 @@ export function useThreadVocabulary({
   // After `effortModel`, so the model list is asked in the same request as the
   // three listings below (`requestAgentVocabulary`).
   const { models: agentModels, loading: agentModelsLoading } = useAgentModels(
-    agentsApi,
+    placedAgentsApi,
     modelKind,
     vocabularyConfigDir,
     effortModel,
@@ -374,7 +374,7 @@ export function useThreadVocabulary({
   // about, or none at all for a team target — narrowed to that composer's
   // own model, which is what makes the chip offer only what will apply.
   const agentEfforts = useAgentEfforts(
-    agentsApi,
+    placedAgentsApi,
     modelKind,
     effortModel,
     vocabularyConfigDir,
@@ -384,7 +384,7 @@ export function useThreadVocabulary({
   // of a cursor account's models carry the axis at all and their vocabularies
   // differ, so a listing asked without the model has nothing to answer with.
   const agentContextWindows = useAgentContextWindows(
-    agentsApi,
+    placedAgentsApi,
     modelKind,
     effortModel,
     vocabularyConfigDir,
@@ -392,7 +392,7 @@ export function useThreadVocabulary({
   // And everything those two do not cover, scoped identically — the set of
   // chips itself is the model's answer here, not just their contents.
   const agentModelParameters = useAgentModelParameters(
-    agentsApi,
+    placedAgentsApi,
     modelKind,
     effortModel,
     vocabularyConfigDir,

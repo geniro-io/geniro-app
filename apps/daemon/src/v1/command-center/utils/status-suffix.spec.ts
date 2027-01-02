@@ -29,6 +29,14 @@ function lastActivityPhrase(ms: number): string {
 }
 
 describe('composeStatusSuffix', () => {
+  it('says of a permission its computer has not heard the end of that the thread may still go by it', () => {
+    const endedAt = new Date(NOW).toISOString();
+    const words = (unheard: boolean) =>
+      composeStatusSuffix([line({ permission: { endedAt, unheard } })], NOW);
+    expect(words(false)).toContain(`the user's permission ended at ${endedAt}`);
+    expect(words(true)).toContain('it may still go by it');
+  });
+
   it('composes nothing for an empty roster', () => {
     expect(composeStatusSuffix([], NOW)).toBeNull();
   });
@@ -50,6 +58,22 @@ describe('composeStatusSuffix', () => {
     ).toBe(
       '[command center] Thread status now:\n- t2 · waiting on the user · PR #42 · no activity yet · you await its reply',
     );
+  });
+
+  it('says how long a server has not answered instead of saying its thread works', () => {
+    expect(
+      composeStatusSuffix(
+        [
+          line({ silentSince: NOW - 5 * MINUTE }),
+          line({ handle: 't2', column: 'done', silentSince: NOW - MINUTE }),
+        ],
+        NOW,
+      )!.split('\n'),
+    ).toEqual([
+      '[command center] Thread status now:',
+      '- t1 · no answer since 5m ago · last activity 3m ago',
+      '- t2 · done · last activity 3m ago',
+    ]);
   });
 
   it('gives the age of the last activity in minutes, then hours, then days', () => {

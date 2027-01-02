@@ -816,6 +816,43 @@ describe('WhoChip', () => {
     });
   });
 
+  it('runs a team on another machine from its one setting, and offers none while there is no machine', () => {
+    const onLocationChange = vi.fn();
+    const place = {
+      location: 'machine:dev',
+      name: 'Dev server',
+      state: 'ready' as const,
+      silentSince: null,
+      agents: ['claude' as const],
+    };
+    const team = { target: 'team:dev-team', settings: undefined };
+    const el = render({
+      ...team,
+      runsOn: { places: [place], location: null, name: null, onLocationChange },
+    });
+    const runsOn = (from: HTMLElement) =>
+      [
+        ...from.querySelectorAll<HTMLElement>(
+          '[data-slot="composer-panel-row"]',
+        ),
+      ].find((option) => option.textContent?.includes('Runs on'));
+    act(() => runsOn(el)!.click());
+    act(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent?.includes('Dev server'))!
+        .click(),
+    );
+    expect(onLocationChange).toHaveBeenCalledWith('machine:dev');
+    act(() => root?.unmount());
+    container?.remove();
+
+    const none = render({
+      ...team,
+      runsOn: { places: [], location: null, name: null, onLocationChange },
+    });
+    expect(runsOn(none)).toBeUndefined();
+  });
+
   it('a team is not read while the menu is closed', () => {
     const loadTeam = vi.fn(loadTeamStub);
     render({ target: 'team:dev-team', loadTeam, defaultOpen: false });

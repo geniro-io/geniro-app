@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { hasControlCharacters } from '../../agents/chat.types';
 import { GithubLoginSchema } from '../../code-accounts/code-accounts.types';
+import { RunPlaceSchema } from '../../machines/machines.types';
 import {
   AutopilotIntakeStatusSchema,
   TaskSourceSchema,
@@ -92,6 +93,7 @@ export const createProjectSchema = z.object({
   teamSlug: z.string().min(1).optional(),
   agentId: z.string().min(1).optional(),
   createWorktree: z.boolean().optional(),
+  location: RunPlaceSchema.optional(),
   provider: TaskSourceSchema.optional(),
   autopilotEnabled: autopilotPolicy.autopilotEnabled.optional(),
   autopilotIntakeStatus: autopilotPolicy.autopilotIntakeStatus.optional(),
@@ -114,6 +116,7 @@ export const updateProjectSchema = z
     teamSlug: z.string().min(1).nullable().optional(),
     agentId: z.string().min(1).nullable().optional(),
     createWorktree: z.boolean().optional(),
+    location: RunPlaceSchema.nullable().optional(),
     lessons: LessonOverrideSchema.nullable().optional(),
     commitAttribution: CommitAttributionModeSchema.nullable().optional(),
     githubAccount: GithubLoginSchema.nullable().optional(),

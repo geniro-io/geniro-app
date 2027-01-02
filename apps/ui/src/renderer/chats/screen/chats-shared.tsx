@@ -11,7 +11,10 @@ import type { SignInRow } from '../run-sign-ins';
 import type { SendFailure } from '../send-failure';
 import { rootAgentOf } from '../team-root';
 import type { NewChatPlace, UnsentReason } from '../unsent-messages';
+import { findRunRow } from '../use-chat-run';
+import type { NewChatPlacing, PressedPlace } from '../use-new-chat-place';
 import type { WaitingCardEntry } from '../waiting-cards';
+import type { OpenRunPart } from './use-open-run';
 
 /**
  * The new-chat composer's project: chosen by an applied configuration or by
@@ -41,6 +44,10 @@ export interface NewChatSend {
   /** The box its message is in. */
   box: string;
   place: NewChatPlace;
+  /** Files of this Mac attached to the message, by their paths in its text. */
+  files: readonly string[];
+  /** Where it was to run when it was pressed. */
+  at: PressedPlace;
   refusal: NewChatRefusal;
 }
 
@@ -151,6 +158,20 @@ export interface RunTrigger {
   id: string;
   name: string;
   agent: CliKind;
+}
+
+/** Where the chat of the visible composer works, or will. */
+export function composerLocationOf(
+  {
+    activeRunId,
+    runs,
+    offScopeRuns,
+  }: Pick<OpenRunPart, 'activeRunId' | 'runs' | 'offScopeRuns'>,
+  { location }: Pick<NewChatPlacing, 'location'>,
+): string | null {
+  return activeRunId === null
+    ? location
+    : (findRunRow(runs, offScopeRuns, activeRunId)?.location ?? null);
 }
 
 export function runTriggersOf(team: Team): RunTrigger[] {

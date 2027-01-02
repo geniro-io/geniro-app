@@ -34,6 +34,7 @@ import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
+import type { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { linkWorktree } from '../__tests__/linked-worktree';
 import { TaskDao } from '../dao/task.dao';
@@ -65,6 +66,8 @@ describe('TaskWorkplaceService', () => {
   let root: string;
   let repo: string;
   let worktrees: string;
+  /** Where the card's saved agent works; null for this Mac. */
+  let agentAt: string | null;
 
   beforeAll(async () => {
     orm = await MikroORM.init(
@@ -93,6 +96,7 @@ describe('TaskWorkplaceService', () => {
     mkdirSync(worktrees);
     writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/feature/x\n');
     live = fakeLiveWork();
+    agentAt = null;
     taskDao = new TaskDao(em);
     projectDao = new ProjectDao(em);
     runDao = new RunDao(em);
@@ -102,6 +106,10 @@ describe('TaskWorkplaceService', () => {
       projectDao,
       runDao,
       live.liveWork,
+      {
+        locationOf: async () => agentAt,
+        agentHere: async (agentId: string) => agentId,
+      } as unknown as TeamOverlayService,
       worktrees,
     );
   });
@@ -139,6 +147,83 @@ describe('TaskWorkplaceService', () => {
 
   const linkTree = (tree: string, head: string): string =>
     linkWorktree(repo, tree, head);
+
+  it.each<[string, string | null, string | null, Date | null, boolean]>([
+    ['the Mac, where it ran', null, null, null, true],
+    ['the server it ran on', 'machine:a', 'machine:a', null, true],
+    ['another server', 'machine:a', 'machine:b', null, false],
+    ['a server, having run on the Mac', null, 'machine:a', null, false],
+    ['the Mac, having run on a server', 'machine:a', null, null, false],
+    ['the Mac, its chat archived', null, null, new Date(), false],
+  ])(
+    'says whether a Run on %s goes on in the card’s chat',
+    async (_, ranAt, now, archivedAt, continues) => {
+      const runId = await thread({
+        status: 'completed',
+        teamId: 'agent:rosa',
+        agentId: 'rosa',
+        location: ranAt,
+        archivedAt,
+      });
+      const card = await cardIn({}, { agentId: 'rosa', runId });
+      agentAt = now;
+
+      expect(await service.read(card.id)).toMatchObject({ continues });
+    },
+  );
+
+  it.each<
+    [
+      string,
+      Record<'card' | 'epic' | 'agent' | 'project', string | null>,
+      string | null,
+    ]
+  >([
+    [
+      'This Mac on the card over a server agent and project',
+      { card: 'mac', epic: null, agent: 'machine:a', project: 'machine:b' },
+      null,
+    ],
+    [
+      'the card over its initiative',
+      { card: 'machine:a', epic: 'machine:b', agent: null, project: null },
+      'machine:a',
+    ],
+    [
+      'the initiative over the agent',
+      { card: null, epic: 'machine:b', agent: 'machine:a', project: null },
+      'machine:b',
+    ],
+    [
+      'the agent’s own place over the project',
+      { card: null, epic: null, agent: 'machine:a', project: 'machine:b' },
+      'machine:a',
+    ],
+    [
+      'the project for an agent with no place of its own',
+      { card: null, epic: null, agent: null, project: 'machine:b' },
+      'machine:b',
+    ],
+  ])('takes %s for where a run goes', async (_, said, expected) => {
+    agentAt = said.agent;
+    const card = await cardIn(
+      { location: said.project },
+      { agentId: 'rosa', location: said.card },
+    );
+    if (said.epic !== null) {
+      const epic = await taskDao.create({
+        projectId: card.projectId,
+        type: 'epic',
+        title: 'initiative',
+        status: 'todo',
+        position: 1,
+        location: said.epic,
+      });
+      await taskDao.updateById(card.id, { parentId: epic.id }, em);
+    }
+
+    expect(await service.read(card.id)).toMatchObject({ location: expected });
+  });
 
   it('gives a project and a card nobody set the worktree they always had', async () => {
     const card = await cardIn();
@@ -294,6 +379,7 @@ describe('TaskWorkplaceService', () => {
         projectDao,
         runDao,
         live.liveWork,
+        { worksElsewhere: async () => false } as unknown as TeamOverlayService,
         alias,
       ).read(card.id),
     ).toMatchObject({ existing: { folder: copy } });

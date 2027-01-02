@@ -83,6 +83,7 @@ export class AccountSignIns implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly lapseListeners = new Set<AccountSignInListener>();
   private readonly held = new Map<string, Held>();
   private savedLogins: SavedLoginReader | null = null;
+  private givenByMac: (agent: AgentKind) => boolean = () => false;
   private readingLanded = false;
   private firstReadingTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -106,6 +107,14 @@ export class AccountSignIns implements OnApplicationBootstrap, OnModuleDestroy {
     this.savedLogins = reader;
   }
 
+  /**
+   * Which CLIs of this machine work by a sign-in its owner's Mac gave. The CLI
+   * itself knows nothing of it and calls the account signed out.
+   */
+  useGivenLogins(givenByMac: (agent: AgentKind) => boolean): void {
+    this.givenByMac = givenByMac;
+  }
+
   onSignedIn(listener: AccountSignInListener): () => void {
     this.listeners.add(listener);
     return () => {
@@ -127,6 +136,13 @@ export class AccountSignIns implements OnApplicationBootstrap, OnModuleDestroy {
     return () => {
       this.changeListeners.delete(listener);
     };
+  }
+
+  /** A server this Mac has chats on changed its own accounts: whoever listens asks again, and nothing is learned here. */
+  tellChanged(): void {
+    for (const listener of this.changeListeners) {
+      listener();
+    }
   }
 
   signedIn(agent: AgentKind, configDir: string | null): void {
@@ -163,10 +179,16 @@ export class AccountSignIns implements OnApplicationBootstrap, OnModuleDestroy {
     this.update(() => {
       this.readingLanded = true;
       const named = new Set<string>();
-      for (const { agent, configDir, login } of readings) {
+      for (const { agent, configDir, login: said } of readings) {
         const key = accountKey(agent, configDir);
         named.add(key);
         const known = this.held.get(key);
+        const login =
+          configDir === null && this.givenByMac(agent)
+            ? known !== undefined && isRefused(known.login)
+              ? known.login
+              : 'signed-in'
+            : said;
         if (
           known !== undefined &&
           (known.at > at ||

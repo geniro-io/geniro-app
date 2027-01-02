@@ -33,11 +33,24 @@ let root: Root;
 let latest: HeldRunsController | null;
 
 type StatusListener = (event: { runId: string }) => void;
+type ChangedListener = (
+  runs: { id: string; machine?: { held?: boolean } }[],
+) => void;
 
 function fakeClient() {
   const listeners = new Set<StatusListener>();
+  const changed = new Set<ChangedListener>();
   return {
     ...stubReconnects(),
+    onRunsChanged: (listener: ChangedListener) => {
+      changed.add(listener);
+      return () => changed.delete(listener);
+    },
+    rowsChanged: (...runs: Parameters<ChangedListener>[0]) => {
+      for (const listener of changed) {
+        listener(runs);
+      }
+    },
     onRunStatus: (listener: StatusListener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -224,6 +237,26 @@ describe('useHeldRuns', () => {
     expect(latest?.open).toBe(true);
   });
 
+  it('opens again for a chat of a server cut off after the list was put away, and reads nothing for a row of this Mac', async () => {
+    let held = [RUN];
+    const { apis, teams } = fakeDaemon(() => Promise.resolve({ runs: held }));
+    const client = fakeClient();
+    await act(async () => {
+      root.render(<Probe apis={apis} client={client} />);
+    });
+    act(() => latest?.dismiss());
+
+    await act(async () => client.rowsChanged({ id: OTHER_RUN.runId }));
+    expect(teams.listHeldRuns).toHaveBeenCalledTimes(1);
+
+    held = [RUN, OTHER_RUN];
+    await act(async () =>
+      client.rowsChanged({ id: OTHER_RUN.runId, machine: { held: true } }),
+    );
+    expect(latest?.runs).toEqual([RUN, OTHER_RUN]);
+    expect(latest?.open).toBe(true);
+  });
+
   it('drops a run answered elsewhere while the connection was down', async () => {
     let held = [RUN, OTHER_RUN];
     const { apis } = fakeDaemon(() => Promise.resolve({ runs: held }));
@@ -257,6 +290,37 @@ describe('useHeldRuns', () => {
 
     expect(latest?.open).toBe(false);
     expect(latest?.runs).toEqual([]);
+  });
+
+  it('is put away, and stays so, where the storage is full', async () => {
+    const full = vi.spyOn(Storage.prototype, 'setItem');
+    full.mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const readLaunch = (): Promise<string> =>
+      Promise.resolve('2026-12-19T09:00:00.000Z');
+    await act(async () => {
+      root.render(
+        <Probe
+          apis={fakeDaemon(listing([RUN])).apis}
+          readLaunch={readLaunch}
+        />,
+      );
+    });
+    act(() => latest?.dismiss());
+    expect(latest?.open).toBe(false);
+
+    await act(async () => {
+      root.render(
+        <Probe
+          apis={fakeDaemon(listing([RUN])).apis}
+          readLaunch={readLaunch}
+        />,
+      );
+    });
+    expect(latest?.runs).toEqual([RUN]);
+    expect(latest?.open).toBe(false);
+    full.mockRestore();
   });
 
   it('stays put away after a reload for the same daemon launch, and opens for another launch', async () => {

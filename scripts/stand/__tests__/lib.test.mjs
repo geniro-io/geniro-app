@@ -35,6 +35,7 @@ import {
   forgetLoginProfiles,
   linkStandLogins,
   prepareStandHome,
+  prepareStandKeychain,
   rememberLoginProfile,
   removeStandLogins,
   isStandAlive,
@@ -1002,6 +1003,19 @@ describe('the stand home', () => {
         false,
       );
       assert.equal(existsSync(join(realHome, 'Library', 'Keychains')), true);
+    });
+  });
+
+  describe('prepareStandKeychain', () => {
+    it('takes the keychain of the stand away before the real one is linked, and no other', () => {
+      const profile = scratch();
+      const folder = join(standHomeDir(profile), 'Library', 'Keychains');
+      mkdirSync(folder, { recursive: true });
+      prepareStandKeychain(profile, true);
+      assert.equal(existsSync(folder), true);
+      writeFileSync(join(folder, 'stand.keychain-db'), '');
+      prepareStandKeychain(profile, true);
+      assert.equal(existsSync(folder), false);
     });
   });
 

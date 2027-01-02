@@ -1935,6 +1935,7 @@ describe('CursorAcpAdapter turn shaping', () => {
       });
 
       await adapter.runLogin({
+        browserReturns: true,
         configDir: '/profiles/work',
         timeoutMs: 1_000,
         onSpawn: () => undefined,

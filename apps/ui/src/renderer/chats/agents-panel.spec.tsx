@@ -4079,6 +4079,7 @@ describe('AgentsPage — agents added to a chat', () => {
             agent: { name: 'Grace', agent: 'claude', approval: 'ask' },
             changes: null,
             settingsAsleep: false,
+            location: null,
           },
         ],
       }),

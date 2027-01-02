@@ -9,6 +9,7 @@ import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { ProjectRef } from '../projects/use-projects';
 import { macDialogRow } from '../remote/on-your-mac';
+import { isGuestDevice } from '../remote/remote-session';
 import { branchMenuGroups } from './branch-select';
 import { ComposerPanel, type PanelPane } from './composer-panel';
 import {
@@ -108,7 +109,7 @@ export function WherePill({
     />
   );
 
-  const onMac = macDialogRow();
+  const onMac = isGuestDevice() ? macDialogRow() : {};
   const panes: PanelPane[] = [
     {
       width: 250,

@@ -1844,6 +1844,28 @@ export function parseThreadMessagesChanged(
   return typeof runId === 'string' ? { runId } : null;
 }
 
+/** Rows of a run past `afterSeq` that were not announced one by one: the window reads them. */
+export interface RowsMissedEvent {
+  runId: string;
+  afterSeq: number;
+}
+
+/**
+ * Read a `rows_missed` payload, or null when it is not one.
+ *
+ * TWIN PARSER: mirrors the daemon's `RowsMissed`
+ * (`apps/daemon/src/v1/agents/chat.types.ts`). Change one and change the other.
+ */
+export function parseRowsMissed(data: unknown): RowsMissedEvent | null {
+  if (typeof data !== 'object' || data === null) {
+    return null;
+  }
+  const { runId, afterSeq } = data as Record<string, unknown>;
+  return typeof runId === 'string' && typeof afterSeq === 'number'
+    ? { runId, afterSeq }
+    : null;
+}
+
 const COMMAND_CENTER_CHANGE_REASONS = [
   'status',
   'items',
@@ -1936,6 +1958,8 @@ export class DaemonClient {
   private readonly groupsChangedListeners = new Set<() => void>();
   private readonly teamAnalysesChangedListeners = new Set<() => void>();
   private readonly signInsChangedListeners = new Set<() => void>();
+  private readonly machinesChangedListeners = new Set<() => void>();
+  private readonly machineSetupChangedListeners = new Set<() => void>();
   private readonly appSettingsChangedListeners = new Set<() => void>();
   private readonly suggestedRepliesChangedListeners = new Set<() => void>();
   private readonly standingsChangedListeners = new Set<() => void>();
@@ -1970,6 +1994,9 @@ export class DaemonClient {
   >();
   private readonly mcpRegistryChangedListeners = new Set<
     (event: McpRegistryChangedEvent) => void
+  >();
+  private readonly rowsMissedListeners = new Set<
+    (event: RowsMissedEvent) => void
   >();
   private readonly threadMessagesChangedListeners = new Set<
     (event: ThreadMessagesChangedEvent) => void
@@ -2201,6 +2228,20 @@ export class DaemonClient {
           listener();
         }
       }
+      if (event === 'machines_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s `machines_changed`
+        // emit: no payload — the listener re-reads the machines.
+        for (const listener of this.machinesChangedListeners) {
+          listener();
+        }
+      }
+      if (event === 'machine_setup_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s `machine_setup_changed`
+        // emit: no payload — the listener re-reads what each machine has.
+        for (const listener of this.machineSetupChangedListeners) {
+          listener();
+        }
+      }
       if (event === 'app_settings_changed') {
         // TWIN PARSER of `notifications.gateway.ts`'s `app_settings_changed`
         // emit: no payload — the listener re-reads the settings it draws.
@@ -2374,6 +2415,14 @@ export class DaemonClient {
           }
         }
       }
+      if (event === 'rows_missed') {
+        const missed = parseRowsMissed(data);
+        if (missed) {
+          for (const listener of this.rowsMissedListeners) {
+            listener(missed);
+          }
+        }
+      }
       if (event === 'thread_messages_changed') {
         const change = parseThreadMessagesChanged(data);
         if (change) {
@@ -2527,6 +2576,22 @@ export class DaemonClient {
     this.signInsChangedListeners.add(listener);
     return () => {
       this.signInsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every change of the user's machines and whether each answers, read over HTTP. */
+  onMachinesChanged(listener: () => void): () => void {
+    this.machinesChangedListeners.add(listener);
+    return () => {
+      this.machinesChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every step of the setting up of the user's machines, read over HTTP. */
+  onMachineSetupChanged(listener: () => void): () => void {
+    this.machineSetupChangedListeners.add(listener);
+    return () => {
+      this.machineSetupChangedListeners.delete(listener);
     };
   }
 
@@ -2753,6 +2818,13 @@ export class DaemonClient {
     this.suggestedReplyClosedListeners.add(listener);
     return () => {
       this.suggestedReplyClosedListeners.delete(listener);
+    };
+  }
+
+  onRowsMissed(listener: (event: RowsMissedEvent) => void): () => void {
+    this.rowsMissedListeners.add(listener);
+    return () => {
+      this.rowsMissedListeners.delete(listener);
     };
   }
 

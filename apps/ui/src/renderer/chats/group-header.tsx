@@ -34,8 +34,7 @@ import { cn } from '../components/ui/utils';
 import { useLongPress } from '../components/use-long-press';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { describeDaemonError } from '../daemon-api';
-import { ON_YOUR_MAC } from '../remote/on-your-mac';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { foldersOnTheMac, ON_YOUR_MAC } from '../remote/on-your-mac';
 import { LIST_SECTION_CLASS } from './chat-row-look';
 import { shortenPath } from './directory-select';
 import {
@@ -156,7 +155,7 @@ export const GroupHeader = memo(function GroupHeader({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const macOnly = isRemoteRuntime();
+  const macOnly = foldersOnTheMac();
   const phone = useNarrowViewport();
   const longPress = useLongPress(() => setMenuOpen(true), phone && !editing);
   // `?? null` rather than a bare read: a daemon older than this field answers

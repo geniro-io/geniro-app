@@ -56,7 +56,7 @@ vi.mock('./chats/Chats', async () => {
       chatSearchSignal?: number;
       command?: { kind: string; seq: number } | null;
       firstLaunchAgent?: string | null;
-      onToggleTerminal?: (cwd: string) => void;
+      onToggleTerminal?: unknown;
       onOpenAgentTerminal?: unknown;
       inbox?: InboxStore | null;
       managerOpen?: boolean;
@@ -264,6 +264,9 @@ vi.mock('./daemon-client', () => ({
     onSchedulesChanged(): () => void {
       return () => {};
     }
+    onMachinesChanged(): () => void {
+      return () => {};
+    }
     onKnowledgeChanged(): () => void {
       return () => {};
     }
@@ -347,6 +350,7 @@ vi.mock('./remote/remote-session', async (importOriginal) => {
   return {
     ...actual,
     isRemoteRuntime: () => runtimeOverride.remote ?? actual.isRemoteRuntime(),
+    isGuestDevice: () => runtimeOverride.remote ?? actual.isGuestDevice(),
   };
 });
 vi.mock('./agents/agents-page', () => ({
@@ -625,6 +629,7 @@ const WEEKLY: Schedule = {
     modelParameters: {},
     approval: 'auto',
     configDir: null,
+    location: null,
   },
   repeat: {
     kind: ScheduleRepeatKind.Daily,

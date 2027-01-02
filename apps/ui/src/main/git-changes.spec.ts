@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -14,7 +15,15 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import type { ChangeText } from '../shared/contracts';
 import {
@@ -38,6 +47,7 @@ import {
   readLinkedWorktrees,
   worktreeMadeAt,
 } from './git-changes';
+import { hideDataFolder } from './key-files';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -79,6 +89,125 @@ describe('readChangesSince — more than one call may return', () => {
       ['README.md', 1, true],
       ['z.ts', 1, true],
     ]);
+  });
+});
+
+describe('readChangesSince — a server’s token file', () => {
+  it.each(['untracked', 'tracked'])(
+    'lists it without a word of its text when the home folder is a repository (%s)',
+    async (kind) => {
+      const file = join(dir, 'server.env');
+      vi.stubEnv('GENIRO_SERVER_ENV_FILE', file);
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+      if (kind === 'tracked') {
+        writeFileSync(file, 'PORT=1\n');
+      }
+      const sha = initRepo();
+      writeFileSync(file, 'TOKEN=synthetic-token-marker\n');
+
+      const answer = await readWithTexts(dir, sha);
+
+      expect(answer.changes).toMatchObject([
+        { path: 'server.env', diff: null },
+      ]);
+      expect(JSON.stringify(answer)).not.toContain('synthetic-token-marker');
+    },
+  );
+
+  it.each(['untracked', 'tracked', 'deleted'])(
+    'lists the logins and the data of Geniro without a word of their text, beside the user’s own files (%s)',
+    async (kind) => {
+      vi.stubEnv('GH_CONFIG_DIR', join(dir, 'gh-elsewhere'));
+      vi.stubEnv('GLAB_CONFIG_DIR', join(dir, 'glab-elsewhere'));
+      hideDataFolder(join(dir, '.local/share/geniro'));
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+        hideDataFolder(join(dir, 'nowhere'));
+      });
+      const hidden = [
+        '.config/geniro/credentials.json',
+        '.config/gh/hosts.yml',
+        '.config/glab-cli/config.yml',
+        '.local/share/geniro/daemon.json',
+        '.local/share/geniro/secrets.json',
+        '.local/share/geniro/secrets.json.3f0f6c1e.tmp',
+        'gh-elsewhere/hosts.yml',
+        'glab-elsewhere/config.yml',
+      ];
+      const all = [...hidden, 'inventory/hosts.yml'];
+      const put = (): void => {
+        for (const path of all) {
+          mkdirSync(join(dir, path, '..'), { recursive: true });
+          writeFileSync(join(dir, path), 'synthetic-key-marker\n');
+        }
+      };
+      if (kind === 'deleted') {
+        put();
+      }
+      const sha = initRepo();
+      if (kind === 'deleted') {
+        rmSync(join(dir, '.config'), { recursive: true });
+        rmSync(join(dir, '.local'), { recursive: true });
+        all.forEach((path) => rmSync(join(dir, path), { force: true }));
+      } else {
+        put();
+      }
+      if (kind === 'tracked') {
+        run(['add', '-A']);
+      }
+      if (kind === 'untracked') {
+        linkSync(
+          join(dir, '.local/share/geniro/secrets.json'),
+          join(dir, 'notes.txt'),
+        );
+        hidden.push('notes.txt');
+      }
+
+      const { changes } = await readWithTexts(dir, sha);
+
+      const told = changes
+        .filter(({ diff }) => diff?.includes('synthetic-key-marker'))
+        .map(({ path }) => path);
+      expect(told).toEqual(['inventory/hosts.yml']);
+      expect(changes.map(({ path }) => path).toSorted()).toEqual(
+        [...hidden, 'inventory/hosts.yml'].toSorted(),
+      );
+    },
+  );
+
+  it('shows the changes of a repository that lies in the data of Geniro', async () => {
+    hideDataFolder(join(dir, '..'));
+    onTestFinished(() => hideDataFolder(join(dir, 'nowhere')));
+    const sha = initRepo();
+    writeFileSync(join(dir, 'notes.md'), 'of a chat\n');
+
+    const { changes } = await readWithTexts(dir, sha);
+
+    expect(changes[0]?.diff).toContain('of a chat');
+  });
+
+  it('shows no word of what it held once it is renamed', async () => {
+    const file = join(dir, 'server.env');
+    vi.stubEnv('GENIRO_SERVER_ENV_FILE', file);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    writeFileSync(
+      file,
+      `TOKEN=synthetic-token-marker\n${'# a note\n'.repeat(20)}`,
+    );
+    const sha = initRepo();
+    run(['mv', 'server.env', 'old.env']);
+    writeFileSync(join(dir, 'old.env'), '# a note\n'.repeat(20));
+
+    const answer = await readWithTexts(dir, sha);
+
+    expect(answer.changes).toMatchObject([
+      { path: 'old.env', oldPath: 'server.env', diff: null },
+    ]);
+    expect(JSON.stringify(answer)).not.toContain('synthetic-token-marker');
   });
 });
 

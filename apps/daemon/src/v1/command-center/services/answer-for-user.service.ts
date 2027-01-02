@@ -119,9 +119,8 @@ export class AnswerForUserService {
     thread: AnsweredThread,
     input: AnswerQuestionInput,
   ): Promise<AnswerQuestionAnswer> {
-    const request = (await this.requestsOf(thread.runId)).find(
-      ({ entry }) => entry.requestId === input.request,
-    );
+    const open = await this.requestsOf(thread.runId);
+    const request = open.find(({ entry }) => entry.requestId === input.request);
     if (request === undefined) {
       return refused(
         'QUESTION_CLOSED',
@@ -187,8 +186,9 @@ export class AnswerForUserService {
     const images = used.some(({ rowId }) => rowId === words.rowId)
       ? []
       : this.imagesOf(chatRunId, words.images);
+    let handedOver: Promise<void>;
     try {
-      this.answers.answer(
+      ({ handedOver } = this.answers.answer(
         thread.runId,
         entry.requestId,
         {
@@ -200,7 +200,7 @@ export class AnswerForUserService {
           spoken: { userWords },
         },
         'manager',
-      );
+      ));
     } catch (error) {
       if (error instanceof ConflictException) {
         return refused(
@@ -210,23 +210,36 @@ export class AnswerForUserService {
       }
       throw error;
     }
-    this.used.set(chatRunId, [
-      ...used.slice(-USED_WORDS_KEPT),
-      { rowId: words.rowId, ...at, request: entry.requestId },
-    ]);
-    return {
-      status: 'answered',
-      thread: thread.handle,
-      runId: thread.runId,
-      title: thread.title,
-      answer,
-      delivered: await firstValueFrom(
-        race(
-          from(entry.handedOver ?? Promise.resolve()).pipe(map(() => true)),
-          timer(HAND_OVER_WAIT_MS).pipe(map(() => false)),
-        ),
+    const spent = { rowId: words.rowId, ...at, request: entry.requestId };
+    this.used.set(chatRunId, [...used.slice(-USED_WORDS_KEPT), spent]);
+    // The words answered nothing, so they and their pictures may be sent again.
+    handedOver.catch(() =>
+      this.used.set(
+        chatRunId,
+        (this.used.get(chatRunId) ?? []).filter((one) => one !== spent),
       ),
-    };
+    );
+    try {
+      return {
+        status: 'answered',
+        thread: thread.handle,
+        runId: thread.runId,
+        title: thread.title,
+        answer,
+        delivered: await firstValueFrom(
+          race(
+            from(handedOver).pipe(map(() => true)),
+            timer(HAND_OVER_WAIT_MS).pipe(map(() => false)),
+          ),
+        ),
+      };
+    } catch (error) {
+      // The server the thread works on did not take it.
+      return refused(
+        'QUESTION_CLOSED',
+        `The answer did not reach the thread: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /** Whether these words answered another question, unless they answer the chat's own one that names this thread. */

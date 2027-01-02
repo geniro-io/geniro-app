@@ -144,11 +144,17 @@ export function useThreadOpening({
   } = openRun;
   const { analysisGeneration, lessonsGeneration } = runActions;
   const { capabilities } = agentFacts;
-  const { activeRun, globalSearchTarget, setGlobalSearchTarget, jumpToSeq } =
-    threadSearch;
+  const {
+    activeRun,
+    globalSearchTarget,
+    setGlobalSearchTarget,
+    jumpToSeq,
+    machine,
+    machineLine,
+  } = threadSearch;
   const { settleSettingsChange } = composerFolder;
   const { readSurfaceAhead, loadAttachment } = loaders;
-  const { sendThroughQueue } = followUps;
+  const { sendThroughQueue, unreachable } = followUps;
   const { runStateLoaded, runState, transcriptRows, startGroups } =
     requestCards;
 
@@ -218,7 +224,9 @@ export function useThreadOpening({
   // The repository a TASK run's worktree was cut from, for the header chip —
   // asked only for a task's run, whose folder geniro named by the task's id.
   const taskWorktreeOf = useWorktreeOrigin(
-    activeRun?.taskId !== null && activeRun?.taskId !== undefined
+    machine === null &&
+      activeRun?.taskId !== null &&
+      activeRun?.taskId !== undefined
       ? activeRun.cwd
       : null,
   );
@@ -508,6 +516,9 @@ export function useThreadOpening({
         if (!capabilities) {
           return null;
         }
+        if (machineLine !== null) {
+          return { unavailableReason: machineLine, interrupts: false };
+        }
         if (agent === null) {
           return {
             unavailableReason:
@@ -524,6 +535,7 @@ export function useThreadOpening({
     callQueues,
     settleStalledCall,
     capabilities,
+    machineLine,
     uploadFile,
   ]);
   // User messages a turn accepted and then dropped because it ended before
@@ -594,6 +606,10 @@ export function useThreadOpening({
           }
           const deliveryId = userDeliveryId(item) ?? undefined;
           if (call !== 'run') {
+            const reason = unreachable(runId);
+            if (reason !== null) {
+              throw new Error(reason);
+            }
             callQueues.enqueue(
               call,
               text,

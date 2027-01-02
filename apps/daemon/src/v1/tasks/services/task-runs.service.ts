@@ -15,6 +15,7 @@ import {
 
 import { environment } from '../../../environments';
 import { interruptedReason } from '../../../utils/stop-cause';
+import { ChatApprovalModeSchema } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -32,21 +33,24 @@ import {
 import { assertTeamRun, isChatTeamRun } from '../../agents/utils/run-kind';
 import { restartContinuationPrompt } from '../../agents/utils/run-restart-continuation';
 import { checkoutPlaceOf } from '../../agents/utils/run-workplace';
+import type { ChatAskOf } from '../../machines/machines.types';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { isMachineRun } from '../../machines/utils/machine-location';
+import {
+  isMachineSilence,
+  MACHINE_PLACE_REFUSALS,
+} from '../../machines/utils/machine-refusals';
+import { branchThere } from '../../machines/utils/machine-state';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
 import { taskIdentifier } from '../../projects/utils/project-key';
 import { Run } from '../../runs/entity/run.entity';
-import {
-  type AgentKind,
-  isTerminalRunStatus,
-  type TaskRunPlace,
-} from '../../runs/runs.types';
+import { isTerminalRunStatus, type TaskRunPlace } from '../../runs/runs.types';
+import { RunMessagesService } from '../../teams/services/run-messages.service';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
-import { triggerMemberId } from '../../teams/utils/team-roster';
-import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
 import type { TriggerSource } from '../../triggers/triggers.types';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
@@ -54,6 +58,8 @@ import {
   type ProjectRunStart,
   type ResolvedAgentTarget,
   type ResolvedRunTarget,
+  RUN_PLACE_CHANGED,
+  type RunTargetLevel,
   type StartTaskRun,
   type TaskRunStarter,
   type TaskWire,
@@ -100,16 +106,33 @@ type PlacedTaskRun = StartTaskRun & {
   cwd: string;
   /** The checkout it works in; null when it has a worktree of its own. */
   inCheckout: CheckoutState | null;
+  /** Its agent works on another machine: `cwd` only names the repository. */
+  elsewhere?: true;
+  /** That machine. */
+  location?: string;
+  /** There, a copy cut for the card alone; else the folder as it stands. */
+  freshCopy?: boolean;
+  /** Let the project's next start go while this one waits for its code to get there. */
+  leaveLine?: () => void;
 };
 
-function placeOf({ inCheckout }: PlacedTaskRun): TaskRunPlace {
+function placeOf({ inCheckout, elsewhere }: PlacedTaskRun): TaskRunPlace {
+  if (elsewhere === true) {
+    return 'machine';
+  }
   return inCheckout === null ? 'worktree' : checkoutPlaceOf(inCheckout);
 }
 
 /** What a new run is made with, whichever start makes it. */
 interface NewRunSpec {
   runId?: string;
+  /** Where it was judged to run, so what is made ready and what starts agree. */
+  location: string | null;
   cwd: string;
+  /** See `PlacedTeamRunInput`. */
+  openingNote?: string;
+  schedule?: { scheduleId: string; fireId: string };
+  freshCopy?: boolean;
   title: string;
   prompt: string;
   storedPrompt?: string;
@@ -181,6 +204,8 @@ export class TaskRunsService implements OnModuleInit {
     private readonly bus: AgentEventBus,
     private readonly workplaces: TaskWorkplaceService,
     private readonly libraries: TeamOverlayService,
+    private readonly machineActs: MachineActs,
+    private readonly messages: RunMessagesService,
     /** Test seam only — nothing in the app passes it. */
     @Optional() worktreesRoot?: string,
   ) {
@@ -189,6 +214,35 @@ export class TaskRunsService implements OnModuleInit {
 
   onModuleInit(): void {
     this.executor.setStartedByCard((run) => this.startedByCard(run));
+    this.machineActs.answers(
+      'cardSettings',
+      async (runId, { settings, membersInAuto }) => {
+        await this.setForNextTurn(runId, settings, membersInAuto);
+        return { set: true };
+      },
+    );
+  }
+
+  /** The settings a card puts on its own thread before its next turn, where the thread runs. */
+  private async setForNextTurn(
+    runId: string,
+    { approval, ...settings }: ChatAskOf<'cardSettings'>['settings'],
+    membersInAuto: boolean,
+  ): Promise<void> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    if (run === null) {
+      return;
+    }
+    if (run.teamId === null) {
+      await this.chats.updateSettings(runId, {
+        ...settings,
+        ...(approval === undefined
+          ? {}
+          : { approval: ChatApprovalModeSchema.parse(approval) }),
+      });
+    } else if (membersInAuto) {
+      await this.executor.putMembersInAuto(runId);
+    }
   }
 
   async start(taskId: string, input: StartTaskRun): Promise<TaskWire> {
@@ -200,8 +254,8 @@ export class TaskRunsService implements OnModuleInit {
     }
     try {
       const projectId = await this.projectIdOf(taskId);
-      const wire = await this.queued(projectId, () =>
-        this.startClaimed(taskId, input),
+      const wire = await this.queued(projectId, (leave) =>
+        this.startClaimed(taskId, input, leave),
       );
       // A start that WORKED is the answer to a Stop, so the card is the
       // autopilot's again from here — see `Task.stoppedAt`. Only after the run
@@ -247,9 +301,11 @@ export class TaskRunsService implements OnModuleInit {
           'an agent is working this task, so it was not deleted — stop the agent first, or delete the task on the board, which stops it',
         );
       }
-      await (run.teamId === null
-        ? this.chats.cancel(run.id)
-        : this.executor.cancel(run.id));
+      if (!(await this.machineActs.done(run.id, { kind: 'stop' }))) {
+        await (run.teamId === null
+          ? this.chats.cancel(run.id)
+          : this.executor.cancel(run.id));
+      }
     }
     return this.tasks.remove(taskId);
   }
@@ -260,17 +316,29 @@ export class TaskRunsService implements OnModuleInit {
    * The chain is kept on failures too — a start that threw still finished, and
    * dropping the tail there would let the next caller run beside one still in
    * flight. The entry is deleted only when this call is still the tail, so a
-   * later start that has already chained onto it is never orphaned.
+   * later start that has already chained onto it is never orphaned. A start
+   * that waits for a machine `leave`s the line once its card holds a slot.
    */
-  private async queued<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
+  private async queued<T>(
+    projectId: string,
+    fn: (leave: () => void) => Promise<T>,
+  ): Promise<T> {
     const prior = this.perProject.get(projectId) ?? Promise.resolve();
-    const mine = prior.then(fn, fn);
+    let leave!: () => void;
+    const left = new Promise<void>((resolve) => {
+      leave = resolve;
+    });
+    const run = () => fn(leave);
+    const mine = prior.then(run, run);
     this.perProject.set(
       projectId,
-      mine.then(
-        () => undefined,
-        () => undefined,
-      ),
+      Promise.race([
+        left,
+        mine.then(
+          () => undefined,
+          () => undefined,
+        ),
+      ]),
     );
     try {
       return await mine;
@@ -294,6 +362,7 @@ export class TaskRunsService implements OnModuleInit {
   private async startClaimed(
     taskId: string,
     input: StartTaskRun,
+    leaveLine: () => void,
   ): Promise<TaskWire> {
     const em = this.em.fork();
     const task = await this.require(taskId, em);
@@ -334,15 +403,50 @@ export class TaskRunsService implements OnModuleInit {
     }
     await this.assertNotAlreadyRunning(task, em);
     await this.assertAutopilotMayStart(project, task, input, em);
-    if (folderMoved(input.folder, task.folder ?? project.folder)) {
+    const folder = await this.workplaces.folderOf(task, project);
+    if (
+      folderMoved(input.folder, task.folder ?? project.folder) &&
+      folderMoved(input.folder, folder)
+    ) {
       throw new ConflictException(
         'RUN_PROJECT_MOVED',
         'The folder this task works in was changed while it was starting — start it again',
       );
     }
-    const folder = await this.workplaces.folderOf(task, project);
+    const location =
+      input.startedBy === 'manager' && task.startRequestedAt !== null
+        ? task.startRequestLocation
+        : await this.workplaces.locationOf(target, project, [
+            task.location,
+            epic?.location,
+          ]);
+    if (
+      location !== null &&
+      (input.checkout === true || input.branch !== undefined)
+    ) {
+      throw workplaceChanged(task);
+    }
     const inCheckout = await checkoutStateOf(folder);
-    if (!this.workplaces.usesCheckout(task, project, inCheckout)) {
+    const ownCopy = !this.workplaces.usesCheckout(task, project, inCheckout);
+    if (location !== null) {
+      return this.startPlaced(
+        task,
+        project,
+        target,
+        {
+          ...input,
+          cwd: folder,
+          inCheckout: null,
+          elsewhere: true,
+          location,
+          freshCopy: ownCopy,
+          leaveLine,
+        },
+        found,
+        em,
+      );
+    }
+    if (ownCopy) {
       if (input.checkout === true || input.branch === undefined) {
         throw workplaceChanged(task);
       }
@@ -446,7 +550,22 @@ export class TaskRunsService implements OnModuleInit {
     // worked in, whichever engine made it. `resumableRun` only ever hands back
     // a run of the engine AND the target this press resolved to, so a chat is
     // never sent into a team run, nor the reverse.
-    const held = await this.resumableRun(task, target, em);
+    const held = await this.workplaces.resumableRun(
+      task,
+      target,
+      placed.location ?? null,
+      em,
+    );
+    if (held !== null && isMachineRun(held)) {
+      return this.resumeElsewhere(
+        task,
+        placed,
+        target,
+        held,
+        labelInstructions,
+        em,
+      );
+    }
     if (
       held !== null &&
       (held.teamId === null ||
@@ -479,11 +598,17 @@ export class TaskRunsService implements OnModuleInit {
     // failure after creation leaves a run whose `taskId` points at a card that
     // no longer names it, working directory already pruned by the caller.
     let runId: string | null = null;
+    const releaseSlot =
+      placed.elsewhere === true
+        ? this.queue.holdSlot(project.id, taskId)
+        : () => undefined;
     try {
       const brief = this.brief(task, input);
-      const run = await this.tasks.withCurrentCard(taskId, (card) =>
+      const start = (card: Task): Promise<{ id: string }> =>
         this.newRun(target, {
+          location: placed.location ?? null,
           cwd: placed.cwd,
+          freshCopy: placed.freshCopy,
           title: task.title,
           prompt: brief,
           settings: input,
@@ -496,19 +621,29 @@ export class TaskRunsService implements OnModuleInit {
             workplace: placeOf(placed),
           },
           startedBy: input.startedBy ?? 'user',
-        }),
-      );
+        });
+      const run =
+        placed.elsewhere === true
+          ? await this.startElsewhere(task, placed, start)
+          : await this.tasks.withCurrentCard(taskId, start);
       runId = run.id;
       const wire = await this.recordRun(taskId, run.id, placed);
       // A team's seed prompt IS its opening message, persisted by the
       // executor; only a chat is sent its brief.
       if (target.kind === 'agent') {
-        await this.chats.sendMessage(run.id, brief);
+        await this.openWith(
+          run.id,
+          brief,
+          placed.location ?? null,
+          input.startedBy ?? 'user',
+        );
       }
       return wire;
     } catch (error) {
       await this.abandon(task, input, runId, target.kind, found);
       throw error;
+    } finally {
+      releaseSlot();
     }
   }
 
@@ -526,7 +661,6 @@ export class TaskRunsService implements OnModuleInit {
         'its project, or the project’s folder, was changed while the run was being prepared',
       );
     }
-    const cwd = this.projectRunFolder(project, input);
     const target = resolveRunTarget(
       [input.target, projectLevel(project)],
       input.startedBy,
@@ -537,9 +671,24 @@ export class TaskRunsService implements OnModuleInit {
         `${RUN_TARGET_PROBLEM_REASON[target.reason]} (${project.id})`,
       );
     }
+    const location = await this.workplaces.locationOf(target, project, [
+      input.location,
+    ]);
+    const elsewhere = location !== null;
+    if (input.elsewhere !== undefined && input.elsewhere !== elsewhere) {
+      throw new ConflictException(
+        RUN_PLACE_CHANGED,
+        'its agent was moved to another place while the run was being prepared',
+      );
+    }
+    const cwd = this.projectRunFolder(project, input);
     const run = await this.newRun(target, {
       runId: input.runId,
+      location,
       cwd,
+      openingNote: elsewhere ? input.schedule?.firstRow : undefined,
+      schedule: elsewhere ? input.schedule : undefined,
+      freshCopy: input.schedule !== undefined,
       title: input.title,
       prompt: input.prompt,
       storedPrompt: input.storedPrompt,
@@ -558,7 +707,9 @@ export class TaskRunsService implements OnModuleInit {
           input.schedule.fireId,
           em,
         );
-        await this.chats.noteInfo(run.id, input.schedule.firstRow);
+        if (!elsewhere) {
+          await this.chats.noteInfo(run.id, input.schedule.firstRow);
+        }
       } catch (error) {
         await this.discardRun(run.id, target.kind);
         throw error;
@@ -566,16 +717,57 @@ export class TaskRunsService implements OnModuleInit {
     }
     if (target.kind === 'agent') {
       try {
-        await this.chats.sendMessage(run.id, input.prompt, [], {
+        await this.openWith(run.id, input.prompt, location, input.startedBy, {
           storedText: input.storedPrompt,
         });
       } catch (error) {
-        await this.discardRun(run.id, target.kind);
+        // Its message may be at work there: the fire finds that out by `openFound`.
+        if (input.schedule === undefined || !isMachineSilence(error)) {
+          await this.discardRun(run.id, target.kind);
+        }
         throw error;
       }
     }
     this.announceStart(run.id, input.startedBy);
     return { runId: run.id };
+  }
+
+  /**
+   * Opens a scheduled chat of another machine that was found after its start
+   * was not heard to the end: one of a bare agent app has its first message
+   * still to be said, or said once more under the same name.
+   */
+  async openFound(run: Run, prompt: string): Promise<void> {
+    if (run.teamId === null) {
+      try {
+        await this.openWith(run.id, prompt, run.location, 'schedule');
+      } catch (error) {
+        if (!isMachineSilence(error)) {
+          await this.discardRun(run.id, 'agent');
+        }
+        throw error;
+      }
+    }
+    this.announceStart(run.id, 'schedule');
+  }
+
+  /** A new chat's first message, said where the chat runs; the run's id names it, so a repeated start says it once. */
+  private async openWith(
+    runId: string,
+    text: string,
+    location: string | null,
+    startedBy: TaskRunStarter,
+    options?: { storedText?: string },
+  ): Promise<void> {
+    if (location === null) {
+      await this.chats.sendMessage(runId, text, [], options);
+      return;
+    }
+    await this.messages.send(runId, {
+      text,
+      byPerson: startedBy !== 'autopilot' && startedBy !== 'schedule',
+      messageId: runId,
+    });
   }
 
   /**
@@ -663,28 +855,45 @@ export class TaskRunsService implements OnModuleInit {
       groupId: spec.groupId,
       ...spec.owner,
     };
+    const elsewhere = {
+      location: spec.location,
+      freshCopy: spec.freshCopy,
+      openingNote: spec.openingNote,
+      ...(spec.schedule && {
+        schedule: {
+          scheduleId: spec.schedule.scheduleId,
+          fireId: spec.schedule.fireId,
+        },
+      }),
+    };
     if (target.kind === 'team') {
-      return this.executor.startRunBySlug(target.teamSlug, {
-        ...common,
-        prompt: spec.prompt,
-        storedPrompt: spec.storedPrompt,
-        taskInstructions: spec.taskInstructions('team'),
-        membersInAuto: 'taskId' in spec.owner,
-        startedFrom: spec.startedFrom,
-      });
+      return this.started(spec.startedBy, () =>
+        this.executor.startRunBySlug(target.teamSlug, {
+          ...common,
+          ...elsewhere,
+          prompt: spec.prompt,
+          storedPrompt: spec.storedPrompt,
+          taskInstructions: spec.taskInstructions('team'),
+          membersInAuto: 'taskId' in spec.owner,
+          startedFrom: spec.startedFrom,
+        }),
+      );
     }
     if (target.kind === 'saved-agent') {
-      return this.executor.startAgentRun(target.agentId, {
-        ...common,
-        prompt: spec.prompt,
-        storedPrompt: spec.storedPrompt,
-        taskInstructions: spec.taskInstructions('team'),
-        membersInAuto: 'taskId' in spec.owner,
-        startedUnattended:
-          spec.startedBy === 'autopilot' || spec.startedBy === 'schedule',
-      });
+      return this.started(spec.startedBy, () =>
+        this.executor.startAgentRun(target.agentId, {
+          ...common,
+          ...elsewhere,
+          prompt: spec.prompt,
+          storedPrompt: spec.storedPrompt,
+          taskInstructions: spec.taskInstructions('team'),
+          membersInAuto: 'taskId' in spec.owner,
+          startedUnattended:
+            spec.startedBy === 'autopilot' || spec.startedBy === 'schedule',
+        }),
+      );
     }
-    return this.chats.createChat({
+    const chat = {
       ...common,
       agentKind: target.agentKind,
       firstMessage: spec.storedPrompt ?? spec.prompt,
@@ -699,7 +908,12 @@ export class TaskRunsService implements OnModuleInit {
       taskInstructions: spec.taskInstructions('agent'),
       startedUnattended:
         spec.startedBy === 'autopilot' || spec.startedBy === 'schedule',
-    });
+    };
+    return spec.location === null
+      ? this.chats.createChat(chat)
+      : this.started(spec.startedBy, () =>
+          this.chats.startChat({ ...chat, ...elsewhere }),
+        );
   }
 
   /**
@@ -737,6 +951,22 @@ export class TaskRunsService implements OnModuleInit {
    * describes how the card's next turn should run, which a failed send does
    * not change.
    */
+  /** A place an agent cannot work in is told once to who started it unattended, not tried again and again. */
+  private async started(
+    startedBy: TaskRunStarter,
+    start: () => Promise<{ id: string }>,
+  ): Promise<{ id: string }> {
+    try {
+      return await start();
+    } catch (error) {
+      throw startedBy !== 'user' &&
+        error instanceof ConflictException &&
+        MACHINE_PLACE_REFUSALS.has(error.errorCode)
+        ? new BadRequestException(error.errorCode, error.message)
+        : error;
+    }
+  }
+
   private async resume(
     task: Task,
     input: PlacedTaskRun,
@@ -762,30 +992,8 @@ export class TaskRunsService implements OnModuleInit {
       // would 400 — and `model: null` is a CLEAR that takes the run's context
       // window and model parameters with it. An unset rung omits the key,
       // which is what the create arm's `?? undefined` already does.
-      const approval = this.chats.offeredApproval(
-        target.agentKind,
-        target.approval,
-      );
       const resolved = {
-        ...(approval === undefined ? {} : { approval }),
-        // Omitted when it already IS the run's model, not only when it is
-        // unset. `updateSettings` reads a PRESENT `model` as a CHANGE and
-        // clears the run's context window and model parameters with it, so a
-        // re-press on an unchanged card would silently drop a `1m` window or
-        // an `optimize_for` the user picked inside that thread — the very loss
-        // the null-vs-absent split above exists to prevent, reached by sending
-        // a value rather than a null. `moveToConfigDir` takes the same stance
-        // one field over: a picker can re-choose what is already chosen.
-        ...(target.model === null || target.model === run.model
-          ? {}
-          : { model: target.model }),
-        ...(target.effort === null ? {} : { effort: target.effort }),
-        ...(target.contextWindow === null
-          ? {}
-          : { contextWindow: target.contextWindow }),
-        ...(Object.keys(target.modelParameters).length === 0
-          ? {}
-          : { modelParameters: target.modelParameters }),
+        ...this.cardSettingsOf(target, run),
         ...(target.configDir === null ? {} : { configDir: target.configDir }),
       };
       // Before the send, which reads the run row for the turn.
@@ -812,10 +1020,91 @@ export class TaskRunsService implements OnModuleInit {
     }
   }
 
+  /** What a card's own CLI settings change on its thread; only the fields that resolved. */
+  private cardSettingsOf(target: ResolvedAgentTarget, run: Run) {
+    const approval = this.chats.offeredApproval(
+      target.agentKind,
+      target.approval,
+    );
+    return {
+      ...(approval === undefined ? {} : { approval }),
+      // Omitted when it already IS the run's model, not only when it is
+      // unset. `updateSettings` reads a PRESENT `model` as a CHANGE and
+      // clears the run's context window and model parameters with it, so a
+      // re-press on an unchanged card would silently drop a `1m` window or
+      // an `optimize_for` the user picked inside that thread — the very loss
+      // the null-vs-absent split above exists to prevent, reached by sending
+      // a value rather than a null. `moveToConfigDir` takes the same stance
+      // one field over: a picker can re-choose what is already chosen.
+      ...(target.model === null || target.model === run.model
+        ? {}
+        : { model: target.model }),
+      ...(target.effort === null ? {} : { effort: target.effort }),
+      ...(target.contextWindow === null
+        ? {}
+        : { contextWindow: target.contextWindow }),
+      ...(Object.keys(target.modelParameters).length === 0
+        ? {}
+        : { modelParameters: target.modelParameters }),
+    };
+  }
+
+  /**
+   * A start on another machine waits for its clone, so it never holds the
+   * project's line: its card holds a slot instead, and an Unlink that came
+   * meanwhile is told to it afterwards.
+   */
+  private async startElsewhere(
+    task: Task,
+    { leaveLine }: PlacedTaskRun,
+    start: (card: Task) => Promise<{ id: string }>,
+  ): Promise<{ id: string }> {
+    const card = await this.tasks.withCurrentCard(
+      task.id,
+      async (current) => current,
+    );
+    leaveLine?.();
+    const run = await start(card);
+    this.tasks.tellUnlinksThere();
+    return run;
+  }
+
   /**
    * Put a run that works elsewhere where this press starts it, before the turn
    * reads the row: the worktree just cut for its card, or its folder's checkout.
    */
+  private async resumeElsewhere(
+    task: Task,
+    input: PlacedTaskRun,
+    target: ResolvedRunTarget,
+    run: Run,
+    labelInstructions: string | null,
+    em: EntityManager,
+  ): Promise<TaskWire> {
+    try {
+      const message = await this.continuation(task, input, run, em);
+      const wire = await this.recordRun(task.id, run.id, input);
+      await this.machineActs.ask(run.id, {
+        kind: 'cardSettings',
+        settings:
+          target.kind === 'agent' ? this.cardSettingsOf(target, run) : {},
+        membersInAuto:
+          target.kind !== 'agent' || input.startedBy === 'autopilot',
+      });
+      await this.tasks.tellThere(run.id, task.id, (card) =>
+        this.machineActs.ask(run.id, {
+          kind: 'taskInstructions',
+          text: cardInstructions(labelInstructions, 'team', input, card),
+        }),
+      );
+      await this.tell(run, message, input);
+      return wire;
+    } catch (error) {
+      await this.returnCard(task, input);
+      throw error;
+    }
+  }
+
   private async moveToWorkplace(run: Run, input: PlacedTaskRun): Promise<void> {
     await this.turnFolders.returnTo(
       run.id,
@@ -913,28 +1202,14 @@ export class TaskRunsService implements OnModuleInit {
 
   /** Into a thread the card already has; a start the user pressed counts as their own message there. */
   private async tell(
-    run: Pick<Run, 'id' | 'teamId'>,
+    run: Pick<Run, 'id'>,
     message: string,
     input: Pick<StartTaskRun, 'startedBy'>,
   ): Promise<void> {
-    const byPerson = (input.startedBy ?? 'user') === 'user';
-    if (run.teamId === null) {
-      await this.chats.sendMessage(run.id, message, [], { byPerson });
-      return;
-    }
-    await this.executor.sendMessage(
-      run.id,
-      message,
-      [],
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      false,
-      undefined,
-      byPerson,
-    );
+    await this.messages.send(run.id, {
+      text: message,
+      byPerson: (input.startedBy ?? 'user') === 'user',
+    });
   }
 
   /**
@@ -970,24 +1245,25 @@ export class TaskRunsService implements OnModuleInit {
     });
     try {
       const message = await this.continuation(task, input, run, em);
-      await this.tasks.withCurrentCard(task.id, async (card) => {
-        const taskInstructions = composeTaskInstructions(
-          labels,
-          kind,
-          {
-            identifier: taskIdentifier(project.taskKey, task.number),
-            title: task.title,
-          },
-          null,
-          task.parentId !== null,
-          trackerOf(card),
-        );
-        if (kind === 'agent') {
-          await this.chats.updateSettings(run.id, { taskInstructions });
-        } else {
-          await this.runDao.setTaskInstructions(run.id, taskInstructions, em);
-        }
-      });
+      const write = async (card: Task): Promise<void> => {
+        await this.machineActs.ask(run.id, {
+          kind: 'taskInstructions',
+          text: composeTaskInstructions(
+            labels,
+            kind,
+            {
+              identifier: taskIdentifier(project.taskKey, task.number),
+              title: task.title,
+            },
+            null,
+            task.parentId !== null,
+            trackerOf(card),
+          ),
+        });
+      };
+      await (this.machineActs.isElsewhere(run.id)
+        ? this.tasks.tellThere(run.id, task.id, write)
+        : this.tasks.withCurrentCard(task.id, write));
       await this.tell(run, message, input);
       return await this.tasks.get(task.id);
     } catch (error) {
@@ -1021,67 +1297,23 @@ export class TaskRunsService implements OnModuleInit {
     return card?.runId !== run.id || card.runAttachedAt === null;
   }
 
-  /**
-   * The card's own run, when it is one this press can actually continue.
-   *
-   * FOUR states disqualify a run, and each one is a real card rather than a
-   * defensive branch: the card has never been run; its run was DELETED by the
-   * user (the conversation is gone, so there is nothing to continue); its run
-   * is ARCHIVED, which the daemon holds inert on purpose (`RUN_ARCHIVED`); or
-   * the run is not one of the target this press resolved to — a card
-   * re-pointed at a different agent, at a different team, or from one
-   * engine to the other. Continuing then would send the new target's
-   * words into the old one: a chat into a team run is refused outright
-   * (`NOT_A_CHAT_RUN`), and the rest would run the old target for good, with
-   * the panel showing the new one. In every one of them the answer is the
-   * same and it is not an error: make a new run.
-   */
-  private async resumableRun(
-    task: Task,
-    target: ResolvedRunTarget,
-    em: EntityManager,
-  ): Promise<Run | null> {
-    if (task.runId === null) {
-      return null;
-    }
-    const run = await this.runDao.getById(task.runId, em);
-    if (
-      !run ||
-      run.archivedAt !== null ||
-      !isTerminalRunStatus(run.status) ||
-      !(await this.isRunOf(run, target, task.projectId))
-    ) {
-      return null;
-    }
-    return run;
+  /** Whether what `named` asks for, else the project's own choice, works on another machine. */
+  async worksElsewhere(
+    named: RunTargetLevel & { location?: string | null },
+    project: Project,
+  ): Promise<boolean> {
+    return (await this.placeFor(named, project)) !== null;
   }
 
-  /**
-   * Whether `run` was made for what `target` means in this project: the same
-   * team (the one based on it that worked, when the run recorded one), the
-   * same saved agent, or a chat on the same CLI.
-   */
-  private async isRunOf(
-    run: Run,
-    target: ResolvedRunTarget,
-    projectId: string,
-  ): Promise<boolean> {
-    switch (target.kind) {
-      case 'team': {
-        const here = await this.libraries.teamHere(target.teamSlug, projectId);
-        return run.teamChild === null
-          ? run.teamId === here.base
-          : run.teamChild === here.slug;
-      }
-      case 'saved-agent':
-        return (
-          run.agentId !== null &&
-          run.agentId ===
-            (await this.libraries.agentHere(target.agentId, projectId))
-        );
-      case 'agent':
-        return chatCliOf(run) === target.agentKind;
-    }
+  /** The machine a start of `named` in `project` goes to; null for this Mac. */
+  async placeFor(
+    named: RunTargetLevel & { location?: string | null },
+    project: Project,
+  ): Promise<string | null> {
+    const target = resolveRunTarget([named, projectLevel(project)]);
+    return isRunTargetProblem(target)
+      ? null
+      : this.workplaces.locationOf(target, project, [named.location]);
   }
 
   /**
@@ -1143,7 +1375,7 @@ export class TaskRunsService implements OnModuleInit {
   /**
    * Write the run onto the card — the other end of the edge, in one update.
    */
-  private recordRun(
+  private async recordRun(
     taskId: string,
     runId: string,
     input: PlacedTaskRun,
@@ -1151,11 +1383,18 @@ export class TaskRunsService implements OnModuleInit {
     return this.tasks.update(taskId, {
       runId,
       branch:
-        input.inCheckout === null
-          ? (input.branch ?? null)
-          : input.inCheckout.branch,
-      worktreePath: input.cwd,
+        input.elsewhere === true
+          ? await this.branchOnServer(runId)
+          : input.inCheckout === null
+            ? (input.branch ?? null)
+            : input.inCheckout.branch,
+      worktreePath: input.elsewhere === true ? null : input.cwd,
     });
+  }
+
+  private async branchOnServer(runId: string): Promise<string | null> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    return branchThere(run?.remoteState ?? null);
   }
 
   /**
@@ -1410,16 +1649,6 @@ export class TaskRunsService implements OnModuleInit {
   }
 }
 
-/** The CLI a chat runs on, one that called agents since included; null for a run of a team or a saved agent. */
-function chatCliOf(run: Run): AgentKind | null {
-  if (run.teamId === null) {
-    return run.agentKind;
-  }
-  const team = isChatTeamRun(run) ? readTeamSnapshot(run.teamSnapshot) : null;
-  const lead = team === null ? null : triggerMemberId(team);
-  return team?.members.find((member) => member.id === lead)?.agent ?? null;
-}
-
 /** Whether the folder a caller read, and may have cut a worktree from, is no longer the one named. */
 function folderMoved(read: string | undefined, named: string): boolean {
   return read !== undefined && read !== named;
@@ -1436,12 +1665,12 @@ function workplaceChanged(task: Task): ConflictException {
 function cardInstructions(
   labelInstructions: string | null,
   kind: 'agent' | 'team',
-  { cwd, inCheckout }: PlacedTaskRun,
+  { cwd, inCheckout, elsewhere }: PlacedTaskRun,
   task: Task,
 ): string {
   return composeTaskInstructions(
     labelInstructions,
-    kind,
+    elsewhere === true ? 'machine' : kind,
     null,
     inCheckout === null ? null : checkoutInstructions(cwd, inCheckout),
     task.parentId !== null,

@@ -1,5 +1,10 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 
+import { isMachineRun } from '../../machines/utils/machine-location';
+import {
+  machineWire,
+  readMachineState,
+} from '../../machines/utils/machine-state';
 import type { Item } from '../../runs/entity/item.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import type { ItemKind } from '../../runs/runs.types';
@@ -41,6 +46,7 @@ import { readRunResetWakes } from './run-reset-wakes';
 import { workplaceOf } from './run-workplace';
 import { searchIndexText } from './searchable-text';
 import { readRunStageProgress } from './stage-progress';
+import { startedWithField } from './started-by';
 import { systemChatKindOf } from './system-chat-kind';
 import { readRunTaskList } from './task-list-fold';
 import { readUserFlag } from './user-flag';
@@ -256,7 +262,7 @@ export function runToWire(
   /** Whether geniro fixes the thread's pull requests (`PullRequestNewsService.chatFix`). */
   pullRequestFix: RunPullRequestFix = { on: true, from: 'app' },
 ): RunWire {
-  return {
+  const own: RunWire = {
     id: run.id,
     status: run.status,
     awaiting,
@@ -336,8 +342,12 @@ export function runToWire(
     groupId: run.groupId,
     taskId: run.taskId,
     taskIdentifier: run.taskIdentifier,
+    location: run.location,
+    machine: null,
+    ...(run.home ? { fromMac: true as const } : {}),
     workplace: workplaceOf(run),
     scheduleId: run.scheduleId,
+    ...startedWithField(run.startedBy),
     startedFrom: run.startedFrom,
     project: runProjectRefOf(run.projectId, projectName),
     analysisSourceRunId: run.analysisSourceRunId,
@@ -384,4 +394,8 @@ export function runToWire(
     flag: readUserFlag(run.userFlag),
     pullRequestFix,
   };
+  const elsewhere = isMachineRun(run)
+    ? readMachineState(run.remoteState)
+    : null;
+  return elsewhere === null ? own : machineWire(own, elsewhere);
 }

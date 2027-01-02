@@ -9,6 +9,7 @@ import type {
   KnowledgeSaveOutcome,
 } from '../../../knowledge/knowledge.types';
 import type { KnowledgeService } from '../../../knowledge/services/knowledge.service';
+import { ownStore } from '../../../machines/__tests__/own-store';
 import type { RunPlace } from '../../../projects/projects.types';
 import {
   AGENT_SCOPE,
@@ -34,7 +35,7 @@ const NO_ITEMS = { carryOut: () => Promise.reject(new Error('unused')) };
 function fakeKnowledge(outcome: KnowledgeSaveOutcome, enabled = true) {
   const saves: { actor: KnowledgeActor; input: unknown; place: RunPlace }[] =
     [];
-  const service = {
+  const service = ownStore({
     enabled,
     agentsMayWrite: enabled,
     callScope: async () => AGENT_SCOPE,
@@ -42,7 +43,7 @@ function fakeKnowledge(outcome: KnowledgeSaveOutcome, enabled = true) {
       saves.push({ actor, input, place });
       return outcome;
     },
-  } as unknown as KnowledgeService;
+  }) as unknown as KnowledgeService;
   return { service, saves };
 }
 

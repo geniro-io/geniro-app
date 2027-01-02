@@ -20,6 +20,12 @@ const RAN: readonly ScheduleFireState[] = [
   ScheduleFireState.Failed,
 ];
 
+/** Its chat is not known to be there yet: a server may not have said whether it began. */
+const isStarting = (fire: ScheduleFire): boolean =>
+  fire.state === ScheduleFireState.Started &&
+  fire.runId === null &&
+  !fire.chatDeleted;
+
 /** Why a run has no result: the daemon's own words, or what a row without them means. */
 function reasonOf(fire: ScheduleFire): string | null {
   const words = reasonWords(fire);
@@ -34,6 +40,8 @@ function reasonWords(fire: ScheduleFire): string | null {
       return fire.reason ?? 'previous run still working';
     case ScheduleFireState.Missed:
       return `${fire.reason ?? 'Geniro was closed'}${fire.missedCount > 1 ? `, ${fire.missedCount} times` : ''}`;
+    case ScheduleFireState.Started:
+      return isStarting(fire) ? fire.reason : null;
     default:
       return null;
   }
@@ -60,7 +68,7 @@ export function ScheduleFireRow({
 }): React.JSX.Element {
   const [detailOpen, setDetailOpen] = React.useState(false);
   const mark = runMark(
-    fire.state,
+    isStarting(fire) ? ScheduleFireState.Claimed : fire.state,
     fire.runId !== null && fire.runId === schedule.busyRun?.runId
       ? schedule.busy
       : null,

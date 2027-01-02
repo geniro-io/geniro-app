@@ -7,6 +7,7 @@ An **agent** is a person you keep: a name and a job title, a face, a role, instr
 - **Change it once.** An agent's name, role, instructions and character are the same everywhere it works, so an edit reaches every team that has it, from their next run. A running thread keeps what it started with.
 - **Different in one team.** A team can give an agent another model, account, backups, permissions or MCP servers, and extra text after its instructions, for that team only. Open the agent on the team's page to do it. What the team set stands in bold with the agent's own value under it, and one reset puts everything back.
 - **A copy that follows another agent.** **Make a copy that follows Grace** in the agent's ⋯ makes one that keeps only what you change: another account for one project, say. What you never touched keeps following, and what differs is bold. **Stop following Grace** cuts the tie.
+- **Runs on.** With a [server of yours](machines.md) in **Settings → Machines**, an agent can work there every time: in its chats, on cards and in schedules. A new chat can still take another place for itself.
 - **Available in.** An agent is there in every project, or in one: then it is offered and can be called only there. An agent or a team still in use cannot be deleted or moved into a project: Geniro lists the teams, projects, cards, schedules and saved setups that name it.
 
 ## Agents in a chat

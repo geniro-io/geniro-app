@@ -5,6 +5,11 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import { registerSecret } from '../../diagnostics/utils/redact';
+import {
+  type LaunchExtras,
+  MachineLogin,
+  NO_EXTRAS,
+} from '../../machines/adapters/machine-login';
 import type { ChatApprovalMode } from '../chat.types';
 import type { AccountSignIns } from '../services/account-sign-ins.service';
 import type { AgentVersionService } from '../services/agent-version.service';
@@ -41,6 +46,7 @@ import { delegateDeclarationEvent } from '../utils/open-delegates';
 import { listProcesses, type ProcessRow } from '../utils/process-descendants';
 import { repositoryRootOf } from '../utils/repository-root';
 import type { PlainProcess } from '../utils/run-process-scan';
+import { shellQuote } from '../utils/shell-quote';
 import {
   type BetweenTurnApproval,
   type CliSession,
@@ -137,6 +143,7 @@ import type {
   TurnInstructionInput,
 } from './adapter.types';
 import { NO_LIVE_STREAM, TITLE_TIMEOUT_MS } from './adapter.types';
+import type { OwnFiles } from './own-files';
 import { denyReadsProfile } from './utils/deny-reads.utils';
 import {
   discoverPluginDirs,
@@ -184,9 +191,48 @@ const UTILITY_COMMAND_MAX_BUFFER_CHARS = 1024 * 1024;
  * `DITTO`/`XATTR` constants.
  */
 const PTY_WRAPPER = '/usr/bin/script';
-const PTY_WRAPPER_ARGS = ['-q', '/dev/null'] as const;
 
-/** Runs a command that cannot read some files, by exec'ing it: the child stays the CLI. */
+/** The command in a terminal of a given size, still one process: the shell gives way to it. */
+function sizedCommand(
+  command: string,
+  args: readonly string[],
+  size: AgentCommandOptions['ptySize'],
+): [string, readonly string[]] {
+  return size === undefined
+    ? [command, args]
+    : [
+        '/bin/sh',
+        [
+          '-c',
+          `stty cols ${size.cols} rows ${size.rows}; exec "$0" "$@"`,
+          command,
+          ...args,
+        ],
+      ];
+}
+
+/**
+ * util-linux's `script` takes the command as one shell line (`-c`) and the
+ * transcript file after it. The line `exec`s, so the CLI is still the direct
+ * child {@link AgentAdapter.ptyChildrenOf} looks for.
+ */
+function ptyWrapperArgs(
+  command: string,
+  args: readonly string[],
+  platform: NodeJS.Platform,
+): string[] {
+  return platform === 'darwin'
+    ? ['-q', '/dev/null', command, ...args]
+    : [
+        '-q',
+        '-e',
+        '-c',
+        `exec ${[command, ...args].map(shellQuote).join(' ')}`,
+        '/dev/null',
+      ];
+}
+
+/** Runs a command that cannot read some files, by exec'ing it: the child stays the CLI. macOS only. */
 const SANDBOX_WRAPPER = '/usr/bin/sandbox-exec';
 
 /**
@@ -218,6 +264,8 @@ export interface AgentAdapterOptions {
    * the turn boundaries) — a Nest `Logger` carries it, a test double need not.
    */
   logger?: SessionLogger;
+  /** Which system's `script` and read refusal a command gets; defaults to this one's. A test seam. */
+  platform?: NodeJS.Platform;
   /** Replacement execFile for the utility commands in tests; defaults to node's. */
   execFileFn?: typeof execFile;
   /**
@@ -967,17 +1015,24 @@ export abstract class AgentAdapter {
    */
   runLogin(options: {
     configDir?: string | null;
+    /** Whether a browser can come back to this computer; elsewhere the CLI signs in by a code. */
+    browserReturns: boolean;
+    env?: Record<string, string>;
     timeoutMs: number;
     onSpawn: (child: ChildProcess, spawnInfo: AgentSpawnInfo) => void;
   }): Promise<string | null> {
-    const { loginArgs } = this.getConfig().auth;
-    if (loginArgs === null) {
+    const { loginArgs, deviceLoginArgs } = this.getConfig().auth;
+    const args = options.browserReturns
+      ? loginArgs
+      : (deviceLoginArgs ?? loginArgs);
+    if (args === null) {
       return Promise.resolve(null);
     }
-    return this.runCommand([...loginArgs], {
+    return this.runCommand([...args], {
       processGroup: true,
+      ownSignIn: true,
       timeoutMs: options.timeoutMs,
-      env: this.configDirEnv(options.configDir),
+      env: { ...this.configDirEnv(options.configDir), ...options.env },
       onSpawn: options.onSpawn,
     });
   }
@@ -1044,6 +1099,7 @@ export abstract class AgentAdapter {
       return false;
     }
     const out = await this.runCommand([...logoutArgs], {
+      ownSignIn: true,
       ...(options.timeoutMs === undefined
         ? {}
         : { timeoutMs: options.timeoutMs }),
@@ -1105,6 +1161,48 @@ export abstract class AgentAdapter {
 
   /** Build the argv for one turn (model/resume flags, prompt when positional). */
   protected abstract buildArgs(input: AgentTurnInput): string[];
+
+  /**
+   * The sign-in one Mac hands to every machine of its user, or why this CLI has
+   * none, so that each machine is signed in to by itself.
+   */
+  abstract machineLogin():
+    MachineLogin<unknown> | { unavailableReason: string };
+
+  /**
+   * The user's own files of this CLI that a machine of theirs gets, or why none
+   * do. One instance for the adapter's life.
+   */
+  abstract ownFiles(): OwnFiles | { unavailableReason: string };
+
+  /** What this machine's sign-in adds to a process of the default account; a named profile has a login of its own. */
+  /** The same command, signed in as the turns of this Geniro are. */
+  signedIn<Launch extends { args: string[]; env: Record<string, string> }>(
+    launch: Launch,
+    configDir: string | null,
+  ): Launch {
+    const { args, env } = this.signInExtras(configDir);
+    return {
+      ...launch,
+      args: [...args, ...launch.args],
+      env: { ...launch.env, ...env },
+    };
+  }
+
+  private signInExtras(configDir: string | null | undefined): LaunchExtras {
+    const login = this.machineLogin();
+    return login instanceof MachineLogin && !configDir?.trim()
+      ? login.launch()
+      : NO_EXTRAS;
+  }
+
+  /** The same for a utility command, whose profile is told by its env alone. */
+  private commandExtras({ env, ownSignIn }: AgentCommandOptions): LaunchExtras {
+    const { envVar } = this.getConfig().configDir;
+    return ownSignIn === true
+      ? NO_EXTRAS
+      : this.signInExtras(envVar === null ? null : env?.[envVar]);
+  }
 
   /**
    * The models this CLI will accept for `--model`, newest information first.
@@ -2108,6 +2206,7 @@ export abstract class AgentAdapter {
     options: AgentCommandOptions = {},
   ): Promise<string | null> {
     const reapable = this.reapable(args, options);
+    const extras = this.commandExtras(options);
     const conversational =
       reapable.stdinWrites !== undefined ||
       reapable.converse !== undefined ||
@@ -2122,8 +2221,8 @@ export abstract class AgentAdapter {
       conversational ||
       reapable.pty === true ||
       reapable.unreadable !== undefined
-      ? this.runAsProcessGroup(args, reapable)
-      : this.runViaExecFile(args, reapable);
+      ? this.runAsProcessGroup([...extras.args, ...args], reapable, extras.env)
+      : this.runViaExecFile([...extras.args, ...args], reapable, extras.env);
   }
 
   /**
@@ -2156,6 +2255,7 @@ export abstract class AgentAdapter {
   private runViaExecFile(
     args: string[],
     options: AgentCommandOptions,
+    signIn: LaunchExtras['env'],
   ): Promise<string | null> {
     return new Promise((resolve) => {
       const run = this.options.execFileFn ?? execFile;
@@ -2168,7 +2268,11 @@ export abstract class AgentAdapter {
             timeout: options.timeoutMs ?? UTILITY_COMMAND_TIMEOUT_MS,
             ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
             encoding: 'utf8',
-            env: buildChildEnv({ ...this.inheritedEnv(), ...options.env }),
+            env: buildChildEnv({
+              ...signIn,
+              ...this.inheritedEnv(),
+              ...options.env,
+            }),
           },
           (err, stdout, stderr) =>
             resolve(
@@ -2219,6 +2323,7 @@ export abstract class AgentAdapter {
   private runAsProcessGroup(
     args: string[],
     options: AgentCommandOptions,
+    signIn: LaunchExtras['env'],
   ): Promise<string | null> {
     return new Promise((resolve) => {
       const spawnFn = this.options.groupSpawnFn ?? spawn;
@@ -2300,13 +2405,17 @@ export abstract class AgentAdapter {
       // it. Everything downstream (the reap, the journal, the streams) then
       // addresses the wrapper's group, which is exactly the unit that has to
       // die: see {@link AgentCommandOptions.pty}.
+      const platform = this.options.platform ?? process.platform;
       const spawned =
         options.pty === true
           ? {
               command: PTY_WRAPPER,
-              args: [...PTY_WRAPPER_ARGS, this.command, ...args],
+              args: ptyWrapperArgs(
+                ...sizedCommand(this.command, args, options.ptySize),
+                platform,
+              ),
             }
-          : options.unreadable === undefined
+          : options.unreadable === undefined || platform !== 'darwin'
             ? { command: this.command, args }
             : {
                 command: SANDBOX_WRAPPER,
@@ -2330,7 +2439,11 @@ export abstract class AgentAdapter {
           // as a command that ran and said nothing. Nothing is lost by it: the
           // CLI's stdin is the pty, and a pty command writes no frames.
           stdio: [options.pty === true ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-          env: buildChildEnv({ ...this.inheritedEnv(), ...options.env }),
+          env: buildChildEnv({
+            ...signIn,
+            ...this.inheritedEnv(),
+            ...options.env,
+          }),
         });
       } catch {
         // A missing binary throws synchronously on some platforms.
@@ -2611,6 +2724,7 @@ export abstract class AgentAdapter {
       // An `internalProbe` turn has no transcript for the preamble to describe.
       includePreamble: input.internalProbe !== true,
       geniroTools: input.geniroTools,
+      awayFromMac: input.awayFromMac,
       codeModeBridges: input.codeModeBridges,
       backgroundWorkNote: this.getConfig().backgroundWork.agentNote,
       replyLanguage: input.replyLanguage,
@@ -2722,9 +2836,11 @@ export abstract class AgentAdapter {
    */
   protected inheritedEnv(): Record<string, string> {
     const env: Record<string, string> = {};
+    const login = this.machineLogin();
+    const outranked = login instanceof MachineLogin ? login.outranked() : [];
     for (const key of this.getConfig().auth.inheritedEnvKeys) {
       const value = process.env[key];
-      if (value) {
+      if (value && !outranked.includes(key)) {
         env[key] = value;
       }
     }
@@ -3412,7 +3528,8 @@ export abstract class AgentAdapter {
       const local = this.modelConfiguration(input.model);
       // The model's own args FIRST: an adapter's `buildArgs` may emit a flag
       // that supersedes one of them (claude's `--settings` does).
-      const args = [...local.args, ...this.buildArgs(input)];
+      const signIn = this.signInExtras(input.configDir);
+      const args = [...signIn.args, ...local.args, ...this.buildArgs(input)];
       driver = this.createTurnDriver(input);
       sessionContext = this.sessionContextDelivery(input);
       let recoverySessionId = input.resumeSessionId ?? null;
@@ -3475,6 +3592,7 @@ export abstract class AgentAdapter {
       // The run tag last: no adapter's `buildEnv` and no caller's `input.env`
       // may replace the id the run's teardown searches for.
       const env = {
+        ...signIn.env,
         ...this.buildEnv(input),
         ...local.env,
         ...opts.runTag,

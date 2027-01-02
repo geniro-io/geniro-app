@@ -22,11 +22,22 @@ export interface ScriptCapability {
   /** One paragraph of `execute`'s description: what the namespace reaches for this caller, and its rules. */
   instructions(caller?: ScriptCapabilityCaller): string;
   readonly functions: ReadonlyMap<string, ScriptCapabilityFunction>;
+  /** Those this caller gets, when that depends on whose chat it is — absent: {@link functions}. */
+  functionsFor?(
+    caller?: ScriptCapabilityCaller,
+  ): ReadonlyMap<string, ScriptCapabilityFunction>;
   /**
    * The namespace one script gets, when it depends on who runs it — absent:
    * {@link functions} as they are. Null leaves the namespace out.
    */
   forScript?(caller: ScriptCapabilityCaller): ScriptCapabilityView | null;
+}
+
+export function functionsOf(
+  capability: ScriptCapability,
+  caller?: ScriptCapabilityCaller,
+): ReadonlyMap<string, ScriptCapabilityFunction> {
+  return capability.functionsFor?.(caller) ?? capability.functions;
 }
 
 /** Who a script runs for. */

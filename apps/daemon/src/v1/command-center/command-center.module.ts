@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AgentsModule } from '../agents/agents.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { LessonsModule } from '../lessons/lessons.module';
+import { MachinesModule } from '../machines/machines.module';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { SharesModule } from '../shares/shares.module';
@@ -47,6 +48,7 @@ import { UserItemsService } from './services/user-items.service';
  */
 @Module({
   imports: [
+    MachinesModule,
     AgentsModule,
     TeamsModule,
     TasksModule,

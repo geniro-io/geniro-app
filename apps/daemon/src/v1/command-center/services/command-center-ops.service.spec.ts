@@ -16,6 +16,7 @@ import {
 import { RunDao } from '../../agents/dao/run.dao';
 import type { ChatService } from '../../agents/services/chat.service';
 import { CommandCenterOpsBroker } from '../../agents/services/command-center-ops.broker';
+import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
 import { Run } from '../../runs/entity/run.entity';
 import type { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
@@ -129,6 +130,7 @@ describe('CommandCenterOpsService', () => {
       board as unknown as CommandCenterService,
       userItems,
       answers as unknown as AnswerForUserService,
+      noMachineActs(),
       {
         untilOf: () => Promise.resolve(new Map()),
       } as unknown as StandingPermissionsService,

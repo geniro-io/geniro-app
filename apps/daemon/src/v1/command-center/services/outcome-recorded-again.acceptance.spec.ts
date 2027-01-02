@@ -100,7 +100,7 @@ describe('an outcome recorded again after the user answered', () => {
         new ThreadMessageDao(db.em),
         runDao,
         bus,
-        { oweKeyNote: () => true } as never,
+        { oweKeyNote: () => true, readTextThrough: () => undefined } as never,
         { warn: async () => undefined } as never,
       ),
       new TaskDao(db.em),

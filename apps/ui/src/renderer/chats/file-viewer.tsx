@@ -18,6 +18,7 @@ import { FileSourceView } from '../components/file-source-view';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import { MiddleCutText } from '../components/middle-cut-text';
 import { RowActionsMenu } from '../components/row-actions-menu';
+import { useStoredOn } from '../components/stored-on';
 import { Button } from '../components/ui/button';
 import { languageForPath } from '../components/ui/code-language';
 import { Dialog, DialogPageTitle } from '../components/ui/dialog';
@@ -34,8 +35,8 @@ import {
   describeDaemonError,
   readableDaemonError,
 } from '../daemon-api';
+import { useFoldersElsewhere, useFoldersOnMachine } from '../folder-host';
 import { formatBytes } from '../format-bytes';
-import { isRemoteRuntime } from '../remote/remote-session';
 import { fileKindOf } from './file-link';
 import { markHiddenChars } from './hidden-char-marks';
 import { LocalFileReaderContext } from './local-file-reader';
@@ -58,6 +59,7 @@ const MARKDOWN_RENDER_MAX_CHARS = 128 * 1024;
 
 /** The daemon's refusal of a file in Geniro's own data folder (TWIN: `LocalFileService.read`). */
 const GENIRO_OWN_DATA_CODE = 'FILE_GENIRO_OWN_DATA';
+const MACHINE_UNREACHABLE_CODE = 'MACHINE_UNREACHABLE';
 
 /** What a failed read says, in the daemon's own words. */
 function reasonOf(error: unknown): string {
@@ -75,7 +77,10 @@ function refusalOf(error: unknown, picture: boolean): Reading {
   if (daemonErrorCode(error) === GENIRO_OWN_DATA_CODE) {
     return { kind: 'protected', reason: reasonOf(error) };
   }
-  return picture && status !== null && status < 500
+  return picture &&
+    status !== null &&
+    status < 500 &&
+    daemonErrorCode(error) !== MACHINE_UNREACHABLE_CODE
     ? { kind: 'picture', reason: reasonOf(error) }
     : { kind: 'failed', message: describeDaemonError(error) };
 }
@@ -119,6 +124,7 @@ export function FileViewerDialog({
   open: boolean;
   onClose: () => void;
 }): React.JSX.Element {
+  const storedOn = useStoredOn();
   const loadImage = useContext(LocalImageLoaderContext);
   const loadPicture = fileKindOf(path) === 'image' ? loadImage : null;
   const read = useContext(LocalFileReaderContext);
@@ -219,7 +225,9 @@ export function FileViewerDialog({
       className={narrow ? 'w-fit' : undefined}
     />
   ) : null;
-  const onMac: Partial<MenuItem> = isRemoteRuntime()
+  const elsewhere = useFoldersElsewhere();
+  const onMachine = useFoldersOnMachine();
+  const onMac: Partial<MenuItem> = elsewhere
     ? { disabled: true, hint: 'On your Mac' }
     : {};
   const menu: MenuItem[] =
@@ -227,8 +235,10 @@ export function FileViewerDialog({
       ? []
       : [
           { value: 'path', label: 'Copy path' },
-          { value: 'finder', label: 'Show in Finder', ...onMac },
-          ...(text === null
+          ...(onMachine
+            ? []
+            : [{ value: 'finder', label: 'Show in Finder', ...onMac }]),
+          ...(text === null || onMachine
             ? []
             : [{ value: 'editor', label: 'Open in editor', ...onMac }]),
         ];
@@ -244,7 +254,7 @@ export function FileViewerDialog({
         actions.openInEditor();
     }
   };
-  const finderAction = isRemoteRuntime() ? undefined : (
+  const finderAction = elsewhere ? undefined : (
     <Button type="button" variant="secondary" onClick={actions.showInFinder}>
       <FolderOpen aria-hidden />
       Show in Finder
@@ -328,8 +338,8 @@ export function FileViewerDialog({
               icon={<FileImage className="size-[20px] text-hint" />}
               heading="This picture can’t be shown here"
               sentence={
-                isRemoteRuntime()
-                  ? 'Geniro could not open it as a picture. Copy its path to find it on your Mac.'
+                elsewhere
+                  ? `Geniro could not open it as a picture. Copy its path to find it ${onMachine ? 'on its machine' : 'on your Mac'}.`
                   : 'Geniro could not open it as a picture. Show it in Finder to look at it.'
               }
               reason={reading.reason}
@@ -338,7 +348,8 @@ export function FileViewerDialog({
           ) : reading.kind === 'failed' ? (
             <LoadFailed
               what={loadPicture === null ? 'the file' : 'the picture'}
-              message={reading.message}
+              title={storedOn ?? undefined}
+              message={storedOn === null ? reading.message : ''}
               onRetry={retry}
             />
           ) : (
@@ -599,7 +610,7 @@ export function FileActions({
   editable: boolean;
 }): React.JSX.Element {
   const { showInFinder, openInEditor, failure } = useFileActions(path);
-  if (isRemoteRuntime()) {
+  if (useFoldersElsewhere()) {
     return (
       <CopyButton
         text={path}

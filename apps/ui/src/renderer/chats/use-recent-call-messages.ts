@@ -150,7 +150,7 @@ export function useRecentCallMessages({
   count = RECENT_CALL_MESSAGES,
 }: {
   api: Pick<ChatsApi, 'listCallMessages'>;
-  client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
+  client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'>;
   runId: string;
   callId: string;
   callIds: readonly string[];
@@ -214,15 +214,22 @@ export function useRecentCallMessages({
         setHeld((prev) => withMessages(prev, [item], false, count));
       }
     });
-    const offReconnect = client.onReconnect(() => {
-      // An answer may have gone by while the socket was down.
+    const readMissed = (): void => {
+      // The answer of a started call may be among the rows nobody told of.
       setToolCalls((prev) => ({ ...prev, started: new Set() }));
       read();
+    };
+    const offReconnect = client.onReconnect(readMissed);
+    const offMissed = client.onRowsMissed((missed) => {
+      if (missed.runId === runId) {
+        readMissed();
+      }
     });
     return () => {
       generationRef.current += 1;
       offItem();
       offReconnect();
+      offMissed();
     };
   }, [client, runId, read, steps, count]);
   return { ...held, latestTool, toolCalls, loading, failed, retry: read };

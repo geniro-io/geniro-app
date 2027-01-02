@@ -1,4 +1,4 @@
-import { KeyRound, X } from 'lucide-react';
+import { KeyRound, RotateCw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import type {
@@ -39,7 +39,7 @@ type PermissionsApi = Pick<
 >;
 
 /** The end that is under way or failed: of a whole permission, or of one of its threads. */
-interface Ending {
+export interface Ending {
   permissionId: string;
   runId: string | null;
   error: string | null;
@@ -55,14 +55,30 @@ const endsThis = (
   ending.permissionId === permissionId &&
   ending.runId === runId;
 
+type PermissionThread = StandingPermission['threads'][number];
+
+function standingWords(
+  state: Exclude<PermissionThread['state'], 'stands'>,
+  machine: string,
+): string {
+  switch (state) {
+    case 'unconfirmed':
+      return `Not confirmed: the chat may not have it. Waits for ${machine} to answer.`;
+    case 'ending':
+      return `Not ended yet. Waits for ${machine} to answer.`;
+    case 'out-of-reach':
+      return `May still stand there: ${machine} was removed before it heard that this ended.`;
+  }
+}
+
 function PermissionThreadRow({
-  thread: { runId, title },
+  thread: { runId, title, state, machine },
   status,
   busy,
   onOpen,
   onEnd,
 }: {
-  thread: StandingPermission['threads'][number];
+  thread: PermissionThread;
   status: ThreadStatusReading | null;
   busy: boolean;
   onOpen?: () => void;
@@ -72,9 +88,9 @@ function PermissionThreadRow({
     <li
       data-slot="permission-thread"
       data-run={runId}
-      className="grid min-h-[30px] grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-[8px] max-sm:min-h-touch max-sm:gap-[10px]">
+      className="grid grid-cols-[14px_minmax(0,1fr)_auto] gap-[8px] [--line:30px] max-sm:gap-[10px] max-sm:[--line:var(--spacing-touch)]">
       <span
-        className="flex"
+        className="flex h-(--line) items-center"
         title={
           status === null ? undefined : `Chat: ${threadStatusPhrase(status)}`
         }>
@@ -84,20 +100,42 @@ function PermissionThreadRow({
         type="button"
         onClick={onOpen}
         disabled={onOpen === undefined}
-        className="flex min-w-0 items-center rounded-sm text-left text-[length:inherit] text-foreground transition-colors duration-fast is-hover:text-muted-foreground focus-outline max-sm:min-h-touch">
-        <span className="min-w-0 truncate">{title}</span>
+        className="flex min-w-0 rounded-sm py-[calc((var(--line)-1lh)/2)] text-left text-[length:inherit] text-foreground transition-colors duration-fast is-hover:text-muted-foreground focus-outline">
+        <span className="flex min-w-0 flex-col">
+          <span className="wrap-anywhere">{title}</span>
+          {state === 'stands' ? null : (
+            <span
+              data-slot="permission-waits"
+              className="font-normal text-muted-foreground wrap-anywhere">
+              {standingWords(state, machine ?? 'its computer')}
+            </span>
+          )}
+        </span>
       </button>
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        busy={busy}
-        aria-label={`End permission for ${title}`}
-        title="End for this chat"
-        onClick={onEnd}
-        className={cn(PHONE_TOUCH_REACH_CLASS, 'text-muted-foreground')}>
-        <X aria-hidden="true" />
-      </Button>
+      {state === 'out-of-reach' ? null : (
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          busy={busy}
+          aria-label={
+            state === 'ending'
+              ? `Try again to end permission for ${title}`
+              : `End permission for ${title}`
+          }
+          title={state === 'ending' ? 'Try again' : 'End for this chat'}
+          onClick={onEnd}
+          className={cn(
+            PHONE_TOUCH_REACH_CLASS,
+            'my-[calc((var(--line)-var(--spacing-control))/2)] text-muted-foreground',
+          )}>
+          {state === 'ending' ? (
+            <RotateCw aria-hidden="true" />
+          ) : (
+            <X aria-hidden="true" />
+          )}
+        </Button>
+      )}
     </li>
   );
 }
@@ -119,7 +157,15 @@ export function PermissionChip({
 }): React.JSX.Element | null {
   const phone = useNarrowViewport();
   const now = useMinuteNow();
-  const standing = permissions.filter(({ until }) => Date.parse(until) > now);
+  const standing = permissions.flatMap((permission) => {
+    if (Date.parse(permission.until) > now) {
+      return [permission];
+    }
+    const threads = permission.threads.filter(
+      ({ state }) => state === 'ending',
+    );
+    return threads.length === 0 ? [] : [{ ...permission, threads }];
+  });
   const last = standing.toSorted(
     (a, b) => Date.parse(b.until) - Date.parse(a.until),
   )[0];
@@ -127,12 +173,30 @@ export function PermissionChip({
     return null;
   }
   const until = untilWords(last.until, now);
+  const states = standing.flatMap(({ threads }) =>
+    threads.map(({ state }) => state),
+  );
+  const unsettled = states.includes('stands')
+    ? null
+    : states.includes('ending')
+      ? 'not ended yet'
+      : states.includes('out-of-reach')
+        ? 'may still stand'
+        : 'not confirmed';
   return (
     <HoverPopover
       slot="standing-permission"
       openOn="click"
-      label={`Your permission until ${until}`}
-      title={`Chats go on without you until ${until}`}
+      label={
+        unsettled === null
+          ? `Your permission until ${until}`
+          : `Your permission: ${unsettled}`
+      }
+      title={
+        unsettled === null
+          ? `Chats go on without you until ${until}`
+          : `Your permission: ${unsettled}`
+      }
       panelLabel={PANEL_TITLE}
       sheetTitle={
         <span className="flex items-baseline justify-between gap-[10px] border-b border-border pb-[10px]">
@@ -152,8 +216,12 @@ export function PermissionChip({
           <KeyRound aria-hidden="true" className="size-3.5 shrink-0" />
           <span className={SHELF_LABEL_CLASS}>Permission</span>
           <span className="text-muted-foreground tabular-nums">
-            <span className={SHELF_LABEL_CLASS}>until </span>
-            {until}
+            {unsettled ?? (
+              <>
+                <span className={SHELF_LABEL_CLASS}>until </span>
+                {until}
+              </>
+            )}
           </span>
         </>
       }>
@@ -165,6 +233,9 @@ export function PermissionChip({
           )}>
           {standing.map((permission) => {
             const ends = untilWords(permission.until, now);
+            const reachable = permission.threads.filter(
+              ({ state }) => state !== 'out-of-reach',
+            );
             const failed =
               ending?.permissionId === permission.id ? ending.error : null;
             return (
@@ -212,26 +283,32 @@ export function PermissionChip({
                       />
                     ))}
                   </ul>
-                  <div
-                    className={cn(
-                      'border-t border-border bg-card pt-[10px] pb-[2px] max-sm:pb-[8px]',
-                      standing.length === 1 &&
-                        'sticky -bottom-2 -mb-2 pb-2 max-sm:bottom-0 max-sm:mb-0',
-                    )}>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      busy={endsThis(ending, permission.id, null)}
-                      onClick={() => onEnd(permission.id, null)}
-                      className="max-sm:w-full">
-                      End permission
-                    </Button>
-                    {failed === null ? null : (
-                      <ErrorText className="mt-[8px] text-[12.5px]">
-                        Not ended: {failed}
-                      </ErrorText>
-                    )}
-                  </div>
+                  {reachable.length === 0 && failed === null ? null : (
+                    <div
+                      className={cn(
+                        'border-t border-border bg-card pt-[10px] pb-[2px] max-sm:pb-[8px]',
+                        standing.length === 1 &&
+                          'sticky -bottom-2 -mb-2 pb-2 max-sm:bottom-0 max-sm:mb-0',
+                      )}>
+                      {reachable.length === 0 ? null : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          busy={endsThis(ending, permission.id, null)}
+                          onClick={() => onEnd(permission.id, null)}
+                          className="max-sm:w-full">
+                          {reachable.every(({ state }) => state === 'ending')
+                            ? 'Try again'
+                            : 'End permission'}
+                        </Button>
+                      )}
+                      {failed === null ? null : (
+                        <ErrorText className="mt-[8px] text-[12.5px]">
+                          Not ended: {failed}
+                        </ErrorText>
+                      )}
+                    </div>
+                  )}
                 </div>
               </section>
             );

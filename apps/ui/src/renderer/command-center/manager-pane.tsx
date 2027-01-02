@@ -28,7 +28,12 @@ import type { DaemonClient } from '../daemon-client';
 import { useRunConfigSources } from '../projects/use-run-config-sources';
 import { sameJson } from '../same-json';
 import { useSharedCapabilities } from '../use-capabilities';
-import { attentionOf, type BoardThread, MANAGER_TITLE } from './card-view';
+import {
+  attentionOf,
+  type BoardThread,
+  isSilentThread,
+  MANAGER_TITLE,
+} from './card-view';
 import type { InboxOpening, ManagerChrome } from './inbox-store';
 import { MANAGER_QUEUE_SCOPE, ManagerDock } from './manager-dock';
 import { ManagerFirstScreen } from './manager-first-screen';
@@ -270,7 +275,7 @@ function ManagerChat({
                   identity:
                     threadIdentities.get(card.run.id) ??
                     bareThreadIdentity(run.title ?? 'Untitled chat'),
-                  status: 'working',
+                  status: isSilentThread(card) ? 'silent' : 'working',
                   lastMessage: card.activity ?? null,
                   lastAt: run.lastActivityAt ?? run.createdAt,
                   background: {

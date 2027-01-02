@@ -10,6 +10,8 @@ import { BrowserModule } from '../browser/browser.module';
 import { createTeeingSpawn } from '../diagnostics/utils/teeing-spawn';
 import { EmbeddingsModule } from '../embeddings/embeddings.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
+import { MachinesModule } from '../machines/machines.module';
+import { standOpenAi } from '../machines/utils/stand-vendors';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectDao } from '../projects/dao/project.dao';
 import { ProjectsModule } from '../projects/projects.module';
@@ -35,6 +37,7 @@ import { KeptSessionsController } from './controllers/kept-sessions.controller';
 import { McpController } from './controllers/mcp.controller';
 import { MemoryCheckController } from './controllers/memory-check.controller';
 import { MemoryImportController } from './controllers/memory-import.controller';
+import { ProfileIdentityController } from './controllers/profile-identity.controller';
 import { PullRequestStandingsController } from './controllers/pull-request-standings.controller';
 import { ResourceAlertsController } from './controllers/resource-alerts.controller';
 import { ReviewCommentsController } from './controllers/review-comments.controller';
@@ -58,6 +61,7 @@ import { SessionContextReadingDao } from './dao/session-context-reading.dao';
 import { ThreadMessageDao } from './dao/thread-message.dao';
 import { UiSurfaceDao } from './dao/ui-surface.dao';
 import { WallTurnDao } from './dao/wall-turn.dao';
+import { AccountChanges } from './services/account-changes.service';
 import { AccountConnections } from './services/account-connections.service';
 import { AccountSignIns } from './services/account-sign-ins.service';
 import { ActionBroker } from './services/action.broker';
@@ -261,6 +265,7 @@ import { WallWorkService } from './services/wall-work.service';
 import { WriteFailureNotices } from './services/write-failure.notices';
 import { CHILD_JOURNAL_FILE_NAME } from './utils/child-journal';
 import { runManagedCommand } from './utils/managed-command';
+import { secretsPlaceOf } from './utils/secrets-place';
 import { defaultSpawn } from './utils/spawn-cli';
 
 /**
@@ -283,9 +288,11 @@ import { defaultSpawn } from './utils/spawn-cli';
     KnowledgeModule,
     ProjectsModule,
     EmbeddingsModule,
+    MachinesModule,
   ],
   controllers: [
     AgentActivityController,
+    ProfileIdentityController,
     PullRequestStandingsController,
     AgentOptionsController,
     GeniroToolsController,
@@ -472,6 +479,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     PlanBroker,
     NotifyBroker,
     CacheResetService,
+    AccountChanges,
     AccountSignIns,
     SavedLoginService,
     {
@@ -867,6 +875,11 @@ import { defaultSpawn } from './utils/spawn-cli';
           prices,
           hostToolResults,
           signIns,
+          machineLogins: {
+            place: secretsPlaceOf(processes),
+            windowless: environment.windowless,
+            openAi: standOpenAi(),
+          },
         };
         return [
           ClaudeAdapter.forDaemon(deps),
@@ -888,6 +901,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     PromptCacheKeepAliveService,
     // For the notifications gateway, which broadcasts each alert-list change.
     ResourceAlertEventBus,
+    // For `v1/machine-chats`, which adds the alerts of the user's servers.
+    ResourceWatchService,
     // For the teams module's team analysis ("Analyze & improve"), which
     // checks the library before starting one here.
     ThreadAnalysisService,
@@ -1039,6 +1054,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // reset service rather than the store alone, because every in-memory mirror
     // of the store is consulted before it (`CacheResetService.forgetAgent`).
     CacheResetService,
+    AccountChanges,
     AccountConnections,
     AccountSignIns,
     SavedLoginService,

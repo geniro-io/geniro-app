@@ -8,6 +8,7 @@ import { z } from 'zod';
 
 import { environment } from '../../../environments';
 import { atomicWrite } from '../../../utils/atomic-file';
+import { HOST_NOUN } from '../../../utils/host-noun';
 import { CodeAccountService } from '../../agents/services/code-account.service';
 import {
   type CodeAccount,
@@ -106,6 +107,7 @@ export class GithubAccountService implements OnModuleInit {
       `${JSON.stringify({ github: { default: login } })}\n`,
       { preserveTarget: { fallbackMode: 0o600 } },
     );
+    this.runs.defaultChanged();
   }
 
   /** Whether `gh` keeps the login in a file, where an account's folder does not find it (`holdsToken`); null when `gh` could not say. */
@@ -158,12 +160,22 @@ export class GithubAccountService implements OnModuleInit {
     );
   }
 
-  /** Whether `login` still has a token is asked every time: `gh` would answer for one without with the active account's. */
-  async prepare(login: string): Promise<CodeAccount> {
+  /**
+   * Whether `login` still has a token is asked every time: `gh` would answer for one without with the active account's.
+   * A server keeps its login in a file, where an account's folder does not find it, so there the account `gh` works as needs none.
+   */
+  async prepare(login: string): Promise<CodeAccount | null> {
     if (!GithubLoginSchema.safeParse(login).success) {
       throw unusable(`“${login}” is not a GitHub user name.`);
     }
     const gh = this.tools.find('gh');
+    if (
+      environment.windowless &&
+      gh !== null &&
+      (await this.activeLogin())?.toLowerCase() === login.toLowerCase()
+    ) {
+      return null;
+    }
     const folder = join(this.folder, 'github', login);
     const { problem, ...found } = await this.standingOf(login, gh);
     try {
@@ -227,7 +239,7 @@ export class GithubAccountService implements OnModuleInit {
     repository: string,
   ): Promise<CodePushAccess> {
     const account = await this.prepare(login);
-    if (account.problem !== null) {
+    if (account !== null && account.problem !== null) {
       return 'unread';
     }
     const { code, stdout, stderr } = await this.tools.run(
@@ -249,6 +261,18 @@ export class GithubAccountService implements OnModuleInit {
     }
     const said = stdout.trim();
     return said === 'true' ? 'yes' : said === 'false' ? 'no' : 'unread';
+  }
+
+  /** The account `gh` works as, from its settings alone; null when it names none. */
+  private async activeLogin(): Promise<string | null> {
+    const { code, stdout } = await this.tools.run('gh', [
+      'config',
+      'get',
+      '-h',
+      GITHUB_HOST,
+      'user',
+    ]);
+    return code === 0 ? stdout.trim() || null : null;
   }
 
   /** Why the account cannot be used now, and whether its folder offers its login. */
@@ -275,7 +299,7 @@ export class GithubAccountService implements OnModuleInit {
     }
     if (abilities?.knowsAccounts !== true) {
       return unusable(
-        `${uses}, and gh on this Mac is too old to use a chosen account. Its GitHub commands fail until you update it in Settings → Integrations.`,
+        `${uses}, and gh on this ${HOST_NOUN} is too old to use a chosen account. Its GitHub commands fail until you update it in Settings → Integrations.`,
       );
     }
     const held = await this.holdsToken(login, await this.noAccountFolder());
@@ -289,6 +313,11 @@ export class GithubAccountService implements OnModuleInit {
         usable: abilities.keepsToAccount,
         keychainWaitMs,
       };
+    }
+    if (environment.windowless) {
+      return unusable(
+        `${uses}, and gh on this server works as another account or as none. Its GitHub commands fail until you run gh auth login on the server as ${login}.`,
+      );
     }
     return unusable(
       (await this.holdsToken(login))

@@ -18,6 +18,11 @@ export abstract class BaseDao<T extends object> {
     ) as SqlEntityRepository<T>;
   }
 
+  /** A clean context of this DAO's own database, for a caller whose `em` is of another one. */
+  fork(): EntityManager {
+    return this.em.fork();
+  }
+
   /**
    * Forward find options to `find`/`findOne` without the `using` (index-hint)
    * field. MikroORM 7.1 infers the repository's `Using` type parameter from

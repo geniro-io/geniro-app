@@ -1,7 +1,7 @@
 import { basename, sep } from 'node:path';
 
 const SENSITIVE_FOLDERS = new Set(['.ssh', '.gnupg']);
-const SENSITIVE_EXTENSIONS = ['.pem', '.key', '.p12', '.pfx'];
+const SENSITIVE_EXTENSIONS = ['.env', '.pem', '.key', '.p12', '.pfx'];
 const SENSITIVE_NAMES = new Set([
   '.npmrc',
   '.netrc',
@@ -22,6 +22,7 @@ const SENSITIVE_FOLDER_FILES = [
   ['.docker', 'config.json'],
   ['.kube', 'config'],
   ['.aws', 'credentials'],
+  ['.codex', 'auth.json'],
 ];
 
 /**

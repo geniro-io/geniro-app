@@ -36,6 +36,7 @@ import type {
   ChatTotalsDto,
   ChatUploadDto,
   CloseRunGoalDto,
+  CopyChatFileDto,
   CreateChatDto,
   CreateReviewCommentDto,
   CreateRunGoalDto,
@@ -146,12 +147,17 @@ export interface ChatsApiCloseRunGoalRequest {
     closeRunGoalDto: CloseRunGoalDto;
 }
 
+export interface ChatsApiCopyChatFileRequest {
+    copyChatFileDto: CopyChatFileDto;
+}
+
 export interface ChatsApiCreateChatRequest {
     createChatDto: CreateChatDto;
 }
 
 export interface ChatsApiDeleteChatRequest {
     runId: string;
+    copy?: DeleteChatCopyEnum;
 }
 
 export interface ChatsApiDeleteReviewCommentRequest {
@@ -975,6 +981,53 @@ export class ChatsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async copyChatFileRaw(requestParameters: ChatsApiCopyChatFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ChatUploadDto>> {
+        if (requestParameters['copyChatFileDto'] == null) {
+            throw new runtime.RequiredError(
+                'copyChatFileDto',
+                'Required parameter "copyChatFileDto" was null or undefined when calling copyChatFile().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/uploads/copy`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['copyChatFileDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async copyChatFile(requestParameters: ChatsApiCopyChatFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ChatUploadDto> {
+        const response = await this.copyChatFileRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async createChatRaw(requestParameters: ChatsApiCreateChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunDto>> {
         if (requestParameters['createChatDto'] == null) {
             throw new runtime.RequiredError(
@@ -1031,6 +1084,10 @@ export class ChatsApi extends runtime.BaseAPI {
         }
 
         const queryParameters: any = {};
+
+        if (requestParameters['copy'] != null) {
+            queryParameters['copy'] = requestParameters['copy'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 
@@ -4946,6 +5003,13 @@ export const ArchiveChatLessonsEnum = {
     Skip: 'skip'
 } as const;
 export type ArchiveChatLessonsEnum = typeof ArchiveChatLessonsEnum[keyof typeof ArchiveChatLessonsEnum];
+/**
+ * @export
+ */
+export const DeleteChatCopyEnum = {
+    Only: 'only'
+} as const;
+export type DeleteChatCopyEnum = typeof DeleteChatCopyEnum[keyof typeof DeleteChatCopyEnum];
 /**
  * @export
  */

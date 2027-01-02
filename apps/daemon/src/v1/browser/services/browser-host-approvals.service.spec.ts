@@ -34,6 +34,37 @@ describe('BrowserHostApprovals', () => {
     expect(approvals.allowsAll('r2')).toBe(false);
   });
 
+  it.each([
+    [
+      'a host',
+      (at: BrowserHostApprovals, card: string) =>
+        at.approve('r1', 'a.com', card),
+    ],
+    [
+      'every host',
+      (at: BrowserHostApprovals, card: string) => at.approveAll('r1', card),
+    ],
+  ])(
+    'keeps %s one card opened when another card’s answer is refused, whichever is told first',
+    (_what, open) => {
+      for (const refusedFirst of [true, false]) {
+        const approvals = new BrowserHostApprovals();
+        const undo = ['card-1', 'card-2'].map((card) => open(approvals, card));
+        const isOpen = (): boolean =>
+          approvals.unasked(
+            'r1',
+            { kind: 'open', url: 'https://a.com' },
+            false,
+          ) === null;
+
+        undo[refusedFirst ? 0 : 1]!();
+        expect(isOpen()).toBe(true);
+        undo[refusedFirst ? 1 : 0]!();
+        expect(isOpen()).toBe(false);
+      }
+    },
+  );
+
   it('forget drops the hosts and the allow-all of the run', () => {
     const approvals = new BrowserHostApprovals();
     approvals.approve('r1', 'a.com');

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IPC, type Settings } from '../shared/contracts';
+import { IPC, MACHINE_IPC, type Settings } from '../shared/contracts';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import type { SearchModelService } from './search-model/search-model.service';
 import type { UpdateService } from './update-service';
@@ -43,6 +43,9 @@ const mocks = vi.hoisted(() => {
     runConfigs: [],
     fastActions: [],
     configProfiles: [],
+    machines: [],
+    machineFiles: {},
+    unendedSignIns: [],
     lastChatTarget: null,
     lastApprovalMode: null,
     lastModels: {},
@@ -225,8 +228,10 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'getNotificationPermission',
   'getDaemonHandle',
   'pickProjectFolder',
+  'resolveFolder',
   'pickAgentBinary',
   'pickTaskFiles',
+  'createAccessKey',
   'createConfigProfileDir',
   'pickTeamImport',
   'pickTeamExport',
@@ -294,6 +299,30 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   // cookie, so a stolen phone cannot publish its owner's agents.
   'startRemoteTunnel',
   'stopRemoteTunnel',
+  'addMachine',
+  'removeMachine',
+  'renameMachine',
+  'forgetUnendedSignIn',
+  'openMachine',
+  'removeOldRemoteDevices',
+];
+
+/** Refused to a paired phone, answered to a session handed out over SSH. */
+const OWNER_CHANNEL_KEYS: (keyof typeof IPC)[] = [
+  'createAccessKey',
+  'createConfigProfileDir',
+  'getGitHead',
+  'getChangesTotals',
+  'getChangesBase',
+  'listWorktrees',
+  'readFileLines',
+  'switchBranch',
+  'pullBranch',
+  'carryChangesToBranch',
+  'getAppStorage',
+  'removeStorageWorktree',
+  'clearBrowserCache',
+  'restartDaemon',
   'removeOldRemoteDevices',
 ];
 
@@ -320,12 +349,12 @@ describe('the registry registerIpc builds', () => {
       install: vi.fn(),
       relaunch: vi.fn(),
     } as unknown as UpdateService;
-    registry = registerIpc(
+    registry = registerIpc({
       supervisor,
       updates,
-      {} as SearchModelService,
-      noTerminals,
-    );
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+    });
   });
 
   it('registers every invoke channel from IPC exactly once', () => {
@@ -336,7 +365,27 @@ describe('the registry registerIpc builds', () => {
     }
     // Bounds the registry to exactly that set — a handler recorded under a
     // misspelled or stray channel string would still pass the loop above.
-    expect(names).toHaveLength(invokeChannelKeys.length);
+    expect(names).toHaveLength(
+      invokeChannelKeys.length + Object.keys(MACHINE_IPC).length,
+    );
+  });
+
+  it.each(Object.values(MACHINE_IPC))(
+    'prepares a folder for a chat of another Geniro for its owner alone (%s)',
+    (channel) => {
+      expect(registry.get(channel)?.policy).toMatchObject({
+        remote: 'deny',
+        ownerMay: true,
+      });
+    },
+  );
+
+  it('answers the owner of a server exactly the denied channels that need no window', () => {
+    const answered = invokeChannelKeys.filter((key) => {
+      const policy = registry.get(IPC[key])?.policy;
+      return policy?.remote === 'deny' && policy.ownerMay === true;
+    });
+    expect(answered.sort()).toEqual([...OWNER_CHANNEL_KEYS].sort());
   });
 
   it('denies exactly the channels that act on the desktop or need a WebContents, everything else allowed', () => {
@@ -388,12 +437,12 @@ describe('ensureDaemon — the connection banner’s Retry', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    registry = registerIpc(
-      { start } as unknown as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-    );
+    registry = registerIpc({
+      supervisor: { start } as unknown as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+    });
   });
 
   it('STARTS the daemon rather than only reading its handle', async () => {
@@ -412,7 +461,7 @@ describe('ensureDaemon — the connection banner’s Retry', () => {
     expect(entry?.policy.remote).toBe('allow');
     const redacted =
       entry?.policy.remote === 'allow' && entry.policy.redactForRemote
-        ? entry.policy.redactForRemote(value)
+        ? entry.policy.redactForRemote(value, { owner: false })
         : value;
     expect(redacted).toEqual({ ...handle, host: '', port: 0, token: '' });
   });

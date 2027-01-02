@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -33,13 +34,15 @@ import { HOST_BOARD_TOOLS } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { RunGroupDao } from '../../agents/dao/run-group.dao';
-import type { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { ChatService } from '../../agents/services/chat.service';
 import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import type { RunGroupsService } from '../../agents/services/run-groups.service';
 import type { TurnFolderService } from '../../agents/services/turn-folder.service';
 import type * as LocalMediaRoots from '../../agents/utils/local-media-roots';
+import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
+import type { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import {
@@ -58,10 +61,12 @@ import type { TeamOverlayService } from '../../teams/services/team-overlay.servi
 import type { TeamStoreService } from '../../teams/services/team-store.service';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
+import { BoardReceiptDao } from '../dao/board-receipt.dao';
 import { EpicCheckDao } from '../dao/epic-check.dao';
 import { EpicPlanDao } from '../dao/epic-plan.dao';
 import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
+import { BoardReceipt } from '../entity/board-receipt.entity';
 import { EpicCheck } from '../entity/epic-check.entity';
 import { EpicPlan } from '../entity/epic-plan.entity';
 import { LabelInstruction } from '../entity/label-instruction.entity';
@@ -77,6 +82,7 @@ import {
 import { BOARD_TOOLS } from '../utils/board-tools';
 import { MAX_REPORT_IMAGES } from '../utils/report-images';
 import { EPIC_TASK_FINISH_EXAMPLE } from '../utils/task-handoff';
+import { BoardReceiptsService } from './board-receipts.service';
 import { EpicReaderService } from './epic-reader.service';
 import type { EpicsService } from './epics.service';
 import type { LabelInstructionsService } from './label-instructions.service';
@@ -87,7 +93,7 @@ import { TaskEventBus } from './task-events.bus';
 import { TaskFilesService } from './task-files.service';
 import { TaskRunsService } from './task-runs.service';
 import type { TaskWorkplaceService } from './task-workplace.service';
-import { TasksService } from './tasks.service';
+import { TasksService, type TaskUpdatePatch } from './tasks.service';
 
 /**
  * The temp roots a copy may come from, switched off by a case that must show
@@ -144,6 +150,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
           RunGroup,
           EpicPlan,
           EpicCheck,
+          BoardReceipt,
         ],
         ignoreUndefinedInQuery: true,
         allowGlobalContext: true,
@@ -266,6 +273,8 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         {} as AgentEventBus,
         {} as TaskWorkplaceService,
         {} as TeamOverlayService,
+        noMachineActs(),
+        {} as never,
       ),
       new TaskFilesService(em, taskDao, tasks, attachments),
       teams,
@@ -292,6 +301,8 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
           check: null,
         }),
       } as unknown as EpicsService,
+      undefined,
+      new BoardReceiptsService(new BoardReceiptDao(em), new AgentEventBus()),
     );
     service.onModuleInit();
     project = await projectDao.create({
@@ -319,6 +330,383 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       projectId: null,
       label: 'implementation',
       instructions: 'Use the implement skill.',
+    });
+  });
+
+  describe('a report its server asks again, the answer lost', () => {
+    const once = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
+    const SAID = { status: 'in_review', report: 'Weighed by the agent' };
+    const say = (late?: Date, given: Record<string, unknown> = SAID) =>
+      service.call(
+        { runId: 'worker', memberId: 'chat', conversationId: null, once, late },
+        'update_task',
+        given,
+      );
+    /** This Mac started again: nothing of what it held in memory is left. */
+    const restart = () =>
+      Object.assign(service, {
+        receipts: new BoardReceiptsService(
+          new BoardReceiptDao(orm.em.fork()),
+          new AgentEventBus(),
+        ),
+      });
+    let card: string;
+
+    beforeEach(async () => {
+      ({ id: card } = await tasks.create({
+        projectId: project.id,
+        title: 'Weigh it',
+      }));
+      await tasks.moveStatus(card, { from: 'backlog', to: 'in_progress' });
+      await runDao.create({
+        id: 'worker',
+        teamId: null,
+        status: 'running',
+        agentKind: 'claude',
+        taskId: card,
+        approval: 'ask',
+        projectId: project.id,
+      });
+      await tasks.update(card, { runId: 'worker' });
+    });
+
+    it('leaves what the user wrote after it was written, though this Mac started again between', async () => {
+      expect((await say()).isError).toBe(false);
+      restart();
+      await tasks.update(card, { report: 'Corrected by hand' });
+      await tasks.moveStatus(card, { from: 'in_review', to: 'in_progress' });
+
+      expect((await say(new Date())).isError).toBe(false);
+
+      expect(await tasks.get(card)).toMatchObject({
+        status: 'in_progress',
+        report: 'Corrected by hand',
+      });
+    });
+
+    it('writes only what was not written when this Mac stopped in the middle', async () => {
+      vi.spyOn(tasks, 'moveStatus').mockRejectedValueOnce(
+        new Error('the disk is full'),
+      );
+      await expect(
+        say(undefined, { ...SAID, title: 'Weigh it twice' }),
+      ).rejects.toThrow('the disk is full');
+      restart();
+      await tasks.update(card, { report: 'Corrected by hand' });
+
+      await say(new Date(), { ...SAID, title: 'Weigh it twice' });
+
+      expect(await tasks.get(card)).toMatchObject({
+        title: 'Weigh it twice',
+        status: 'in_review',
+        report: 'Corrected by hand',
+      });
+      restart();
+      await tasks.update(card, { title: 'Named by hand' });
+      await say(new Date(), { ...SAID, title: 'Weigh it twice' });
+      expect((await tasks.get(card)).title).toBe('Named by hand');
+    });
+
+    const picture = (writer: () => Promise<void>) => {
+      const file = vi.fn(async (): Promise<never> => {
+        await writer();
+        throw new Error('no such file there');
+      });
+      Object.assign(service, {
+        acts: { isElsewhere: () => true, file } as unknown as MachineActs,
+      });
+      return file;
+    };
+    const SHOWN = { report: 'Weighed ![it](/work/scales.png)' };
+    const stopBeforeReport = () =>
+      vi
+        .spyOn(tasks, 'updateStanding')
+        .mockRejectedValueOnce(new Error('the disk is full'));
+
+    it('leaves what the user wrote while its picture was still on the way', async () => {
+      picture(async () => undefined);
+      stopBeforeReport();
+      await expect(say(undefined, SHOWN)).rejects.toThrow('the disk is full');
+      restart();
+      const fetched = picture(async () => {
+        await tasks.update(card, { report: 'Corrected by hand' });
+      });
+
+      const said = await say(new Date(), SHOWN);
+
+      expect(fetched).toHaveBeenCalledOnce();
+      expect((await tasks.get(card)).report).toBe('Corrected by hand');
+      expect(said).toMatchObject({
+        isError: false,
+        text: expect.stringMatching(
+          /^Nothing was changed on GEN-1\..*Left as somebody changed it on the board meanwhile: report\./s,
+        ),
+      });
+    });
+
+    describe('that was said while this Mac was away, and is heard of first now', () => {
+      let named: string;
+      let picked: string;
+      beforeEach(async () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+        const anEpic = async (title: string) =>
+          (await tasks.create({ projectId: project.id, type: 'epic', title }))
+            .id;
+        named = await anEpic('Named by the agent');
+        picked = await anEpic('Picked by the user');
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+      /** The moment the clock stands at; it goes on a second later. */
+      const now = (): Date => {
+        const at = new Date();
+        vi.setSystemTime(at.getTime() + 1_000);
+        return at;
+      };
+      const tell = (said: Date, given: Record<string, unknown>) =>
+        service.call(
+          {
+            runId: 'worker',
+            memberId: 'chat',
+            conversationId: null,
+            once: randomUUID(),
+            late: said,
+          },
+          'update_task',
+          given,
+        );
+
+      it.each<[string, () => TaskUpdatePatch, () => Record<string, unknown>]>([
+        [
+          'its initiative',
+          () => ({ parentId: picked }),
+          () => ({ epic: named }),
+        ],
+        ['its title', () => ({ title: 'Mine' }), () => ({ title: 'Its' })],
+        [
+          'its description',
+          () => ({ description: 'Mine', expectedDescription: null }),
+          () => ({ description: 'Its' }),
+        ],
+        ['its labels', () => ({ labels: ['mine'] }), () => ({ labels: [] })],
+        [
+          'its priority',
+          () => ({ priority: 'high' }),
+          () => ({ priority: 'low' }),
+        ],
+        [
+          'its due date',
+          () => ({ dueDate: '2027-01-02' }),
+          () => ({ dueDate: null }),
+        ],
+        [
+          'what it waits for',
+          () => ({ blockedBy: [] }),
+          () => ({ blockedBy: ['GEN-4'] }),
+        ],
+      ])(
+        'is written, and %s stays as the user changed it since',
+        async (_what, mine, its) => {
+          const other = await tasks.create({
+            projectId: project.id,
+            title: 'Buy the scales',
+          });
+          await tasks.update(card, { blockedBy: [other.id] });
+          const said = now();
+          const left = await tasks.update(card, mine());
+
+          const answer = await tell(said, { ...its(), report: 'Weighed' });
+
+          expect(answer.isError, answer.text).toBe(false);
+          expect(await tasks.get(card)).toEqual({
+            ...left,
+            report: 'Weighed',
+            reportedAt: expect.any(String),
+            updatedAt: expect.any(String),
+          });
+        },
+      );
+
+      it('changes what the user changed before it was said, and what they left alone since', async () => {
+        await tasks.update(card, { parentId: picked });
+        now();
+        const said = now();
+        await tasks.update(card, { title: 'Mine' });
+
+        await tell(said, { epic: named, title: 'Its', priority: 'low' });
+
+        expect(await tasks.get(card)).toMatchObject({
+          parent: { id: named },
+          title: 'Mine',
+          priority: 'low',
+        });
+      });
+
+      it('takes the newer word of the same agent, told after the older one', async () => {
+        const [first, second] = [now(), now()];
+
+        await tell(first, { report: 'Half weighed', epic: picked });
+        await tell(second, { report: 'Weighed', epic: named });
+
+        expect(await tasks.get(card)).toMatchObject({
+          report: 'Weighed',
+          parent: { id: named },
+        });
+      });
+
+      it('is written though the initiative it names was closed since', async () => {
+        const said = now();
+        await tasks.moveStatus(named, { from: 'backlog', to: 'canceled' });
+
+        const answer = await tell(said, {
+          status: 'in_review',
+          report: 'Weighed',
+          epic: named,
+        });
+
+        expect(answer.isError, answer.text).toBe(false);
+        expect(await tasks.get(card)).toMatchObject({
+          report: 'Weighed',
+          parent: null,
+        });
+      });
+    });
+
+    describe('that puts the card into an initiative', () => {
+      let named: string;
+      let picked: string;
+      beforeEach(async () => {
+        const anEpic = async (title: string) =>
+          (await tasks.create({ projectId: project.id, type: 'epic', title }))
+            .id;
+        named = await anEpic('Named by the agent');
+        picked = await anEpic('Picked by the user');
+      });
+      const epicNow = async () => (await tasks.get(card)).parent?.id;
+
+      it('leaves it in the one the user moved it to since', async () => {
+        const given = { epic: named, report: 'Weighed' };
+        stopBeforeReport();
+        await expect(say(undefined, given)).rejects.toThrow('the disk is full');
+        restart();
+        await tasks.update(card, { parentId: picked });
+
+        expect((await say(new Date(), given)).isError).toBe(false);
+
+        expect(await epicNow()).toBe(picked);
+        expect((await tasks.get(card)).report).toBe('Weighed');
+      });
+
+      it('does not take what it wrote itself before this Mac stopped for a change of somebody', async () => {
+        const given = { epic: named, report: 'Weighed' };
+        const write = tasks.updateStanding.bind(tasks);
+        vi.spyOn(tasks, 'updateStanding')
+          .mockImplementationOnce(write)
+          .mockRejectedValueOnce(new Error('the disk is full'));
+        await expect(say(undefined, given)).rejects.toThrow('the disk is full');
+        restart();
+
+        const said = await say(new Date(), given);
+
+        expect(await epicNow()).toBe(named);
+        expect(said.text).toMatch(/^Updated GEN-1: changed report\./);
+        expect(said.text).not.toContain('somebody changed it');
+      });
+
+      it('says so when the user moved it while it was being written', async () => {
+        const write = tasks.updateStanding.bind(tasks);
+        vi.spyOn(tasks, 'updateStanding').mockImplementationOnce(
+          async (...change) => {
+            await tasks.update(card, { parentId: picked });
+            return write(...change);
+          },
+        );
+
+        const said = await say(undefined, { epic: named });
+
+        expect(await epicNow()).toBe(picked);
+        expect(said.text).toMatch(
+          /^Nothing was changed on GEN-1\..*on the board meanwhile: epic\./s,
+        );
+        expect(said.text).not.toContain('Named by the agent" now');
+      });
+    });
+
+    it('is finished on the card it was first said of, whatever the chat works since', async () => {
+      stopBeforeReport();
+      await expect(say(undefined, { report: 'Weighed' })).rejects.toThrow(
+        'the disk is full',
+      );
+      restart();
+      const { id: next } = await tasks.create({
+        projectId: project.id,
+        title: 'Weigh the next one',
+      });
+      await runDao.updateById('worker', { taskId: next }, orm.em.fork());
+      await tasks.update(next, { runId: 'worker' });
+
+      await say(undefined, { report: 'Weighed' });
+
+      expect((await tasks.get(next)).report).toBeNull();
+      expect((await tasks.get(card)).report).toBe('Weighed');
+    });
+
+    it.each([
+      ['refused', { ...SAID, handoff: 'none' }, 'handoff'],
+      ['named no card', { ...SAID, task: 'GEN-999' }, 'UNKNOWN_TASK'],
+    ])(
+      'stays refused when it was %s, though this Mac started again between',
+      async (_how, given, why) => {
+        const refused = await say(undefined, given);
+        expect(refused).toMatchObject({
+          isError: true,
+          text: expect.stringContaining(why),
+        });
+        restart();
+
+        expect(await say(new Date(), given)).toEqual(refused);
+        expect(await tasks.get(card)).toMatchObject({
+          status: 'in_progress',
+          report: null,
+        });
+      },
+    );
+
+    it.each([
+      ['a number', 42],
+      ['nothing', null],
+      ['a list', ['GEN-1']],
+    ])(
+      'is refused as here when it names %s for its card, and again after a restart',
+      async (_what, task) => {
+        const given = { ...SAID, task };
+        const here = await service.call(
+          { runId: 'worker', memberId: 'chat', conversationId: null },
+          'update_task',
+          given,
+        );
+        expect(here).toMatchObject({
+          isError: true,
+          text: expect.stringContaining('INVALID_ARGS'),
+        });
+
+        expect(await say(undefined, given)).toEqual(here);
+        restart();
+        expect(await say(new Date(), given)).toEqual(here);
+
+        expect(await tasks.get(card)).toMatchObject({
+          status: 'in_progress',
+          report: null,
+        });
+      },
+    );
+
+    it('is made once while the first is still being made', async () => {
+      const move = vi.spyOn(tasks, 'moveStatus');
+      const [first, second] = await Promise.all([say(), say(new Date())]);
+      expect(second).toBe(first);
+      expect(move).toHaveBeenCalledOnce();
     });
   });
 

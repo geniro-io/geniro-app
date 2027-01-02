@@ -19,6 +19,7 @@ import { fakeKeychain } from '../../agents/__tests__/fake-keychain';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
+import type { RunHomes } from '../../machines/services/run-homes.registry';
 import type { ProjectsService } from '../../projects/services/projects.service';
 import { gatewayTurn as turnOf } from '../__tests__/gateway-turn';
 import {
@@ -154,6 +155,7 @@ function harness(
     runtime,
     projects,
     cliCopiesAsMoved(store, Object.keys(folders), redefined),
+    { of: () => null } as unknown as RunHomes,
   );
   gateway.onModuleInit();
   return {

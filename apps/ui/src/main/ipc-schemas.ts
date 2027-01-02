@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 
 import { z } from 'zod';
 
+import { ACCESS_KEY_NAME_MAX, ACCESS_KEY_RIGHTS } from '../shared/access-keys';
 import {
   COMMIT_ADDRESS_MAX_LENGTH,
   COMMIT_ATTRIBUTION_MODES,
@@ -56,6 +57,15 @@ import {
   VOICE_INPUT_LANGUAGES,
   VOICE_INPUT_MODES,
 } from '../shared/dictation';
+import {
+  FOLDER_METHODS,
+  MACHINE_ADDRESS_MAX,
+  MACHINE_LINE_MAX,
+  MACHINE_NAME_MAX,
+  MAX_MACHINES,
+  MAX_UNENDED_SIGN_INS,
+  parseSshAddress,
+} from '../shared/machines';
 import { parsePullRequestUrl } from '../shared/pull-request-ref';
 import { SEARCH_MODEL_FAILURE_REASONS } from '../shared/search-model';
 import {
@@ -75,6 +85,7 @@ import {
 } from '../shared/share-destination';
 import { THEME_PREFERENCES } from '../shared/themes';
 import { APP_SETTINGS_MASK } from './app-settings';
+import { signInIdSchema } from './machines/machine-answers';
 
 /**
  * Runtime validation for IPC payloads. The renderer is the only caller today,
@@ -214,6 +225,7 @@ const runConfigSchema = z.strictObject({
   approval: z.string().min(1).max(32).nullable(),
   configDir: absolutePath.nullable(),
   projectId: z.string().min(1).max(64).nullable().optional(),
+  location: z.string().min(1).max(200).nullable().optional(),
   prompt: z.string().min(1).max(MAX_RUN_CONFIG_PROMPT).optional(),
 });
 
@@ -249,6 +261,75 @@ const configProfileSchema = z.strictObject({
   dir: absolutePath,
   color: z.enum(PROFILE_COLORS),
 });
+
+const machineNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MACHINE_NAME_MAX)
+  .refine((name) => !/\p{Cc}/u.test(name), 'must be one line');
+
+const machineSchema = z.strictObject({
+  id: z.uuid(),
+  kind: z.literal('own-server').default('own-server'),
+  name: machineNameSchema,
+  address: z
+    .string()
+    .max(MACHINE_ADDRESS_MAX)
+    .refine((address) => parseSshAddress(address) !== null),
+  access: z
+    .discriminatedUnion('by', [
+      z.strictObject({ by: z.literal('user-ssh') }),
+      z.strictObject({
+        by: z.literal('geniro-key'),
+        keyId: z.string().regex(/^[0-9a-f]{16}$/),
+        hostKey: z.string().regex(/^[\w-]{43}$/),
+      }),
+    ])
+    .default({ by: 'user-ssh' }),
+  geniroId: z.string().min(1).max(64),
+});
+
+const unendedSignInSchema = z.strictObject({
+  id: z.uuid(),
+  signIn: signInIdSchema,
+  machine: machineNameSchema,
+  at: z.iso.datetime(),
+});
+
+export const unendedSignInIdSchema = unendedSignInSchema.shape.id;
+
+export const typedPathSchema = z.string().trim().min(1).max(4096);
+
+export const gitIdentitySchema = z.object({
+  name: z.string().trim().min(1).max(500),
+  email: z.string().trim().min(1).max(500),
+});
+
+export const machineIdSchema = machineSchema.shape.id;
+
+export const accessKeyNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(ACCESS_KEY_NAME_MAX)
+  .refine((name) => !/\p{Cc}/u.test(name), 'must be one line');
+export const accessKeyRightSchema = z.enum(ACCESS_KEY_RIGHTS);
+export const accessKeyIdSchema = z.uuid();
+
+export const folderMethodSchema = z.enum(FOLDER_METHODS);
+export const folderArgsSchema = z.array(z.unknown()).max(6);
+
+/** What was pasted is judged by the provider, which has a sentence for a wrong one. */
+export const addMachineSchema = z.strictObject({
+  line: z.string().trim().min(1).max(MACHINE_LINE_MAX),
+  address: z.string().trim().min(1).max(MACHINE_ADDRESS_MAX).nullable(),
+});
+
+export const renameMachineSchema = z.tuple([
+  machineSchema.shape.id,
+  machineNameSchema,
+]);
 
 const shareArgvSchema = z
   .array(z.string().min(1).max(SHARE_COMMAND_LINE_MAX))
@@ -595,6 +676,12 @@ export const settingsPatchSchema = z.strictObject({
     .array(configProfileSchema)
     .max(MAX_CONFIG_PROFILES)
     .optional(),
+  machines: z.array(machineSchema).max(MAX_MACHINES).optional(),
+  unendedSignIns: z
+    .array(unendedSignInSchema)
+    .max(MAX_UNENDED_SIGN_INS)
+    .optional(),
+  machineFiles: z.record(absolutePath, z.boolean()).optional(),
   lastChatTarget: chatTarget.nullable().optional(),
   // The daemon's ChatApprovalMode, kept OPAQUE here: its vocabulary belongs to
   // the daemon, and the main process holds no daemon shapes. Bounded so a
@@ -1085,6 +1172,7 @@ const terminalRows = z.number().int().min(1).max(TERMINAL_MAX_ROWS);
  */
 export const terminalCreateSchema = z.strictObject({
   id: terminalIdSchema,
+  machine: machineIdSchema.optional(),
   cwd: absolutePath.optional(),
   cols: terminalCols,
   rows: terminalRows,
@@ -1263,6 +1351,7 @@ export const onboardingInputSchema = z.strictObject({
  * command to a line.
  */
 export const openTerminalSchema = z.strictObject({
+  machine: machineIdSchema.optional(),
   command: z.string().min(1),
   args: z.array(z.string()),
   cwd: absolutePath,

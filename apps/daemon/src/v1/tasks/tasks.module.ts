@@ -6,6 +6,7 @@ import { AgentsModule } from '../agents/agents.module';
 import { RunGroupDao } from '../agents/dao/run-group.dao';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { KnowledgeService } from '../knowledge/services/knowledge.service';
+import { MachinesModule } from '../machines/machines.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { TeamsModule } from '../teams/teams.module';
 import { EpicsController } from './controllers/epics.controller';
@@ -13,12 +14,14 @@ import { LabelInstructionsController } from './controllers/label-instructions.co
 import { TaskQueueController } from './controllers/task-queue.controller';
 import { TaskViewsController } from './controllers/task-views.controller';
 import { TasksController } from './controllers/tasks.controller';
+import { BoardReceiptDao } from './dao/board-receipt.dao';
 import { EpicCheckDao } from './dao/epic-check.dao';
 import { EpicPlanDao } from './dao/epic-plan.dao';
 import { LabelInstructionDao } from './dao/label-instruction.dao';
 import { TaskDao } from './dao/task.dao';
 import { TaskViewDao } from './dao/task-view.dao';
 import { BoardProjectRemovalService } from './services/board-project-removal.service';
+import { BoardReceiptsService } from './services/board-receipts.service';
 import { EpicReaderService } from './services/epic-reader.service';
 import { EpicsService } from './services/epics.service';
 import { LabelInstructionsService } from './services/label-instructions.service';
@@ -42,6 +45,7 @@ import { TaskSettleService } from './services/task-settle.service';
 import { TaskViewsService } from './services/task-views.service';
 import { TaskWorkplaceService } from './services/task-workplace.service';
 import { TasksService } from './services/tasks.service';
+import { UnlinksThereService } from './services/unlinks-there.service';
 
 /**
  * Tasks — the cards on a project's board.
@@ -77,6 +81,7 @@ import { TasksService } from './services/tasks.service';
  */
 @Module({
   imports: [
+    MachinesModule,
     ProjectsModule,
     AgentsModule,
     TeamsModule,
@@ -91,6 +96,8 @@ import { TasksService } from './services/tasks.service';
     EpicsController,
   ],
   providers: [
+    BoardReceiptDao,
+    BoardReceiptsService,
     TaskDao,
     LabelInstructionDao,
     EpicPlanDao,
@@ -119,12 +126,14 @@ import { TasksService } from './services/tasks.service';
     RefusedStartsService,
     TaskWorkplaceService,
     TaskLinkService,
+    UnlinksThereService,
   ],
   exports: [
     TaskDao,
     TaskEventBus,
     TasksService,
     TaskRunsService,
+    TaskSettleService,
     TaskWorkplaceService,
   ],
 })

@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@packages/common';
 import { describe, expect, it, vi } from 'vitest';
 
+import { ownStore } from '../../machines/__tests__/own-store';
 import { KnowledgeSearchArgsSchema } from '../../mcp/tools/knowledge-search/knowledge-search.reader';
 import {
   KNOWLEDGE_QUERY_MAX_CHARS,
@@ -19,7 +20,9 @@ const refusal = (code: KnowledgeRefusal['code']): KnowledgeRefusal => ({
 });
 
 function controller(service: Partial<KnowledgeService>): KnowledgeController {
-  return new KnowledgeController(service as KnowledgeService);
+  return new KnowledgeController(
+    ownStore(service) as unknown as KnowledgeService,
+  );
 }
 
 const PATCH = { rev: 1, title: 'T', whenToRead: 'W', body: 'B' };

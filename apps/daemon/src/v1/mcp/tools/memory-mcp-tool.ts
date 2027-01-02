@@ -6,6 +6,7 @@ import type { MemoryService } from '../../memory/services/memory.service';
 import { memoryEntryLine } from '../../memory/utils/memory-text';
 import type {
   McpCallContext,
+  McpListContext,
   McpToolResult,
   MemoryCallScope,
 } from '../mcp.types';
@@ -19,12 +20,12 @@ import { BaseMcpTool } from './base-mcp-tool';
  * identity are looked up here, never taken from the arguments.
  */
 export abstract class MemoryMcpTool extends BaseMcpTool {
-  constructor(protected readonly memory: MemoryService) {
+  constructor(private readonly memories: MemoryService) {
     super();
   }
 
-  protected isOffered(): boolean {
-    return this.memory.enabled;
+  protected isOffered({ runId }: McpListContext): boolean {
+    return this.memories.isOnFor(runId);
   }
 
   /** Answer a call once memory is known to be on and the scope resolved. */
@@ -37,17 +38,18 @@ export abstract class MemoryMcpTool extends BaseMcpTool {
     args: Record<string, unknown>,
     { runId, memberId }: McpCallContext,
   ): Promise<McpToolResult> {
-    if (!this.memory.enabled) {
+    if (!this.memories.isOnFor(runId)) {
       return this.text(
         'MEMORY_DISABLED: the user has turned memory off; work without it.',
         true,
       );
     }
+    const memory = this.memories.ofRun(runId);
     const [place, actor] = await Promise.all([
-      this.memory.scopeOf(runId),
-      this.memory.actorOf(runId, memberId),
+      memory.scopeOf(runId),
+      memory.actorOf(runId, memberId),
     ]);
-    return this.answer(args, { place, actor, memberId });
+    return this.answer(args, { memory, place, actor, memberId });
   }
 
   /**

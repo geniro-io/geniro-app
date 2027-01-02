@@ -1,12 +1,22 @@
+import { randomUUID } from 'node:crypto';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
-import { ConflictException, NotFoundException } from '@packages/common';
+import {
+  BaseException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 
 import { environment } from '../../../environments';
 import { detailOf } from '../../../utils/error-detail';
 import { RunDao } from '../../agents/dao/run.dao';
+import { isMachineSilence } from '../../machines/utils/machine-refusals';
+import { branchThere } from '../../machines/utils/machine-state';
 import { ProjectDao } from '../../projects/dao/project.dao';
+import type { Run } from '../../runs/entity/run.entity';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
+import { RUN_PLACE_CHANGED } from '../../tasks/tasks.types';
 import { ScheduleFireDao } from '../dao/schedule-fire.dao';
 import type { StartScheduleFireInput } from '../dto/schedules.dto';
 import type { Schedule } from '../entity/schedule.entity';
@@ -41,6 +51,16 @@ import {
 const SKIPPED_BUSY_REASON = 'previous run still working';
 
 type RunRefusedListener = (approved: ApprovedRun, why: Error) => void;
+type RunFoundListener = (run: Run) => Promise<void>;
+
+const taken = (fireId: string): ConflictException =>
+  new ConflictException(
+    'SCHEDULE_FIRE_TAKEN',
+    `fire ${fireId} is not waiting to be started`,
+  );
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 /** Whether a fire approved on a card would still run what the card showed. */
 function stillApproved(fire: ScheduleFire, schedule: Schedule): boolean {
@@ -90,6 +110,8 @@ export class ScheduleFiresService {
   /** Fires claimed before this are not a stand's own to start. */
   private readonly launchedAt = new Date();
   private runRefused: RunRefusedListener | null = null;
+  private runFound: RunFoundListener | null = null;
+  private settlingAsked: Promise<void> | null = null;
 
   constructor(
     private readonly em: EntityManager,
@@ -110,12 +132,108 @@ export class ScheduleFiresService {
   claimDue(
     now: Date = new Date(),
   ): Promise<{ fires: DueScheduleFire[]; anyEnabled: boolean }> {
+    void this.settleAsked();
     return this.serialized(() => this.claimDueNow(now));
   }
 
   /** Told when an approved run does not start after its claim, with what stopped it. */
   onRunRefused(listener: RunRefusedListener): void {
     this.runRefused = listener;
+  }
+
+  /** Told of a run found on its server after its start was not heard to the end: it may be over already. */
+  onRunFound(listener: RunFoundListener): void {
+    this.runFound = listener;
+  }
+
+  /**
+   * Finds out what became of each start another machine never answered to the
+   * end. Until the machine says so its fire neither ran nor was skipped, and
+   * its schedule starts nothing else.
+   */
+  settleAsked(): Promise<void> {
+    this.settlingAsked ??= this.settleEachAsked()
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `could not settle the starts of other machines: ${messageOf(error)}`,
+        );
+      })
+      .finally(() => {
+        this.settlingAsked = null;
+      });
+    return this.settlingAsked;
+  }
+
+  private async settleEachAsked(): Promise<void> {
+    for (const fire of await this.fireDao.listAsked(this.em.fork())) {
+      if (this.runs.isStarting(fire.scheduleId)) {
+        continue;
+      }
+      const run = await this.runDao.getById(fire.askedRunId!, this.em.fork());
+      if (run === null) {
+        await this.neverStarted(fire);
+        continue;
+      }
+      try {
+        const schedule = await this.schedules.find(
+          fire.scheduleId,
+          this.em.fork(),
+        );
+        if (schedule !== null && fire.askedPrompt !== null) {
+          await this.taskRuns.openFound(run, fire.askedPrompt);
+        }
+      } catch (error) {
+        this.logger.warn(
+          `scheduled chat ${run.id} was found and not opened: ${messageOf(error)}`,
+        );
+        continue;
+      }
+      await this.link(fire, run.id);
+      await this.runFound?.(run);
+    }
+  }
+
+  /** Skips the fire, unless its chat is there or may yet turn out to be. */
+  private async neverStarted(fire: ScheduleFire): Promise<void> {
+    const why = new Error(
+      fire.reason ?? 'Geniro stopped while it was starting',
+    );
+    if (
+      await this.fireDao.endUnmade(fire.id, {
+        state: 'skipped',
+        reason: why.message,
+      })
+    ) {
+      this.events.publish({ scheduleId: fire.scheduleId, reason: 'skipped' });
+      this.tellCards(fire, why);
+    }
+  }
+
+  /** The fire's chat is there: the schedule's streak of missed runs ends, and chats past the kept ones go. */
+  async link(fire: ScheduleFire, runId: string): Promise<void> {
+    const run =
+      fire.askedRunId === null
+        ? null
+        : await this.runDao.getById(runId, this.em.fork());
+    await this.fireDao.transition(fire.id, 'started', {
+      reason: null,
+      detail: null,
+      askedPrompt: null,
+    });
+    await this.fireDao.linkRun(
+      fire.id,
+      runId,
+      branchThere(run?.remoteState ?? null) ?? undefined,
+    );
+    await this.schedules.recordStart(fire.scheduleId);
+    this.events.publish({ scheduleId: fire.scheduleId, reason: 'fired' });
+    void this.runs
+      .archiveBeyondKept(fire.scheduleId)
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `could not put away old chats of schedule ${fire.scheduleId}: ${messageOf(error)}`,
+        );
+      });
   }
 
   private tellCards(fire: ScheduleFire, why: Error): void {
@@ -168,7 +286,7 @@ export class ScheduleFiresService {
     fireId: string,
     input: StartScheduleFireInput,
   ): Promise<ScheduleFireWire> {
-    return this.serialized(async () => {
+    return this.serialized(async (leaveLine) => {
       const fire = await this.fireDao.read(fireId);
       if (fire === null) {
         throw new NotFoundException(
@@ -177,7 +295,7 @@ export class ScheduleFiresService {
         );
       }
       return this.runs.whileStarting(fire.scheduleId, () =>
-        this.startNow(fire, input),
+        this.startNow(fire, input, leaveLine),
       );
     });
   }
@@ -347,6 +465,9 @@ export class ScheduleFiresService {
     const dropped: { fire: ScheduleFire; why: Error }[] = [];
     const stalledWhy = new Error('Geniro stopped while it was starting');
     for (const fire of stalled) {
+      if (this.runs.isStarting(fire.scheduleId)) {
+        continue;
+      }
       fire.state = 'failed';
       fire.reason = stalledWhy.message;
       dropped.push({ fire, why: stalledWhy });
@@ -388,6 +509,7 @@ export class ScheduleFiresService {
         folder: project.folder,
         dueAt: fire.dueAt.toISOString(),
         branch: scheduleBranchName(schedule.name, fire.dueAt),
+        elsewhere: await this.taskRuns.worksElsewhere(schedule, project),
       });
     }
     await em.flush();
@@ -403,25 +525,27 @@ export class ScheduleFiresService {
   private async startNow(
     fire: ScheduleFire,
     input: StartScheduleFireInput,
+    leaveLine: () => void,
   ): Promise<ScheduleFireWire> {
     const fireId = fire.id;
+    const em = this.em.fork();
+    const schedule = await this.schedules.find(fire.scheduleId, em);
+    fire.askedRunId = input.elsewhere ? randomUUID() : null;
     if (
       !(await this.fireDao.transition(fireId, 'claimed', {
         state: 'started',
         branch: input.branch,
+        askedRunId: fire.askedRunId,
+        askedPrompt: input.elsewhere ? (schedule?.prompt ?? null) : null,
       }))
     ) {
-      throw new ConflictException(
-        'SCHEDULE_FIRE_TAKEN',
-        `fire ${fireId} is not waiting to be started`,
-      );
+      throw taken(fireId);
     }
-    const em = this.em.fork();
-    const schedule = await this.schedules.find(fire.scheduleId, em);
-    if (
-      schedule === null ||
-      (await this.projectDao.getById(schedule.projectId, em)) === null
-    ) {
+    const project =
+      schedule === null
+        ? null
+        : await this.projectDao.getById(schedule.projectId, em);
+    if (schedule === null || project === null) {
       const gone = new ScheduleGoneException();
       await this.fireDao.transition(fireId, 'started', {
         state: 'failed',
@@ -433,20 +557,31 @@ export class ScheduleFiresService {
     if (!stillApproved(fire, schedule)) {
       throw await this.refuseLapsed(fire);
     }
+    // A server start waits for its code to get there: other schedules go on.
+    if (input.elsewhere) {
+      leaveLine();
+    }
     const at = scheduleTimeLabel(fire.dueAt, input.twelveHourClock ?? false);
     const place =
-      input.branch === null ? 'project folder' : `branch ${input.branch}`;
+      input.branch !== null
+        ? `branch ${input.branch}`
+        : input.elsewhere
+          ? 'another machine'
+          : 'project folder';
     let runId: string;
     try {
       ({ runId } = await this.taskRuns.startProjectRun({
         projectId: schedule.projectId,
         folder: input.folder,
+        elsewhere: input.elsewhere,
+        runId: fire.askedRunId ?? undefined,
         title: `${schedule.name} — ${at}`,
         prompt: schedule.prompt,
         target: {
           ...targetOf(schedule),
           modelParameters: schedule.modelParameters,
         },
+        location: schedule.location,
         startedBy: 'schedule',
         schedule: {
           scheduleId: schedule.id,
@@ -461,27 +596,45 @@ export class ScheduleFiresService {
         agentOptions: input.agentOptions,
       }));
     } catch (error) {
+      if (
+        error instanceof BaseException &&
+        error.errorCode === RUN_PLACE_CHANGED
+      ) {
+        await this.fireDao.transition(fireId, 'started', {
+          state: 'claimed',
+          branch: null,
+          askedRunId: null,
+          askedPrompt: null,
+        });
+        throw taken(fireId);
+      }
       const why = error instanceof Error ? error : new Error(String(error));
-      await this.fireDao.transition(fireId, 'started', {
-        state: 'failed',
+      const silent = isMachineSilence(error);
+      const ended = await this.fireDao.endUnmade(fireId, {
+        state: silent ? 'skipped' : 'failed',
         reason: why.message,
         detail: detailOf(error),
       });
+      if (!ended && fire.askedRunId !== null) {
+        await this.fireDao.transition(fireId, 'started', {
+          reason: why.message,
+          detail: detailOf(error),
+        });
+        this.events.publish({ scheduleId: schedule.id, reason: 'busy' });
+        return this.toWire(
+          (await this.fireDao.read(fireId)) ?? fire,
+          new Set(),
+        );
+      }
       this.tellCards(fire, why);
-      await this.countFailure(schedule.id);
+      if (silent) {
+        this.events.publish({ scheduleId: schedule.id, reason: 'skipped' });
+      } else {
+        await this.countFailure(schedule.id);
+      }
       throw error;
     }
-    await this.fireDao.linkRun(fireId, runId);
-    schedule.missedDueAt = null;
-    schedule.missedCount = 0;
-    schedule.missedNotifiedAt = null;
-    await em.flush();
-    this.events.publish({ scheduleId: schedule.id, reason: 'fired' });
-    void this.runs.archiveBeyondKept(schedule.id).catch((error: unknown) => {
-      this.logger.warn(
-        `could not put away old chats of schedule ${schedule.id}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    });
+    await this.link(fire, runId);
     const started = await this.fireDao.read(fireId);
     return this.toWire(started ?? fire, new Set([runId]));
   }
@@ -594,9 +747,14 @@ export class ScheduleFiresService {
     };
   }
 
-  private serialized<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(work, work);
-    this.queue = next.catch(() => undefined);
+  private serialized<T>(work: (leave: () => void) => Promise<T>): Promise<T> {
+    let leave!: () => void;
+    const left = new Promise<void>((resolve) => {
+      leave = resolve;
+    });
+    const run = () => work(leave);
+    const next = this.queue.then(run, run);
+    this.queue = Promise.race([left, next.catch(() => undefined)]);
     return next;
   }
 }

@@ -189,6 +189,10 @@ export class Task extends TimestampsEntity {
   @Property({ type: 'boolean', nullable: true })
   createWorktree: boolean | null = null;
 
+  /** Where its runs work (`RunPlaceSchema`), an initiative's also for its tasks; null says nothing. */
+  @Property({ type: 'text', nullable: true })
+  location: string | null = null;
+
   /** The branch an agent works this task on — null until one runs. */
   @Property({ type: 'string', nullable: true })
   branch: string | null = null;
@@ -237,6 +241,10 @@ export class Task extends TimestampsEntity {
   /** JSON `TaskHandoff`: the note this card's agent leaves for the later cards of its epic. */
   @Property({ type: 'text', nullable: true })
   handoff: string | null = null;
+
+  /** When each of its `CardFields` last changed, as JSON `{field: ms}`. */
+  @Property({ type: 'text', nullable: true })
+  fieldsChangedAt: string | null = null;
 
   /** When {@link report} was last written — null while there is none. */
   @Property({ type: DateTimeType, nullable: true })
@@ -390,4 +398,8 @@ export class Task extends TimestampsEntity {
    */
   @Property({ type: 'string', nullable: true })
   startRequestKind: TaskStartRequestKind | null = null;
+
+  /** The machine the manager's request starts on, as its Start card said; null is this Mac. */
+  @Property({ type: 'text', nullable: true })
+  startRequestLocation: string | null = null;
 }

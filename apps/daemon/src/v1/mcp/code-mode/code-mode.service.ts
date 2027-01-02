@@ -76,6 +76,7 @@ import { standingScratchpad } from './files/scratchpad';
 import { McpCapability } from './mcp/mcp.capability';
 import {
   describeCapabilityFunction,
+  functionsOf,
   type PreparedScriptCall,
   type ScriptCallOutcome,
   type ScriptCallScope,
@@ -612,7 +613,7 @@ export class CodeModeService {
     for (const capability of this.offeredCapabilities(caller)) {
       const view =
         capability.forScript === undefined
-          ? { functions: capability.functions }
+          ? { functions: functionsOf(capability, caller) }
           : capability.forScript(caller);
       if (view !== null) {
         views.set(capability.namespace, view);
@@ -1636,6 +1637,7 @@ export class CodeModeService {
             toolName,
             input: args,
             question: false,
+            origin: 'geniro',
             agentCall: true,
             deferred: true,
             get standing(): boolean {

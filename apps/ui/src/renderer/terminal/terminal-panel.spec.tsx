@@ -6,7 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { TerminalPanel } from './terminal-panel';
 import type { TerminalEnding } from './terminal-view';
-import { type TerminalTabs, useTerminalTabs } from './use-terminal-tabs';
+import {
+  type TerminalPlace,
+  type TerminalTabs,
+  useTerminalTabs,
+} from './use-terminal-tabs';
+
+const at = (cwd: string): TerminalPlace => ({ cwd, machine: null });
 
 const views = vi.hoisted(() => ({
   ends: new Map<string | null, (ending: TerminalEnding) => void>(),
@@ -93,8 +99,8 @@ function tabButtons(container: HTMLElement): HTMLButtonElement[] {
 describe('TerminalPanel', () => {
   it('draws a tab per shell and shows only the selected one', async () => {
     const { container } = await mount((tabs) => {
-      tabs.openTab('/work/app');
-      tabs.openTab('/work/site');
+      tabs.openTab(at('/work/app'));
+      tabs.openTab(at('/work/site'));
     });
 
     expect(tabButtons(container).map((tab) => tab.textContent)).toEqual([
@@ -119,20 +125,20 @@ describe('TerminalPanel', () => {
   });
 
   it('names the panel and its folder for one shell, and draws tabs from the second', async () => {
-    const { container, tabs } = await mount((t) => t.openTab('/work/app'));
+    const { container, tabs } = await mount((t) => t.openTab(at('/work/app')));
     const strip = (): string =>
       container.querySelector('[aria-label="Terminals"]')!.textContent ?? '';
     expect(strip()).toBe('Terminalapp');
 
-    await act(async () => tabs().openTab('/work/site'));
+    await act(async () => tabs().openTab(at('/work/site')));
 
     expect(strip()).toBe('appsite');
   });
 
   it('ends a shell when its tab is closed', async () => {
     const { container, tabs } = await mount((t) => {
-      t.openTab('/work/app');
-      t.openTab('/work/site');
+      t.openTab(at('/work/app'));
+      t.openTab(at('/work/site'));
     });
 
     await act(async () =>
@@ -148,7 +154,7 @@ describe('TerminalPanel', () => {
   });
 
   it('hides the panel without unmounting a single shell', async () => {
-    const { container } = await mount((t) => t.openTab('/work/app'));
+    const { container } = await mount((t) => t.openTab(at('/work/app')));
 
     await act(async () =>
       container
@@ -168,8 +174,8 @@ describe('TerminalPanel', () => {
 
   it('closes a tab whose shell exited after use, whatever its code', async () => {
     const { tabs } = await mount((t) => {
-      t.openTab('/work/app');
-      t.openTab('/work/site');
+      t.openTab(at('/work/app'));
+      t.openTab(at('/work/site'));
     });
 
     await act(async () =>
@@ -195,8 +201,8 @@ describe('TerminalPanel', () => {
 
   it('keeps a tab whose shell was killed, or never started', async () => {
     const { tabs } = await mount((t) => {
-      t.openTab('/work/app');
-      t.openTab('/gone');
+      t.openTab(at('/work/app'));
+      t.openTab(at('/gone'));
     });
 
     await act(async () =>
@@ -218,7 +224,7 @@ describe('TerminalPanel', () => {
   });
 
   it('keeps a tab whose shell exited before any input, so a broken login rc stays readable', async () => {
-    const { tabs } = await mount((t) => t.openTab('/work/app'));
+    const { tabs } = await mount((t) => t.openTab(at('/work/app')));
 
     await act(async () =>
       views.ends.get('/work/app')!({
@@ -235,7 +241,7 @@ describe('TerminalPanel', () => {
   });
 
   it('renames a tab from its menu, committing on Enter', async () => {
-    const { container, tabs } = await mount((t) => t.openTab('/work/app'));
+    const { container, tabs } = await mount((t) => t.openTab(at('/work/app')));
 
     await act(async () => optionsButton(container, 'app').click());
     await act(async () => menuRow('Rename tab…').click());
@@ -275,7 +281,9 @@ describe('TerminalPanel in a small window', () => {
               : 0;
         });
       try {
-        const { container } = await mount((tabs) => tabs.openTab('/work/app'));
+        const { container } = await mount((tabs) =>
+          tabs.openTab(at('/work/app')),
+        );
 
         expect(container.querySelector('aside')!.style.height).toBe(height);
         expect(localStorage.getItem('terminal.panelHeight')).toBe('700');
@@ -289,7 +297,7 @@ describe('TerminalPanel in a small window', () => {
 
 describe('TerminalPanel tab rename and the keyboard', () => {
   it('gives the keyboard back to the tab when Escape ends the rename', async () => {
-    const { container } = await mount((t) => t.openTab('/work/app'));
+    const { container } = await mount((t) => t.openTab(at('/work/app')));
     await act(async () => optionsButton(container, 'app').click());
     await act(async () => menuRow('Rename tab…').click());
     const field = container.querySelector<HTMLInputElement>(

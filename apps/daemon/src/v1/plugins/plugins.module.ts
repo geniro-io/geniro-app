@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AgentsModule } from '../agents/agents.module';
 import { BrowserModule } from '../browser/browser.module';
 import { CommandCenterModule } from '../command-center/command-center.module';
+import { MachinesModule } from '../machines/machines.module';
 import { McpRegistryModule } from '../mcp-registry/mcp-registry.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { PluginDataController } from './controllers/plugin-data.controller';
@@ -42,6 +43,7 @@ import { PluginsService } from './services/plugins.service';
     AgentsModule,
     BrowserModule,
     CommandCenterModule,
+    MachinesModule,
     McpRegistryModule,
     ProjectsModule,
   ],

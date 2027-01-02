@@ -24,8 +24,10 @@ import {
 } from '../../agents/utils/managed-command';
 import { isWithinDirectory } from '../../agents/utils/path-within';
 import { existingDirectory } from '../../agents/utils/resolve-directory';
+import { folderHereOf } from '../../agents/utils/run-snapshots';
 import { ensureManagerFolder } from '../../command-center/utils/manager-folder';
 import { redactSecrets } from '../../diagnostics/utils/redact';
+import { readMachineState } from '../../machines/utils/machine-state';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectRootsService } from '../../projects/services/project-roots.service';
 import { nearestProjectOf } from '../../projects/utils/nearest-project';
@@ -43,6 +45,7 @@ import {
   PLUGIN_OUTPUT_MAX_CHARS,
   PLUGIN_REFRESH_SLACK_MS,
   type PluginBlock,
+  type PluginBlockList,
   type PluginButtonFile,
   type PluginLastRun,
   type PluginPlace,
@@ -311,6 +314,27 @@ export class PluginRunnerService {
   async blocksForRun(runId: string): Promise<PluginBlock[]> {
     const place = await this.placeOfRun(runId);
     return place === null ? [] : this.blocksAt(place, false);
+  }
+
+  /** Why the plugins of a server's chat do not stand: its folder of this Mac is gone, or it never had one. */
+  async noFolderFor(runId: string): Promise<PluginBlockList['noFolder']> {
+    const run = await this.runs.getById(runId);
+    const state = readMachineState(run?.remoteState ?? null);
+    const folder = state?.source?.folder ?? null;
+    if (
+      state === null ||
+      (folder !== null && existingDirectory(folder) !== null)
+    ) {
+      return undefined;
+    }
+    const candidates = folder === null ? [] : [folder];
+    const stands = (await this.store.list()).some((stored) => {
+      const live = stored.manifest ?? stored.approved?.plugin ?? null;
+      return (
+        live !== null && live.enabled && pluginMatchesFolder(live, candidates)
+      );
+    });
+    return stands ? { folder } : undefined;
   }
 
   /** The plugins that stand by this project. */
@@ -921,8 +945,8 @@ export class PluginRunnerService {
   /** Null for a run that is gone or has no usable folder. */
   private async placeOfRun(runId: string): Promise<RunPlace | null> {
     const run = await this.runs.getById(runId);
-    const folder =
-      run === null || run.cwd === null ? null : existingDirectory(run.cwd);
+    const here = run === null ? null : folderHereOf(run);
+    const folder = here === null ? null : existingDirectory(here);
     return folder === null
       ? null
       : this.placeAt(folder, false, run?.projectId ?? null);

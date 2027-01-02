@@ -213,3 +213,50 @@ export function isAllowedHost(
     (name) => name.toLowerCase() === hostname,
   );
 }
+
+const LOOPBACK_NAMES = new Set(['127.0.0.1', '::1', 'localhost']);
+
+/**
+ * The guard of a server's gateway, which only its own machine reaches: a
+ * loopback name with any port, since an SSH tunnel brings the port of its other
+ * end, or exactly a name the user wrote down for their own proxy. A page that
+ * points its own domain at this address still carries its own name.
+ */
+export function isServerHost(
+  hostHeader: string | null | undefined,
+  proxyHosts: readonly string[],
+): boolean {
+  const parsed = hostHeader ? parseHostHeader(hostHeader) : null;
+  if (!hostHeader || parsed === null) {
+    return false;
+  }
+  return (
+    LOOPBACK_NAMES.has(parsed.hostname) ||
+    proxyHosts.some(
+      (name) => name.toLowerCase() === hostHeader.trim().toLowerCase(),
+    )
+  );
+}
+
+/**
+ * Whether a page's origin is the very address the request came to, its port
+ * included: on a loopback name the port is all that tells this page from
+ * another program's on the same computer.
+ */
+export function sameOriginAsHost(
+  origin: string,
+  hostHeader: string | undefined,
+): boolean {
+  if (hostHeader === undefined) {
+    return false;
+  }
+  try {
+    const page = new URL(origin);
+    return (
+      (page.protocol === 'http:' || page.protocol === 'https:') &&
+      new URL(`${page.protocol}//${hostHeader}`).host === page.host
+    );
+  } catch {
+    return false;
+  }
+}

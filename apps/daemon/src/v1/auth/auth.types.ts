@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { LOOPBACK_HOSTS } from '../machines/utils/browser-return';
 import { AgentKindSchema } from '../runs/runs.types';
 
 /**
@@ -41,6 +42,10 @@ export const LOGIN_OUTPUT_TAIL_CHARS = 64 * 1024;
  * ended run is already something to show.
  */
 export const URL_WAIT_MS = 4_000;
+/** The same for a browser elsewhere: nothing can be shown before the page is known. */
+export const PAGE_WAIT_MS = 15_000;
+/** How long a CLI may take over what the browser brought back. */
+export const RETURN_TIMEOUT_MS = 30_000;
 
 /**
  * Where a sign-in the daemon is running has got to.
@@ -98,10 +103,20 @@ export const LoginSessionSchema = z.object({
   url: z.string().nullable(),
   /**
    * What to show the user about this attempt — the CLI's own last meaningful
-   * line, or the reason it failed. Never the raw output: a sign-in's stdout is
-   * the one place a code or a token could appear.
+   * line, the code to type on the sign-in page, or the reason it failed. Never
+   * the raw output: a sign-in's stdout is the one place a token could appear.
    */
   message: z.string().nullable(),
+  returnsTo: z
+    .object({
+      host: z.enum(LOOPBACK_HOSTS),
+      port: z.number().int().min(1).max(65_535),
+      path: z.string().startsWith('/'),
+    })
+    .optional()
+    .describe(
+      'Where the page sends the browser back to on the computer the CLI runs on, for a sign-in whose browser is on another one',
+    ),
   overtakenBy: z
     .enum(['keychain', 'signed-in'])
     .optional()

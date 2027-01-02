@@ -1,0 +1,18 @@
+[Unit]
+Description=Geniro
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USER@
+ExecStart=/opt/geniro/current/bin/geniro serve
+Restart=always
+RestartSec=5
+# Data it could not update: starting again would fail the same way.
+RestartPreventExitStatus=78
+# Only Geniro is asked to stop, so it ends its agents itself and records what it cut off.
+KillMode=mixed
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

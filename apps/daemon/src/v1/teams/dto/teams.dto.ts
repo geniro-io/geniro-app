@@ -7,6 +7,7 @@ import {
   commitShaSchema,
   CustomInstructionsSchema,
   ReplyLanguageSchema,
+  RunLocationSchema,
 } from '../../agents/chat.types';
 import { messageImagesSchema } from '../../agents/dto/chat.dto';
 import { TEAM_MEMORY_FATES } from '../../memory/memory.types';
@@ -200,6 +201,9 @@ export const runTeamSchema = z
      * omitted leaves it to the folder.
      */
     projectId: z.string().min(1).nullable().optional(),
+    location: RunLocationSchema.nullable()
+      .optional()
+      .describe('Omitted: the place a saved agent names; null: this Mac'),
   })
   .refine(
     (dto) => dto.prompt.trim().length > 0 || (dto.images?.length ?? 0) > 0,

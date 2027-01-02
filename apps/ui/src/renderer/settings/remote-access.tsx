@@ -29,7 +29,12 @@ import { Spinner } from '../components/ui/spinner';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError, readableDaemonError } from '../daemon-api';
-import { isRemoteRuntime, readSession } from '../remote/remote-session';
+import { serverName } from '../remote/host-name';
+import {
+  isGuestDevice,
+  isRemoteRuntime,
+  readSession,
+} from '../remote/remote-session';
 import {
   REMOTE_ACCESS_SETTINGS,
   REMOTE_ACCESS_STATE_LINE,
@@ -264,7 +269,7 @@ function PairCard({
   );
 }
 
-/** A paired device never sees the number, so it says where the number is and can only replace it. */
+/** A paired device never sees the number, so it says where the number is and can only replace it. The owner's window of a server is sent it. */
 function PairElsewhere({
   state,
   regenerating,
@@ -279,6 +284,7 @@ function PairElsewhere({
   /** The rows of the link outside the Wi-Fi. */
   children: React.ReactNode;
 }): React.JSX.Element {
+  const server = serverName();
   const url = state.hostUrl ?? state.addressUrl;
   return (
     <SettingsPanel>
@@ -286,11 +292,22 @@ function PairElsewhere({
         label="Pair another device"
         settingId={REMOTE_ACCESS_SETTINGS.pairingCode.id}
         description={
-          <span data-slot="pairing-code-elsewhere">
-            {regenerated
-              ? 'The new number is on your Mac’s screen.'
-              : 'Its number is in Geniro on your Mac.'}
-          </span>
+          server === null || state.pairingCode === null ? (
+            <span data-slot="pairing-code-elsewhere">
+              {server !== null
+                ? `Run geniro pair on ${server} to see its number.`
+                : regenerated
+                  ? 'The new number is on your Mac’s screen.'
+                  : 'Its number is in Geniro on your Mac.'}
+            </span>
+          ) : (
+            <span className="flex flex-col gap-[2px]">
+              <span className="font-mono text-[24px] leading-[30px] font-semibold tracking-[0.1em] whitespace-nowrap text-foreground">
+                {formatPairingCode(state.pairingCode)}
+              </span>
+              Type this number on the new device.
+            </span>
+          )
         }>
         <Button
           type="button"
@@ -302,8 +319,12 @@ function PairElsewhere({
           New number
         </Button>
       </SettingsPanelRow>
-      {url === null ? null : <RemoteLinkRow label="Its address" url={url} />}
-      {state.hostUrl !== null && state.addressUrl !== null ? (
+      {server !== null || url === null ? null : (
+        <RemoteLinkRow label="Its address" url={url} />
+      )}
+      {server === null &&
+      state.hostUrl !== null &&
+      state.addressUrl !== null ? (
         <RemoteLinkRow label="If that does not open" url={state.addressUrl} />
       ) : null}
       {children}
@@ -491,12 +512,15 @@ function DeviceRow({
   here,
   onRevoke,
   revoking,
+  revocable,
 }: {
   device: RemoteAccessState['devices'][number];
   /** The page is open on this very device. */
   here: boolean;
   onRevoke: (deviceId: string) => void;
   revoking: boolean;
+  /** False for the owner's own window as a paired phone sees it: the server refuses that press. */
+  revocable: boolean;
 }): React.JSX.Element {
   const name = deviceName(device.label);
   return (
@@ -511,23 +535,25 @@ function DeviceRow({
         </RowText>
         <RowText className="block text-[12.5px] text-muted-foreground max-sm:text-[13px]">
           {here ? 'This device' : `Used ${formatAgo(device.lastSeenAt)}`}
-          {` · paired ${formatDayAndClock(device.pairedAt)}`}
+          {` · ${device.owner === true ? 'owner, over SSH since' : 'paired'} ${formatDayAndClock(device.pairedAt)}`}
         </RowText>
       </div>
-      <ConfirmActionButton
-        variant="secondary"
-        className="shrink-0 max-sm:h-touch"
-        aria-label={`Remove ${name}`}
-        title={`Take Geniro away from ${name}. It has to pair again to come back.`}
-        disabled={revoking}
-        subject={device.id}
-        question={`Remove ${here ? 'this device' : name}?`}
-        description="It loses Geniro at once. To come back it has to pair again."
-        confirmLabel="Remove"
-        busyLabel="Removing…"
-        onConfirm={() => onRevoke(device.id)}>
-        Remove
-      </ConfirmActionButton>
+      {revocable ? (
+        <ConfirmActionButton
+          variant="secondary"
+          className="shrink-0 max-sm:h-touch"
+          aria-label={`Remove ${name}`}
+          title={`Take Geniro away from ${name}. It has to pair again to come back.`}
+          disabled={revoking}
+          subject={device.id}
+          question={`Remove ${here ? 'this device' : name}?`}
+          description="It loses Geniro at once. To come back it has to pair again."
+          confirmLabel="Remove"
+          busyLabel="Removing…"
+          onConfirm={() => onRevoke(device.id)}>
+          Remove
+        </ConfirmActionButton>
+      ) : null}
     </li>
   );
 }
@@ -610,6 +636,7 @@ export function RemoteAccess({
   onTurnedOff?: () => void;
 } = {}): React.JSX.Element {
   const save = useSettingsSave();
+  const server = serverName();
   const [state, setState] = useState<RemoteAccessState | null>(null);
   /** Why a press on this page was refused; the next press takes it back. */
   const [error, setError] = useState<string | null>(null);
@@ -935,7 +962,7 @@ export function RemoteAccess({
       setState(next);
     }
   };
-  const oldDevices = remote
+  const oldDevices = isGuestDevice()
     ? NO_DEVICES
     : (state?.devices ?? NO_DEVICES).filter((device) =>
         isOldRemoteDevice(device),
@@ -1004,6 +1031,7 @@ export function RemoteAccess({
                   here={device.id === ownId}
                   onRevoke={onRevoke}
                   revoking={revokingIds.has(device.id)}
+                  revocable={device.owner !== true || !isGuestDevice()}
                 />
               ))}
             </SettingsList>
@@ -1052,7 +1080,19 @@ export function RemoteAccess({
         </DataState>
       ) : (
         <>
-          <SettingsPanel>
+          {server === null ? null : (
+            <SettingsPanel>
+              <SettingsPanelRow layout="block">
+                <p className="m-0 text-[13px] text-muted-foreground">
+                  {`Geniro on ${server} listens on the machine itself only. A Mac reaches it over SSH, and a phone through your own proxy, after pairing.`}
+                </p>
+                {shownError === null ? null : (
+                  <ErrorText>{readableDaemonError(shownError)}</ErrorText>
+                )}
+              </SettingsPanelRow>
+            </SettingsPanel>
+          )}
+          <SettingsPanel className={server === null ? undefined : 'hidden'}>
             <SettingsPanelRow
               {...settingRow(REMOTE_ACCESS_SETTINGS.remoteAccess)}
               htmlFor="settings-remote-access"
@@ -1098,7 +1138,7 @@ export function RemoteAccess({
                   regenerating={regenerating}
                   regenerated={regeneratedHere}
                   onRegenerate={onRegenerate}>
-                  {tunnelRows(state)}
+                  {server === null ? tunnelRows(state) : null}
                 </PairElsewhere>
               ) : (
                 <PairCard

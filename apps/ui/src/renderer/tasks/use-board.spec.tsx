@@ -69,6 +69,9 @@ let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
 
+beforeEach(() => {
+  window.geniro = createPreloadStub();
+});
 afterEach(() => {
   localStorage.clear();
 });
@@ -201,6 +204,7 @@ function fakeClient(): {
   const client = {
     onProjectsChanged: listen(onProjects),
     onReconnect: listen(onReconnected),
+    onMachinesChanged: () => () => undefined,
     onTaskChanged: listen(onTask),
     onRunStatus: listen(onRun),
   } as unknown as DaemonClient;
@@ -1313,6 +1317,23 @@ describe('useBoard', () => {
       expect(notice?.textContent).toContain(
         'A merge or rebase is stopped half way in it',
       );
+    });
+
+    it('stops saying a copy was kept once it is gone, on a board that stayed open', async () => {
+      let kept: Record<string, string> = { t1: 'it holds unsaved work' };
+      let changed = (): void => undefined;
+      window.geniro.readKeptWorktrees = () => Promise.resolve(kept);
+      window.geniro.onKeptWorktreesChanged = (listener) => {
+        changed = listener;
+        return () => undefined;
+      };
+      const board = await mount(stubApis().apis, fakeClient().client);
+      expect(board.current.keptCopies).toEqual(kept);
+
+      kept = {};
+      await act(async () => changed());
+
+      expect(board.current.keptCopies).toEqual({});
     });
 
     it('does NOT collect it when the card’s run merely settled', async () => {

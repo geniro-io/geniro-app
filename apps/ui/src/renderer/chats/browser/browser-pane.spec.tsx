@@ -61,6 +61,7 @@ function tab(overrides: Partial<BrowserTabState> = {}): BrowserTabState {
     authRequest: null,
     name: null,
     color: null,
+    leadsElsewhere: false,
     ...overrides,
   };
 }

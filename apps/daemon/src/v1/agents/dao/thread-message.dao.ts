@@ -87,7 +87,10 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
   ): Promise<ThreadMessage[]> {
     return this.getRepo(txEm ?? this.em.fork()).find(
       { id: { $in: [...ids] } },
-      { disableIdentityMap: true },
+      {
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        disableIdentityMap: true,
+      },
     );
   }
 
@@ -232,42 +235,62 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
     );
   }
 
-  /** The thread got what its waiting message allows by another way. */
-  async markPermissionRead(toRunId: string): Promise<void> {
-    await this.em
-      .fork()
-      .nativeUpdate(
-        ThreadMessage,
-        { toRunId, status: 'waiting', ...ALLOWS },
-        { permissionRead: true },
-      );
+  /** The thread may have read what these waiting messages allow before they count as delivered. */
+  async markPermissionRead(
+    toRunId: string,
+    ids: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await (txEm ?? this.em.fork()).nativeUpdate(
+      ThreadMessage,
+      {
+        toRunId,
+        status: 'waiting',
+        ...ALLOWS,
+        id: { $in: [...ids] },
+      },
+      { permissionRead: true },
+    );
   }
 
-  /** No message of the thread says any more what was allowed; true when it knew of one. */
-  async dropPermissions(toRunId: string): Promise<boolean> {
-    const em = this.em.fork();
-    const known = await this.count({ toRunId, ...KNOWN }, em);
-    await em.nativeUpdate(
+  /** What carries a permission or the word that one is over, as it arrived: of this thread, or of every one. */
+  async listPermissions(
+    toRunId: string | null,
+    txEm?: EntityManager,
+  ): Promise<ThreadMessage[]> {
+    return this.getRepo(txEm ?? this.em.fork()).find(
+      { permission: { $ne: null }, ...(toRunId === null ? {} : { toRunId }) },
+      {
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        disableIdentityMap: true,
+      },
+    );
+  }
+
+  /** These messages say no more what was allowed. */
+  async dropPermissions(
+    ids: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await (txEm ?? this.em.fork()).nativeUpdate(
       ThreadMessage,
-      { toRunId, ...ALLOWS },
+      { id: { $in: [...ids] } },
       { permission: null },
     );
-    return known > 0;
   }
 
   /** The newest permission the thread knows of, null once it was ended. */
   async readPermission(
     toRunId: string,
     txEm?: EntityManager,
-  ): Promise<string | null> {
-    const row = await this.getRepo(txEm ?? this.em.fork()).findOne(
+  ): Promise<ThreadMessage | null> {
+    return this.getRepo(txEm ?? this.em.fork()).findOne(
       { toRunId, ...KNOWN },
       {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         disableIdentityMap: true,
       },
     );
-    return row?.permission ?? null;
   }
 
   async cancel(ids: readonly string[], txEm?: EntityManager): Promise<void> {

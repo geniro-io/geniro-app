@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
+import { messageOf } from '../../../utils/message-of';
 import type { OwnFlowRow, OwnFlowWindow } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -828,8 +829,4 @@ function questionsIn(
   return payload === undefined
     ? []
     : storedCardQuestions(asRecord(parseJsonColumn(payload))?.questions);
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

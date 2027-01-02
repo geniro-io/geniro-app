@@ -10,6 +10,7 @@ import { NotFoundException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 import { z } from 'zod';
 
+import { messageOf } from '../../../utils/message-of';
 import type { CommandCenterTurn, RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -63,10 +64,6 @@ interface WorkNow {
   returned: boolean;
   /** Its turn or its start was cut off by Geniro stopping. */
   interrupted: boolean;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function readGroup(row: CommandCenterStartGroup): StartGroup {

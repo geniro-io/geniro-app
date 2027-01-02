@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_SETTINGS, type Settings } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { settle } from '../__tests__/settle';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
   AgentIdentityCapability,
@@ -90,14 +91,6 @@ function statsApi(
     readToolUsage: vi.fn(list),
     readToolUsageSubject: vi.fn(async () => subject),
   } as never;
-}
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
 }
 
 const IDENTITIES = [

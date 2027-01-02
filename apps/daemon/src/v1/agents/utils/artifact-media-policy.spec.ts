@@ -10,9 +10,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { BadRequestException, NotFoundException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { refusalOf } from '../__tests__/refusal-of';
 import {
   MAX_ARTIFACT_MEDIA_BYTES,
   openArtifactMedia,
@@ -36,21 +36,6 @@ const WAV = Buffer.from('RIFF$\u0000\u0000\u0000WAVEfmt ', 'latin1');
 const OGG = Buffer.from('OggS\u0000\u0002\u0000\u0000', 'latin1');
 const FLAC = Buffer.from('fLaC\u0000\u0000\u0000"', 'latin1');
 const WEBM = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81]);
-
-function refusalOf(read: () => unknown): string | null {
-  try {
-    read();
-    return null;
-  } catch (error) {
-    if (
-      error instanceof BadRequestException ||
-      error instanceof NotFoundException
-    ) {
-      return error.errorCode;
-    }
-    throw error;
-  }
-}
 
 let root: string;
 let outside: string;

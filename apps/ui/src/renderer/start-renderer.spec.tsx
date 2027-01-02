@@ -13,6 +13,7 @@ import {
 } from 'vitest';
 
 import { DEFAULT_THEME_PREFERENCE } from '../shared/themes';
+import { stubMatchMedia } from './__tests__/match-media';
 import { PairingScreen } from './components/pairing-screen';
 import { StartupPage } from './components/startup-screen';
 import type * as remoteSessionModule from './remote/remote-session';
@@ -103,17 +104,6 @@ async function pastStartup(render: Mock): Promise<void> {
       false,
     );
   });
-}
-
-function stubMatchMedia(dark: boolean): void {
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn(() => ({
-      matches: dark,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })),
-  );
 }
 
 // Loaded once up front: every start below imports them, and Vitest leaves all but

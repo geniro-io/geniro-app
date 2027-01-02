@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { aProject } from '../__fixtures__/projects';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typeText } from '../__tests__/typing';
 import type * as instructionBlocksModule from '../components/instruction-blocks';
 import { createLiveValue } from '../components/live-value';
 import type { DaemonApis } from '../daemon-api';
@@ -54,21 +55,6 @@ function mount(
         onErrorCleared={vi.fn()}
       />,
     );
-  });
-}
-
-function typeText(
-  field: HTMLInputElement | HTMLTextAreaElement,
-  text: string,
-): void {
-  const prototype =
-    field instanceof HTMLTextAreaElement
-      ? HTMLTextAreaElement.prototype
-      : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(prototype, 'value')!.set!;
-  act(() => {
-    setter.call(field, text);
-    field.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
 

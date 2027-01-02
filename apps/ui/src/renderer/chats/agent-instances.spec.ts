@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { agentTaskRow as task } from '../__tests__/agent-task-row';
 import type { AgentDisplay, AgentThread } from './agent-activity';
 import {
   agentInstances,
@@ -10,7 +11,6 @@ import {
   visibleInstances,
 } from './agent-instances';
 import type { ShellRun } from './shell-activity';
-import type { AgentTaskRow } from './task-payload';
 
 const call = (
   id: string,
@@ -51,13 +51,6 @@ const shell = (id: string, callId: string | null): ShellRun => ({
   startedAt: new Date().toISOString(),
   agentId: 'engineer',
   callId,
-});
-
-const task = (id: string): AgentTaskRow => ({
-  id,
-  title: `task ${id}`,
-  status: 'pending',
-  activeForm: null,
 });
 
 const engineer = (threads: AgentThread[]): AgentDisplay => ({

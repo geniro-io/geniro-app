@@ -10,31 +10,12 @@ import {
 } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { type Row, row } from '../__tests__/journal-row';
 import { MAX_ARTIFACT_ANSWERS_BYTES } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
 import { ArtifactStoreService } from './artifact-store.service';
 import { ChatArtifactsService } from './chat-artifacts.service';
-
-interface Row {
-  seq: number;
-  payload: string;
-  createdAt: Date;
-}
-
-/**
- * `Item.payload` is a JSON TEXT column, so the DAO hands back a STRING. Rows
- * are built from `JSON.stringify` here for that reason and not for tidiness:
- * feeding this fold objects is a proxy the test fabricates, and under it a
- * reader that never parses passes every case while dropping every real row.
- */
-function row(seq: number, payload: unknown): Row {
-  return {
-    seq,
-    payload: typeof payload === 'string' ? payload : JSON.stringify(payload),
-    createdAt: new Date(seq * 1000),
-  };
-}
 
 function artifact(
   artifactId: string,

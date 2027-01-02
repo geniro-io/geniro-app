@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GitInfo } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settleTwoMicrotasks as flush } from '../__tests__/settle';
 import { useWorktreeOrigin } from './use-worktree-origin';
 
 (
@@ -43,13 +44,6 @@ function render(dir: string | null): void {
 function mount(dir: string | null): void {
   ({ root, container } = openRoot());
   render(dir);
-}
-
-async function flush(): Promise<void> {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-  });
 }
 
 describe('useWorktreeOrigin', () => {

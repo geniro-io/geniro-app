@@ -189,7 +189,7 @@ function readRecommendation(
   }
   const raw = value as { option?: unknown; reason?: unknown };
   const option = cappedText(raw.option, MAX_COMPARISON_LABEL_LENGTH);
-  // Read UNCAPPED, then cut as prose — `text`'s own slice would land mid-word.
+  // Read UNCAPPED, then cut as prose — `cappedText`'s own slice would land mid-word.
   const rawReason = cappedText(raw.reason, Number.MAX_SAFE_INTEGER);
   const reason =
     rawReason === null

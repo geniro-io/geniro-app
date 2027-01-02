@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
+import { answeringStatus as answering } from './__tests__/fetch-answers';
 import { announceSettingsWritten } from './app-settings-announce';
 
 const handle = {
@@ -8,10 +9,6 @@ const handle = {
   port: 47625,
   token: 'launch-token',
 } as unknown as DaemonHandle;
-
-function answering(status: number): typeof fetch {
-  return vi.fn(async () => new Response(null, { status }));
-}
 
 describe('announceSettingsWritten', () => {
   it('POSTs the empty announcement to the daemon with the launch token', async () => {

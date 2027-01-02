@@ -21,7 +21,9 @@ import {
 } from '../../shared/contracts';
 import { memoryImportRow } from '../__fixtures__/memories';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { dispatchClickAsync as click } from '../__tests__/clicks';
 import { runtime } from '../__tests__/remote-runtime';
+import { settle } from '../__tests__/settle';
 import type {
   MemoryImportPreviewDto,
   MemoryImportResultDto,
@@ -146,20 +148,6 @@ function buttonIn(
   return [...scope.querySelectorAll<HTMLButtonElement>('button')].find(
     (button) => button.textContent?.trim() === text,
   );
-}
-
-async function click(target: HTMLElement): Promise<void> {
-  await act(async () => {
-    target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
-}
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
 }
 
 function searchState(

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { stubPhoneViewportWithListeners as stubPhoneViewport } from '../__tests__/phone-viewport';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { ChatHeader } from './chat-header';
 import { systemChatActions } from './system-chat-actions';
@@ -31,20 +32,6 @@ const baseProps = {
   status: 'running' as const,
   lastActivityAt: new Date(Date.now() - 60_000).toISOString(),
 };
-
-/** Makes every media query match: a phone, for `useNarrowViewport`. */
-function stubPhoneViewport(): void {
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: true,
-    media: query,
-    onchange: null,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    addListener: () => {},
-    removeListener: () => {},
-    dispatchEvent: () => false,
-  }));
-}
 
 function openMenu(el: HTMLElement): void {
   act(() => {

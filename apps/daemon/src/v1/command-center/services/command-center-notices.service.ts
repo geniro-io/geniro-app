@@ -11,6 +11,7 @@ import {
 import { NotFoundException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { messageOf } from '../../../utils/message-of';
 import type { SettingsNoticeKind } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -51,10 +52,6 @@ const NOTICE_MESSAGES: Record<SettingsNoticeKind, string> = {
   'share-sign-in': 'Shared links wait for a storage sign-in',
   'memory-conflicts': 'Memory conflicts wait for your decision',
 };
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export function noticeToWire(row: CommandCenterNotice): SettingsNotice {
   return {

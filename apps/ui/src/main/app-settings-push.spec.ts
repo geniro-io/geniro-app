@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
 import { DEFAULT_SETTINGS } from '../shared/contracts';
+import { answeringStatus as answering } from './__tests__/fetch-answers';
 import { appSettingsSnapshotOf } from './app-settings';
 import { AppSettingsSnapshotPush } from './app-settings-push';
 
@@ -10,10 +11,6 @@ const handle = {
   port: 47625,
   token: 'launch-token',
 } as unknown as DaemonHandle;
-
-function answering(status: number): typeof fetch {
-  return vi.fn(async () => new Response(null, { status }));
-}
 
 describe('AppSettingsSnapshotPush', () => {
   it('PUTs the snapshot to the daemon with the launch token', async () => {

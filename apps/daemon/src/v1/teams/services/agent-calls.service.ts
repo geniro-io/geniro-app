@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@packages/common';
 
+import { messageOf } from '../../../utils/message-of';
 import type { SavedAgentWire } from '../../agent-library/agent-library.types';
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
 import { lookUpNamed, namesOf } from '../../agent-library/utils/library-scope';
@@ -1744,8 +1745,4 @@ function reasonOf(refusal: Refusal): string {
 
 function clip(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

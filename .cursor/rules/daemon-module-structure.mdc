@@ -47,7 +47,7 @@ Every query goes through MikroORM's QueryBuilder or its typed Kysely builder (`E
 
 The recorded raw-SQL exceptions; any other need records its reason here:
 
-- **Full-text index DDL**, `db/*-text-index.ddl.ts` (`chat_text`, `memories_fts`, `knowledge_fts`): the FTS5 table, its triggers, the rebuild's `DROP`s and the `rank` settings, built from constants only. Change a statement only by bumping that file's version. The tables are listed in `schemaGenerator.skipTables`; keep each in step with its table on a rename. Join `chat_text` to `items` by rowid, never by `item_id`: an FTS5 column is `UNINDEXED`, so that join scans the whole index for every row.
+- **Full-text index DDL**, `db/*-text-index.ddl.ts` (`chat_text`, `memories_fts`, `knowledge_fts`): the FTS5 table, its triggers, the rebuild's `DROP`s and the `rank` settings, built from constants only by `textIndexDdl` (`db/text-index.ts`). Change a statement only by bumping the version of every index it stands in. The tables are listed in `schemaGenerator.skipTables`; keep each in step with its table on a rename. Join `chat_text` to `items` by rowid, never by `item_id`: an FTS5 column is `UNINDEXED`, so that join scans the whole index for every row.
 - **Compaction**, `v1/storage/utils/vacuum-database.ts`: `VACUUM` and `wal_checkpoint(TRUNCATE)` on a connection of its own in a worker thread, only at daemon start, before listen. It holds the write lock throughout, and a running daemon's writes give up after 5 s.
 - **`pragma()`** reads (`StorageService.freeBytes`) and the journal mode in `main.ts`.
 - **A spec's `EXPLAIN QUERY PLAN`** over a statement the DAO itself sent (`item.dao.spec.ts`), never production code.

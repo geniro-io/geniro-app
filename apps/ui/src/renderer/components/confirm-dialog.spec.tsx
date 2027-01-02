@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { pastDoubleTap } from '../__tests__/changed-question';
+import { dispatchClick as click } from '../__tests__/clicks';
 import { ConfirmDialog } from './confirm-dialog';
 
 (
@@ -58,12 +59,6 @@ function button(label: string): HTMLButtonElement {
     throw new Error(`no "${label}" button (saw: ${document.body.textContent})`);
   }
   return found;
-}
-
-function click(el: HTMLElement): void {
-  act(() => {
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
 }
 
 describe('ConfirmDialog', () => {

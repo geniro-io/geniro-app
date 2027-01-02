@@ -6949,7 +6949,7 @@ export interface CommandCenterCardRun {
      */
     flag: UserFlag | null;
     /**
-     * Whether geniro sends this thread its pull requests' failed checks and conflicts
+     * Whether geniro sends this thread what its pull requests' checks came to, and their conflicts
      * @type {RunPullRequestFix}
      * @memberof CommandCenterCardRun
      */
@@ -26669,7 +26669,7 @@ export interface RunDto {
      */
     flag: UserFlag | null;
     /**
-     * Whether geniro sends this thread its pull requests' failed checks and conflicts
+     * Whether geniro sends this thread what its pull requests' checks came to, and their conflicts
      * @type {RunPullRequestFix}
      * @memberof RunDto
      */
@@ -39292,7 +39292,7 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      */
     flag: UserFlag | null;
     /**
-     * Whether geniro sends this thread its pull requests' failed checks and conflicts
+     * Whether geniro sends this thread what its pull requests' checks came to, and their conflicts
      * @type {RunPullRequestFix}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */

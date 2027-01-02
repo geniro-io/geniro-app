@@ -32,11 +32,13 @@ import {
 import { CallTokenRegistry } from '../../../auth/call-token.registry';
 import type * as stopCauseModule from '../../../utils/stop-cause';
 import type { InterruptCause } from '../../../utils/stop-cause';
+import { delegateEvent as delegate } from '../../agents/__tests__/delegate-event';
 import { type FakeChild, fakeSpawn } from '../../agents/__tests__/fake-child';
 import { fakeEntityManager } from '../../agents/__tests__/fake-entity-manager';
 import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import { FakeWallTurnDao } from '../../agents/__tests__/fake-wall-turn-dao';
 import { runningGoalCheck } from '../../agents/__tests__/goal-checks-db';
+import { heldWorkDouble } from '../../agents/__tests__/held-work-double';
 import { kindRowsPassthrough } from '../../agents/__tests__/kind-rows-passthrough';
 import { NO_CALL_INDEX } from '../../agents/__tests__/no-call-index';
 import { NO_COMMANDS } from '../../agents/__tests__/no-commands';
@@ -24762,25 +24764,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     });
     await drain();
     const callee = claude.starts[1]!;
-    const delegate = (open: boolean): AgentEvent => ({
-      type: 'subagent_info',
-      id: 'call_spawn',
-      label: null,
-      kind: null,
-      prompt: null,
-      model: null,
-      durationMs: null,
-      tokens: null,
-      toolUses: null,
-      inputTokens: null,
-      outputTokens: null,
-      cacheReadTokens: null,
-      cacheCreationTokens: null,
-      costUsd: null,
-      stepsUnavailableReason: null,
-      backgroundOpen: open,
-      backgroundOutcome: open ? null : 'completed',
-    });
+
     callee.emit(delegate(true));
     completeTurn(callee, 'spawned');
     await call;
@@ -27494,20 +27478,6 @@ describe('TeamExecutorService — a member’s context reading', () => {
       stopReason: 'end_turn' as const,
       finalText: null,
     });
-
-    /** A held-time double that records each catch-up it is asked for. */
-    function heldWorkDouble(
-      onCatchUp: (runId: string) => void = () => undefined,
-    ) {
-      const catchUpRun = vi.fn(async (runId: string) => {
-        onCatchUp(runId);
-        return new Map();
-      });
-      return {
-        catchUpRun,
-        held: { catchUpRun } as unknown as Pick<HeldWorkService, 'catchUpRun'>,
-      };
-    }
 
     it('catches up a CLI-timed turn once its row is written', async () => {
       const rowsAtCatchUp: number[] = [];

@@ -25,7 +25,8 @@ export const GIT_COMMITS_SETTINGS = defineSettings('git-commits', {
   },
   autoFix: {
     label: 'Fix failed checks and conflicts without asking',
-    description: 'Up to 3 tries; each uses your subscription.',
+    description:
+      'Uses your subscription: up to 3 tries, one turn when checks pass.',
     words: 'fix pull requests automatically ci merge requests',
   },
 });

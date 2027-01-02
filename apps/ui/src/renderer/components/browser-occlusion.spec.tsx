@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 import * as React from 'react';
 import { act } from 'react';
-import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { mountRoots } from '../__tests__/mount-into-document';
+import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { stubTopLayer } from '../__tests__/stub-top-layer';
 import {
   browserViewsSteppedAside,
@@ -19,16 +18,8 @@ import { Popover } from './ui/popover';
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-let root: Root | null = null;
 let releaseView: (() => void) | null = null;
 let topLayer: ReturnType<typeof stubTopLayer> | null = null;
-
-function render(element: React.ReactElement): void {
-  root = openRoot().root;
-  act(() => {
-    root!.render(element);
-  });
-}
 
 beforeEach(() => {
   topLayer = stubTopLayer();
@@ -43,7 +34,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-const openRoot = mountRoots();
+const render = mountIntoDocument();
 
 const covering = (): boolean =>
   document.documentElement.hasAttribute(COVERING_ATTRIBUTE);

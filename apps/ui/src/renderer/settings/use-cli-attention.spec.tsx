@@ -9,6 +9,7 @@ import type {
   CliUpdateResult,
   CliUpdates,
 } from '../../shared/contracts';
+import { detectedAtVersionOne as det } from '../__tests__/cli-detection';
 import {
   type CliAttention,
   countCliSignInsNeeded,
@@ -19,25 +20,6 @@ import {
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-function det(
-  kind: CliKind,
-  overrides: Partial<CliDetection> = {},
-): CliDetection {
-  return {
-    kind,
-    found: true,
-    path: `/bin/${kind}`,
-    version: '1.0.0',
-    loggedIn: null,
-    update: {
-      available: null,
-      latestVersion: null,
-      checkUnavailableReason: null,
-    },
-    ...overrides,
-  };
-}
 
 const updateAvailable = (): CliDetection['update'] => ({
   available: true,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type DaemonHandle, DEFAULT_SETTINGS } from '../shared/contracts';
+import { recordingFetch } from './__tests__/recording-fetch';
 import { memoryConfigOf, MemoryConfigPush } from './memory-config-push';
 
 const HANDLE: DaemonHandle = {
@@ -10,15 +11,6 @@ const HANDLE: DaemonHandle = {
   version: '0.0.0',
   startedAt: new Date(0).toISOString(),
 };
-
-function recordingFetch(status = 200) {
-  const calls: { url: string; init: RequestInit }[] = [];
-  const fetchImpl = ((url: string, init: RequestInit) => {
-    calls.push({ url, init });
-    return Promise.resolve(new Response('{}', { status }));
-  }) as unknown as typeof fetch;
-  return { calls, fetchImpl };
-}
 
 describe('MemoryConfigPush', () => {
   it('PUTs the memory settings to the daemon with the launch token', async () => {

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AgentEvent } from '../../adapter.types';
+import { FLAT_HAIKU_PRICES as FLAT } from './__tests__/claude-list-prices';
 import {
   BACKGROUND_AGENT,
   BACKGROUND_CALL,
@@ -18,7 +19,6 @@ import {
   SESSION,
   taskNotification,
 } from './__tests__/claude-subagent-stream';
-import type { ClaudeListPrices } from './claude-delegate-cost.utils';
 import {
   ClaudeDelegateSettler,
   type ClaudeDelegateTotals,
@@ -27,19 +27,6 @@ import {
 } from './claude-delegate-spend.utils';
 import { mapClaudeMessage } from './claude-message.utils';
 import { ClaudeSessionCostLedger } from './claude-usage.utils';
-
-/** One dollar per million of each kind, so a figure reads as its token sum. */
-const FLAT: ClaudeListPrices = (model) =>
-  model === 'claude-haiku-5-5'
-    ? {
-        input: 1,
-        output: 1,
-        cacheRead: 1,
-        cacheWrite: 1,
-        tiers: [],
-        contextTokens: null,
-      }
-    : null;
 
 const launchOf =
   (ledger: ClaudeSessionCostLedger) =>

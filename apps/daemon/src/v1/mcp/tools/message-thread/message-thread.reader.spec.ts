@@ -9,6 +9,7 @@ import { ProjectChatBroker } from '../../../agents/services/project-chat.broker'
 import { TeamBuilderBroker } from '../../../agents/services/team-builder.broker';
 import type { ThreadDeliveryService } from '../../../teams/services/thread-delivery.service';
 import type { McpCallContext, McpListContext } from '../../mcp.types';
+import { textOf } from '../__tests__/text-of';
 import {
   messageThreadResultText,
   readMessageThreadArgs,
@@ -50,10 +51,6 @@ function tool(
     projectChats: brokers.projectChats ?? new ProjectChatBroker(),
     commandCenters: brokers.commandCenters ?? new CommandCenterBroker(),
   });
-}
-
-function textOf(result: { content: { text: string }[] }): string {
-  return result.content[0]!.text;
 }
 
 describe('readMessageThreadArgs', () => {

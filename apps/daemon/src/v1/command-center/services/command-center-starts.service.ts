@@ -9,6 +9,7 @@ import {
 import { ConflictException, NotFoundException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { messageOf } from '../../../utils/message-of';
 import {
   HOST_START_THREAD_TOOL,
   HOST_THREAD_STARTS_CARD,
@@ -77,10 +78,6 @@ type LegacyRequest =
 
 function requestIdOf(request: LegacyRequest): string {
   return request.kind === 'card' ? request.task.id : request.row.id;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** The card id of one cardless start request of a build before groups. */

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
+import { answeringJson as answering } from './__tests__/fetch-answers';
 import { readFinishedFires } from './finished-fires';
 
 const handle: DaemonHandle = {
@@ -10,17 +11,6 @@ const handle: DaemonHandle = {
   version: '0.1.0',
   startedAt: '2026-09-07T12:00:00.000Z',
 };
-
-/** A daemon that answers every request with `status` and `body`. */
-function answering(status: number, body: unknown) {
-  return vi.fn<typeof fetch>(() =>
-    Promise.resolve({
-      ok: status >= 200 && status < 300,
-      status,
-      json: () => Promise.resolve(body),
-    } as Response),
-  );
-}
 
 afterEach(() => {
   vi.unstubAllGlobals();

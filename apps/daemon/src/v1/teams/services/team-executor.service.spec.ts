@@ -12579,7 +12579,11 @@ describe('TeamExecutorService — agent calls', () => {
       expect(
         second.itemDao.items
           .filter(({ payload }) => payload.includes('unsentMessages'))
-          .map(({ payload }) => JSON.parse(payload).unsentMessages),
+          .map(
+            ({ payload }) =>
+              (JSON.parse(payload) as { unsentMessages: string[] })
+                .unsentMessages,
+          ),
       ).toEqual([[(taken.payload as { deliveryId: string }).deliveryId]]);
       expect(second.runDao.runs.get(run.id)!.terminalWaits ?? null).toBeNull();
     });

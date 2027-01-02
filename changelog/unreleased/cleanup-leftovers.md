@@ -6,3 +6,4 @@
 
 - One copy each of the CLI and MCP sign-in start, the reading of a pull request's files and commits, the text search indexes, the Manager's tools and the error text helper
 - Small leftovers of the last cleanup: rules that named the wrong place, a lost test and checks that could not fail
+- The specs share their helpers instead of each carrying its own, and four of them no longer fail at random on a busy Mac

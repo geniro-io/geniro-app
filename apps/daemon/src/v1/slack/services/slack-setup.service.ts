@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { BadRequestException, ConflictException } from '@packages/common';
 
+import { messageOf } from '../../../utils/message-of';
 import { registerSecret } from '../../diagnostics/utils/redact';
 import { TriggerEventBus } from '../../triggers/services/trigger-events.bus';
 import type { SlackSetup, SlackSetupPhase, SlackTokens } from '../slack.types';
@@ -344,7 +345,7 @@ export class SlackSetupService
         null,
         ended
           ? 'Slack ended the new app’s tokens when its tool was signed out, so nothing is connected. Install the app again in Slack, then connect it under Use an app I have'
-          : `The app is made, but not connected: ${wordsOf(error)}. Connect it under Use an app I have`,
+          : `The app is made, but not connected: ${messageOf(error)}. Connect it under Use an app I have`,
       );
     }
   }
@@ -359,12 +360,12 @@ export class SlackSetupService
           ? WORDS[error.code]
           : undefined;
       if (!(error instanceof SlackCliError)) {
-        this.logger.error(`the Slack setup failed: ${wordsOf(error)}`);
+        this.logger.error(`the Slack setup failed: ${messageOf(error)}`);
       }
       this.tell(attempt, {
         phase: 'failed',
         command: null,
-        problem: known ?? wordsOf(error),
+        problem: known ?? messageOf(error),
       });
     });
   }
@@ -384,7 +385,7 @@ export class SlackSetupService
         await this.cli.remove();
       })
       .catch((error: unknown) => {
-        this.logger.warn(`Slack’s tool was not removed: ${wordsOf(error)}`);
+        this.logger.warn(`Slack’s tool was not removed: ${messageOf(error)}`);
       });
   }
 
@@ -427,8 +428,4 @@ function pageOf(appId: string | null | undefined): string | null {
   return appId !== null && appId !== undefined && /^A[A-Z0-9]+$/.test(appId)
     ? `https://api.slack.com/apps/${appId}`
     : null;
-}
-
-function wordsOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

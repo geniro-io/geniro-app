@@ -200,12 +200,19 @@ export function useTranscriptScroll({
     const reveal = (): void => setSettingsRead(true);
     void read.then(reveal, reveal);
     void read.then((s) => {
-      if (folderPicksRef.current.started === folderPicksAtStart) {
+      // The second half joins a new chat already set up.
+      const startsNewChat = pane.ownsList || isHosted;
+      if (
+        startsNewChat &&
+        folderPicksRef.current.started === folderPicksAtStart
+      ) {
         setFolder(s.projectFolder);
         const kept = composerMemory.project();
         if (kept !== null && kept.folder !== s.projectFolder) {
           setComposerProject(FOLDER_PROJECT);
         }
+      }
+      if (folderPicksRef.current.started === folderPicksAtStart) {
         setRecentFolders(s.recentFolders ?? []);
       }
       takePicks(s);
@@ -213,6 +220,9 @@ export function useTranscriptScroll({
       setFastActions(s.fastActions ?? []);
       setRunConfigs(s.runConfigs ?? []);
       setRunConfigsLoaded(true);
+      if (!startsNewChat) {
+        return;
+      }
       if (s.lastChatTarget) {
         rememberedRef.current = s.lastChatTarget;
       }

@@ -25,6 +25,7 @@ import { ChatDialogs } from './screen/chat-dialogs';
 import { ChatListPane } from './screen/chat-list-pane';
 import type { ChatsLater } from './screen/chats-later';
 import type { ChatsScreen, ChatsScreenInput } from './screen/chats-screen';
+import { INSPECTOR_COLUMN_PX } from './screen/chats-shared';
 import { NewChatPane } from './screen/new-chat-pane';
 import { PaneRoom } from './screen/pane-room';
 import { SplitFurniture } from './screen/split-furniture';
@@ -716,6 +717,13 @@ function ChatsSurface({
   );
   /** The page is laid out by name: two halves, or the second pane alone on it. */
   const named = split !== null && isSplitLayout(split.state);
+  /** What the second pane alone on the page shares with its browser. */
+  const loneArea =
+    split === null || split.width === 0
+      ? null
+      : split.width -
+        (listCollapsed ? 0 : listWidth) -
+        (showAgentsPanel ? INSPECTOR_COLUMN_PX : 0);
   const managerPane = named ? split.state.manager : null;
   const managerProps =
     managerPane === null ? {} : halfPropsOf(split, managerPane, MANAGER_TITLE);
@@ -774,7 +782,7 @@ function ChatsSurface({
                       <BrowserGrid
                         runId={browserEnabled ? activeRunId : null}
                         offered={!isHosted && !isRemoteRuntime()}
-                        shown={pane.ownsColumns && !pane.parked}
+                        shown={pane.ownsColumns && pane.focused && !pane.parked}
                         onShowHalf={() => {
                           if (split !== null && activeRunId !== null) {
                             split.split.focus(split.id);
@@ -1012,7 +1020,9 @@ function ChatsSurface({
                             page={
                               named
                                 ? {
-                                    area: pane.pair ? split.room.area : null,
+                                    area: pane.pair
+                                      ? split.room.area
+                                      : loneArea,
                                     place: PANE_PLACE.browser,
                                   }
                                 : null

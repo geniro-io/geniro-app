@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -433,6 +433,38 @@ const settle = (): Promise<void> =>
     }
   });
 
+/** What the shell holds of the manager, as it does in the app. */
+let shell: { openManager: () => void; closeManager: () => void };
+
+function Page(props: Partial<ChatsScreenInput>): React.JSX.Element {
+  const [managerOpen, setManagerOpen] = useState(false);
+  const [managerAsks, setManagerAsks] = useState(0);
+  shell = {
+    openManager: () => {
+      setManagerOpen(true);
+      setManagerAsks((asks) => asks + 1);
+    },
+    closeManager: () => setManagerOpen(false),
+  };
+  return (
+    <Chats
+      client={host.client}
+      handle={{
+        host: '127.0.0.1',
+        port: 1,
+        token: 't',
+        version: '1',
+        startedAt: LONG_AGO,
+      }}
+      managerOpen={managerOpen}
+      managerAsks={managerAsks}
+      onManagerOpenChange={setManagerOpen}
+      {...props}
+    />
+  );
+}
+
+let rerender: (props: Partial<ChatsScreenInput>) => Promise<void>;
 async function show(props: Partial<ChatsScreenInput> = {}): Promise<void> {
   const container = document.createElement('div');
   document.body.append(container);
@@ -440,27 +472,11 @@ async function show(props: Partial<ChatsScreenInput> = {}): Promise<void> {
   roots.push(root);
   page = container;
   rerender = async (next) => {
-    await act(async () =>
-      root.render(
-        <Chats
-          client={host.client}
-          handle={{
-            host: '127.0.0.1',
-            port: 1,
-            token: 't',
-            version: '1',
-            startedAt: LONG_AGO,
-          }}
-          {...props}
-          {...next}
-        />,
-      ),
-    );
+    await act(async () => root.render(<Page {...props} {...next} />));
     await settle();
   };
   await rerender({});
 }
-let rerender: (props: Partial<ChatsScreenInput>) => Promise<void>;
 
 async function closeWindow(): Promise<void> {
   await act(async () => roots.splice(0).forEach((root) => root.unmount()));
@@ -727,12 +743,11 @@ describe('Split view — what opens in the half in use', () => {
   });
 
   it('opens the manager there, and its close leaves the other chat', async () => {
-    const onManagerOpenChange = vi.fn();
-    await pair({ onManagerOpenChange });
-    await rerender({ managerOpen: true });
+    await pair();
+    await act1(() => shell.openManager());
     expect(halves()).toEqual(['Chat a', 'Manager*']);
 
-    await rerender({ managerOpen: false });
+    await act1(() => shell.closeManager());
     expect(halves()).toEqual([]);
     expect(page.textContent).toContain('The words of a');
   });
@@ -933,9 +948,9 @@ describe('Split view — messages go out once, to their own chat', () => {
   });
 
   it('keeps one New chat draft, the last words of it, whatever the other half opens meanwhile', async () => {
-    await show({ onManagerOpenChange: vi.fn() });
+    await show();
     await type(page, 'an idea');
-    await rerender({ managerOpen: true });
+    await act1(() => shell.openManager());
     await openBeside('b');
     await press(named(page, 'New chat'));
     expect(field(half('right')).value).toBe('an idea');
@@ -951,11 +966,72 @@ describe('Split view — messages go out once, to their own chat', () => {
     expect(field(half('right')).value).toBe('an idea, and more');
   });
 
+  it('keeps who a new chat is for with its draft, in whichever half it goes on', async () => {
+    const created: string[] = [];
+    const { createChat } = host.chats;
+    host.chats.createChat = async (request: never) => {
+      created.push(
+        (request as { createChatDto: { agentKind: string } }).createChatDto
+          .agentKind,
+      );
+      return createChat!(request);
+    };
+    await show();
+    await open('a');
+    await openBeside('b');
+    await press(named(page, 'New chat'));
+    await press(
+      half('right').querySelector('button[aria-label*="model settings"]')!,
+    );
+    await press(named(half('right'), 'codex'));
+    await type(half('right'), 'port the parser');
+    await closeHalf('right');
+
+    await press(named(page, 'New chat'));
+    expect(field().value).toBe('port the parser');
+    await key(field(), { key: 'Enter' });
+    expect(created).toEqual(['codex']);
+  });
+
   it('stops the agent of the half the cursor is in', async () => {
     await pair();
     await key(field(half('left')), { key: 'Escape', code: 'Escape' });
     expect(named(half('left'), 'Stop')).toBeUndefined();
     expect(named(half('right'), 'Stop')).toBeDefined();
+  });
+});
+
+describe('Split view — the terminal', () => {
+  it('stands under both halves whatever opens in them, and under the chat that is left', async () => {
+    let slot: HTMLElement | null = null;
+    await show({
+      terminalSlotRef: (place) => {
+        slot = place;
+      },
+    });
+    const underBoth = (): boolean =>
+      slot !== null &&
+      slot.isConnected &&
+      slot.closest('[data-half], .hidden') === null;
+    await open('a');
+    await openBeside('b');
+    expect(underBoth()).toBe(true);
+    await press(half('left'));
+    await open('c');
+    expect(underBoth()).toBe(true);
+    await press(named(page, 'New chat'));
+    expect(underBoth()).toBe(true);
+    await act1(() => shell.openManager());
+    expect(halves()).toEqual(['Manager*', 'Chat b']);
+    expect(underBoth()).toBe(true);
+
+    await closeHalf('right');
+    await open('a');
+    await openBeside('b');
+    await closeHalf('right');
+    expect(
+      slot!.closest<HTMLElement>('[data-chat-page]')?.textContent,
+    ).toContain('The words of a');
   });
 });
 
@@ -1061,6 +1137,10 @@ describe('Split view — the browser beside the pair', () => {
     await tabOpened('a');
     expect(shown()).toBe(false);
     expect(halves()).toEqual(['Chat a', 'Chat b*']);
+    await press(named(page, 'New chat'));
+    await tabOpened('a');
+    expect(shown()).toBe(false);
+    await open('b');
     await tabOpened('b');
     expect(shown()).toBe(true);
   });
@@ -1120,6 +1200,22 @@ describe('Split view — failures and the next start', () => {
     expect(
       page.querySelector('[data-slot="halves-strip"]')?.textContent,
     ).toContain('Chat c');
+  });
+
+  it('brings back the half in use when the other one holds the manager', async () => {
+    const pairOf = (active: string): string =>
+      JSON.stringify({
+        left: { kind: 'manager' },
+        right: { kind: 'chat', runId: 'b' },
+        active,
+        share: 0.5,
+      });
+    localStorage.setItem(PAIR_KEY, pairOf('right'));
+    await show();
+    expect(halves()).toEqual(['Manager', 'Chat b*']);
+
+    await act1(() => shell.openManager());
+    expect(halves()).toEqual(['Manager*', 'Chat b']);
   });
 
   it('starts as it always did from a pair that cannot be read', async () => {

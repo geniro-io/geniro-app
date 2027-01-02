@@ -5,6 +5,7 @@ import { type ComposerMemory, composerMemoryOf } from './composer-memory';
 import { NEW_CHAT_DRAFT } from './screen/chats-shared';
 import type { UnsentMessage } from './unsent-messages';
 import { useMessageQueue } from './use-message-queue';
+import { useNewChatPicks } from './use-new-chat-picks';
 import { usePendingSends } from './use-pending-sends';
 
 /**
@@ -26,6 +27,7 @@ export function useWindowSends({
   const [composerMemory] = useState((): ComposerMemory =>
     composerMemoryOf(client, scope),
   );
+  const newChat = useNewChatPicks(composerMemory);
   const pendingSends = usePendingSends();
   /**
    * The new chats that were not made and are no longer in the new-chat box.
@@ -59,6 +61,7 @@ export function useWindowSends({
   return {
     messageQueue,
     composerMemory,
+    newChat,
     pendingSends,
     unsentMessages,
     setUnsentMessages,

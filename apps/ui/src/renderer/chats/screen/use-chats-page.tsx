@@ -62,6 +62,8 @@ export function useChatsPage(props: ChatsScreenInput) {
     managerAsks = 0,
     onManagerOpenChange,
     onActiveRunChange,
+    onTitleChange,
+    onFolderChange,
     onSplitChange,
   } = props;
   const [split] = useState(createChatsSplit);
@@ -185,7 +187,7 @@ export function useChatsPage(props: ChatsScreenInput) {
     const { open, asks } = shellSaidRef.current;
     if (open !== managerOpen || asks !== managerAsks) {
       shellSaidRef.current = { open: managerOpen, asks: managerAsks };
-      split.syncManager(managerOpen);
+      split.syncManager(managerOpen, asks !== managerAsks);
     }
   }, [split, managerOpen, managerAsks]);
 
@@ -213,8 +215,10 @@ export function useChatsPage(props: ChatsScreenInput) {
   useEffect(() => {
     if (managerBeside) {
       onActiveRunChange?.(null);
+      onTitleChange?.(null);
+      onFolderChange?.(null);
     }
-  }, [managerBeside, onActiveRunChange]);
+  }, [managerBeside, onActiveRunChange, onTitleChange, onFolderChange]);
 
   const goTo = useLatestCallback(
     (half: 'left' | 'right'): void => {
@@ -369,7 +373,6 @@ export function useChatsPage(props: ChatsScreenInput) {
           managerOpen: false,
           onManagerOpenChange: undefined,
           managerSlotRef: undefined,
-          terminalSlotRef: pair ? undefined : props.terminalSlotRef,
           onActiveRunChange: isActive('side') ? onActiveRunChange : undefined,
           onTitleChange: isActive('side') ? props.onTitleChange : undefined,
           onFolderChange: isActive('side') ? props.onFolderChange : undefined,

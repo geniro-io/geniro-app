@@ -153,7 +153,7 @@ export interface ChatsSplit {
   /** The pane the manager stood in goes on without it. */
   leaveManager: () => void;
   /** The shell opened or closed the manager by itself, or asked for it again. */
-  syncManager: (open: boolean) => void;
+  syncManager: (open: boolean, asked: boolean) => void;
   setShare: (share: number) => void;
   restore: (pair: StoredPair) => void;
   /** The pair as this device keeps it; null while one chat is open. */
@@ -366,7 +366,8 @@ export function createChatsSplit(): ChatsSplit {
       if (shown !== null) {
         const pair = isPair(state);
         focus(shown);
-        if (!pair && content.kind !== 'manager') {
+        const lands = content.kind === 'chat' && then !== undefined;
+        if (!pair && content.kind !== 'manager' && !lands) {
           show(shown, content);
         }
         if (then !== undefined) {
@@ -444,9 +445,12 @@ export function createChatsSplit(): ChatsSplit {
       write({ manager: null });
       tellManager(false);
     },
-    syncManager: (open) => {
+    syncManager: (open, asked) => {
       if (open && state.manager !== null) {
-        focus(state.manager);
+        // An echo of what this store told the shell moves nothing.
+        if (asked) {
+          focus(state.manager);
+        }
       } else if (open) {
         if (state.panes.length === 1 && state.active === 'side') {
           backToMain();

@@ -416,7 +416,10 @@ export function NewChatPane({
             ) : null
           }
         />
-        <div ref={terminalSlotRef} className="shrink-0" />
+        <div
+          ref={pane.pair ? undefined : terminalSlotRef}
+          className="shrink-0"
+        />
       </section>
     </MenuAnchorContext.Provider>
   );

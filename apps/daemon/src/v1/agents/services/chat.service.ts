@@ -105,6 +105,7 @@ import {
   type HostResourceOutcome,
   type HostRowWire,
   type ItemWire,
+  type JoinedWords,
   type McpTurnLoadout,
   type PressTrace,
   type ProjectChatSource,
@@ -7830,6 +7831,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        */
       joinOnly?: boolean;
       deliveryId?: string;
+      /** Of a join: what it says in place of `text` and `hostRow`, asked in the tick the turn is given it. */
+      joins?: () => JoinedWords;
       /** What the user's row keeps when it must not hold `text` itself (a card's hidden field). */
       storedText?: string;
       /** A press on a card with a hidden field, which is never sent again. */
@@ -7942,6 +7945,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       onHostRowWritten?: () => void;
       joinOnly?: boolean;
       deliveryId?: string;
+      joins?: () => JoinedWords;
       storedText?: string;
       withheld?: boolean;
       review?: ReviewPayload;
@@ -8075,6 +8079,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           {
             row: options.hostRow,
             deliveryId: options.deliveryId ?? randomUUID(),
+            words: options.joins,
           },
         );
       }
@@ -8509,7 +8514,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         options.resumeOnly !== true &&
         geniroCommand === null &&
         !isSlashCommand(text);
-      const threadMessages = plainTurn
+      let threadMessages = plainTurn
         ? ((await this.threadInbox?.takeForTurn(runId, em)) ?? [])
         : [];
       const permissionReminder = plainTurn
@@ -8546,31 +8551,36 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         commandCenterSuffix === null
           ? text
           : `${text}\n\n${commandCenterSuffix}`;
-      const turnPrompt =
-        options.resumeOnly === true
-          ? // Nothing is composed for a turn that sends no prompt, so a carried
-            // summary stays owed to the next real message.
-            ''
-          : withCarriedContext(
-              (carriedContext = await this.runDao.readPendingContext(
-                runId,
-                em,
-              )),
-              geniroCommand
-                ? geniroCommand.prompt
-                : [
-                    promptText,
-                    ...(threadMessages.length === 0
-                      ? []
-                      : [threadMessagesPrompt(threadMessages)]),
-                    ...(permissionReminder === null
-                      ? []
-                      : [permissionReminder]),
-                    ...(pullRequestNews === null
-                      ? []
-                      : [pullRequestNews.prompt]),
-                  ].join('\n\n'),
-            );
+      // Nothing is composed for a turn that sends no prompt, so a carried
+      // summary stays owed to the next real message.
+      if (options.resumeOnly !== true) {
+        carriedContext = await this.runDao.readPendingContext(runId, em);
+      }
+      const carried = carriedContext;
+      const turnPrompt = (): string => {
+        if (options.resumeOnly === true) {
+          return '';
+        }
+        if (geniroCommand) {
+          return withCarriedContext(carried, geniroCommand.prompt);
+        }
+        if (threadMessages.length > 0) {
+          threadMessages = this.threadInbox?.handOver(threadMessages) ?? [];
+        }
+        const allowed =
+          this.threadInbox?.handOverReminder(permissionReminder) ?? null;
+        return withCarriedContext(
+          carried,
+          [
+            promptText,
+            ...(threadMessages.length === 0
+              ? []
+              : [threadMessagesPrompt(threadMessages)]),
+            ...(allowed === null ? [] : [allowed]),
+            ...(pullRequestNews === null ? [] : [pullRequestNews.prompt]),
+          ].join('\n\n'),
+        );
+      };
 
       const node = await this.nodeStateDao.getByRunNode(
         runId,
@@ -9786,6 +9796,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // every message re-booting the user's MCP servers — and whatever one of
       // them owns, up to a browser they are logged into.
       let owningSession: AgentSession | null = null;
+      let promptTaken = false;
       this.turnFolders?.oweMoveNote(runId, runId);
       if (startStop.signal.aborted) {
         throw new WaitAbortedError(STOPPED_BEFORE_LAUNCH);
@@ -9859,6 +9870,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             const read = carriedContext;
             carriedContext = null;
             enqueue(() => this.runDao.clearPendingContext(runId, read, em));
+          }
+          if (plainTurn && !promptTaken && showsPromptTaken(event)) {
+            promptTaken = true;
+            enqueue(async () => this.threadInbox?.turnStarted(runId));
           }
           // Serialize handling so seq allocation and writes stay ordered even
           // though onEvent is a sync callback firing as stdout arrives.
@@ -10794,9 +10809,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           );
         });
       }
-      if (plainTurn && owningSession !== null) {
-        enqueue(async () => this.threadInbox?.turnStarted(runId));
-      }
       if (pullRequestNews !== null && owningSession !== null) {
         enqueue(async () => {
           await this.persist(
@@ -11449,7 +11461,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     text: string,
     images: SendMessageImage[],
     backgroundWork?: FollowUpBackgroundWork,
-    joined?: { row: HostRowWire; deliveryId: string },
+    joined?: {
+      row: HostRowWire;
+      deliveryId: string;
+      words?: () => JoinedWords;
+    },
     storedText?: string,
     {
       withheld,
@@ -11487,8 +11503,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // row's `deliveryId`; rename it on both sides.
     const deliveryId = joined?.deliveryId ?? randomUUID();
     beforeHandOff?.();
+    const words = joined?.words?.();
     const delivered = handle.sendUserMessage({
-      text,
+      text: words?.prompt ?? text,
       images: attachments.map((attachment) => ({
         path: this.attachments.pathOf(runId, attachment.id),
         mediaType: attachment.mediaType,
@@ -11510,7 +11527,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         await this.seqs.reserve(runId),
         'system',
         null,
-        joined.row,
+        words?.row ?? joined.row,
       );
     }
     // The other write that changes no status: a follow-up joins a turn that is

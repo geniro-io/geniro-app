@@ -121,3 +121,53 @@ export async function threadInboxDb() {
     rowsTo,
   };
 }
+
+/**
+ * The mailbox of a thread whose first turn takes a message with the user's
+ * permission. `onTaken` runs when the turn has read it and not started yet.
+ */
+export async function permittedMailbox(
+  words: string,
+  onTaken: (end: () => Promise<unknown>) => Promise<unknown>,
+) {
+  const { service, seedRun } = await threadInboxDb();
+  const permission = {
+    from: 'this-mac',
+    words,
+    handle: 't1',
+    givenAt: '2026-12-31T21:19:00.000Z',
+    until: '2999-01-01T00:00:00.000Z',
+  };
+  const end = (runId: string) =>
+    service.endPermission(runId, {
+      managerRunId: 'manager',
+      permission,
+      ended: 'user',
+    });
+  const take = service.takeForTurn.bind(service);
+  let isFirst = true;
+  service.takeForTurn = async (runId) => {
+    if (!isFirst) {
+      return take(runId);
+    }
+    isFirst = false;
+    await seedRun(runId);
+    await service.accept({
+      from: {
+        target: 'chat',
+        runId: 'manager',
+        memberId: 'agent',
+        conversationId: null,
+        caller: 'agent',
+      },
+      fromMember: null,
+      toRunId: runId,
+      text: 'go on',
+      permission,
+    });
+    const taken = await take(runId);
+    await onTaken(() => end(runId));
+    return taken;
+  };
+  return { service, end };
+}

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { returnedQuestion } from '../../agents/utils/thread-message-text';
 import type {
   CalleeTurnOutcome,
   PoolStanding,
@@ -583,5 +584,25 @@ describe('callPoolHandOffPrompt', () => {
     expect(prompt).toContain('Finish the checks.');
     expect(prompt).toContain('[transcript item truncated]');
     expect(prompt.length).toBeLessThan(57_000);
+  });
+
+  it('carries no question given back with a permission, which may have ended since', () => {
+    const prompt = callPoolHandOffPrompt('Finish the checks.', [
+      { kind: 'tool_result', role: null, payload: 'built' },
+      {
+        kind: 'tool_result',
+        role: null,
+        payload: JSON.stringify({
+          result: returnedQuestion({
+            words: 'merge it yourselves',
+            handle: 't1',
+            givenAt: '2026-12-31T21:19:00.000Z',
+            until: '2999-01-01T00:00:00.000Z',
+          }),
+        }),
+      },
+    ]);
+    expect(prompt).toContain('built');
+    expect(prompt).not.toContain('merge it yourselves');
   });
 });

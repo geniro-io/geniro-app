@@ -566,11 +566,13 @@ describe('ThreadInboxService — a permission of the user', () => {
   });
 
   describe('once read', () => {
-    const reminded = async () =>
-      db.service.permissionReminder(
-        'target',
-        await db.service.takeForTurn('target'),
-      );
+    /** A turn that starts: what it took is given to the agent, the reminder too. */
+    const reminded = async () => {
+      const taken = await db.service.takeForTurn('target');
+      const reminder = await db.service.permissionReminder('target', taken);
+      db.service.handOver(taken);
+      return db.service.handOverReminder(reminder);
+    };
 
     beforeEach(async () => {
       const message = await give(STANDS);
@@ -606,6 +608,57 @@ describe('ThreadInboxService — a permission of the user', () => {
       await end(STANDS);
 
       await expect(reminded()).resolves.toBeNull();
+    });
+  });
+
+  describe('ended between being read and being given to the agent', () => {
+    it('is not given, and the thread is told of none', async () => {
+      const message = await give(STANDS);
+      const taken = await db.service.takeForTurn('target');
+      await expect(end(STANDS)).resolves.toMatchObject({ word: null });
+      const [given] = db.service.handOver(taken);
+      expect(given).toMatchObject({ id: message.id, text: 'go on' });
+      expect(given).not.toHaveProperty('permission');
+    });
+
+    it('is not said again either, and the thread, which knew of it, is told', async () => {
+      await give(STANDS);
+      db.service.handOver(await db.service.takeForTurn('target'));
+      const reminder = await db.service.permissionReminder('target', []);
+      await expect(end(STANDS)).resolves.toMatchObject({
+        word: { status: 'waiting' },
+      });
+      expect(reminder).not.toBeNull();
+      expect(db.service.handOverReminder(reminder)).toBeNull();
+    });
+
+    it('gives no question back', async () => {
+      await give(STANDS);
+      await db.service.permissionRead('target');
+      await expect(end(STANDS)).resolves.toMatchObject({ word: null });
+      expect(db.service.returnsQuestion('target')).toBe(false);
+    });
+
+    it('is given when its end could not be written', async () => {
+      await give(STANDS);
+      const taken = await db.service.takeForTurn('target');
+      vi.spyOn(
+        ThreadMessageDao.prototype,
+        'dropPermissions',
+      ).mockRejectedValueOnce(new Error('disk full'));
+      await expect(end(STANDS)).rejects.toThrow('disk full');
+      expect(db.service.handOver(taken)).toMatchObject([
+        { permission: { words: STANDS.words } },
+      ]);
+    });
+  });
+
+  it('gives a question back once, and is owed its end from then', async () => {
+    await give(STANDS);
+    await db.service.permissionRead('target');
+    expect(db.service.returnsQuestion('target')).toBe(true);
+    await expect(end(STANDS)).resolves.toMatchObject({
+      word: { status: 'waiting' },
     });
   });
 

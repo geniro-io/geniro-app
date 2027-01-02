@@ -544,8 +544,7 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     try {
       if (run.teamId !== null) {
         const joined = await this.executor.joinThreadMessage(run.id, {
-          prompt,
-          row,
+          words: () => ({ prompt, row }),
           deliveryId: randomUUID(),
           overBudget: false,
           onDropped: () => undefined,

@@ -41,7 +41,10 @@ import { CallContext } from '../../runs/entity/call-context.entity';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
-import type { TeamExecutorService } from '../../teams/services/team-executor.service';
+import type {
+  TeamExecutorService,
+  ThreadMessageJoin,
+} from '../../teams/services/team-executor.service';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { instructionParts } from '../__tests__/fixtures';
 import { linkedToLinear } from '../__tests__/linked-card';
@@ -776,12 +779,12 @@ describe('TaskLinkService (in-memory sqlite)', () => {
         });
 
         expect(answer.delivery).toBe(delivery);
-        expect(joinThreadMessage).toHaveBeenCalledWith(
-          run.id,
-          expect.objectContaining({
-            prompt: expect.stringContaining('KEY-1'),
-          }),
-        );
+        const [to, { words }] = joinThreadMessage.mock.calls[0] as [
+          string,
+          ThreadMessageJoin,
+        ];
+        expect(to).toBe(run.id);
+        expect(words().prompt).toContain('KEY-1');
       },
     );
   });

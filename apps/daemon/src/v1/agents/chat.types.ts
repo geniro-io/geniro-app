@@ -4801,6 +4801,12 @@ export interface SendMessageImage {
   data: string;
 }
 
+/** What goes into a running turn, and the row the thread shows for it. */
+export interface JoinedWords {
+  prompt: string;
+  row: HostRowWire;
+}
+
 /** What a send carries besides its words and pictures. */
 export interface SendExtras {
   /**

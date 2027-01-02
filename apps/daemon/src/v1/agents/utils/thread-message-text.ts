@@ -116,10 +116,14 @@ export function permissionPrompt({
   ].join('\n');
 }
 
+/** What opens {@link returnedQuestion}, by which a stored one is known. */
+export const RETURNED_QUESTION_LEAD = 'Geniro returned this question to you.';
+
 /** What a question that stood when the user let its thread go on is given back with, in place of an answer. */
 export function returnedQuestion(permission: ThreadPermission): string {
   return [
-    "Geniro returned this question to you. This is not the user's answer to it: they let you go on without them instead. Read their message below. If it covers the question, do what you recommend and go on. If it does not, ask again: it then waits for the user.",
+    RETURNED_QUESTION_LEAD +
+      " This is not the user's answer to it: they let you go on without them instead. Read their message below. If it covers the question, do what you recommend and go on. If it does not, ask again: it then waits for the user.",
     permissionPrompt(permission),
   ].join('\n\n');
 }

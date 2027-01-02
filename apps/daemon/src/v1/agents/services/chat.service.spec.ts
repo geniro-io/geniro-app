@@ -56,6 +56,7 @@ import { NO_COMMANDS } from '../__tests__/no-commands';
 import { NO_STOPS } from '../__tests__/no-stops';
 import { notifyBrokerForSpecs } from '../__tests__/notify-broker';
 import { pluginProposal } from '../__tests__/plugin-proposal';
+import { permittedMailbox } from '../__tests__/thread-inbox-db';
 import { freshVocabularyStore } from '../adapters/__tests__/fresh-vocabulary-store';
 import type {
   AgentApprovalMode,
@@ -11876,6 +11877,8 @@ describe('ChatService', () => {
         permissionReminder: vi.fn(async () => null),
         markDelivered: vi.fn(async () => []),
         turnStarted: vi.fn(),
+        handOver: vi.fn((given: unknown[]) => given),
+        handOverReminder: vi.fn(() => null),
         returnDropped: vi.fn(async () => ({ deliveryIds: [], titles: [] })),
         cancelFor: vi.fn(async () => undefined),
         ...overrides,
@@ -11973,14 +11976,78 @@ describe('ChatService', () => {
       await drain();
     });
 
+    it.each([
+      ['before', false],
+      ['after', true],
+    ])(
+      'starts with a permission unless it ended first: ended %s the start',
+      async (_when, isGiven) => {
+        let word: unknown;
+        const { service: threadInbox, end } = await permittedMailbox(
+          'merge it yourselves',
+          async (endIt) => {
+            if (!isGiven) {
+              word = await endIt();
+            }
+          },
+        );
+        const { service, claude, itemDao } = setup({ threadInbox });
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await service.sendMessage(run.id, 'hello');
+        await drain();
+        word ??= await end(run.id);
+
+        const { prompt } = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+        expect(prompt).toContain('go on');
+        expect(prompt.includes('merge it yourselves')).toBe(isGiven);
+        expect(
+          JSON.stringify(await itemDao.getByRun(run.id)).includes(
+            'merge it yourselves',
+          ),
+        ).toBe(isGiven);
+        expect(word).toMatchObject({
+          word: isGiven ? { status: 'waiting' } : null,
+        });
+        claude.finish();
+        await drain();
+      },
+    );
+
+    it('says in a running turn what a join says as the turn is given it', async () => {
+      const { service, claude, itemDao } = setup();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'first');
+      let prompt = 'may merge';
+      const sent = service.sendMessage(run.id, prompt, [], {
+        joinOnly: true,
+        hostRow,
+        deliveryId: 'join-1',
+        joins: () => ({ prompt, row: { ...hostRow, message: prompt } }),
+      });
+      prompt = 'no more';
+      await sent;
+
+      expect(
+        vi.mocked(claude.handles[0]!.sendUserMessage).mock.calls[0]![0],
+      ).toMatchObject({ text: 'no more', deliveryId: 'join-1' });
+      const rows = JSON.stringify(await itemDao.getByRun(run.id));
+      expect(rows).toContain('no more');
+      expect(rows).not.toContain('may merge');
+      claude.finish();
+      await drain();
+    });
+
     it('opens every turn with what the user still allows the chat, in no row of its own', async () => {
       const threadInbox = inboxOf({
-        permissionReminder: vi.fn(async () => 'the user let you go on'),
+        handOverReminder: vi.fn(() => 'the user let you go on'),
       });
       const { service, claude, itemDao } = setup({ threadInbox });
       const run = await service.createChat({ agentKind: 'claude', cwd: dir });
 
       await service.sendMessage(run.id, 'hello');
+      await drain();
+      expect(threadInbox.turnStarted).not.toHaveBeenCalled();
+      claude.emit({ type: 'thinking_progress', tokens: 1 });
       await drain();
 
       expect(
@@ -25524,6 +25591,7 @@ describe('ChatService — the command center manager', () => {
   const inbox = {
     permissionReminder: async () => null,
     turnStarted: () => undefined,
+    handOverReminder: () => null,
     takeForTurn: vi.fn(async () => []),
     markDelivered: vi.fn(async () => undefined),
     returnDropped: vi.fn(async () => ({ deliveryIds: [], titles: [] })),

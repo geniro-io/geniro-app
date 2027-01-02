@@ -66,6 +66,7 @@ import {
   type HostRowWire,
   type HostWakeOpener,
   type ItemWire,
+  type JoinedWords,
   type McpTurnLoadout,
   type PersistedResetWake,
   type PressTrace,
@@ -104,7 +105,10 @@ import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.regist
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
-import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
+import {
+  AgentSessionRegistry,
+  type TurnToStart,
+} from '../../agents/services/agent-session.registry';
 import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
@@ -1127,7 +1131,7 @@ interface LiveRunControl {
    */
   joinConversation(
     caller: string,
-    join: Pick<ThreadMessageJoin, 'prompt' | 'row' | 'onDropped'>,
+    join: JoinedWords & Pick<ThreadMessageJoin, 'onDropped'>,
   ): boolean;
   /**
    * Pin the member's own conversation to pool member `member` on the pass's
@@ -1148,13 +1152,13 @@ interface LiveRunControl {
 }
 
 /**
- * A message from another thread going into the lead's running turn. `row` is
- * what the run shows for it; `onDropped` runs when the turn gave it back.
+ * A message from another thread going into the lead's running turn.
+ * `onDropped` runs when the turn gave it back.
  * `overBudget`: the thread has taken its joins for this hour.
  */
 export interface ThreadMessageJoin {
-  prompt: string;
-  row: HostRowWire;
+  /** Asked in the tick the turn is given it. */
+  words: () => JoinedWords;
   deliveryId: string;
   overBudget: boolean;
   onDropped: () => void;
@@ -9295,7 +9299,7 @@ export class TeamExecutorService
           ? await this.notesSheetOf(runId, node.id, caller, prompt)
           : null;
       let deliveryNoticeAcknowledged = false;
-      const threadMessages =
+      let threadMessages =
         plainTurn && callContext === undefined && leadIds.has(node.id)
           ? ((await this.threadInbox?.takeForTurn(runId, this.em.fork())) ?? [])
           : [];
@@ -10042,16 +10046,12 @@ export class TeamExecutorService
           extras.onPromptTaken?.();
         }
       };
-      const input: AgentTurnInput = {
-        onPromptTaken: notePromptRead,
-        ...(extras.compaction ? {} : { onPromptSent: extras.onPromptSent }),
-        // A slash command reads anything after it as its arguments.
-        ...(!plainTurn && !extras.compaction && callContext?.sharedFolder
-          ? { promptAside: callContext.sharedFolder }
-          : {}),
-        ...(liveStream.partials ? { streamPartials: true } : {}),
-        ...(liveStream.reasoning ? { streamReasoning: true } : {}),
-        prompt: withCarriedContext(
+      let askedPrompt = '';
+      const turnPrompt = (): string => {
+        if (threadMessages.length > 0) {
+          threadMessages = this.threadInbox?.handOver(threadMessages) ?? [];
+        }
+        askedPrompt = withCarriedContext(
           carried,
           [
             instructionsChanged
@@ -10065,14 +10065,26 @@ export class TeamExecutorService
             threadMessages.length === 0
               ? null
               : threadMessagesPrompt(threadMessages),
-            permissionReminder,
+            this.threadInbox?.handOverReminder(permissionReminder) ?? null,
             pullRequestPrompt,
             joinedLine,
             stageLine,
           ]
             .filter((part): part is string => part !== null)
             .join('\n\n'),
-        ),
+        );
+        return askedPrompt;
+      };
+      const input: TurnToStart = {
+        onPromptTaken: notePromptRead,
+        ...(extras.compaction ? {} : { onPromptSent: extras.onPromptSent }),
+        // A slash command reads anything after it as its arguments.
+        ...(!plainTurn && !extras.compaction && callContext?.sharedFolder
+          ? { promptAside: callContext.sharedFolder }
+          : {}),
+        ...(liveStream.partials ? { streamPartials: true } : {}),
+        ...(liveStream.reasoning ? { streamReasoning: true } : {}),
+        prompt: turnPrompt,
         ...(extras.images?.length ? { images: extras.images } : {}),
         ...(extras.messageId === undefined
           ? {}
@@ -11906,7 +11918,7 @@ export class TeamExecutorService
           ) {
             parkedLeadTurns.set(node.id, {
               adapter,
-              input,
+              input: { ...input, prompt: askedPrompt },
               sessionId: capturedSessionId,
               endedAt: Date.now(),
               promptCacheTtlMs,
@@ -14328,14 +14340,19 @@ export class TeamExecutorService
       if (join.overBudget) {
         return 'over_budget';
       }
-      const told = (
-        runningHandles.get(lead.id) ?? continuationHandles.get(lead.id)
-      )?.sendUserMessage({
-        text: join.prompt,
-        images: [],
-        deliveryId: join.deliveryId,
-      });
-      if (told !== true) {
+      const handle =
+        runningHandles.get(lead.id) ?? continuationHandles.get(lead.id);
+      if (handle === undefined) {
+        return 'busy';
+      }
+      const { prompt: words, row } = join.words();
+      if (
+        !handle.sendUserMessage({
+          text: words,
+          images: [],
+          deliveryId: join.deliveryId,
+        })
+      ) {
         return 'busy';
       }
       promptDeliveries.set(join.deliveryId, {
@@ -14343,7 +14360,7 @@ export class TeamExecutorService
         redeliver: join.onDropped,
       });
       enqueue(async () => {
-        await persistItem(null, 'system', null, join.row);
+        await persistItem(null, 'system', null, row);
       });
       releaseWaitsFor(running);
       return 'joined';

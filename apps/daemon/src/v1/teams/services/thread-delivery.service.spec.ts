@@ -7,6 +7,7 @@ import type {
   HostRowWire,
   HostWake,
   HostWakeOwner,
+  JoinedWords,
   RunStatusEvent,
   ThreadListFilter,
   ThreadPermission,
@@ -263,6 +264,7 @@ function harness(
         ),
     ),
     onTurnStarted: () => undefined,
+    handOver: <Message>(given: Message[]): Message[] => given,
     sendElsewhere: vi.fn(
       async (_draft: unknown, send: () => Promise<unknown>) => send(),
     ),
@@ -529,6 +531,19 @@ describe('ThreadDeliveryService: a permission of the user', () => {
     );
   });
 
+  it('once ended while an answer is on its way to the thread goes behind it', async () => {
+    const h = harness({ status: 'running' }, { running: true });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    h.answerCard(promise);
+    await h.service.tellPermissionEnded(TARGET, endNote(h));
+    expect(h.chats.sendMessage).not.toHaveBeenCalled();
+
+    resolve();
+    await vi.waitFor(() =>
+      expect(h.chats.sendMessage).toHaveBeenCalledTimes(1),
+    );
+  });
+
   it('once ended reaches the members at work while their lead has no turn to pass it on in', async () => {
     const h = harness({ teamId: 'dev-team', status: 'running' });
     await h.service.tellPermissionEnded(TARGET, endNote(h));
@@ -594,60 +609,81 @@ describe('ThreadDeliveryService: a permission that ends while it is handed over'
     until: '2999-01-01T00:00:00.000Z',
   };
 
+  /** A thread whose turn is given what it is told only after `meanwhile`. */
   async function started(target: Partial<Run>, running: boolean) {
     const { service: mailbox, seedRun } = await threadInboxDb();
     await seedRun(TARGET);
     const opts = { mailbox, running };
     const h = harness({ status: 'running', ...target }, opts);
-    h.executor.joinThreadMessage.mockResolvedValue('joined');
-    return {
-      h,
-      mailbox,
-      opts,
+    const given: string[] = [];
+    const told = {
+      given,
+      meanwhile: async (): Promise<void> => undefined,
       end: async () => {
         const { word } = await mailbox.endPermission(TARGET, {
           managerRunId: 'manager',
           permission,
           ended: 'user',
         });
-        await h.service.tellPermissionEnded(TARGET, word);
+        void h.service.tellPermissionEnded(TARGET, word);
+        return word;
       },
-      said: () =>
-        JSON.stringify([
-          h.chats.sendMessage.mock.calls,
-          h.executor.joinThreadMessage.mock.calls,
-        ]),
     };
+    const take = async (words: () => JoinedWords): Promise<void> => {
+      const { meanwhile } = told;
+      told.meanwhile = async () => undefined;
+      await meanwhile();
+      given.push(words().prompt);
+    };
+    h.chats.sendMessage.mockImplementation((async (
+      _run: string,
+      _text: string,
+      _images: unknown[],
+      { joins }: { joins: () => JoinedWords },
+    ) => {
+      await take(joins);
+      return {};
+    }) as never);
+    h.executor.joinThreadMessage.mockImplementation(async (_run, { words }) => {
+      await take(words);
+      return 'joined';
+    });
+    return { h, mailbox, opts, told };
   }
+  const go = (h: ReturnType<typeof harness>) =>
+    h.service.send({ from, toRunId: TARGET, text: 'go on', permission });
 
-  it.each([
-    ['chat', {}],
-    ['team', { teamId: 'dev-team' }],
-  ])(
-    'never reaches a %s at work once its end is written',
-    async (_what, target) => {
-      const { h, mailbox, end, said } = await started(target, true);
-      const accept = mailbox.accept.bind(mailbox);
-      vi.spyOn(mailbox, 'accept').mockImplementation(async (draft) => {
-        const row = await accept(draft);
-        await end();
-        return row;
-      });
+  describe.each([
+    ['a chat at work', {}],
+    ['a team at work', { teamId: 'dev-team' }],
+  ])('%s', (_what, target) => {
+    it('is given no permission whose end was written before, and is told of none', async () => {
+      const { h, told } = await started(target, true);
+      let word: unknown;
+      told.meanwhile = async () => {
+        word = await told.end();
+      };
+      await go(h);
 
-      await h.service.send({
-        from,
-        toRunId: TARGET,
-        text: 'go on',
-        permission,
-      });
+      expect(told.given).toHaveLength(1);
+      expect(told.given[0]).toContain('go on');
+      expect(told.given[0]).not.toContain(permission.words);
+      expect(word).toBeNull();
+    });
 
-      expect(said()).toContain('go on');
-      expect(said()).not.toContain(permission.words);
-    },
-  );
+    it('is told of the end written after it was given the permission', async () => {
+      const { h, told } = await started(target, true);
+      await go(h);
+      await told.end();
+
+      await vi.waitFor(() => expect(told.given).toHaveLength(2));
+      expect(told.given[0]).toContain(permission.words);
+      expect(told.given[1]).toContain('the user ended');
+    });
+  });
 
   it('is called over in the turn that took it while it was starting', async () => {
-    const { mailbox, opts, end, said } = await started({}, false);
+    const { mailbox, opts, told } = await started({}, false);
     await mailbox.accept({
       from,
       fromMember: null,
@@ -656,9 +692,11 @@ describe('ThreadDeliveryService: a permission that ends while it is handed over'
       permission,
     });
     const taken = await mailbox.takeForTurn(TARGET);
-    expect(taken).toMatchObject([{ permission: { words: permission.words } }]);
-    await end();
-    expect(said()).not.toContain('the user ended');
+    expect(mailbox.handOver(taken)).toMatchObject([
+      { permission: { words: permission.words } },
+    ]);
+    await told.end();
+    expect(told.given).toEqual([]);
 
     opts.running = true;
     await mailbox.markDelivered(
@@ -666,7 +704,11 @@ describe('ThreadDeliveryService: a permission that ends while it is handed over'
       taken.map(({ id }) => id),
     );
     mailbox.turnStarted(TARGET);
-    await vi.waitFor(() => expect(said()).toContain('the user ended'));
+    await vi.waitFor(() =>
+      expect(told.given).toMatchObject([
+        expect.stringContaining('the user ended'),
+      ]),
+    );
   });
 });
 

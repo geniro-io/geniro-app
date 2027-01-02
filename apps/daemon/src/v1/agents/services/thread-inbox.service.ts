@@ -85,6 +85,12 @@ export class ThreadInboxService {
    */
   private readonly takenAt = new Map<string, number>();
   private tellStarted: (runId: string) => void = () => undefined;
+  /** Messages read with what they allow, which the agent has not been given yet. */
+  private readonly underWay = new Set<string>();
+  /** Messages whose permission ended: none gives it any more, however long ago it was read. */
+  private readonly over = new Set<string>();
+  /** The permission a question of the thread is about to be given back with. */
+  private readonly returning = new Map<string, string>();
 
   constructor(
     private readonly em: EntityManager,
@@ -320,7 +326,8 @@ export class ThreadInboxService {
       ended: PermissionOver;
     },
   ): Promise<{ endedAt: string; word: ThreadMessage | null }> {
-    return this.accepting.run(toRunId, () =>
+    let ending: string[] = [];
+    const end = () =>
       this.em.fork().transactional(async (em) => {
         const kept = await this.permissionsOf(toRunId, em);
         const held = kept.filter(({ isEnd }) => !isEnd);
@@ -346,15 +353,20 @@ export class ThreadInboxService {
         }
         const endedAt =
           ended === 'time' ? permission.until : new Date().toISOString();
+        // In one tick with what follows it here and in {@link handOver}: what
+        // was given by now is owed the word, and nothing is given after.
         const isKnown =
           over.length === held.length &&
           over.some(
-            ({ row }) => row.status === 'delivered' || row.permissionRead,
+            ({ row }) =>
+              (row.status === 'delivered' || row.permissionRead) &&
+              !this.underWay.has(row.id),
           );
-        await this.messages.dropPermissions(
-          over.map(({ row }) => row.id),
-          em,
-        );
+        ending = over.map(({ row }) => row.id);
+        for (const id of ending) {
+          this.over.add(id);
+        }
+        await this.messages.dropPermissions(ending, em);
         const word = await this.messages.create(
           {
             ...(await this.endOf(toRunId, managerRunId, em)),
@@ -370,8 +382,61 @@ export class ThreadInboxService {
           em,
         );
         return { endedAt, word: isKnown ? word : null };
+      });
+    return this.accepting.run(toRunId, () =>
+      end().catch((error: unknown) => {
+        for (const id of ending) {
+          this.over.delete(id);
+        }
+        throw error;
       }),
     );
+  }
+
+  /**
+   * What the agent is given of these messages. Call it in the tick that gives
+   * it, with nothing awaited between: an end falls before it, and the
+   * permission is not in what this answers, or after it, and the thread is owed
+   * the word.
+   */
+  handOver(
+    messages: readonly ThreadMessageRowEntry[],
+  ): ThreadMessageRowEntry[] {
+    return messages.map((message) => {
+      this.underWay.delete(message.id);
+      if (!this.over.has(message.id)) {
+        return message;
+      }
+      const { permission: _ended, ...rest } = message;
+      return rest;
+    });
+  }
+
+  /** {@link handOver} of what {@link permissionReminder} answered, as the agent reads it. */
+  handOverReminder(reminder: ThreadMessageRowEntry | null): string | null {
+    const [given] = reminder === null ? [] : this.handOver([reminder]);
+    return given?.permission === undefined
+      ? null
+      : permissionPrompt(given.permission);
+  }
+
+  /** {@link handOver} for the question {@link permissionRead} announced: false when what it was to be given back with is over. */
+  returnsQuestion(toRunId: string): boolean {
+    const id = this.returning.get(toRunId);
+    if (id === undefined || this.over.has(id)) {
+      return false;
+    }
+    this.underWay.delete(id);
+    return true;
+  }
+
+  /** Read and not given yet, unless the thread knew of it before. */
+  private noteUnderWay(rows: readonly ThreadMessage[]): void {
+    for (const row of rows) {
+      if (row.permission && !row.permissionEnded && !row.permissionRead) {
+        this.underWay.add(row.id);
+      }
+    }
   }
 
   /** Whether the thread has this permission. One it does not have is not taken later either. */
@@ -432,9 +497,27 @@ export class ThreadInboxService {
     };
   }
 
-  /** The thread read what it may do in a question given back to it, ahead of the message. */
+  /** The thread is about to read what it may do in a question given back to it, ahead of the message. */
   permissionRead(toRunId: string): Promise<void> {
-    return this.messages.markPermissionRead(toRunId);
+    return this.accepting.run(toRunId, async () => {
+      const held = (await this.permissionsOf(toRunId)).filter(
+        ({ isEnd }) => !isEnd,
+      );
+      const waiting = held
+        .map(({ row }) => row)
+        .filter(({ status }) => status === 'waiting');
+      await this.messages.markPermissionRead(
+        toRunId,
+        waiting.map(({ id }) => id),
+      );
+      this.noteUnderWay(waiting);
+      const last = held.at(-1);
+      if (last === undefined) {
+        this.returning.delete(toRunId);
+      } else {
+        this.returning.set(toRunId, last.row.id);
+      }
+    });
   }
 
   /** What threads here may do, the newest of each of them that `which` takes. */
@@ -467,16 +550,13 @@ export class ThreadInboxService {
   async permissionReminder(
     runId: string,
     taken: readonly ThreadMessageRowEntry[],
-  ): Promise<string | null> {
+  ): Promise<ThreadMessageRowEntry | null> {
     if (taken.some(({ permission }) => permission !== undefined)) {
       return null;
     }
-    const read = await this.messages.readPermission(runId);
-    const permission =
-      read === null ? null : (JSON.parse(read) as ThreadPermission);
-    return permission !== null && Date.parse(permission.until) > Date.now()
-      ? permissionPrompt(permission)
-      : null;
+    const row = await this.messages.readPermission(runId);
+    const entry = row === null ? null : rowEntryOf(row);
+    return entry?.permission === undefined ? null : entry;
   }
 
   /** Whether a message answers a project's own chat, which takes nothing but replies to what it sent. */
@@ -538,11 +618,9 @@ export class ThreadInboxService {
     }
     const allowing = taken.filter(({ permission }) => permission !== undefined);
     if (allowing.length > 0) {
-      await this.messages.markPermissionRead(
-        runId,
-        allowing.map(({ id }) => id),
-        txEm,
-      );
+      const ids = new Set(allowing.map(({ id }) => id));
+      await this.messages.markPermissionRead(runId, [...ids], txEm);
+      this.noteUnderWay(waiting.filter(({ id }) => ids.has(id)));
     }
     return taken;
   }
@@ -565,7 +643,11 @@ export class ThreadInboxService {
         };
   }
 
-  /** Answers the messages as they stand once delivered: a permission may have ended since the caller read them. */
+  /**
+   * Answers the messages as they stand once delivered: a permission may have
+   * ended since the caller read them. Under a `deliveryId` they are marked
+   * before the turn is given them ({@link handOver}), otherwise after.
+   */
   async markDelivered(
     runId: string,
     ids: readonly string[],
@@ -576,7 +658,11 @@ export class ThreadInboxService {
     }
     const rows = await this.accepting.run(runId, async () => {
       await this.messages.markDelivered(ids, deliveryId, new Date());
-      return this.messages.listByIds(ids);
+      const delivered = await this.messages.listByIds(ids);
+      if (deliveryId !== null) {
+        this.noteUnderWay(delivered);
+      }
+      return delivered;
     });
     for (const id of ids) {
       this.takenAt.delete(id);

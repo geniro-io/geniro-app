@@ -41,6 +41,7 @@ import {
 import { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import { ChatService } from '../../agents/services/chat.service';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { relayTargetOf } from '../../agents/utils/thread-question-relay';
 import { MachineActs } from '../../machines/services/machine-acts.service';
 import { TeamExecutorService } from './team-executor.service';
@@ -122,6 +123,7 @@ export class AnswerImagesService
     private readonly attachments: AttachmentStoreService,
     private readonly outbox: AnswerOutbox,
     private readonly acts: MachineActs,
+    private readonly inbox: ThreadInboxService,
   ) {}
 
   onModuleInit(): void {
@@ -180,7 +182,13 @@ export class AnswerImagesService
       return earlier;
     }
     const asked = this.cardBehind(runId, requestId);
-    if (asked === null) {
+    if (
+      asked === null ||
+      // One that runs elsewhere is asked there, when the answer comes.
+      (spoken?.returned === true &&
+        !this.acts.isElsewhere(asked.runId) &&
+        !this.inbox.returnsQuestion(asked.runId))
+    ) {
       throw questionClosed();
     }
     this.outbox.holdPictures(asked.runId, asked.requestId, images, unsentText);

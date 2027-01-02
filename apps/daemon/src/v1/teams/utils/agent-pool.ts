@@ -4,6 +4,7 @@ import {
   parseJsonColumn,
 } from '../../agents/utils/json-util';
 import { keychainRefusal } from '../../agents/utils/keychain-refusal';
+import { RETURNED_QUESTION_LEAD } from '../../agents/utils/thread-message-text';
 import {
   TURN_ACCOUNT_KEY,
   type TurnAccount,
@@ -556,6 +557,8 @@ function poolTranscriptPrompt(
         'call_result',
       ].includes(row.kind),
     )
+    // It may have ended since. What stands is said in the prompt itself.
+    .filter((row) => !row.payload.includes(RETURNED_QUESTION_LEAD))
     .map((row) => {
       // Masked before the cut, which could otherwise leave part of a secret
       // showing — the next member may be another vendor's model.

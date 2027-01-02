@@ -156,6 +156,7 @@ describe('a permission the user gave the manager', () => {
         takePictures: () => null,
       } as unknown as AnswerOutbox,
       acts,
+      inbox,
     );
     const delivery = {
       send: async (draft: ThreadMessageDraft) => {
@@ -756,7 +757,7 @@ describe('a permission the user gave the manager', () => {
       });
       await expect(
         inbox.permissionReminder(THREAD, await inbox.takeForTurn(THREAD)),
-      ).resolves.toContain(WORDS);
+      ).resolves.toMatchObject({ permission: { words: WORDS } });
     });
 
     it('is not taken there when it comes after the user ended it', async () => {
@@ -818,9 +819,9 @@ describe('a permission the user gave the manager', () => {
         await vi.waitFor(() =>
           expect(states()).resolves.toEqual([[WORDS, 'stands']]),
         );
-        await expect(inbox.permissionReminder(THREAD, [])).resolves.toContain(
-          WORDS,
-        );
+        await expect(
+          inbox.permissionReminder(THREAD, []),
+        ).resolves.toMatchObject({ permission: { words: WORDS } });
       });
 
       it('and the earlier is over with it when it had come and replaced it', async () => {

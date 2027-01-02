@@ -44,6 +44,7 @@ import { NO_STOPS } from '../../agents/__tests__/no-stops';
 import { notifyBrokerForSpecs } from '../../agents/__tests__/notify-broker';
 import { pluginProposal } from '../../agents/__tests__/plugin-proposal';
 import { teamNoteBrokerOver } from '../../agents/__tests__/team-note-broker';
+import { permittedMailbox } from '../../agents/__tests__/thread-inbox-db';
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
 import type {
   AdapterConfig,
@@ -2991,9 +2992,13 @@ describe('TeamExecutorService', () => {
     const inboxOf = (taken: (typeof entry)[] = []) =>
       ({
         takeForTurn: vi.fn(async () => taken),
-        permissionReminder: vi.fn(async () => 'the user let you go on'),
+        permissionReminder: vi.fn(async () => entry),
         markDelivered: vi.fn(async () => undefined),
         turnStarted: vi.fn(),
+        handOver: vi.fn((given: unknown[]) => given),
+        handOverReminder: vi.fn((reminder: unknown) =>
+          reminder === null ? null : 'the user let you go on',
+        ),
       }) as unknown as ThreadInboxService;
     const row: HostRowWire = {
       severity: 'info',
@@ -3012,8 +3017,7 @@ describe('TeamExecutorService', () => {
       { name: 'calls' },
     );
     const join = (onDropped: () => void = () => undefined) => ({
-      prompt: 'fenced text',
-      row,
+      words: () => ({ prompt: 'fenced text', row }),
       deliveryId: 'join-1',
       overBudget: false,
       onDropped,
@@ -3587,6 +3591,44 @@ describe('TeamExecutorService', () => {
       await drain();
 
       expect(after.claude.starts).toHaveLength(0);
+    });
+
+    it('starts again, once its CLI refused to, without a permission that ended since', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const { service: threadInbox, end } = await permittedMailbox(
+        'merge it yourselves',
+        async () => undefined,
+      );
+      const { service, claude } = setup(4870, { threadInbox });
+      const run = await service.startRun({
+        slug: 's',
+        team: teamOf([member('a')], { name: 's' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const [first] = claude.starts;
+      expect(first!.input.prompt).toContain('merge it yourselves');
+
+      first!.emit({
+        type: 'error',
+        message: 'policy unread',
+        startRefused: { cause: 'Policy unread.' },
+      });
+      first!.finish();
+      await drain();
+      await end(run.id);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await drain();
+
+      const second = claude.starts[1]!;
+      expect(second.input.prompt).toContain('go on');
+      expect(second.input.prompt).not.toContain('merge it yourselves');
+      completeTurn(second, 'done');
+      await drain();
     });
 
     it('drains only into the lead’s own conversation, never a callee’s', async () => {

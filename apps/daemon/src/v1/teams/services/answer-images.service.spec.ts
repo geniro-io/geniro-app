@@ -16,6 +16,7 @@ import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
 import {
   AnswerImagesService,
@@ -31,6 +32,7 @@ const awaits = () => new ConflictException('RUN_AWAITS_ANSWER', 'a card waits');
 
 function harness(run: { teamId?: string | null; status?: string } = {}) {
   const log: string[] = [];
+  const mailbox = { returnsQuestion: vi.fn(() => true) };
   const row = {
     id: 'run-1',
     teamId: run.teamId ?? null,
@@ -92,6 +94,7 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
     { save } as unknown as AttachmentStoreService,
     outbox,
     noMachineActs(),
+    mailbox as unknown as ThreadInboxService,
   );
   const ask = (requestId = 'q-1', runId = 'run-1') => {
     let handOver = (): void => undefined;
@@ -128,6 +131,18 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
     notSent,
     save,
     outbox,
+    mailbox,
+    giveBack: () =>
+      service.answer(
+        'run-1',
+        'q-1',
+        {
+          text: 'go on by yourself',
+          images: [],
+          spoken: { userWords: 'merge it', returned: true },
+        },
+        'manager',
+      ),
     relaunch: () => outboxOf().reportLeftOver(),
     answer: (text = 'CSV', images = IMAGES, unsentText?: string) =>
       service.answer('run-1', 'q-1', { text, images, unsentText }, 'remote'),
@@ -176,6 +191,18 @@ describe('AnswerImagesService', () => {
       'agent',
     );
     expect(h.sendChat).not.toHaveBeenCalled();
+  });
+
+  it('gives a question back only while what the user allowed stands', () => {
+    const h = harness();
+    const card = h.ask();
+
+    h.mailbox.returnsQuestion.mockReturnValueOnce(false);
+    expect(h.giveBack).toThrow('no longer open');
+    expect(card.respond).not.toHaveBeenCalled();
+
+    h.giveBack();
+    expect(card.respond).toHaveBeenCalledTimes(1);
   });
 
   it('takes a worded answer with no picture once, and sends nothing after it', async () => {

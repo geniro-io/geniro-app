@@ -19,6 +19,7 @@ import {
   type HostRowWire,
   type HostWake,
   type HostWakeOwner,
+  type JoinedWords,
   type RowOrigin,
   type RunAwaiting,
   SINGLE_AGENT_NODE,
@@ -28,6 +29,7 @@ import {
   type ThreadMessageAnswer,
   type ThreadMessageOutcome,
   type ThreadMessageReason,
+  type ThreadMessageRowEntry,
   type ThreadPermission,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -122,6 +124,8 @@ export class ThreadDeliveryService implements OnModuleInit, OnModuleDestroy {
   /** Team runs whose lead was woken and has not ended that turn yet. */
   private readonly wakingLeads = new Set<string>();
   private runOut: NodeJS.Timeout | null = null;
+  /** By thread, how many answers to its questions are on their way to the agent. */
+  private readonly answersOut = new Map<string, number>();
 
   constructor(
     private readonly em: EntityManager,
@@ -198,7 +202,7 @@ export class ThreadDeliveryService implements OnModuleInit, OnModuleDestroy {
       void this.tellEndsBehind(runId, handedOver);
     });
     this.inbox.onTurnStarted((runId) => {
-      void this.tellEndsBehind(runId, undefined);
+      void this.tellPermissionEnded(runId, null);
     });
   }
 
@@ -566,8 +570,16 @@ export class ThreadDeliveryService implements OnModuleInit, OnModuleDestroy {
     runId: string,
     answer: Promise<void> | undefined,
   ): Promise<void> {
+    this.answersOut.set(runId, (this.answersOut.get(runId) ?? 0) + 1);
+    // One the agent did not get holds nothing back; whoever gave it is told.
+    await Promise.resolve(answer).catch(() => undefined);
+    const left = (this.answersOut.get(runId) ?? 1) - 1;
+    if (left === 0) {
+      this.answersOut.delete(runId);
+    } else {
+      this.answersOut.set(runId, left);
+    }
     try {
-      await answer;
       await this.joinEnds(runId);
     } catch (err) {
       this.logger.error(
@@ -577,6 +589,10 @@ export class ThreadDeliveryService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async joinEnds(runId: string): Promise<void> {
+    // An answer may give a question back with the permission: its end goes behind.
+    if (this.answersOut.has(runId)) {
+      return;
+    }
     await this.routing.run(runId, async () => {
       const ends = await this.inbox.listWaitingEnds(runId);
       if (ends.length === 0) {
@@ -818,6 +834,7 @@ export class ThreadDeliveryService implements OnModuleInit, OnModuleDestroy {
         joinOnly: true,
         hostRow: threadMessagesRow(said),
         deliveryId,
+        joins: () => this.wordsOf(said),
       });
       return 'joined';
     } catch (err) {
@@ -845,8 +862,7 @@ export class ThreadDeliveryService implements OnModuleInit, OnModuleDestroy {
           )
     ).map(rowEntryOf);
     const answer = await this.executor.joinThreadMessage(run.id, {
-      prompt: threadMessagesPrompt(said),
-      row: threadMessagesRow(said),
+      words: () => this.wordsOf(said),
       deliveryId,
       overBudget,
       onDropped: () => {
@@ -857,6 +873,14 @@ export class ThreadDeliveryService implements OnModuleInit, OnModuleDestroy {
       await this.inbox.returnDropped([deliveryId]);
     }
     return answer;
+  }
+
+  private wordsOf(messages: readonly ThreadMessageRowEntry[]): JoinedWords {
+    const given = this.inbox.handOver(messages);
+    return {
+      prompt: threadMessagesPrompt(given),
+      row: threadMessagesRow(given),
+    };
   }
 
   /** The lead's turn gave a joined message back and has ended: it never throws. */

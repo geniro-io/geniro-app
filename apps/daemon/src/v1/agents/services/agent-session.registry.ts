@@ -210,6 +210,16 @@ export const RECENTLY_USED_MS = 10 * 60_000;
  */
 type StaleCause = 'mcp' | 'account' | 'conversation';
 
+/** A turn whose prompt may be a function: asked in the tick the CLI is given it, and again when a refused start is repeated. */
+export type TurnToStart = Omit<AgentTurnInput, 'prompt'> & {
+  prompt: string | (() => string);
+};
+
+const withNote = (
+  input: AgentTurnInput,
+  note: string | null,
+): AgentTurnInput => (note === null ? input : withSessionNote(input, note));
+
 interface StaleMark {
   /** Each change that marked it, in order, for the log and the agent's line. */
   reasons: string[];
@@ -592,7 +602,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
   startTurn(
     runId: string,
     adapter: AgentAdapter,
-    input: AgentTurnInput,
+    turn: TurnToStart,
     onEvent: (event: AgentEvent) => void,
     /**
      * This turn's answer for a request that arrives after it settles — see
@@ -622,6 +632,11 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     onRestarted?: (session: AgentSession) => void,
   ): AgentTurnHandle {
     this.noteUsed(runId);
+    const { prompt } = turn;
+    const ask = (): AgentTurnInput => ({
+      ...turn,
+      prompt: typeof prompt === 'string' ? prompt : prompt(),
+    });
     const emit = onEvent;
     onEvent = (event) =>
       event.type === 'notice' &&
@@ -665,7 +680,11 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
         stale === null || stale.told === true
           ? null
           : deferredMcpChangeNote(stale.reasons);
-      const reuseInput = this.withOwedNotes(runId, input, deferred?.prompt);
+      const input = ask();
+      const reuseInput = withNote(
+        input,
+        this.owedNoteOf(runId, deferred?.prompt),
+      );
       const handle = existing.session.startTurn(reuseInput, onEvent);
       if (handle) {
         const carried = reuseInput !== input;
@@ -695,7 +714,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     // what did.
     this.evictIfFull();
 
-    const turnInput = this.withOwedNotes(runId, input);
+    const owedNote = this.owedNoteOf(runId);
     let refused: SessionEntry | null = null;
     return retryRefusedStart((sink) => {
       if (refused !== null) {
@@ -705,6 +724,8 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
         }
         this.evictIfFull();
       }
+      const input = ask();
+      const turnInput = withNote(input, owedNote);
       const policy: SessionEntry['policy'] = { current: betweenTurnApproval };
       const offTurn: SessionEntry['offTurn'] = { current: onBetweenTurnEvent };
       const heldApproval: SessionEntry['heldApproval'] = {
@@ -1544,16 +1565,8 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     );
   }
 
-  /**
-   * This turn's input carrying, in one note, the lines owed for commands a
-   * close stopped and `deferred`'s, or the input itself when nothing is owed
-   * or the turn cannot carry it.
-   */
-  private withOwedNotes(
-    runId: string,
-    input: AgentTurnInput,
-    deferred?: string,
-  ): AgentTurnInput {
+  /** In one note, the lines owed for commands a close stopped and `deferred`'s; null when nothing is owed. */
+  private owedNoteOf(runId: string, deferred?: string): string | null {
     const lines = [
       ...owedKeys(runId).flatMap((key) => [
         ...(this.stopped.get(key)?.prompts ?? []),
@@ -1561,9 +1574,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
       ]),
       ...(deferred === undefined ? [] : [deferred]),
     ];
-    return lines.length === 0
-      ? input
-      : withSessionNote(input, lines.join('\n\n'));
+    return lines.length === 0 ? null : lines.join('\n\n');
   }
 
   /** Owe this key's next turn `note` about the commands its process ran. */

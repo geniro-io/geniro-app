@@ -406,6 +406,7 @@ describe('AnswerForUserService', () => {
         {} as never,
         outbox,
         acts,
+        {} as never,
       ),
       {
         read: () => ({ mediaType: 'image/png', bytes: Buffer.from('pic') }),

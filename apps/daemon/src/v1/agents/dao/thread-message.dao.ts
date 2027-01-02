@@ -235,10 +235,10 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
     );
   }
 
-  /** The thread may have read what its waiting messages allow, or these of them, before they count as delivered. */
+  /** The thread may have read what these waiting messages allow before they count as delivered. */
   async markPermissionRead(
     toRunId: string,
-    ids?: readonly string[],
+    ids: readonly string[],
     txEm?: EntityManager,
   ): Promise<void> {
     await (txEm ?? this.em.fork()).nativeUpdate(
@@ -247,7 +247,7 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
         toRunId,
         status: 'waiting',
         ...ALLOWS,
-        ...(ids === undefined ? {} : { id: { $in: [...ids] } }),
+        id: { $in: [...ids] },
       },
       { permissionRead: true },
     );
@@ -283,15 +283,14 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
   async readPermission(
     toRunId: string,
     txEm?: EntityManager,
-  ): Promise<string | null> {
-    const row = await this.getRepo(txEm ?? this.em.fork()).findOne(
+  ): Promise<ThreadMessage | null> {
+    return this.getRepo(txEm ?? this.em.fork()).findOne(
       { toRunId, ...KNOWN },
       {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         disableIdentityMap: true,
       },
     );
-    return row?.permission ?? null;
   }
 
   async cancel(ids: readonly string[], txEm?: EntityManager): Promise<void> {

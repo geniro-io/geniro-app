@@ -3457,6 +3457,8 @@ export interface GeniroApi {
   toggleDevTools(): Promise<void>;
   /** Close the calling window, as the menu's Close Window does. */
   closeWindow(): Promise<void>;
+  /** Bring the keyboard to the calling page from an in-app browser page of its window. */
+  takeKeyboard(): Promise<void>;
   /**
    * Post a system notification about a run, if the user has its event switched
    * on. Resolves either way — a notification the settings suppressed is not a
@@ -3827,6 +3829,7 @@ export const IPC = {
   restartDaemon: 'geniro:restartDaemon',
   toggleDevTools: 'geniro:toggleDevTools',
   closeWindow: 'geniro:closeWindow',
+  takeKeyboard: 'geniro:takeKeyboard',
   notify: 'geniro:notify',
   retractNotification: 'geniro:retractNotification',
   testNotification: 'geniro:testNotification',

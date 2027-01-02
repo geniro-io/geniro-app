@@ -66,6 +66,7 @@ export function useRunNotifications<TRun extends { id: string }>({
   needsYouOf,
   notices,
   activeRunId,
+  besideRunId = null,
 }: {
   /**
    * EVERY thread the window knows, not only the listing on show — a thread
@@ -128,6 +129,8 @@ export function useRunNotifications<TRun extends { id: string }>({
   notices?: readonly AgentNotice[];
   /** The chat on screen — reported as `watched` while the window has focus. */
   activeRunId: string | null;
+  /** The chat in the other half, on screen as much as that one. */
+  besideRunId?: string | null;
 }): void {
   const seenRef = useRef<ReadonlyMap<string, RunStatusKind>>(new Map());
   /** The newest notice already handled — they arrive in id order. */
@@ -143,12 +146,12 @@ export function useRunNotifications<TRun extends { id: string }>({
   const heldEndingsRef = useRef<Map<string, RunNotificationTrigger>>(new Map());
   // Read at post time, not captured: the effects below re-run on every list
   // change, and a stale active id would suppress a banner for the wrong chat.
-  const activeRunIdRef = useRef(activeRunId);
-  activeRunIdRef.current = activeRunId;
+  const onScreenRef = useRef([activeRunId, besideRunId]);
+  onScreenRef.current = [activeRunId, besideRunId];
 
   /** The one case a banner is noise: the user is looking at this very chat. */
   const watching = (runId: string): boolean =>
-    runId === activeRunIdRef.current && document.hasFocus();
+    onScreenRef.current.includes(runId) && document.hasFocus();
 
   // Declared BEFORE the status effect, so a notice and the ending it precedes
   // are handled in that order when both land in one render.
@@ -324,6 +327,7 @@ interface NoticeContext<TRun extends { id: string }> {
   runs: readonly TRun[];
   labelOf: (run: TRun) => string;
   activeRunId: string | null;
+  besideRunId?: string | null;
 }
 
 /**
@@ -334,6 +338,7 @@ function useRunNotice<TRun extends { id: string }>({
   runs,
   labelOf,
   activeRunId,
+  besideRunId = null,
 }: NoticeContext<TRun>) {
   return useLatestCallback(
     (
@@ -341,7 +346,8 @@ function useRunNotice<TRun extends { id: string }>({
       notice: Pick<Parameters<GeniroApi['notify']>[0], 'kind' | 'body'>,
       untitled: string,
     ): void => {
-      const watched = runId === activeRunId && document.hasFocus();
+      const watched =
+        (runId === activeRunId || runId === besideRunId) && document.hasFocus();
       const run = runs.find((each) => each.id === runId);
       post({
         ...notice,

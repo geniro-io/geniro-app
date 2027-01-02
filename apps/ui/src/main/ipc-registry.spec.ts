@@ -252,6 +252,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'openNotificationSettings',
   'toggleDevTools',
   'closeWindow',
+  'takeKeyboard',
   'installUpdate',
   'relaunchForUpdate',
   'openUpdateLog',

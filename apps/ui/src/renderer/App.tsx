@@ -105,6 +105,7 @@ export function App(): React.JSX.Element {
     setStatusError,
     view,
     managerOpen,
+    chatsSplit,
     chatFoot,
     terminalFoot,
     onboardingRerun,
@@ -200,7 +201,7 @@ export function App(): React.JSX.Element {
   const underChat =
     view === 'chats' &&
     !showStartup &&
-    !managerOpen &&
+    (!managerOpen || chatsSplit.pair) &&
     !narrowViewport &&
     chatFoot !== null;
   const terminalPlace = underChat ? chatFoot : terminalFoot;

@@ -42,6 +42,7 @@ import {
   autopilotStateOf,
   autopilotTakes,
   autopilotWords,
+  quietStatusOf,
 } from '../components/autopilot-state';
 import { useWayBack } from '../components/came-from';
 import { CREATE_PILL_ROOM, CreatePill } from '../components/create-pill';
@@ -590,6 +591,10 @@ export function Tasks({
   const handOrdered = display.ordering === 'manual' && by === 'status';
 
   const openTaskRow = work.find((row) => row.id === openTaskId) ?? null;
+  const quietStatusIn = (projectId: string): TaskStatus => {
+    const project = projectById.get(projectId);
+    return project === undefined ? TaskStatus.Backlog : quietStatusOf(project);
+  };
   const epicRow = epics.find((epic) => epic.id === openEpicId) ?? null;
   useEffect(() => {
     if (openEpicId !== null && epicRow === null && !board.loading) {
@@ -1699,7 +1704,7 @@ export function Tasks({
             onAddTask={() =>
               openNew({
                 projectId: epicRow.projectId,
-                status: TaskStatus.Todo,
+                status: quietStatusIn(epicRow.projectId),
                 parent: {
                   id: epicRow.id,
                   number: epicRow.number,
@@ -1857,13 +1862,11 @@ export function Tasks({
   );
 }
 
-/** The column a taken task goes to, as the board names it; twin of the daemon's `quietColumn`. */
+/** The column a taken task goes to, as the board names it. */
 function landsInOf(project: ProjectDto | null): string {
-  const waits =
-    project !== null &&
-    project.autopilotEnabled &&
-    project.autopilotIntakeStatus === TaskStatus.Backlog;
-  return taskStatusMeta(waits ? TaskStatus.Todo : TaskStatus.Backlog).label;
+  return taskStatusMeta(
+    project === null ? TaskStatus.Backlog : quietStatusOf(project),
+  ).label;
 }
 
 function saveCard(
@@ -2214,7 +2217,13 @@ function OpenEpic({
       tasks={tasks}
       api={api}
       autopilot={
-        project === undefined ? { state: 'off' } : autopilotStateOf(project)
+        project === undefined
+          ? {
+              state: 'off',
+              quiet: TaskStatus.Backlog,
+              intake: TaskStatus.Todo,
+            }
+          : autopilotStateOf(project)
       }
       onResumeAutopilot={() => {
         void (project?.autopilotEnabled === true

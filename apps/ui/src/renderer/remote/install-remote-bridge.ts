@@ -747,6 +747,8 @@ export function installRemoteBridge(): void {
       invoke(IPC.toggleDevTools) as ReturnType<GeniroApi['toggleDevTools']>,
     closeWindow: () =>
       invoke(IPC.closeWindow) as ReturnType<GeniroApi['closeWindow']>,
+    takeKeyboard: () =>
+      invoke(IPC.takeKeyboard) as ReturnType<GeniroApi['takeKeyboard']>,
     notify: (notification) =>
       invoke(IPC.notify, [notification]) as ReturnType<GeniroApi['notify']>,
     retractNotification: (runId) =>

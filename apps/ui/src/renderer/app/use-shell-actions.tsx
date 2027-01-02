@@ -63,6 +63,7 @@ export function useShellActions({
     setView,
     waiting,
     managerOpen,
+    chatsSplit,
     setBoardProjectRequest,
     setThreadDraft,
     settingsSection,
@@ -180,7 +181,11 @@ export function useShellActions({
   });
   usePluginNotifications({
     client: isRemoteRuntime() ? null : client,
-    watching: () => view === 'chats' && managerOpen && isWindowWatched(),
+    watching: () =>
+      view === 'chats' &&
+      managerOpen &&
+      !chatsSplit.managerHidden &&
+      isWindowWatched(),
   });
   const backgroundJobs = useBackgroundJobs(apis, client);
   const backgroundLogin = useCliLogin(apis, noFollowUp, client);
@@ -281,7 +286,10 @@ export function useShellActions({
           setView('chats');
           return;
         case 'close-thread':
-          if (view === 'chats' && (openRunId !== null || managerOpen)) {
+          if (
+            view === 'chats' &&
+            (openRunId !== null || managerOpen || chatsSplit.pair)
+          ) {
             sendChatCommand('close-thread');
           } else {
             void window.geniro.closeWindow();
@@ -304,7 +312,7 @@ export function useShellActions({
           return;
       }
     },
-    [view, openRunId, managerOpen],
+    [view, openRunId, managerOpen, chatsSplit.pair],
   );
   useEffect(
     () => window.geniro.onMenuCommand(runMenuCommand),

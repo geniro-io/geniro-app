@@ -21,6 +21,8 @@ export const SHORTCUT_IDS = [
   'next-thread',
   'previous-thread',
   'thread-by-number',
+  'left-chat',
+  'right-chat',
   'next-waiting',
   'archive-thread',
   'rename-thread',
@@ -71,6 +73,8 @@ export const PAGE_CHORD_SHORTCUTS = [
   'terminal',
   'chat-search',
   'thread-by-number',
+  'left-chat',
+  'right-chat',
 ] as const satisfies readonly ShortcutId[];
 
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
@@ -85,7 +89,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   {
     id: 'close-thread',
     area: 'threads',
-    label: 'Close the open chat (the window, when none is open)',
+    label:
+      'Close the open chat or the half in use (the window, when none is open)',
     chords: [{ code: 'KeyW', meta: true }],
   },
   {
@@ -112,6 +117,18 @@ export const SHORTCUTS: readonly Shortcut[] = [
     label: 'Open the chat at that place in the list',
     chords: DIGITS.map((digit) => ({ code: `Digit${digit}`, meta: true })),
     span: true,
+  },
+  {
+    id: 'left-chat',
+    area: 'threads',
+    label: 'Left of two open chats',
+    chords: [{ code: 'ArrowLeft', meta: true, alt: true }],
+  },
+  {
+    id: 'right-chat',
+    area: 'threads',
+    label: 'Right of two open chats',
+    chords: [{ code: 'ArrowRight', meta: true, alt: true }],
   },
   {
     id: 'next-waiting',
@@ -317,6 +334,7 @@ const KEY_GLYPHS: Record<string, string> = {
   Enter: '↩',
   ArrowUp: '↑',
   ArrowDown: '↓',
+  ArrowLeft: '←',
   ArrowRight: '→',
 };
 
@@ -331,6 +349,7 @@ const ACCELERATOR_KEYS: Record<string, string> = {
   Enter: 'Enter',
   ArrowUp: 'Up',
   ArrowDown: 'Down',
+  ArrowLeft: 'Left',
   ArrowRight: 'Right',
 };
 

@@ -50,15 +50,14 @@ export function useRunActions({
   recipient: ComposerRecipientPart;
   runGroups: RunGroupsPart;
 }) {
-  const { onOpenTeam, onOpenProject, onOpenSettings } = screen;
-  const { chatApi, teamApi, projects, apis, isHosted } = shell;
+  const { onOpenTeam, onOpenProject, onOpenSettings, split } = screen;
+  const { chatApi, teamApi, projects, apis, isHosted, pane } = shell;
   const {
     runRowOf,
     setError,
     startHostedTurn,
     refuseHostedTurn,
     runsRef,
-    activateRun,
     handleActivateRun,
     addRun,
   } = openRun;
@@ -239,7 +238,7 @@ export function useRunActions({
             label: source
               ? runLabel(source, teamNames, identities)
               : 'the analysed chat',
-            onOpen: () => void activateRun(sourceId),
+            onOpen: () => handleActivateRun(sourceId),
           };
         }
         case 'team_analysis':
@@ -280,7 +279,7 @@ export function useRunActions({
       }
     },
     [
-      activateRun,
+      handleActivateRun,
       teamNames,
       projects,
       onOpenTeam,
@@ -436,6 +435,10 @@ export function useRunActions({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const handleDeleteRun = useLatestCallback(
     (runId: string): void => {
+      if (split !== null && !pane.ownsList) {
+        split.split.page()?.deleteRun(runId);
+        return;
+      }
       const run = runRowOf(runId);
       if (run) {
         setDeleteError(null);

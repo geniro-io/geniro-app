@@ -492,6 +492,10 @@ const api: GeniroApi = {
     >,
   closeWindow: () =>
     ipcRenderer.invoke(IPC.closeWindow) as ReturnType<GeniroApi['closeWindow']>,
+  takeKeyboard: () =>
+    ipcRenderer.invoke(IPC.takeKeyboard) as ReturnType<
+      GeniroApi['takeKeyboard']
+    >,
   notify: (notification) =>
     ipcRenderer.invoke(IPC.notify, notification) as ReturnType<
       GeniroApi['notify']

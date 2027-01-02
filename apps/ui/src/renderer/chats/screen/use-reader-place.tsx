@@ -7,11 +7,11 @@ import {
   createUpwardScrollIntent,
 } from '../scroll-follow';
 import type { LandingHold } from '../use-new-messages-line';
-import type { ChatsScreen } from './chats-screen';
+import type { ChatsShellPart } from './use-chats-shell';
 
 /** Where the reader stands in the transcript: the refs the scrolling parts share. */
-export function useReaderPlace({ screen }: { screen: ChatsScreen }) {
-  const { active } = screen;
+export function useReaderPlace({ shell }: { shell: ChatsShellPart }) {
+  const { shown } = shell;
 
   /**
    * How many times a press wrote into the new-chat box: a fast action, or an
@@ -60,9 +60,11 @@ export function useReaderPlace({ screen }: { screen: ChatsScreen }) {
    */
   const followingRef = useRef(true);
   /** Whether this screen shows the open thread to the reader right now: shown and the page visible. */
-  const shownRef = useRef(active && document.visibilityState === 'visible');
+  const shownRef = useRef(shown && document.visibilityState === 'visible');
   const settlingRef = useRef<ReadingPlace | null>(null);
   const leavePlaceRef = useRef<ReadingPlace | null>(null);
+  /** The place read just before the half was taken off the page: a hidden transcript has none. */
+  const hidingPlaceRef = useRef<ReadingPlace | null>(null);
   const settleRef = useRef<() => void>(() => {});
   /**
    * A landing on the New messages line that still owns the scroll position:
@@ -121,6 +123,7 @@ export function useReaderPlace({ screen }: { screen: ChatsScreen }) {
     aboveTail,
     awayFromSeq,
     leavePlaceRef,
+    hidingPlaceRef,
   };
 }
 

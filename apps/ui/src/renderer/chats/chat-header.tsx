@@ -41,6 +41,7 @@ import {
   threadStatusShortPhrase,
   type ThreadWaits,
 } from './run-status';
+import { CloseHalfButton, type HalfHeader } from './split-parts';
 import { AWAITING_REPLY_TEXT, threadStateOf } from './thread-state';
 import { useMinuteNow } from './use-minute-clock';
 
@@ -318,6 +319,8 @@ interface ChatHeaderProps extends HeaderActionProps {
   waiting?: React.ReactNode;
   /** The chat list's toggle, shown while the list is collapsed. */
   onShowList?: () => void;
+  /** While two chats are open: whether the keys go to this one, and its close. */
+  half?: HalfHeader | null;
 }
 
 /**
@@ -349,6 +352,7 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
     onBack,
     backLabel = 'chats',
     onShowList,
+    half = null,
   } = props;
   const phone = useNarrowViewport();
   const pill = pillReadingOf({
@@ -445,7 +449,12 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
         )}
         <h2
           title={label}
-          className="min-w-0 truncate text-[14px] font-semibold text-foreground">
+          className={cn(
+            'min-w-0 truncate text-[14px] font-semibold',
+            half?.active === false
+              ? 'text-muted-foreground'
+              : 'text-foreground',
+          )}>
           {label}
         </h2>
         {sourceMark}
@@ -545,6 +554,7 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
             />
           </span>
         )}
+        {half === null ? null : <CloseHalfButton onClose={half.onClose} />}
       </div>
       {confirm}
     </header>

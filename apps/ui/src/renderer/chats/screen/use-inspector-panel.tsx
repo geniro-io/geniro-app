@@ -1,6 +1,8 @@
 import { NotebookPen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { NO_CHROME } from '../../command-center/inbox-store';
+import { createLiveValue, useLiveValue } from '../../components/live-value';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { useReadNow } from '../../components/use-read-now';
 import type { AgentsPanelPopup } from '../agents-panel';
@@ -28,6 +30,8 @@ import type { OpenRunPart } from './use-open-run';
 import type { RequestCardsPart } from './use-request-cards';
 import type { RunActionsPart } from './use-run-actions';
 
+const NO_CHROME_VALUE = createLiveValue(NO_CHROME);
+
 /** The details panel: which view it shows, and opening it from elsewhere. */
 export function useInspectorPanel({
   screen,
@@ -44,7 +48,7 @@ export function useInspectorPanel({
   approvalAnswers: ApprovalAnswersPart;
   requestCards: RequestCardsPart;
 }) {
-  const { hosted, onProcessesOpened, processesRequest, active } = screen;
+  const { hosted, onProcessesOpened, processesRequest, active, split } = screen;
   const {
     phoneViewport,
     isHosted,
@@ -56,8 +60,10 @@ export function useInspectorPanel({
     setListPinned,
     setListAutoHidden,
     setListHiddenByUser,
+    pane,
   } = shell;
-  const { activeRunId, managerShown, activeRunIdRef, activateRun } = openRun;
+  const { activeRunId, managerShown, activeRunIdRef, handleActivateRun } =
+    openRun;
   const { notice } = runActions;
   const { respondApproval } = approvalAnswers;
   const { requestRows, openRequestId } = requestCards;
@@ -82,24 +88,36 @@ export function useInspectorPanel({
       ? null
       : readThreadFlag(activeRunId, AGENTS_PANEL_COLLAPSED_FLAG),
   );
+  const hostedChrome = useLiveValue(hosted?.chrome ?? NO_CHROME_VALUE);
+  const managerHalf = hostedChrome.half;
+  const noteManagerRun = managerHalf?.onRun;
+  useEffect(() => {
+    if (activeRunId !== null) {
+      noteManagerRun?.(activeRunId);
+    }
+  }, [activeRunId, noteManagerRun]);
   const inspectorOpen =
     activeRunId !== null &&
     hosted?.hideHeader !== true &&
+    (managerHalf?.detailsShown ?? pane.ownsDetails) &&
     inspectorShut === false;
   const showAgentsPanel = inspectorOpen && inspectorPlacement === 'column';
   const listCollapsed =
-    !isHosted &&
-    !narrowViewport &&
-    (listHiddenByUser ||
-      ((activeRunId !== null || managerShown) &&
-        !listPinned &&
-        (tabletViewport || listAutoHidden)));
+    split !== null && pane.pair
+      ? !split.room.listShown
+      : !isHosted &&
+        !narrowViewport &&
+        (listHiddenByUser ||
+          ((activeRunId !== null || managerShown || pane.parked) &&
+            !listPinned &&
+            (tabletViewport || listAutoHidden)));
   const showList = useLatestCallback((): void => {
     setListPinned(true);
     setListAutoHidden(false);
     setListHiddenByUser(false);
   }, [setListHiddenByUser]);
   const hideList = useLatestCallback((): void => {
+    split?.list.setRenaming(false);
     setListPinned(false);
     setListHiddenByUser(true);
   }, [setListHiddenByUser]);
@@ -213,13 +231,13 @@ export function useInspectorPanel({
           onAction: () => {
             revealInspectorView(runId, 'notes');
             if (activeRunIdRef.current !== runId) {
-              void activateRun(runId);
+              handleActivateRun(runId);
             }
           },
         },
       });
     },
-    [notice, activateRun],
+    [notice, handleActivateRun],
   );
   useEffect(
     () =>
@@ -287,6 +305,7 @@ export function useInspectorPanel({
   };
 
   return {
+    hostedChrome,
     setNotePressed,
     inspectorOpen,
     inspectorView,

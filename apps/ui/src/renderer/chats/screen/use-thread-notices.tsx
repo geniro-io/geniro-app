@@ -14,6 +14,7 @@ import { isRemoteRuntime } from '../../remote/remote-session';
 import { useLineSnapshots } from '../../stats/use-line-snapshots';
 import { useMemberCommits } from '../../stats/use-member-commits';
 import { isQuestionRow } from '../approval-card';
+import { runBeside } from '../chats-split';
 import { lastActivityOf } from '../run-order';
 import {
   displayRunStatus,
@@ -21,6 +22,7 @@ import {
   type RunStatusKind,
   waitsOnScript,
 } from '../run-status';
+import { hiddenPaneOf } from '../split-pane';
 import { isSystemChat } from '../system-chat';
 import { runLabel } from '../thread-row-parts';
 import { isUnmarked } from '../unread';
@@ -92,8 +94,9 @@ export function useThreadNotices({
     openRunDraft,
     onRunOpened,
     onActiveRunChange,
+    split,
   } = screen;
-  const { isHosted, apis } = shell;
+  const { apis, pane } = shell;
   const { draftsRef } = composerDrafts;
   const { openWaits, fullTeamNames } = choices;
   const {
@@ -199,11 +202,24 @@ export function useThreadNotices({
     (run: StatusRun): RunStatusKind => rowRunStatus(run, false),
     [rowRunStatus],
   );
+  // The other half reads its own thread live; the row says what its header does.
+  const sideRunId =
+    split === null || !pane.ownsList ? null : runBeside(split.state, split.id);
+  const sideStatus = split?.state.sideStatus ?? null;
   const sidebarRunStatus = useLatestCallback(
     (run: StatusRun): RunStatusKind =>
-      run.id === activeRunId ? activeRunStatus : unfocusedRunStatus(run),
-    [activeRunId, activeRunStatus, unfocusedRunStatus],
+      run.id === activeRunId
+        ? activeRunStatus
+        : run.id === sideRunId
+          ? (sideStatus ?? unfocusedRunStatus(run))
+          : unfocusedRunStatus(run),
+    [activeRunId, activeRunStatus, unfocusedRunStatus, sideRunId, sideStatus],
   );
+  useEffect(() => {
+    if (split?.id === 'side') {
+      split.split.noteSideStatus(activeRunId === null ? null : activeRunStatus);
+    }
+  }, [split?.split, split?.id, activeRunId, activeRunStatus]);
   /**
    * "Has the agent stopped" for a thread the user is NOT looking at — the same
    * reading {@link agentRunStatus} takes for the focused one, and it leaves the
@@ -310,13 +326,37 @@ export function useThreadNotices({
    */
   const notifiedRuns = useMemo(
     () =>
-      isHosted
+      !pane.ownsList
         ? NO_NOTIFIED_RUNS
         : offScopeRuns.length === 0
           ? runs
           : [...runs, ...offScopeRuns],
-    [runs, offScopeRuns, isHosted],
+    [runs, offScopeRuns, pane.ownsList],
   );
+  const ownRowOnly = split?.id === 'side';
+  /** The threads whose waits this pane shows: all of them on the page, its own in the second half. */
+  const waitingRuns = useMemo(
+    () =>
+      !ownRowOnly
+        ? notifiedRuns
+        : activeRun === null
+          ? NO_NOTIFIED_RUNS
+          : [activeRun],
+    [ownRowOnly, notifiedRuns, activeRun],
+  );
+  /** Coming back to the page, two halves are not looked at before it is known which of them have room. */
+  const placed = !pane.pair || split === null || split.measured;
+  /** Whether this pane is on screen: a half that waits for room is not looked at. */
+  const shown = active && placed && !pane.hidden && !pane.parked;
+  const watchedRunId = shown && showsRequestedThread ? activeRunId : null;
+  /** The thread in the other half, looked at as much as this one. */
+  const watchedBeside =
+    active &&
+    placed &&
+    split !== null &&
+    hiddenPaneOf(split.state, split.room) !== 'side'
+      ? sideRunId
+      : null;
 
   const notificationSettling = useMemo(
     () =>
@@ -359,21 +399,24 @@ export function useThreadNotices({
     // open there — so passing it regardless read a user in Settings on a
     // focused window as watching that thread, and its banners were withheld
     // from the one person not looking at it.
-    activeRunId: active && showsRequestedThread ? activeRunId : null,
+    activeRunId: watchedRunId,
+    besideRunId: watchedBeside,
   });
   // An agent's share waiting on the user signing in — desktop only, like the
   // Share control that answers it.
   useShareSignInNotifications({
-    client: isRemoteRuntime() || isHosted ? null : client,
+    client: isRemoteRuntime() || !pane.ownsList ? null : client,
     runs: notifiedRuns,
     labelOf: notificationLabel,
-    activeRunId: active && showsRequestedThread ? activeRunId : null,
+    activeRunId: watchedRunId,
+    besideRunId: watchedBeside,
   });
   useLessonsFiledNotifications({
-    client: isRemoteRuntime() || isHosted ? null : client,
+    client: isRemoteRuntime() || !pane.ownsList ? null : client,
     runs: notifiedRuns,
     labelOf: notificationLabel,
-    activeRunId: active && showsRequestedThread ? activeRunId : null,
+    activeRunId: watchedRunId,
+    besideRunId: watchedBeside,
   });
   // The lasting half of the same signal. A banner is gone in seconds — and on
   // a Mac that is sharing its screen macOS drops every app's silently — so the
@@ -387,9 +430,10 @@ export function useThreadNotices({
   const windowWatched = useWindowWatched();
   const unseen = useUnseenRuns({
     // A hosted conversation announces nothing, yet a look at it is a look.
-    runs: isHosted ? runs : notifiedRuns,
+    runs: pane.ownsList ? notifiedRuns : runs,
     activeRunId,
-    watching: active && windowWatched && showsRequestedThread,
+    besideRunId: windowWatched ? watchedBeside : null,
+    watching: shown && windowWatched && showsRequestedThread,
     markSeen: markRunSeen,
   });
   // Read with the UNFOCUSED status for every run, the open one included, so
@@ -403,7 +447,7 @@ export function useThreadNotices({
   const waiting = useMemo(
     () =>
       waitReadings(
-        notifiedRuns.filter(
+        waitingRuns.filter(
           (run) => run.archivedAt === null || run.archivedAt === undefined,
         ),
         {
@@ -418,7 +462,7 @@ export function useThreadNotices({
         },
       ),
     [
-      notifiedRuns,
+      waitingRuns,
       askingRunId,
       unfocusedRunStatus,
       unfocusedAgentStoppedStatus,
@@ -451,6 +495,10 @@ export function useThreadNotices({
   const inboxView = inbox?.view ?? NO_INBOX;
   const needs = useLiveValueFact(inboxView, (view) => view.needs);
   const needsYou = useLiveValueFact(inboxView, needsYouOf);
+  const managerAsks = useLiveValueFact(
+    inboxView,
+    ({ manager }) => (manager?.need ?? null) !== null,
+  );
   const needsYouFailed = useLiveValueFact(
     inboxView,
     (view) => view.failure !== null && !view.counted,
@@ -468,7 +516,7 @@ export function useThreadNotices({
   const owesRun = (runId: string): boolean =>
     needs.has(runId) || askingRuns.has(runId);
   useEffect(() => {
-    if (inbox === null || !runsLoaded) {
+    if (inbox === null || !runsLoaded || !pane.ownsList) {
       return;
     }
     inbox.list.set({
@@ -490,7 +538,7 @@ export function useThreadNotices({
           : [],
       ),
     });
-  }, [inbox, runsLoaded, unseen, notifiedRuns]);
+  }, [inbox, runsLoaded, unseen, notifiedRuns, pane.ownsList]);
   const decidingRuns = useMemo(
     () =>
       new Set(
@@ -532,14 +580,14 @@ export function useThreadNotices({
    */
   useEffect(
     () =>
-      isHosted
+      !pane.ownsList
         ? undefined
         : window.geniro.onNotificationActivated((activation) => {
             if (activation.kind === 'run' && activation.runId !== '') {
               handleActivateRun(activation.runId);
             }
           }),
-    [handleActivateRun, isHosted],
+    [handleActivateRun, pane.ownsList],
   );
 
   /**
@@ -581,9 +629,11 @@ export function useThreadNotices({
     needs,
     decidingRuns,
     windowWatched,
+    shown,
     showsRequestedThread,
     needsYou,
     needsYouFailed,
+    managerAsks,
     standingFlag,
     activeDecision,
     activeStill:

@@ -18,6 +18,8 @@ import { NewChatSetup } from '../new-chat-setup';
 import { SavedSetups } from '../saved-setups';
 import { SendButton } from '../send-button';
 import { SkillMenu } from '../skill-menu';
+import { halfPropsOf } from '../split-pane';
+import { ActiveHalfBar, HalfHead } from '../split-parts';
 import { savedAgentName } from '../target-options';
 import { UnsentMessages } from '../unsent-messages';
 import type { ChatsScreen } from './chats-screen';
@@ -77,8 +79,8 @@ export function NewChatPane({
   threadComposer: ThreadComposerPart;
   chips: ThreadChipsPart;
 }): React.JSX.Element {
-  const { onOpenSettings, terminalSlotRef } = screen;
-  const { narrowViewport, projects, agentsApi } = shell;
+  const { onOpenSettings, terminalSlotRef, split } = screen;
+  const { narrowViewport, projects, agentsApi, pane } = shell;
   const { attachments, fileAttach, composerText, attachBusy, attachBusyTitle } =
     composerDrafts;
   const {
@@ -104,7 +106,7 @@ export function NewChatPane({
   const { insertFastAction, skills, hasContent, git } = vocabulary;
   const {
     sendWaitsFor,
-    applyRunConfigToComposer,
+    startFromSetup,
     goneFromPlace,
     openUnsent,
     deleteUnsent,
@@ -128,18 +130,37 @@ export function NewChatPane({
   const { composerDictation, sendPending, shownSendFailure, retrySend } =
     threadComposer;
   const { whoChip, firstMessageSelect } = chips;
+  const half =
+    split === null || !pane.pair
+      ? null
+      : {
+          active: pane.focused,
+          onClose: () => split.split.close(split.id),
+        };
   return (
     <MenuAnchorContext.Provider value="viewport">
       <section
         data-chat-page=""
+        {...halfPropsOf(split, split?.id ?? 'main', 'New chat')}
         className={cn(
           'relative flex min-h-0 flex-col',
+          half !== null && 'min-w-0',
+          pane.half === 'right' && 'border-l border-border',
           (phoneListPage ||
             managerShown ||
+            pane.parked ||
+            pane.hidden ||
             (!narrowViewport && !settingsRead)) &&
             'hidden',
         )}>
-        {listCollapsed ? (
+        {half?.active === true ? <ActiveHalfBar /> : null}
+        {half !== null ? (
+          <HalfHead
+            title="New chat"
+            half={half}
+            onShowList={listCollapsed && pane.leftmost ? showList : undefined}
+          />
+        ) : listCollapsed ? (
           <SideColumnToggle
             column="chats"
             hidden
@@ -275,7 +296,7 @@ export function NewChatPane({
               colorOf={(projectId) =>
                 whereProjects.find((project) => project.id === projectId)?.color
               }
-              onApply={(config) => void applyRunConfigToComposer(config)}
+              onApply={startFromSetup}
               onManage={() => {
                 setRunConfigPickerMode('list');
                 setRunConfigPickerOpen(true);
@@ -395,7 +416,10 @@ export function NewChatPane({
             ) : null
           }
         />
-        <div ref={terminalSlotRef} className="shrink-0" />
+        <div
+          ref={pane.pair ? undefined : terminalSlotRef}
+          className="shrink-0"
+        />
       </section>
     </MenuAnchorContext.Provider>
   );

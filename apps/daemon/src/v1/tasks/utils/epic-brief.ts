@@ -59,7 +59,7 @@ export function epicTaskBrief(input: {
       .join(' · ')}`,
     ...notes,
     'If they disagree, your own task wins, then these notes, then the goal of the initiative.',
-    `When you finish, one call sends your report, the new column and \`handoff\` together: \`${EPIC_TASK_FINISH_EXAMPLE}\`. Never file a task into the initiative yourself: when it needs another task or another order, propose it with \`${HOST_PLAN_EPIC_TOOL}\` and go on with yours.`,
+    `When you finish, one call sends your report, the new column and \`handoff\` together: \`${EPIC_TASK_FINISH_EXAMPLE}\`. File no task into the initiative on your own judgement: when it needs another task or another order, propose it with \`${HOST_PLAN_EPIC_TOOL}\` and go on with yours.`,
   ].join('\n');
 }
 

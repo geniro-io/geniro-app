@@ -27,6 +27,7 @@ import { cn } from './ui/utils';
  */
 export function NavListItem({
   active,
+  beside = false,
   title,
   subtitle,
   className,
@@ -46,6 +47,8 @@ export function NavListItem({
   data,
 }: {
   active: boolean;
+  /** Open as well, in the half the keys do not go to. */
+  beside?: boolean;
   title?: string;
   subtitle?: string;
   className?: string;
@@ -54,7 +57,7 @@ export function NavListItem({
   /** Classes for the activation button, e.g. a card's own focus. */
   activateClassName?: string;
   children?: React.ReactNode;
-  onActivate: () => void;
+  onActivate: (event: React.MouseEvent) => void;
   /** Accessible name of the activation button (defaults to `title`). */
   activateLabel?: string;
   activateRef?: React.Ref<HTMLButtonElement>;
@@ -108,8 +111,10 @@ export function NavListItem({
       onPointerDown={onPointerDown}
       className={cn(
         'relative flex cursor-pointer flex-col gap-0.5 rounded-md px-2.5 py-2 hover:bg-accent/50',
-        active &&
-          'bg-accent shadow-[inset_0_0_0_1px_var(--border)] before:absolute before:top-[8px] before:bottom-[8px] before:left-0 before:w-[3px] before:bg-primary',
+        (active || beside) &&
+          'bg-accent shadow-[inset_0_0_0_1px_var(--border)] before:absolute before:top-[8px] before:bottom-[8px] before:left-0 before:w-[3px]',
+        active && 'before:bg-primary',
+        beside && 'before:bg-muted-foreground/50',
         className,
       )}>
       {suspendActivation ? null : (

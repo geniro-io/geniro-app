@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { InterruptCause } from '../../utils/stop-cause';
 import type { BrowserOutcome } from '../browser/browser.types';
+import type { KnowledgeManageAction } from '../knowledge/knowledge.types';
 import type { ProjectInstructionBlock } from '../projects/projects.types';
 import type { Item } from '../runs/entity/item.entity';
 import type { Run } from '../runs/entity/run.entity';
@@ -3694,6 +3695,53 @@ export interface ResourceCardMember {
   mcpServers: string[];
 }
 
+/** One document a `knowledge_manage` card acts on, as it stood when the card was made. */
+export interface ResourceCardDocument {
+  id: string;
+  title: string;
+  /** "Global", "Project Atlas", "Team Crew". */
+  place: string;
+  bytes: number;
+  lastReadAt: string | null;
+  archived: boolean;
+}
+
+/** One thing a knowledge step changes, from what to what. */
+export interface ResourceCardRoute {
+  label: string;
+  was: string;
+  becomes: string;
+}
+
+/** What Geniro checked itself about a knowledge step; `warn` marks what breaks or widens. */
+export interface ResourceCardCheck {
+  label: string;
+  items: { text: string; warn?: true }[];
+  /** What the check cannot see at all. */
+  unseen?: string;
+}
+
+/**
+ * What a `knowledge_manage` card answers, in place of `changes` and
+ * `consequences`: which documents, what of them changes, why, what stands in
+ * for them, what is lost with them and who still names them. `reason`,
+ * `replacedBy` and `lost` are the agent's words, the rest Geniro's own.
+ */
+export interface ResourceCardKnowledge {
+  step: KnowledgeManageAction;
+  documents: ResourceCardDocument[];
+  routes: ResourceCardRoute[];
+  reason: string;
+  /** Archive and delete alone; null when nothing does. */
+  replacedBy?:
+    { kind: 'path'; path: string } | { kind: 'document'; title: string } | null;
+  /** Archive and delete alone. */
+  lost?: string;
+  checks: ResourceCardCheck[];
+  /** One sentence over the buttons: what the filled one does. */
+  after: string;
+}
+
 /**
  * The settings patch a settings card's Apply hands Electron main, and the
  * values its "was" column showed, which main compares before it writes.
@@ -3729,6 +3777,8 @@ export interface ResourceCardInput {
   /** Info strip: each line names a field that changes rights or spending. */
   notices?: string[];
   settings?: ResourceCardSettingsApply;
+  /** A knowledge card's whole body; it carries no `changes` or `consequences`. */
+  knowledge?: ResourceCardKnowledge;
   /**
    * Its primary button answers only from the Mac: a paired device's press of
    * it is refused (`ApprovalRegistry.waitsForMac`), as the routes it stands

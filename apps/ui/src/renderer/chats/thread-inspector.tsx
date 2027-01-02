@@ -89,6 +89,9 @@ export interface ThreadInspectorProps {
   placement: InspectorPlacement;
   /** The thread's title, under the page's own on a phone. */
   title: string;
+  /** Beside two open chats the column says whose it is. */
+  named?: boolean;
+  style?: React.CSSProperties;
   onClose: () => void;
   details: Pick<
     ThreadDetailsProps,
@@ -257,6 +260,8 @@ export function ThreadInspector({
   onBack,
   placement,
   title,
+  named = false,
+  style,
   onClose,
   details,
   agents,
@@ -553,6 +558,7 @@ export function ThreadInspector({
       data-slot="thread-inspector"
       data-placement="column"
       aria-label="Details"
+      style={style}
       hidden={!open}
       className={cn(
         'relative flex h-full min-h-0 w-[328px] shrink-0 flex-col bg-sidebar',
@@ -566,7 +572,18 @@ export function ThreadInspector({
           shown === 'list' ? 'pl-[16px]' : 'pl-[8px]',
         )}>
         {shown === 'list' ? null : back}
-        <PageHeading text={heading} className="flex-1 text-[14px]" />
+        <PageHeading
+          text={heading}
+          className={cn('text-[14px]', named ? 'shrink-0' : 'flex-1')}
+        />
+        {named ? (
+          <span
+            data-slot="inspector-of"
+            title={title}
+            className="min-w-0 flex-1 truncate pl-[8px] text-right text-[12px] text-muted-foreground">
+            {title}
+          </span>
+        ) : null}
         <Button
           type="button"
           variant="ghost"

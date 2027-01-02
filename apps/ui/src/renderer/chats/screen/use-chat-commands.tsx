@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { CHAT_LIST_WIDTH } from '../../../shared/contracts';
 import { chordIndex } from '../../../shared/shortcuts';
@@ -14,6 +14,7 @@ import { isRemoteRuntime } from '../../remote/remote-session';
 import { setScrollTop } from '../../scroll-to-bottom';
 import { inWindow } from '../activity-window';
 import { BROWSER_PANE_OPEN_KEY } from '../browser/browser-pane-store';
+import { runBeside } from '../chats-split';
 import { inspectorItemFlag } from '../panel-flags';
 import { inScope } from '../run-list-pages';
 import { isSystemChat } from '../system-chat';
@@ -106,6 +107,7 @@ export function useChatCommands({
     onManagerOpenChange,
     listRefreshSignal,
     phoneHomeSignal,
+    split,
   } = screen;
   const {
     renameSeqRef,
@@ -114,6 +116,7 @@ export function useChatCommands({
     isHosted,
     openComposerSettings,
     projects,
+    pane,
   } = shell;
   const { setMobileComposeOpen } = composerDrafts;
   const {
@@ -137,6 +140,7 @@ export function useChatCommands({
     showActivityWindow,
     activeRunId,
     handleActivateRun,
+    runRowOf,
     awayFromTail,
     phoneDetailPage,
     managerShown,
@@ -181,11 +185,17 @@ export function useChatCommands({
   } = chatSections;
 
   /** The thread is named in its row, so whatever hides that row gives way first. */
-  const renameOpenThread = (): void => {
-    if (activeRun === null) {
+  const renameRun = (runId: string): void => {
+    const activeRun = runRowOf(runId);
+    if (activeRun === undefined) {
       return;
     }
-    showList();
+    if (split !== null && pane.pair) {
+      // The list stands only while the name is typed.
+      split.list.setRenaming(true);
+    } else {
+      showList();
+    }
     if (!inScope(activeRun, chatScope, null)) {
       showScope('all');
     }
@@ -218,6 +228,18 @@ export function useChatCommands({
     renameSeqRef.current += 1;
     setRenameTarget({ runId: activeRun.id, seq: renameSeqRef.current });
   };
+  /** The page's own pane holds the list, where a chat is named and filed away. */
+  const ofPage = split === null ? null : split.split.page;
+  const renameOpenThread = (): void => {
+    if (activeRunId === null) {
+      return;
+    }
+    if (pane.ownsList || ofPage === null) {
+      renameRun(activeRunId);
+    } else {
+      ofPage()?.renameRun(activeRunId);
+    }
+  };
 
   const continueSession = (): void => {
     setSessionAgent(agentKind);
@@ -226,6 +248,10 @@ export function useChatCommands({
 
   const runCommand = useLatestCallback(
     (kind: ChatCommand['kind']): void => {
+      if (kind === 'close-thread' && split !== null && pane.pair) {
+        split.split.close(split.split.get().active);
+        return;
+      }
       if (kind === 'toggle-sidebar') {
         if (listCollapsed) {
           showList();
@@ -236,7 +262,15 @@ export function useChatCommands({
       }
       newChat();
     },
-    [listCollapsed, narrowViewport, showList, hideList, newChat],
+    [
+      listCollapsed,
+      narrowViewport,
+      showList,
+      hideList,
+      newChat,
+      split?.split,
+      pane.pair,
+    ],
   );
   const commandSeenRef = useRef(command?.seq ?? 0);
   useEffect(() => {
@@ -251,19 +285,25 @@ export function useChatCommands({
     runCommand(command.kind);
   }, [command, isHosted, runCommand]);
 
+  // The list's keys speak of the active half, whichever pane draws it.
+  const pageRunId =
+    split === null ? activeRunId : split.state.runs[split.state.active];
+  const otherRunId =
+    split === null ? null : runBeside(split.state, split.state.active);
   const openDrawnRun = (runId: string | undefined): void => {
-    if (runId !== undefined && runId !== activeRunId) {
+    if (runId !== undefined && runId !== pageRunId) {
       handleActivateRun(runId);
     }
   };
   const stepDrawnRun = (delta: 1 | -1): void => {
-    const count = drawnRunIds.length;
+    const steps = drawnRunIds.filter((runId) => runId !== otherRunId);
+    const count = steps.length;
     if (count === 0) {
       return;
     }
-    const at = activeRunId === null ? -1 : drawnRunIds.indexOf(activeRunId);
+    const at = pageRunId === null ? -1 : steps.indexOf(pageRunId);
     openDrawnRun(
-      drawnRunIds[
+      steps[
         at === -1 ? (delta === 1 ? 0 : count - 1) : (at + delta + count) % count
       ],
     );
@@ -275,17 +315,22 @@ export function useChatCommands({
       'thread-by-number': (event) =>
         openDrawnRun(drawnRunIds[chordIndex(event, 'thread-by-number')]),
       'archive-thread': () => {
-        if (activeRunId === null) {
+        if (pageRunId === null) {
           return false;
         }
-        handleArchiveRun(activeRunId);
+        handleArchiveRun(pageRunId);
       },
       'rename-thread': () => {
-        if (activeRunId === null || narrowViewport) {
+        if (pageRunId === null || narrowViewport) {
           return false;
         }
-        renameOpenThread();
+        renameRun(pageRunId);
       },
+    },
+    active && pane.ownsList && !isRemoteRuntime(),
+  );
+  useShortcuts(
+    {
       browser: () => {
         if (!browserEnabled || activeRunId === null) {
           return false;
@@ -331,7 +376,7 @@ export function useChatCommands({
         }
       },
     },
-    active && !isHosted && !isRemoteRuntime(),
+    active && !isHosted && pane.focused && !isRemoteRuntime(),
   );
 
   /** Show this section in full, or fold it back to its working set. */
@@ -555,8 +600,11 @@ export function useChatCommands({
     }
   }, [phoneHomeSignal, phoneDetailPage, phoneBack]);
 
+  useLayoutEffect(() => split?.list.setWidth(listWidth), [listWidth]);
+
   return {
     phoneBack,
+    renameRun,
     renameOpenThread,
     startListResize,
     listWidth,

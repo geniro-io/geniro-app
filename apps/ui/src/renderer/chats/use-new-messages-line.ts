@@ -129,6 +129,7 @@ export interface NewMessagesLineInput {
   shownRef: RefObject<boolean>;
   settlingRef: RefObject<ReadingPlace | null>;
   leavePlaceRef: RefObject<ReadingPlace | null>;
+  hidingPlaceRef: RefObject<ReadingPlace | null>;
   settleRef: RefObject<() => void>;
   landingHeldRef: RefObject<LandingHold | null>;
   landingSettledRef: RefObject<boolean>;
@@ -174,6 +175,7 @@ export function useNewMessagesLine({
   shownRef,
   settlingRef,
   leavePlaceRef,
+  hidingPlaceRef,
   settleRef,
   landingHeldRef,
   landingSettledRef,
@@ -424,7 +426,8 @@ export function useNewMessagesLine({
       if (left !== null && scroller && away?.runId === activeRunId) {
         if (left.following && newestHeld() === away.seq) {
           followTail(scroller);
-        } else {
+          place = null;
+        } else if (place === null) {
           scroller.scrollTop = left.top;
           place = readReadingPlace(scroller);
         }
@@ -492,7 +495,8 @@ export function useNewMessagesLine({
       leavePlaceRef.current =
         scroller && scroller.clientHeight > COLLAPSED_VIEW_PX
           ? readReadingPlace(scroller)
-          : null;
+          : hidingPlaceRef.current;
+      hidingPlaceRef.current = null;
       return;
     }
     shownRef.current = true;

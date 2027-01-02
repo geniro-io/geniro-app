@@ -1,9 +1,12 @@
 ---
-description: Chats page — the header and ⋯, Details (the thread inspector), pages and the terminal, the browser pane, the composer shelf, chat rows, what not to reintroduce
+description: Chats page — two chats side by side, the header and ⋯, Details (the thread inspector), pages and the terminal, the browser pane, the composer shelf, chat rows, what not to reintroduce
 paths:
   - "apps/ui/src/renderer/chats/thread-ui-memory*"
   - "apps/ui/src/renderer/chats/panel-flags*"
   - "apps/ui/src/renderer/chats/agents-panel*"
+  - "apps/ui/src/renderer/chats/split-*"
+  - "apps/ui/src/renderer/chats/chats-split*"
+  - "apps/ui/src/renderer/chats/screen/use-chats-page*"
   - "apps/ui/src/renderer/chats/browser/**"
   - "apps/ui/src/renderer/chats/goal-*"
   - "apps/ui/src/renderer/chats/goals-*"
@@ -42,9 +45,19 @@ paths:
 
 A line marked (user decision) is not reopened without asking the user.
 
+## Two chats side by side (user decisions)
+
+- Only chats stand in a half: a thread, the manager or a new chat, on the Mac alone.
+- A plain click opens in the half in use; the menu, ⌥-click and a drop open beside it. What a press inside a half or Tab activates, a focus the app moves by itself does not.
+- Whatever takes the page to the other half takes the cursor there too, out of a browser page as well (`split.goTo`): what is typed never goes to the half left behind.
+- The share of the halves is the device's, kept apart from the pair: the next pair opens at it.
+- Who gives way: the list, the browser down to its least, the older of two side columns, then the half not in use, which waits behind its name. Changing the half in use moves and resizes nothing. The widths are one function (`split-room.ts`).
+- Whether Details and the browser stand is the pair's, not each thread's, and both belong to the half in use; over a new chat or the manager they stay on the thread beside it until the manager's own Details are opened.
+- The terminal stands under both halves.
+
 ## The header, ⋯ and Details (user decisions)
 
-- The open chat's header holds its title, the mark of the messenger that started it, one state, the goals proven, Details and ⋯, nothing else. On a phone ⋯ opens Details, with the chat's actions at the foot.
+- The open chat's header holds its title, the mark of the messenger that started it, one state, the goals proven, Details and ⋯, and × while two chats are open, nothing else. On a phone ⋯ opens Details, with the chat's actions at the foot.
 - An action on the chat is a row of ⋯ and of the foot of a phone's Details, both from `header-actions.tsx`, never a button beside the title.
 - What a chat has besides its shelf chips is a row of Details, never a chip over the message box and never a figure in the header again.
 - The rows that change a chat's place are built in `chat-place-menu.tsx` for the list and for ⋯ alike.
@@ -63,7 +76,7 @@ A line marked (user decision) is not reopened without asking the user.
 ## Pages and the terminal on the Mac (user decision)
 
 - Changes, a linked file and an artifact are pages over the app's content (`Dialog` with `page` and `fullScreen`), with Back at the left; the title bar and the main menu stay in reach.
-- The terminal stands at the foot of the open chat's own column, so Details keeps its height, and at the foot of the window on any other page.
+- With one chat open the terminal stands at the foot of its own column, so Details keeps its height, and at the foot of the window on any other page.
 
 ## Browser pane (`chats/browser/`)
 
@@ -75,7 +88,7 @@ A line marked (user decision) is not reopened without asking the user.
 - The task list in both the transcript and the inspector (the user wants both). The shelf's Steps, Changes, pull requests, Watching and Agents restate Details on purpose; nothing else does.
 - **Agents under a chat** (user decision): an ordinary chat's agents stand under its row, a few lines at most, the last then counting the rest by state with what needs the user first. A saved team's run has none.
 - A chat that started agents stays a chat in every word (`isSavedTeamThread`), and its own agent goes by its CLI’s name everywhere.
-- The chat-list row itself is two lines (user decision); do not add a third. Every row keeps its state glyph, and only the open row has a bar at its left edge (user decision). Marks stand at the right end of the second line, except a waiting decision: its flag and word are one badge at the start of that line (user decision). Who runs the chat is not on the row. A search hit is drawn from the same row parts (`chats/thread-row-parts.tsx`), never the folder path.
+- The chat-list row itself is two lines (user decision); do not add a third. Every row keeps its state glyph, and only an open row has a bar at its left edge (user decision), muted on the one not in use while two are open. Marks stand at the right end of the second line, except a waiting decision: its flag and word are one badge at the start of that line (user decision). Who runs the chat is not on the row. A search hit is drawn from the same row parts (`chats/thread-row-parts.tsx`), never the folder path.
 - The ⋯ of a row and of a group stays on a phone beside the long press (`components/use-long-press.ts`), which is only a second way to it.
 - One button beside the list's title holds everything that narrows it (`chats/chat-list-menu.tsx`), never a row of filters under the header (user decision).
 - The composer shelf holds Steps, Changes, pull requests and, last and only while a monitor runs, Watching, with each monitor's command, time and Stop (user decision: in Details alone nobody found it). Chips that do not fit as glyphs scroll sideways under an edge arrow, which a phone does not have: it swipes, and its fade turns amber while a chip past it needs the user (user decision). What else a chat has is a row of Details, never another chip. The manager's chat adds Chats at work, first, with Permission before it while one stands (user decision), and its Watching counts what its threads watch too.

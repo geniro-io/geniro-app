@@ -469,6 +469,16 @@ export interface ChatRunScope {
   swapDraft: (from: string | null, to: string | null) => void;
   /** The steer outcome belongs to the run the user pressed it in. */
   resetSteerStatus: () => void;
+  /**
+   * The screen's place in the page when two stand on it. `beside`: the thread
+   * the other one holds, whose turns and queue are that one's to follow.
+   * `listed` is given to the second screen, which keeps no list: it follows
+   * the thread it holds alone, and `listed` is the page's own row of a thread.
+   */
+  pane?: {
+    beside: () => string | null;
+    listed?: (runId: string) => ChatRun | undefined;
+  };
   /** Does this run hold follow-ups the drain still owes it? */
   hasQueuedMessages: (runId: string) => boolean;
   /** Does a turn that ended as `status` let the run's queue out (`useMessageQueue`)? */
@@ -829,7 +839,7 @@ export interface ChatRunState {
    * Re-file a run whose ARCHIVED state just changed: update its row where the
    * current scope still holds it, take the row off where it does not.
    */
-  placeRun: (run: ChatRun, closeOpen: () => void) => void;
+  placeRun: (run: ChatRun, closeOpen: (runId: string) => void) => void;
   /** Change rows this window holds, in place: listed, kept off the list, or read and not shown yet. */
   patchRuns: (patch: (run: ChatRun) => ChatRun) => void;
   /**
@@ -838,13 +848,16 @@ export interface ChatRunState {
    */
   currentAnswer: (send: () => Promise<ChatRun>) => Promise<ChatRun | null>;
   /** Drop a run's row; `closeOpen` runs instead when that run is the open one. */
-  dropRun: (runId: string, closeOpen: () => void) => void;
+  dropRun: (runId: string, closeOpen: (runId: string) => void) => void;
   /**
    * Re-file rows ANOTHER client changed (`runs_changed`): each held row goes
    * through {@link placeRun}, and a row this scope should now hold but does
    * not is asked for by itself.
    */
-  refileChangedRuns: (runs: ChatRun[], closeOpen: () => void) => void;
+  refileChangedRuns: (
+    runs: ChatRun[],
+    closeOpen: (runId: string) => void,
+  ) => void;
   activateRun: (runId: string) => Promise<void>;
   /** Stable id-keyed activation for the memoized ChatListItem rows. */
   handleActivateRun: (runId: string) => void;
@@ -894,10 +907,21 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     holdRow,
     onHeld,
     pinned = null,
+    pane,
   } = scope;
   const followsTail = (): boolean => follows?.() ?? true;
   const pinnedRef = useRef(pinned);
   pinnedRef.current = pinned;
+  const paneRef = useRef(pane);
+  paneRef.current = pane;
+  /** Another screen on the page holds this thread. */
+  const isBeside = (runId: string): boolean =>
+    paneRef.current?.beside() === runId;
+  /** This screen has no list of its own and follows one thread. */
+  const followsOne = (): boolean => paneRef.current?.listed !== undefined;
+  /** Each thread's queue has one reader: the screen that holds the thread, else the page's own. */
+  const sendsQueueOf = (runId: string): boolean =>
+    followsOne() ? runId === activeRunIdRef.current : !isBeside(runId);
   const windowSize =
     pageCap === undefined
       ? historyPageSize
@@ -2314,6 +2338,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             !listedIds.has(row.id) &&
             !deletedRunIdsRef.current.has(row.id) &&
             (row.id === activeRunIdRef.current ||
+              isBeside(row.id) ||
               ((row.archivedAt ?? null) === null && !desk.has(row.id))),
         );
         // Not the date window: activity alone never closes an open thread.
@@ -2328,7 +2353,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
                 onRunMissedRef?.current(row.id, 'deleted');
               } else if (
                 read.kind === 'placed' &&
-                activeRunIdRef.current === row.id &&
+                (activeRunIdRef.current === row.id || isBeside(row.id)) &&
                 held(row) &&
                 !held(read.row)
               ) {
@@ -2354,6 +2379,23 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     listAskedAtRef.current = ++liveAnnounceCountRef.current;
     if (pinnedRef.current !== null) {
       refreshPinned(pinnedRef.current);
+      return;
+    }
+    if (followsOne()) {
+      const open = activeRunIdRef.current;
+      if (open !== null) {
+        // The page's listing says when a thread is gone; a read that fails is
+        // asked again on the next return.
+        void readOne(open).catch(() => undefined);
+      }
+      // Its other rows may have missed an announce: the page's stand in for
+      // them when their threads open here again.
+      const opened = (row: ChatRun): boolean => row.id === open;
+      resolvedRunIdsRef.current = new Set(open === null ? [] : [open]);
+      setRuns((prev) => (prev.every(opened) ? prev : prev.filter(opened)));
+      setOffScopeRuns((prev) =>
+        prev.every(opened) ? prev : prev.filter(opened),
+      );
       return;
     }
     const scope = chatScopeRef.current;
@@ -2783,7 +2825,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * window is left to the listing.
    */
   const placeRun = useLatestCallback(
-    (run: ChatRun, closeOpen: () => void, keepLiveCounts = false): void => {
+    (
+      run: ChatRun,
+      closeOpen: (runId: string) => void,
+      keepLiveCounts = false,
+    ): void => {
       noteRefile(run);
       const scope = chatScopeRef.current;
       const refiled = (row: ChatRun): ChatRun => {
@@ -2830,10 +2876,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       ]);
       if (
         !shown &&
-        activeRunIdRef.current === run.id &&
+        (activeRunIdRef.current === run.id || isBeside(run.id)) &&
         (before === undefined || inScope(before, scope, null))
       ) {
-        closeOpen();
+        closeOpen(run.id);
       }
       setRuns((prev) => prev.filter((row) => row.id !== run.id));
     },
@@ -2853,7 +2899,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * from the broadcast, whose row may be older than the listing now.
    */
   const refileChangedRuns = useLatestCallback(
-    (changed: ChatRun[], closeOpen: () => void): void => {
+    (changed: ChatRun[], closeOpen: (runId: string) => void): void => {
       const pages = pagesRef.current;
       const heldIds = new Set(pages?.held.map((row) => row.id));
       if (pages !== null && changed.some((run) => heldIds.has(run.id))) {
@@ -2887,6 +2933,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
         noteRefile(run);
         if (
+          !followsOne() &&
           !heldIds.has(run.id) &&
           inScope(run, chatScopeRef.current, activityWindowRef.current)
         ) {
@@ -2907,7 +2954,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * can keep it.
    */
   const dropRun = useLatestCallback(
-    (runId: string, closeOpen: () => void): void => {
+    (runId: string, closeOpen: (runId: string) => void): void => {
       // Recorded first: any later listing's silence about this run must read as
       // the delete it is.
       deletedRunIdsRef.current.add(runId);
@@ -2917,8 +2964,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           ? prev.filter((row) => row.id !== runId)
           : prev,
       );
-      if (activeRunIdRef.current === runId) {
-        closeOpen();
+      if (activeRunIdRef.current === runId || isBeside(runId)) {
+        closeOpen(runId);
       }
       setRuns((prev) => prev.filter((run) => run.id !== runId));
     },
@@ -3441,6 +3488,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // Before anything else: the board hands this a run whose row the sidebar
       // may not hold, and without the row the header has no title, no status
       // and no Stop — the thread opens as "New chat" over its own transcript.
+      const listed =
+        runRowOf(runId) === undefined
+          ? paneRef.current?.listed?.(runId)
+          : undefined;
+      if (listed !== undefined) {
+        runsRef.current = [listed, ...runsRef.current];
+        setRuns((prev) => [listed, ...prev.filter(({ id }) => id !== runId)]);
+        seedRowFacts([listed]);
+      }
       const adopted = adoptUnknownRun(runId);
       const previous = activeRunIdRef.current;
       // Only a finished open at the tail is kept as it is. Any other re-open reads
@@ -4195,6 +4251,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         status !== null &&
         isSettledRunStatus(status) &&
         event.runId !== activeRunIdRef.current &&
+        sendsQueueOf(event.runId) &&
         queueReleasedBy(event.runId, status) &&
         hasQueuedMessages(event.runId)
       ) {
@@ -4416,7 +4473,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // unit that reports, and a drain per report would fire the whole queue
       // into one turn. `drainQueue` sends the head alone and the turn it starts
       // fires the next one, so the queue still leaves in order.
-      if (held && !wasHeld && hasQueuedMessages(event.runId)) {
+      const queued = (): boolean =>
+        sendsQueueOf(event.runId) && hasQueuedMessages(event.runId);
+      if (held && !wasHeld && queued()) {
         drainQueueRef.current(event.runId);
       }
       // A manager ENTERING a wait on its own callees releases the queue for
@@ -4444,7 +4503,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           // has not had yet.
           awaitingCallsRef.current = next;
           setAwaitingCalls(next);
-          if (waiting && hasQueuedMessages(event.runId)) {
+          if (waiting && queued()) {
             drainQueueRef.current(event.runId);
           }
         }
@@ -4474,11 +4533,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
         rootsAtZeroRef.current = zero;
         const wasIdle = rootsIdleRef.current.has(event.runId);
-        if (
-          restateRootsIdle(event.runId) &&
-          !wasIdle &&
-          hasQueuedMessages(event.runId)
-        ) {
+        if (restateRootsIdle(event.runId) && !wasIdle && queued()) {
           drainQueueRef.current(event.runId);
         }
       } else if (event.status !== null) {
@@ -4491,6 +4546,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         event.status !== null &&
         event.status !== 'running' &&
         runRowOf(event.runId)?.teamId &&
+        sendsQueueOf(event.runId) &&
         queueReleasedBy(event.runId, event.status) &&
         hasQueuedMessages(event.runId)
       ) {
@@ -4498,11 +4554,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       }
     };
     // Another run's announce only redraws the list, so it goes in as a transition
-    // that typing can interrupt. A pinned screen shows one run and ignores the rest.
+    // that typing can interrupt. A pinned screen shows one run and ignores the
+    // rest; the second screen keeps the rows it holds, for when they open again.
     const unsubscribeRunStatus = client.onRunStatus((event) => {
       if (event.runId === activeRunIdRef.current) {
         applyRunStatus(event);
-      } else if (pinnedRef.current === null) {
+      } else if (
+        pinnedRef.current === null &&
+        (!followsOne() || runRowOf(event.runId) !== undefined)
+      ) {
         startTransition(() => applyRunStatus(event));
       }
     });
@@ -4897,6 +4957,14 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     },
     [runRowOf, tellSeen],
   );
+
+  const besideRunId = pane?.listed === undefined ? pane?.beside() : null;
+  useEffect(() => {
+    if (besideRunId) {
+      // The page follows every thread on it, listed or not.
+      void adoptUnknownRun(besideRunId);
+    }
+  }, [besideRunId, adoptUnknownRun]);
 
   return {
     runs,

@@ -24,7 +24,8 @@ type Label = (key: string) => Promise<string>;
 type CheckItem = ResourceCardCheck['items'][number];
 
 /** What no reference search reads, so a clean answer never claims it. */
-const UNSEEN = 'Not checked: files in project folders, chats already open';
+const UNSEEN =
+  'Not checked: project files, board cards, saved and scheduled prompts, Manager instructions, open chats';
 
 const PRIMARY: Readonly<Record<KnowledgeManageAction, string>> = {
   move: 'Move',
@@ -108,6 +109,12 @@ function sourceWords(reference: KnowledgeReference): string {
       return `team ${reference.label}’s instructions`;
     case 'overlay':
       return `team ${reference.label}`;
+    case 'agent':
+      return `agent ${reference.label}’s instructions`;
+    case 'label':
+      return `label ${reference.label}’s instructions`;
+    case 'task_type':
+      return `task type ${reference.label}’s instructions`;
     case 'instructions':
       return 'your custom instructions';
   }

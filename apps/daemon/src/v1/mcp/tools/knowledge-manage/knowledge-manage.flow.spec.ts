@@ -49,6 +49,7 @@ describe('knowledge_manage through the card the user presses', () => {
     world = await knowledgeWorld();
     knowledge = world.knowledge;
     knowledge.useInstructionTexts(() => '');
+    knowledge.useLabelTexts(async () => []);
     knowledge.useTeamTexts({
       nameOf: async (slug) => (slug === SHARED_TEAM ? 'Crew' : null),
       referencesTo: async () => ({ sources: [], unread: [] }),

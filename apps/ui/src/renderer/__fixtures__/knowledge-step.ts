@@ -30,7 +30,8 @@ export const KNOWLEDGE_ARCHIVE_INPUT = {
             warn: true,
           },
         ],
-        unseen: 'Not checked: files in project folders, chats already open',
+        unseen:
+          'Not checked: project files, board cards, saved and scheduled prompts, Manager instructions, open chats',
       },
     ],
     after: 'Agents stop finding it. You can restore it in Knowledge.',

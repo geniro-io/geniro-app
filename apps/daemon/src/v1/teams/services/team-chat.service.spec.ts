@@ -531,7 +531,7 @@ describe('TeamChatService', () => {
     expect(memory.settleDeletedTeam).not.toHaveBeenCalled();
   });
 
-  it('tells the knowledge store which library teams name a handle, by their name and the runs that read them', async () => {
+  it('tells the knowledge store which library teams and their members’ own files name a handle, by name and the runs that read them', async () => {
     service.onModuleInit();
     const { slug } = await store.create({
       ...WF,
@@ -548,6 +548,11 @@ describe('TeamChatService', () => {
       nameOf(slug: string): Promise<string | null>;
     };
 
+    const [lead] = (await store.agents.list()).agents;
+    if (lead === undefined) {
+      throw new Error('the member has no file of its own');
+    }
+
     expect(await source.nameOf(slug)).toBe('Dev Team');
     expect(await source.referencesTo(['release-guide', 'release'])).toEqual({
       sources: [
@@ -556,6 +561,13 @@ describe('TeamChatService', () => {
           label: 'Dev Team',
           id: slug,
           audience: { projectId: null, teamSlug: slug },
+          handle: 'release-guide',
+        },
+        {
+          kind: 'agent',
+          label: lead.agent.name,
+          id: lead.id,
+          audience: null,
           handle: 'release-guide',
         },
       ],
@@ -573,11 +585,61 @@ describe('TeamChatService', () => {
     ] as const) {
       await writeFile(path, content);
       const partly = await source.referencesTo(['release-guide']);
-      expect(partly.sources, path).toHaveLength(1);
+      expect(partly.sources, path).toHaveLength(2);
       expect(partly.unread, path).toEqual([
         'some teams’ texts, which could not be read',
       ]);
       await rm(path);
     }
+  });
+
+  it('tells it which saved agents of no team name a handle, each with the runs that read it, and that some could not be read', async () => {
+    service.onModuleInit();
+    const made = (name: string, projectId: string | null) =>
+      store.agents.create({
+        agent: {
+          name,
+          role: 'Writes',
+          instructions: 'Read release-guide before shipping.',
+          agent: 'claude',
+          approval: 'ask',
+        },
+        projectId,
+      });
+    const everywhere = await made('Grace', null);
+    const inProject = await made('Rosa', 'p1');
+    const { referencesTo } = knowledge.useTeamTexts.mock.calls[0]![0] as {
+      referencesTo(handles: string[]): Promise<{
+        sources: unknown[];
+        unread: string[];
+      }>;
+    };
+
+    expect(await referencesTo(['release-guide', 'release'])).toEqual({
+      sources: [
+        {
+          kind: 'agent',
+          label: 'Grace',
+          id: everywhere.id,
+          audience: null,
+          handle: 'release-guide',
+        },
+        {
+          kind: 'agent',
+          label: 'Rosa',
+          id: inProject.id,
+          audience: { projectId: 'p1', teamSlug: null },
+          handle: 'release-guide',
+        },
+      ],
+      unread: [],
+    });
+
+    await writeFile(store.agents.pathOf(everywhere.id), 'name: [');
+    const partly = await referencesTo(['release-guide']);
+    expect(partly.sources).toHaveLength(1);
+    expect(partly.unread).toEqual([
+      'some saved agents’ instructions, which could not be read',
+    ]);
   });
 });

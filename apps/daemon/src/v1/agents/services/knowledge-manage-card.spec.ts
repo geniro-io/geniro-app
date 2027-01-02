@@ -75,6 +75,7 @@ describe('KnowledgeManageCard', () => {
       referencesTo: async () => ({ sources: [], unread: [] }),
     });
     knowledge.useInstructionTexts(() => '');
+    knowledge.useLabelTexts(async () => []);
     card = new KnowledgeManageCard(knowledge, new ResourceCardService());
   });
 
@@ -252,6 +253,41 @@ describe('KnowledgeManageCard', () => {
     ]);
     expect(hidden?.items).toEqual([
       { text: expect.stringContaining('cannot see'), warn: true },
+    ]);
+  });
+
+  it('names the agents, labels and task types whose instructions name the document', async () => {
+    await create('guide', 'global');
+    const archive = {
+      action: 'archive' as const,
+      documents: [{ handle: 'guide' }],
+      lost: 'Nothing.',
+    };
+    knowledge.useTeamTexts({
+      nameOf: async () => null,
+      referencesTo: async ([handle = '']) => ({
+        sources: [
+          {
+            kind: 'agent',
+            label: 'Scout',
+            id: 'scout',
+            audience: null,
+            handle,
+          },
+        ],
+        unread: [],
+      }),
+    });
+    knowledge.useLabelTexts(async ([handle = '']) => [
+      { kind: 'label', label: 'ui', id: 'l-1', audience: null, handle },
+      { kind: 'task_type', label: 'bug', id: 'l-2', audience: null, handle },
+    ]);
+
+    expect(checkOf(await prepared(archive), 'Mentioned in')?.items).toEqual([
+      {
+        text: 'Agent Scout’s instructions, label ui’s instructions and task type bug’s instructions. They will stop finding it',
+        warn: true,
+      },
     ]);
   });
 

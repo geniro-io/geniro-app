@@ -88,9 +88,10 @@ export class TeamChatService implements OnModuleInit {
   }
 
   /**
-   * The library teams and the teams based on them whose text names one of the
-   * knowledge `handles`, each with the runs that read it. A file that cannot
-   * be read is said only as "some": whoever hears it may not see that team.
+   * The library teams, the teams based on them and the saved agents whose text
+   * names one of the knowledge `handles`, each with the runs that read it. A
+   * file that cannot be read is said only as "some": whoever hears it may not
+   * see that team or agent.
    */
   private async knowledgeReferences(
     handles: readonly string[],
@@ -134,9 +135,29 @@ export class TeamChatService implements OnModuleInit {
         }
       }
     }
+    const saved = await this.store.agents.list();
+    for (const { id, agent, projectId } of saved.agents) {
+      const text = JSON.stringify(agent);
+      for (const handle of handles) {
+        if (mentionsHandle(text, handle)) {
+          sources.push({
+            kind: 'agent',
+            label: agent.name,
+            id,
+            audience: projectId === null ? null : { projectId, teamSlug: null },
+            handle,
+          });
+        }
+      }
+    }
     return {
       sources,
-      unread: missed ? ['some teams’ texts, which could not be read'] : [],
+      unread: [
+        ...(missed ? ['some teams’ texts, which could not be read'] : []),
+        ...(saved.unreadable.length > 0
+          ? ['some saved agents’ instructions, which could not be read']
+          : []),
+      ],
     };
   }
 

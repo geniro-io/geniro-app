@@ -37,7 +37,7 @@ paths:
 - The `MOVED:` answer of a `knowledge_read` at an old address is read back by the renderer's `READ_MOVED` (TWIN PARSER).
 - `knowledge_manage` raises one card per step, and archive and delete is one press (user decisions).
 - The card answers by itself, for a reader without the chat: the document's title, the agent's reason, and for an archive or a delete what replaces it and what is lost (user decision). `reason` and `lost` are required for that; the handle stands on it only when the step changes it.
-- "No instructions or other documents" stands on a card only when every text was read and none outside the chat's places names the document; anything else says what was not checked. An archive's and a delete's references are on the card but not in its consent, unlike a move's.
+- "No instructions or other documents" stands on a card only when every text the search covers was read and none outside the chat's places names the document; anything else says what was not checked. The search covers documents and the instructions of projects, teams, saved agents, labels, task types and the user; a new kind of instruction joins it, or the card's own "Not checked" line. An archive's and a delete's references are on the card but not in its consent, unlike a move's.
 
 ## Reading
 

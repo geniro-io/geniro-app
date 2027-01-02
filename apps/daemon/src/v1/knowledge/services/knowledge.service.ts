@@ -81,6 +81,7 @@ import {
   type KnowledgeHit,
   type KnowledgeItemOutcome,
   type KnowledgeItemWrite,
+  type KnowledgeLabelTexts,
   type KnowledgeList,
   type KnowledgeListQuery,
   type KnowledgeManageAction,
@@ -269,6 +270,7 @@ export class KnowledgeService implements OnModuleInit {
   private configured = false;
   private teamPlace: ((slug: string) => Promise<string | null>) | null = null;
   private teamTexts: KnowledgeTeamTexts | null = null;
+  private labelTexts: KnowledgeLabelTexts | null = null;
   private instructionTexts: (() => string | null) | null = null;
   private writes: Promise<unknown> = Promise.resolve();
 
@@ -1393,6 +1395,11 @@ export class KnowledgeService implements OnModuleInit {
     this.teamTexts = source;
   }
 
+  /** How the tasks module lets a step find the references its labels and task types hold. */
+  useLabelTexts(source: KnowledgeLabelTexts): void {
+    this.labelTexts = source;
+  }
+
   /**
    * How the app-settings module lets a move find the user's own instructions,
    * from the copy Electron main pushed; null until it has pushed one.
@@ -1623,8 +1630,8 @@ export class KnowledgeService implements OnModuleInit {
 
   /**
    * The texts that name any of `handles` — other documents, projects'
-   * instructions, the teams' texts and the user's own instructions — and
-   * what could not be read.
+   * instructions, the texts of teams, saved agents, labels and task types, and
+   * the user's own instructions — and what could not be read.
    */
   private async referenceSourcesOf(
     handles: readonly string[],
@@ -1700,6 +1707,13 @@ export class KnowledgeService implements OnModuleInit {
       unread.push(...teams.unread);
     } else {
       unread.push('the teams’ texts, which could not be read');
+    }
+    if (this.labelTexts) {
+      sources.push(...(await this.labelTexts(handles, em)));
+    } else {
+      unread.push(
+        'the instructions of labels and task types, which could not be read',
+      );
     }
     return { sources, unread: [...new Set(unread)] };
   }

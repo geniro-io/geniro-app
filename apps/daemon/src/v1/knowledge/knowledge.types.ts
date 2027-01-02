@@ -1,3 +1,4 @@
+import type { EntityManager } from '@mikro-orm/sqlite';
 import { z } from 'zod';
 
 import {
@@ -560,6 +561,9 @@ export const KNOWLEDGE_REFERENCE_KINDS = [
   'project',
   'team',
   'overlay',
+  'agent',
+  'label',
+  'task_type',
   'instructions',
 ] as const;
 export type KnowledgeReferenceKind = (typeof KNOWLEDGE_REFERENCE_KINDS)[number];
@@ -567,11 +571,11 @@ export type KnowledgeReferenceKind = (typeof KNOWLEDGE_REFERENCE_KINDS)[number];
 /** A text that names a handle, and the runs that read it. */
 export interface KnowledgeReferenceSource {
   kind: KnowledgeReferenceKind;
-  /** The project's or team's name, or the document's title. */
+  /** The name of the project, team, saved agent, label or task type, or the document's title. */
   label: string;
-  /** The document's id, the project's id or the team's slug. */
+  /** The id or slug of what holds the text. */
   id: string;
-  /** The runs that read it; null for the user's own instructions, which every run reads. */
+  /** The runs that read it; null when a run of any place may. */
   audience: RunPlace | null;
   handle: string;
 }
@@ -803,6 +807,12 @@ export interface KnowledgeTeamTexts {
   /** The library's texts naming any of `handles`, and in general words what could not be read. */
   referencesTo(handles: readonly string[]): Promise<KnowledgeReferenceTexts>;
 }
+
+/** How the tasks module lets the store find the references its labels' and task types' instructions hold. */
+export type KnowledgeLabelTexts = (
+  handles: readonly string[],
+  em: EntityManager,
+) => Promise<KnowledgeReferenceSource[]>;
 
 /**
  * What a lifecycle step came to. `done` names each document as it stands now

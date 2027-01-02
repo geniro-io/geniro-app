@@ -114,8 +114,9 @@ describe('MonitorRegistry', () => {
     });
     const ended = endOf(registry);
     // Each line waits for the one before to arrive, so no stall merges them.
+    // A test cut short leaves no shell: its folder goes, at the latest with the run.
     const waitFor = (n: number): string =>
-      `until [ -e "${gate}${n}" ]; do sleep 0.05; done`;
+      `until [ -e "${gate}${n}" ] || [ ! -d "${dir}" ]; do sleep 0.05; done`;
     expect(
       registry.start({
         owner,

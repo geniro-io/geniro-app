@@ -7,7 +7,9 @@ import {
   KNOWLEDGE_PLACE_NAME_MAX_CHARS,
   type KnowledgeManageArgs,
 } from '../../../knowledge/knowledge.types';
+import { hasHiddenText } from '../../../agents/utils/hidden-text';
 import type { ToolArgs } from '../../mcp.types';
+import { reasonField as proposalTextField } from '../propose-team/propose-team.reader';
 import { readToolArgs } from '../tool-args';
 
 const HandleSchema = z
@@ -73,6 +75,32 @@ export const KnowledgeManageArgsSchema = z
       .describe(
         'restore_version only: the rev of the applied version to bring back, as knowledge_read with history lists it.',
       ),
+    reason: proposalTextField
+      .trim()
+      .min(1)
+      .describe(
+        'Why, for the card, in the language the user writes in: one or two sentences on what you found that makes the step right. Say what is true of the document, never what happened in the chat ("stage closed").',
+      ),
+    replaced_by: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1000)
+      .refine(
+        (named) => !hasHiddenText(named, false),
+        'replaced_by must be one line of visible text',
+      )
+      .optional()
+      .describe(
+        'archive and delete only: what agents use instead — a file by its path, or another knowledge document by its handle. Leave it out when nothing replaces the document: the card then says so.',
+      ),
+    lost: proposalTextField
+      .trim()
+      .min(1)
+      .optional()
+      .describe(
+        'archive and delete only, and required there: what the document holds that nothing else does, in the language the user writes in, or that nothing is lost and why. Compare the texts before you say so.',
+      ),
     project: z
       .string()
       .trim()
@@ -94,17 +122,40 @@ export const KnowledgeManageArgsSchema = z
   })
   .strict();
 
+const TAKES_AWAY: readonly KnowledgeManageArgs['action'][] = [
+  'archive',
+  'delete',
+];
+
 export function readKnowledgeManageArgs(
   args: Record<string, unknown>,
 ): ToolArgs<KnowledgeManageArgs> {
-  const read = readToolArgs<KnowledgeManageArgs>(
-    KnowledgeManageArgsSchema,
-    args,
-  );
+  const given = readToolArgs(KnowledgeManageArgsSchema, args);
+  if (!given.ok) {
+    return given;
+  }
+  const { replaced_by: replacedBy, ...rest } = given.query;
+  const read: ToolArgs<KnowledgeManageArgs> = {
+    ok: true,
+    query: { ...rest, ...(replacedBy === undefined ? {} : { replacedBy }) },
+  };
+  const takesAway = TAKES_AWAY.includes(read.query.action);
+  if (takesAway && read.query.lost === undefined) {
+    return {
+      ok: false,
+      error: `INVALID_ARGS: ${read.query.action} names in \`lost\` what of the document nothing else holds, or that nothing is lost: the card shows it`,
+    };
+  }
+  if (!takesAway && (read.query.lost ?? replacedBy) !== undefined) {
+    return {
+      ok: false,
+      error:
+        'INVALID_ARGS: replaced_by and lost go with archive and delete; the other steps lose nothing',
+    };
+  }
   if (
-    read.ok &&
     (read.query.version !== undefined) !==
-      (read.query.action === 'restore_version')
+    (read.query.action === 'restore_version')
   ) {
     return {
       ok: false,
@@ -113,7 +164,6 @@ export function readKnowledgeManageArgs(
     };
   }
   if (
-    read.ok &&
     read.query.action === 'restore_version' &&
     (read.query.documents.length !== 1 ||
       read.query.documents[0]?.archived === true)
@@ -125,7 +175,6 @@ export function readKnowledgeManageArgs(
     };
   }
   if (
-    read.ok &&
     read.query.action === 'restore' &&
     read.query.documents.some((document) => document.archived === false)
   ) {

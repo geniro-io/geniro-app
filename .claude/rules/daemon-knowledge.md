@@ -1,15 +1,16 @@
 ---
 description: Knowledge store — documents, revisions, places, review of agent writes, the knowledge tools
 paths:
-  - "apps/daemon/src/v1/knowledge/**"
-  - "apps/daemon/src/v1/mcp/tools/**/knowledge-*"
-  - "apps/daemon/src/v1/mcp/tools/paged-text*"
-  - "apps/daemon/src/v1/agents/**/knowledge-*"
-  - "apps/daemon/src/v1/agents/**/host-knowledge*"
-  - "apps/daemon/src/db/knowledge-*"
-  - "apps/ui/src/renderer/chats/knowledge-tool-row*"
-  - "apps/daemon/src/v1/agents/utils/instruction-policy*"
+  - 'apps/daemon/src/v1/knowledge/**'
+  - 'apps/daemon/src/v1/mcp/tools/**/knowledge-*'
+  - 'apps/daemon/src/v1/mcp/tools/paged-text*'
+  - 'apps/daemon/src/v1/agents/**/knowledge-*'
+  - 'apps/daemon/src/v1/agents/**/host-knowledge*'
+  - 'apps/daemon/src/db/knowledge-*'
+  - 'apps/ui/src/renderer/chats/knowledge-tool-row*'
+  - 'apps/daemon/src/v1/agents/utils/instruction-policy*'
 ---
+
 # Knowledge store
 
 `v1/knowledge` — Markdown documents filed in a project, a team or Global, listed to agents by a short index, reached through `knowledge_search`, `knowledge_read` and `knowledge_save` (base `KnowledgeMcpTool`) and managed through `knowledge_manage` (a resource card).
@@ -36,6 +37,8 @@ paths:
 - Accepted limit of the check a press makes of what the user was shown: a team's YAML, a project's instructions and the settings stand outside the write queue and may change between that check and the write.
 - The `MOVED:` answer of a `knowledge_read` at an old address is read back by the renderer's `READ_MOVED` (TWIN PARSER).
 - `knowledge_manage` raises one card per step, and archive and delete is one press (user decisions).
+- The card answers by itself, for a reader without the chat: the document's title, the agent's reason, and for an archive or a delete what replaces it and what is lost (user decision). `reason` and `lost` are required for that; the handle stays out of it.
+- "No instructions or other documents" stands on a card only when every text was read and none outside the chat's places names the document; anything else says what was not checked. An archive's and a delete's references are on the card but not in its consent, unlike a move's.
 
 ## Reading
 

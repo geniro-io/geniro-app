@@ -85,10 +85,44 @@ describe('messagesBefore', () => {
     ]);
   });
 
-  it('takes the newest messages on the page when the question is not on it', () => {
-    expect(
-      messagesBefore(ROWS, 'req-elsewhere').map((message) => message.seq),
-    ).toEqual([5, 6, 8]);
+  it.each([
+    ['a turn that completed', row(61, 'turn_complete', null, {})],
+    ['a turn that was stopped', row(61, 'turn_cancelled', null, {})],
+    ['a turn that failed', row(61, 'error', null, {})],
+    [
+      'a team member’s turn that wrote only its status',
+      row(61, 'status', null, { status: 'completed' }),
+    ],
+  ])('marks what was said before %s as an earlier turn’s', (_, end) => {
+    const rows = [
+      row(5, 'message', 'assistant', { text: 'Stage closed' }),
+      end,
+      row(62, 'status', null, { status: 'running' }),
+      row(63, 'message', 'assistant', { text: 'Now the cache' }),
+      row(64, 'approval_request', null, { id: 'req-2' }),
+      row(65, 'turn_complete', null, {}),
+    ];
+
+    expect(messagesBefore(rows, 'req-2')).toEqual([
+      { seq: 5, role: 'assistant', text: 'Stage closed', earlier: true },
+      { seq: 63, role: 'assistant', text: 'Now the cache' },
+    ]);
+  });
+
+  it('keeps as the asking turn’s what was said before a result that arrived inside it', () => {
+    const rows = [
+      row(5, 'message', 'assistant', { text: 'Waiting for the build' }),
+      row(6, 'turn_complete', null, { insideTurn: true }),
+      row(7, 'approval_request', null, { id: 'req-2' }),
+    ];
+
+    expect(messagesBefore(rows, 'req-2')[0]).not.toHaveProperty('earlier');
+  });
+
+  it('takes the newest messages on the page when the question is not on it, none of them known to be of its turn', () => {
+    const unplaced = messagesBefore(ROWS, 'req-elsewhere');
+    expect(unplaced.map((message) => message.seq)).toEqual([5, 6, 8]);
+    expect(unplaced.every((message) => message.earlier === true)).toBe(true);
     expect(messagesBefore(ROWS, null).map((message) => message.seq)).toEqual([
       5, 6, 8,
     ]);

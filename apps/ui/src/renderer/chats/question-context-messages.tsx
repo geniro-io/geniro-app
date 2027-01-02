@@ -22,8 +22,12 @@ import {
 import { ThreadRunBindings } from './thread-run-bindings';
 import { useThreadFlag } from './thread-ui-memory';
 
-function messageLabel(role: ThreadContextMessage['role']): string {
-  return role === 'user' ? 'Sent to the chat' : 'The agent';
+function messageLabel({ role, earlier }: ThreadContextMessage): string {
+  return role === 'user'
+    ? 'Sent to the chat'
+    : earlier === true
+      ? 'The agent, in an earlier turn'
+      : 'The agent';
 }
 
 type ContextState =
@@ -61,7 +65,7 @@ function ContextMessage({
         data-role={message.role}
         className="flex min-w-0 flex-col gap-1">
         <span className="text-[11px] font-medium text-muted-foreground">
-          {messageLabel(message.role)}
+          {messageLabel(message)}
         </span>
         {text === '' ? null : (
           <MarkdownContent
@@ -91,11 +95,16 @@ function ContextMessage({
       data-role={message.role}
       className="flex min-w-0 flex-col gap-0.5">
       <span className="text-[11px] font-medium text-muted-foreground">
-        {messageLabel(message.role)}
+        {messageLabel(message)}
       </span>
       <MarkdownContent content={message.text} className="text-xs" />
     </div>
   );
+}
+
+/** Whether the folded messages have nothing of the asking turn to show: an earlier turn's words would read as the reason for this request. */
+function onlyEarlier(state: ContextState): boolean {
+  return state.kind === 'shown' && state.messages.at(-1)?.earlier === true;
 }
 
 /** The messages before the question: the last one as a preview, or all of them. */
@@ -345,7 +354,8 @@ export function QuestionContextFold({
 
 /**
  * The messages a question's thread sent right before it. Folded, the last one
- * shows as a short preview that fades out; open, every one shows in full.
+ * shows as a short preview, unless it is from an earlier turn; open, every one
+ * shows in full.
  * Drawn in the Needs you gallery; the manager chat's card folds them whole
  * (`QuestionContextFold`). Nothing is drawn where no reader is provided.
  *
@@ -379,6 +389,7 @@ export function QuestionContextMessages({
     state.kind !== 'shown' ||
     state.messages.length > 1 ||
     open ||
+    onlyEarlier(state) ||
     (state.messages[0]?.text.split('\n').length ?? 0) > 3 ||
     (state.messages[0]?.text.length ?? 0) > 240;
   return (
@@ -418,7 +429,7 @@ export function QuestionContextMessages({
           </div>
         ) : null}
       </div>
-      {state.kind === 'hidden' ? null : (
+      {state.kind === 'hidden' || (!open && onlyEarlier(state)) ? null : (
         <ThreadRunBindings reader={context.reader} threadRunId={threadRunId}>
           <ContextMessages
             state={state}
@@ -426,6 +437,46 @@ export function QuestionContextMessages({
             onRetry={context.retry}
             className="order-1 group-data-[pages-only]/region:hidden"
           />
+        </ThreadRunBindings>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The same messages at the foot of a card that says itself why it asks: whole
+ * and out of the way, and read only once the reader opens them.
+ */
+export function QuestionContextDisclosure({
+  threadRunId,
+  threadRequestId,
+}: {
+  threadRunId: string;
+  threadRequestId: string;
+}): React.JSX.Element | null {
+  const context = useQuestionContext({
+    threadRunId,
+    threadRequestId,
+    folded: true,
+  });
+  if (context === null) {
+    return null;
+  }
+  const { state, open } = context;
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1.5">
+      <ThreadActionButton
+        slot={TOGGLE_SLOT}
+        label={toggleLabel(open)}
+        title="The last few messages of the chat before it asked"
+        icon={<FoldChevron open={open} />}
+        reachDown
+        onClick={context.toggle}>
+        {open ? 'Hide messages' : 'Show messages'}
+      </ThreadActionButton>
+      {!open || state.kind === 'hidden' ? null : (
+        <ThreadRunBindings reader={context.reader} threadRunId={threadRunId}>
+          <ContextMessages state={state} expanded onRetry={context.retry} />
         </ThreadRunBindings>
       )}
     </div>

@@ -16,6 +16,7 @@ import { ResourceCardService } from './resource-card.service';
 const TEAM = `team:${SHARED_TEAM}`;
 const IN_A = `project:${PROJECT_A}`;
 const IN_B = `project:${PROJECT_B}`;
+const REASON = 'Two documents say the same.';
 const TEAM_IN_A = { projectId: PROJECT_A, teamSlug: SHARED_TEAM };
 const CHAT_IN_B = { projectId: PROJECT_B, teamSlug: null };
 
@@ -43,6 +44,7 @@ describe('KnowledgeManageCard', () => {
   };
   const prepared = async (args: Partial<KnowledgeManageArgs>) => {
     const answer = await card.prepare({
+      reason: REASON,
       action: 'move',
       documents: [],
       scope: TEAM_IN_A,
@@ -55,6 +57,15 @@ describe('KnowledgeManageCard', () => {
   };
   const write = (shown: HostResourceCard) => card.write(shown.plan);
   const shownText = (shown: HostResourceCard) => JSON.stringify(shown.input);
+  const stepOf = (shown: HostResourceCard) => {
+    const step = shown.input.knowledge;
+    if (step === undefined) {
+      throw new Error('no knowledge step on the card');
+    }
+    return step;
+  };
+  const checkOf = (shown: HostResourceCard, label: string) =>
+    stepOf(shown).checks.find((check) => check.label === label);
 
   beforeEach(async () => {
     world = await knowledgeWorld();
@@ -71,7 +82,7 @@ describe('KnowledgeManageCard', () => {
     await world.close();
   });
 
-  it('shows a move with the document, its place before and after, who loses it and what stays, and moves it only on the press', async () => {
+  it('shows a move with the document, why, and who reads it before and after, and moves it only on the press', async () => {
     const made = await create('release-guide', 'global');
 
     const shown = await prepared({
@@ -85,26 +96,16 @@ describe('KnowledgeManageCard', () => {
       name: 'release-guide',
       summary: 'Move release-guide to team Crew',
       primary: 'Move',
-      changes: [
-        {
-          label: 'release-guide — Guide release-guide',
-          was: 'Global · release-guide',
-          becomes: 'team Crew · release-guide',
-          tag: 'changed',
-        },
-      ],
+      knowledge: {
+        step: 'move',
+        documents: [{ id: made.id, title: 'Guide release-guide' }],
+        routes: [
+          { label: 'Who reads it', was: 'Every chat', becomes: 'Team Crew' },
+        ],
+        reason: REASON,
+        checks: [],
+      },
     });
-    expect(shown.input.consequences).toEqual(
-      expect.arrayContaining([
-        {
-          kind: 'affected',
-          label: 'Loses access',
-          detail: 'every chat, apart from those of team Crew',
-        },
-        expect.objectContaining({ kind: 'kept', label: 'The same document' }),
-      ]),
-    );
-    expect(shown.input.notices).toBeUndefined();
     expect((await knowledge.get(made.id))?.place).toBe('global');
 
     expect(await write(shown)).toEqual({
@@ -125,19 +126,7 @@ describe('KnowledgeManageCard', () => {
     expect(listing.input).toMatchObject({
       summary: 'Stop listing release-guide in new chats',
       primary: 'Stop listing',
-      changes: [
-        {
-          was: 'listed in every new chat · team Crew',
-          becomes: 'not listed in new chats · team Crew',
-        },
-      ],
-      consequences: [
-        {
-          kind: 'affected',
-          label: 'Not listed in new chats',
-          detail: '— agents still find it by searching',
-        },
-      ],
+      knowledge: { step: 'search_only', checks: [] },
     });
     expect(await write(listing)).toEqual({
       status: 'saved',
@@ -155,48 +144,139 @@ describe('KnowledgeManageCard', () => {
 
     expect(back.input).toMatchObject({
       summary: 'List release-guide in every new chat of team Crew',
-      primary: 'List in every new chat',
-      changes: [
-        {
-          was: 'not listed in new chats · team Crew',
-          becomes: 'listed in every new chat · team Crew',
-        },
-      ],
-      consequences: [
-        expect.objectContaining({ label: 'Listed in every new chat' }),
-      ],
+      primary: 'List it',
+      knowledge: { step: 'index', checks: [] },
     });
   });
 
-  it('says an archive takes a document out of search and the new chats’ list', async () => {
+  it('says on an archive why, what stands in for the document and what is lost with it', async () => {
     await create('release-guide', 'global');
+    await create('release-checklist', 'global');
 
-    const shown = await prepared({
-      action: 'archive',
+    const archive = {
+      action: 'archive' as const,
       documents: [{ handle: 'release-guide', rev: 1 }],
+      lost: 'Nothing: the text was carried over.',
+    };
+    const byDocument = await prepared({
+      ...archive,
+      replacedBy: 'release-checklist',
     });
+    const byFile = await prepared({
+      ...archive,
+      replacedBy: 'docs/RELEASE.md',
+    });
+    const byNothing = await prepared(archive);
 
-    expect(shown.input.consequences).toContainEqual({
-      kind: 'affected',
-      label: 'Agents stop reading it',
-      detail: '— out of search and every new chat’s list',
+    expect(stepOf(byDocument)).toMatchObject({
+      reason: REASON,
+      replacedBy: { kind: 'document', title: 'Guide release-checklist' },
+      lost: archive.lost,
     });
+    expect(stepOf(byFile).replacedBy).toEqual({
+      kind: 'path',
+      path: 'docs/RELEASE.md',
+    });
+    expect(stepOf(byNothing).replacedBy).toBeNull();
   });
 
-  it('warns that a move to Global widens access', async () => {
-    await create('crew-only', TEAM);
+  it('draws no card for a document replaced by one that is not there, or that goes away with it', async () => {
+    await create('one', 'global');
+    await create('two', 'global');
+    const archive = {
+      action: 'archive' as const,
+      documents: [{ handle: 'one' }, { handle: 'two' }],
+      reason: REASON,
+      lost: 'Nothing.',
+      scope: TEAM_IN_A,
+    };
 
-    const shown = await prepared({
-      documents: [{ handle: 'crew-only' }],
-      to: 'global',
-    });
+    expect(
+      await card.prepare({ ...archive, replacedBy: 'three' }),
+    ).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    expect(await card.prepare({ ...archive, replacedBy: 'two' })).toMatchObject(
+      { ok: false, code: 'INVALID_DOCUMENT' },
+    );
+  });
 
-    expect(shown.input.notices).toEqual([
-      'Widens access: crew-only will be read by every chat, apart from those of team Crew.',
+  it.each([
+    ['archive', 'active'],
+    ['delete', 'active'],
+    ['delete', 'archived'],
+  ] as const)(
+    'names on the %s of an %s document the texts that find it, and claims nothing breaks that is broken already',
+    async (action, status) => {
+      const made = await create('guide', 'global');
+      await create('crew-notes', TEAM, 'Read guide first.');
+      await create('beta-notes', IN_B, 'Beta reads guide too.');
+      await knowledge.setStatus(made.id, status);
+
+      const shown = await prepared({
+        action,
+        documents: [{ handle: 'guide', archived: status === 'archived' }],
+        lost: 'The old steps.',
+      });
+
+      const items = checkOf(shown, 'Mentioned in')?.items ?? [];
+      const named = items.filter(({ text }) =>
+        text.includes('“Guide crew-notes”'),
+      );
+      expect(named).toHaveLength(1);
+      expect(named[0]?.warn).toBe(status === 'active' ? true : undefined);
+      expect(items).toHaveLength(2);
+      expect(shownText(shown)).not.toContain('beta-notes');
+      expect(shownText(shown)).not.toContain(PROJECT_B);
+    },
+  );
+
+  it('says no text names an archived document only when every text was read and none outside the chat names it', async () => {
+    await create('guide', 'global');
+    const archive = {
+      action: 'archive' as const,
+      documents: [{ handle: 'guide' }],
+      lost: 'Nothing.',
+    };
+    const clean = checkOf(await prepared(archive), 'Mentioned in');
+    knowledge.useInstructionTexts(() => null);
+    const unread = checkOf(await prepared(archive), 'Mentioned in');
+    knowledge.useInstructionTexts(() => '');
+    await create('beta-notes', IN_B, 'Beta reads guide too.');
+    const hidden = checkOf(await prepared(archive), 'Mentioned in');
+
+    expect(clean?.items).toEqual([
+      { text: 'No instructions or other documents' },
+    ]);
+    expect(unread?.items).toEqual([
+      { text: expect.stringMatching(/^Not checked: /), warn: true },
+    ]);
+    expect(hidden?.items).toEqual([
+      { text: expect.stringContaining('cannot see'), warn: true },
     ]);
   });
 
-  it('warns that a team gains a Global document, and its earlier versions, when a free handle takes it out of the shade of the team’s own', async () => {
+  it('leaves out of an archive of several the texts that go away with them', async () => {
+    await create('one', 'global', 'See two.');
+    await create('two', 'global', 'See one.');
+    await create('index-page', 'global', 'Read one, then two.');
+
+    const shown = await prepared({
+      action: 'archive',
+      documents: [{ handle: 'one' }, { handle: 'two' }],
+      lost: 'Nothing.',
+    });
+
+    expect(shown.input.primary).toBe('Archive all 2');
+    expect(checkOf(shown, 'Mentioned in')?.items).toEqual([
+      {
+        text: expect.stringMatching(
+          /“Guide index-page”.*“Guide one” and “Guide two”/,
+        ),
+        warn: true,
+      },
+    ]);
+  });
+
+  it('warns that a team gains a Global document, and its earlier version, when a new name takes it out of the shade of the team’s own', async () => {
     const wide = await create('playbook', 'global');
     await create('playbook', TEAM, 'The crew has its own.');
     await knowledge.edit(wide.id, {
@@ -207,16 +287,22 @@ describe('KnowledgeManageCard', () => {
     });
 
     const shown = await prepared({
+      action: 'rename',
       documents: [{ handle: 'playbook' }],
-      to: TEAM,
       handle: 'playbook-2',
       scope: { projectId: PROJECT_A, teamSlug: null },
     });
 
-    expect(shown.input.notices).toEqual([
-      'Widens access: playbook will be read by chats of team Crew.',
-      "Its history moves with it: chats of team Crew will also be able to read playbook's 1 earlier version.",
+    expect(checkOf(shown, 'Who reads it')?.items).toEqual([
+      {
+        text: 'Chats of a place this chat cannot see will find it too',
+        warn: true,
+      },
     ]);
+    expect(checkOf(shown, 'Goes with it')?.items[0]).toMatchObject({
+      text: expect.stringContaining('1 earlier version'),
+      warn: true,
+    });
   });
 
   it('counts the places whose own document keeps answering without naming those the chat cannot see', async () => {
@@ -228,8 +314,8 @@ describe('KnowledgeManageCard', () => {
       to: 'global',
     });
 
-    expect(shown.input.notices).toEqual([
-      'Widens access: shared-notes will be read by every chat, apart from those of team Crew and places this chat cannot see.',
+    expect(checkOf(shown, 'Same short name')?.items).toEqual([
+      { text: expect.stringContaining('cannot see'), warn: true },
     ]);
     expect(shownText(shown)).not.toContain(PROJECT_B);
   });
@@ -241,6 +327,7 @@ describe('KnowledgeManageCard', () => {
 
     expect(
       await card.prepare({
+        reason: REASON,
         action: 'archive',
         documents: [{ handle: 'in-b' }],
         scope: TEAM_IN_A,
@@ -248,6 +335,7 @@ describe('KnowledgeManageCard', () => {
     ).toMatchObject({ ok: false, code: 'NOT_FOUND' });
     expect(
       await card.prepare({
+        reason: REASON,
         action: 'archive',
         documents: [{ handle: 'here', rev: 4, archived: true }],
         scope: TEAM_IN_A,
@@ -255,6 +343,7 @@ describe('KnowledgeManageCard', () => {
     ).toMatchObject({ ok: false, code: 'KNOWLEDGE_STALE' });
     expect(
       await card.prepare({
+        reason: REASON,
         action: 'archive',
         documents: [{ handle: 'here', archived: true }],
         scope: TEAM_IN_A,
@@ -268,6 +357,7 @@ describe('KnowledgeManageCard', () => {
 
     expect(
       await card.prepare({
+        reason: REASON,
         action: 'archive',
         documents: [{ handle: 'read-only' }],
         scope: CHAT_IN_B,
@@ -366,7 +456,7 @@ describe('KnowledgeManageCard', () => {
     expect(await knowledge.get(made.id)).toMatchObject({ place: TEAM, rev: 1 });
   });
 
-  it('deletes an active document in one press, naming it as archived first, and a repeated press says it is already gone', async () => {
+  it('deletes an active document in one press, saying it cannot be undone, and a repeated press says it is already gone', async () => {
     const made = await create('obsolete', 'global');
 
     const shown = await prepared({
@@ -376,20 +466,13 @@ describe('KnowledgeManageCard', () => {
 
     expect(shown.input).toMatchObject({
       action: 'delete',
-      primary: 'Archive and delete',
+      primary: 'Delete for good',
       summary: 'Delete obsolete in Global for good',
-      changes: [
-        {
-          label: 'obsolete — Guide obsolete',
-          was: 'active in Global',
-          becomes: 'deleted for good',
-          tag: 'removed',
-        },
-      ],
+      knowledge: {
+        step: 'delete',
+        after: expect.stringContaining('cannot be undone'),
+      },
     });
-    expect(shown.input.notices?.[0]).toMatch(
-      /^Cannot be undone\. Only an archived document is deleted, so this archives obsolete first/,
-    );
     expect(await write(shown)).toEqual({
       status: 'saved',
       note: '- obsolete in Global (global), rev 1: deleted for good.',
@@ -410,15 +493,10 @@ describe('KnowledgeManageCard', () => {
       action: 'restore',
       documents: [{ handle: 'shared-name' }],
     });
-    expect(shown.input.changes).toEqual([
-      expect.objectContaining({
-        was: 'archived in team Crew',
-        becomes: 'active in team Crew',
-      }),
-    ]);
-    expect(shown.input.notices).toEqual([
-      'Widens access: shared-name will be read again by chats of team Crew.',
-    ]);
+    expect(stepOf(shown)).toMatchObject({
+      documents: [{ id: archived.id, place: 'Team Crew', archived: true }],
+      routes: [{ was: 'Nobody', becomes: 'Chats of team Crew' }],
+    });
     await write(shown);
 
     expect((await knowledge.get(archived.id))?.status).toBe('active');
@@ -434,7 +512,7 @@ describe('KnowledgeManageCard', () => {
     expect(await knowledge.get(active.id)).not.toBeNull();
   });
 
-  it('names every document of a batch with its own place and status, and each restored audience', async () => {
+  it('names every document of a batch with its own place, and who reads them again', async () => {
     const global = await create('one', 'global');
     const crew = await create('two', TEAM);
     await knowledge.setStatus(global.id, 'archived');
@@ -448,28 +526,18 @@ describe('KnowledgeManageCard', () => {
     expect(shown.input).toMatchObject({
       name: '2 documents',
       summary: 'Restore 2 documents in 2 places',
-      changes: [
-        {
-          label: 'one — Guide one',
-          was: 'archived in Global',
-          becomes: 'active in Global',
-        },
-        {
-          label: 'two — Guide two',
-          was: 'archived in team Crew',
-          becomes: 'active in team Crew',
-        },
-      ],
+      primary: 'Restore all 2',
+      knowledge: {
+        documents: [
+          { title: 'Guide one', place: 'Global' },
+          { title: 'Guide two', place: 'Team Crew' },
+        ],
+        routes: [{ was: 'Nobody', becomes: 'Global and Team Crew' }],
+      },
     });
-    expect(shown.input.notices).toEqual([
-      'Widens access: one will be read again by every chat.',
-      'Widens access: two will be read again by chats of team Crew.',
-    ]);
-    const labels = (shown.input.consequences ?? []).map((item) => item.label);
-    expect(new Set(labels).size).toBe(labels.length);
   });
 
-  it('names the texts this chat can see that name the document, and only says "elsewhere" for the rest', async () => {
+  it('names the texts this chat can see that name the document, and only says there are others for the rest', async () => {
     await create('guide', 'global');
     await create('crew-notes', TEAM, 'Read guide first.');
     await create('beta-notes', IN_B, 'Beta reads guide too.');
@@ -480,16 +548,13 @@ describe('KnowledgeManageCard', () => {
     });
     const text = shownText(shown);
 
-    expect(shown.input.consequences).toEqual(
-      expect.arrayContaining([
-        {
-          kind: 'affected',
-          label: 'Document “Guide crew-notes” names it',
-          detail: '— stops finding it in some of its chats',
-        },
-        expect.objectContaining({ kind: 'affected', label: 'Elsewhere' }),
-      ]),
-    );
+    expect(checkOf(shown, 'Mentioned in')?.items).toEqual([
+      {
+        text: expect.stringMatching(/“Guide crew-notes”.*some chats/),
+        warn: true,
+      },
+      { text: expect.stringContaining('cannot see'), warn: true },
+    ]);
     expect(text).not.toContain('beta-notes');
     expect(text).not.toContain(PROJECT_B);
   });
@@ -500,6 +565,7 @@ describe('KnowledgeManageCard', () => {
     await create('guide', TEAM, 'Crew guide.');
 
     const hidden = await card.prepare({
+      reason: REASON,
       action: 'move',
       documents: [{ handle: 'guide' }],
       to: IN_B,
@@ -513,6 +579,7 @@ describe('KnowledgeManageCard', () => {
 
     await create('guide', IN_A, 'Alpha guide.');
     const seen = await card.prepare({
+      reason: REASON,
       action: 'move',
       documents: [{ handle: 'guide' }],
       to: TEAM,
@@ -552,16 +619,13 @@ describe('KnowledgeManageCard', () => {
       scope: { projectId: PROJECT_A, teamSlug: null },
     });
     expect(shownText(outside)).not.toContain('Night shift');
-    expect(outside.input.consequences).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ label: 'Elsewhere' }),
-        {
-          kind: 'none',
-          label: 'Not checked',
-          detail: '— some teams’ texts, which could not be read',
-        },
-      ]),
-    );
+    expect(checkOf(outside, 'Mentioned in')?.items).toEqual([
+      { text: expect.stringContaining('cannot see'), warn: true },
+      {
+        text: 'Not checked: some teams’ texts, which could not be read',
+        warn: true,
+      },
+    ]);
 
     const inside = await prepared({
       ...renaming,
@@ -590,7 +654,7 @@ describe('KnowledgeManageCard', () => {
     });
     await citing;
 
-    expect(shownText(shown)).not.toContain('Elsewhere');
+    expect(checkOf(shown, 'Mentioned in')).toBeUndefined();
     expect(await write(shown)).toMatchObject({
       status: 'not-saved',
       reason: expect.stringMatching(/^KNOWLEDGE_CHANGED: /),
@@ -670,16 +734,14 @@ describe('KnowledgeManageCard', () => {
       to: 'global',
     });
 
-    expect(shown.input.notices).toBeUndefined();
-    expect(shown.input.consequences).toEqual([
+    expect(stepOf(shown).routes).toEqual([
       {
-        kind: 'none',
-        label: 'Nobody reads it now',
-        detail:
-          '— it is archived; once restored it is read by every chat, with its 1 earlier version',
+        label: 'Who reads it',
+        was: `Project ${PROJECT_A}, before it was archived`,
+        becomes: 'Every chat, once restored',
       },
-      expect.objectContaining({ kind: 'kept', label: 'The same document' }),
     ]);
+    expect(stepOf(shown).after).toContain('stays archived');
   });
 
   it('tells the user that a move to a wider place lets the new readers read its earlier versions too', async () => {
@@ -701,11 +763,12 @@ describe('KnowledgeManageCard', () => {
       to: 'global',
     });
 
-    expect(shown.input.notices).toEqual(
-      expect.arrayContaining([
-        "Its history moves with it: every chat, apart from those of project p-alpha will also be able to read with-history's 2 earlier versions.",
-      ]),
-    );
+    expect(checkOf(shown, 'Goes with it')?.items).toEqual([
+      {
+        text: '2 earlier versions. Its new readers can open them too',
+        warn: true,
+      },
+    ]);
   });
 
   it('shows bringing back an earlier version as its own step, naming the document, the version and where it stands, and writes it only on the press', async () => {
@@ -725,14 +788,11 @@ describe('KnowledgeManageCard', () => {
 
     expect(shown.input).toMatchObject({
       summary: 'Bring back version 1 of rollback in Global',
-      primary: 'Bring back this version',
-      changes: [
-        {
-          label: 'rollback — Guide rollback',
-          was: 'rev 2 in Global',
-          becomes: 'rev 3 in Global, the text of version 1',
-        },
-      ],
+      primary: 'Bring back',
+      knowledge: {
+        step: 'restore_version',
+        routes: [{ label: 'Version', was: '2, in use now', becomes: '1' }],
+      },
     });
     expect((await knowledge.get(made.id))?.body).toBe('New way.');
 

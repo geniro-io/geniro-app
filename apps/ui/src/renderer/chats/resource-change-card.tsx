@@ -43,6 +43,13 @@ import { namedAgentCard } from './agent-resource-card';
 import { AgentsApiContext } from './agents-api-context';
 import { MODE_LABELS } from './approval-mode-select';
 import { isResourceChangeTool } from './geniro-tool';
+import {
+  knowledgeAskWords,
+  knowledgeKeeps,
+  type KnowledgeStep,
+  knowledgeStepOf,
+  knowledgeVerbOf,
+} from './knowledge-step-card';
 import { SavedAgentsContext } from './run-agents-context';
 import { recordOf } from './tool-result-text';
 import { oneOf } from './transcript-payload';
@@ -160,6 +167,8 @@ export interface ResourceCard {
   path: string | null;
   notices: string[];
   settings: ResourceCardSettingsApply | null;
+  /** A knowledge card's whole body; null for any other, and for one written before it had it. */
+  knowledge: KnowledgeStep | null;
   /** Its primary button answers only from the Mac. */
   macOnly: boolean;
   option: ResourceCardOption | null;
@@ -472,6 +481,7 @@ export function resourceCardOf(input: unknown): ResourceCard | null {
     path: textOf(record.path),
     notices: stringsOf(record.notices),
     settings: settingsApplyOf(record.settings),
+    knowledge: knowledgeStepOf(record.knowledge),
     macOnly: record.macOnly === true,
     option: optionOf(record.option),
   };
@@ -482,6 +492,12 @@ export function resourceHeaderOf(
   requester: string,
   card: ResourceCard,
 ): { title: string; meta: string | null } {
+  if (card.knowledge !== null) {
+    return {
+      title: `${requester} wants to ${knowledgeAskWords(card.knowledge)}`,
+      meta: null,
+    };
+  }
   const noun = RESOURCE_NOUNS[card.resource];
   const count =
     card.changes.length === 1 ? '1 change' : `${card.changes.length} changes`;
@@ -540,6 +556,7 @@ const RESOURCE_ICON_OF: Readonly<Partial<Record<string, LucideIcon>>> = {
   'mcp_server:change': Plug,
   'mcp_server:import': Plug,
   'knowledge:change': BookOpen,
+  'knowledge:delete': BookOpen,
   'agent:create': Bot,
   'agent:change': Bot,
 };
@@ -570,8 +587,23 @@ export function resourceOutcomeWord(
   return written ? 'Saved' : 'Not saved';
 }
 
+/** The refusal's label: what a declined delete or archive leaves is kept. */
+export function resourceDenyLabelOf(card: ResourceCard): string {
+  return card.action === 'delete' ||
+    (card.knowledge !== null && knowledgeKeeps(card.knowledge))
+    ? 'Keep'
+    : 'Decline';
+}
+
 /** The verdict's verb for a settled card: a delete declined is a kept thing. */
-export function resourceVerbOf(card: ResourceCard, approved: boolean): string {
+export function resourceVerbOf(
+  card: ResourceCard,
+  approved: boolean,
+  written = false,
+): string {
+  if (card.knowledge !== null) {
+    return knowledgeVerbOf(card.knowledge, approved, written);
+  }
   if (approved) {
     return 'You approved';
   }

@@ -101,7 +101,12 @@ describe('knowledge_manage through the card the user presses', () => {
 
     const answer = await tool.call(
       HOST_KNOWLEDGE_MANAGE_TOOL,
-      { action: 'move', documents: [{ handle: 'kept-here' }], to: TEAM },
+      {
+        action: 'move',
+        documents: [{ handle: 'kept-here' }],
+        to: TEAM,
+        reason: 'The crew uses it.',
+      },
       CALL,
     );
 
@@ -119,7 +124,12 @@ describe('knowledge_manage through the card the user presses', () => {
 
     const answer = await tool.call(
       HOST_KNOWLEDGE_MANAGE_TOOL,
-      { action: 'move', documents: [{ handle: 'moving', rev: 1 }], to: TEAM },
+      {
+        action: 'move',
+        documents: [{ handle: 'moving', rev: 1 }],
+        to: TEAM,
+        reason: 'The crew uses it.',
+      },
       CALL,
     );
 
@@ -165,6 +175,7 @@ describe('knowledge_manage through the card the user presses', () => {
           action: 'move',
           documents: [{ handle: 'sent-away' }],
           to: `project:${PROJECT_B}`,
+          reason: 'Beta alone uses it.',
         },
         CALL,
       );

@@ -730,6 +730,12 @@ export interface KnowledgeNamedDocument {
   rev?: number;
 }
 
+/** The texts that find a document by its handle, and what of them could not be read. */
+export interface KnowledgeMentions {
+  references: KnowledgeReference[];
+  incomplete: string[];
+}
+
 /**
  * What a step on named documents would do, or the first document that is not
  * there (`missing`) or has moved past the rev the agent read (`stale`).
@@ -742,6 +748,14 @@ export type KnowledgeNamedPlan =
         changes: boolean;
         /** A move's or a rename's; null for any other step. */
         preview: KnowledgeMovePreview | null;
+        /**
+         * An archive's or a delete's: the texts that stop finding the document
+         * with it, and for one already archived those that would find it again
+         * once restored; null for any other step.
+         */
+        mentions: KnowledgeMentions | null;
+        /** The applied versions kept before the current one. */
+        earlierVersions: number;
         consent: string;
       }[];
     }
@@ -767,6 +781,12 @@ export interface KnowledgeManageArgs {
   handle?: string;
   /** `restore_version`: the applied version to bring back. */
   version?: number;
+  /** Why the step is worth taking, in the agent's words, for the card. */
+  reason: string;
+  /** `archive` and `delete`: what agents use instead, a file path or the handle of a document; absent, nothing does. */
+  replacedBy?: string;
+  /** `archive` and `delete`: what of the document nothing else holds. */
+  lost?: string;
   /** Another project or team whose documents the call acts on, where the chat may name one. */
   project?: string;
   team?: string;

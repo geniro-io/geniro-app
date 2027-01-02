@@ -156,6 +156,24 @@ describe('QuestionContextMessages', () => {
     ).toBe('closed');
   });
 
+  it('quotes nothing from an earlier turn until Show messages, and then says it is from one', async () => {
+    draw(
+      vi
+        .fn()
+        .mockResolvedValue([
+          { seq: 5, role: 'assistant', text: 'Stage closed', earlier: true },
+        ]),
+    );
+    await settle();
+
+    expect(shownMessages()).toEqual([]);
+    expect(container.textContent).toBe('Show messages');
+
+    act(() => toggle().click());
+    expect(container.textContent).toContain('Stage closed');
+    expect(container.textContent).toContain('The agent, in an earlier turn');
+  });
+
   it('reads the messages of the question it is given', async () => {
     const reader = vi.fn().mockResolvedValue(MESSAGES);
     draw(reader, 'req-1');

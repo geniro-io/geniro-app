@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { KNOWLEDGE_ARCHIVE_INPUT } from '../__fixtures__/knowledge-step';
 import { ApprovalCard } from './approval-card';
 
 /** What claude offers beside a one-time answer for a shell command. */
@@ -313,6 +314,14 @@ export const ResourceDeleteProject: Story = {
 };
 
 /** Settings changes: stored values worded as Settings words them, and a long text folded with Show more. */
+export const KnowledgeArchive: Story = {
+  args: {
+    toolName: 'knowledge_manage',
+    requester: 'Dev Team',
+    input: KNOWLEDGE_ARCHIVE_INPUT,
+  },
+};
+
 export const ResourceSettingsChange: Story = {
   args: {
     requester: 'claude',

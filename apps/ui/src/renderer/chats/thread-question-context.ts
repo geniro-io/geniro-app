@@ -20,7 +20,8 @@ import {
   listedArtifact,
   type PublishedArtifact,
 } from './published-artifact';
-import { payloadString } from './transcript-payload';
+import { ENDING_STATUSES, TERMINAL_KINDS } from './settled-status';
+import { payloadBoolean, payloadString } from './transcript-payload';
 
 /** How many of a thread's messages a relayed question shows for its context. */
 export const QUESTION_CONTEXT_MESSAGES = 3;
@@ -39,6 +40,8 @@ export interface ThreadContextMessage {
   seq: number;
   role: 'user' | 'assistant';
   text: string;
+  /** Written in a turn that had ended before the request, or the request's turn is not known. */
+  earlier?: true;
 }
 
 /**
@@ -122,6 +125,31 @@ function briefOf(
     : [{ seq: started.seq, role: 'user', text }];
 }
 
+/** Whether `row` ended a turn of its conversation; what ended inside a turn that went on did not. */
+function endsTurn(row: ItemDto): boolean {
+  return row.kind === 'status'
+    ? ENDING_STATUSES.has(payloadString(row.payload, 'status') ?? '')
+    : TERMINAL_KINDS.has(row.kind) &&
+        payloadBoolean(row.payload, 'insideTurn') !== true;
+}
+
+/** `messages` with those of turns that ended before `beforeSeq` marked, told by `rows` of the same conversation. */
+function markEarlier(
+  messages: readonly ThreadContextMessage[],
+  rows: readonly ItemDto[],
+  beforeSeq: number,
+): ThreadContextMessage[] {
+  const ended = Math.max(
+    ...rows
+      .filter((row) => row.seq < beforeSeq && endsTurn(row))
+      .map((row) => row.seq),
+    -1,
+  );
+  return messages.map((message) =>
+    message.seq < ended ? { ...message, earlier: true } : message,
+  );
+}
+
 /**
  * The last `count` messages of `rows` sent before `beforeSeq`, oldest first;
  * of all of them when `beforeSeq` is undefined.
@@ -150,8 +178,8 @@ function messagesUpTo(
 
 /**
  * What a question shows of its thread before it asked, oldest first: the last
- * `count` messages. The question is cut at its own seq; before the end of the
- * page when it is not on it.
+ * `count` messages, those of earlier turns marked. The question is cut at its
+ * own seq; before the end of the page when it is not on it.
  */
 export function messagesBefore(
   rows: readonly ItemDto[],
@@ -162,7 +190,13 @@ export function messagesBefore(
     requestId === null
       ? undefined
       : rows.find((row) => isAskedBy(row, requestId));
-  return messagesUpTo(rows, asked?.seq, count);
+  const messages = messagesUpTo(rows, asked?.seq, count);
+  if (asked !== undefined) {
+    return markEarlier(messages, rows, asked.seq);
+  }
+  return requestId === null
+    ? messages
+    : messages.map((message) => ({ ...message, earlier: true }));
 }
 
 /**
@@ -309,7 +343,11 @@ export function threadContextReaderOf(
       );
       return [
         ...briefOf([...root, ...elsewhere, ...anchors], callId, asked.seq),
-        ...messagesUpTo(messages, asked.seq),
+        ...markEarlier(
+          messagesUpTo(messages, asked.seq),
+          elsewhere.filter((row) => row.inCall === callId),
+          asked.seq,
+        ),
       ];
     },
     artifacts: listed,

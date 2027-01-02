@@ -663,7 +663,6 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         (field) => [field, args[field]],
       ),
     );
-    const changed = Object.keys(fields);
     const left =
       task.parentId === null
         ? null
@@ -675,10 +674,6 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
           ? null
           : await this.epicNamed(args.epic, task.projectId, em);
     const regroups = (epic?.id ?? null) !== task.parentId;
-    if (fields.epic !== undefined) {
-      delete fields.epic;
-      fields.parentId = epic?.id ?? null;
-    }
     if (fields.blockedBy !== undefined) {
       fields.blockedBy = await this.blockerIds(
         fields.blockedBy,
@@ -693,7 +688,10 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     let patch: z.infer<typeof updateTaskSchema> | null = null;
     if (Object.keys(fields).length > 0) {
       refuseLongBrief(fields.description);
-      const parsed = updateTaskSchema.safeParse(fields);
+      const { epic: named, ...rest } = fields;
+      const parsed = updateTaskSchema.safeParse(
+        named === undefined ? rest : { ...rest, parentId: epic?.id ?? null },
+      );
       if (!parsed.success) {
         throw invalid(zodReason(parsed.error));
       }
@@ -834,12 +832,11 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         ),
       );
     }
-    if (files !== null) {
-      changed.push('files');
-    }
-    if (report !== null) {
-      changed.push('report');
-    }
+    const changed = [
+      ...Object.keys(fields),
+      ...(files === null ? [] : ['files']),
+      ...(report === null ? [] : ['report']),
+    ];
 
     let moved: TaskWire | null = null;
     if (moves) {

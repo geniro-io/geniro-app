@@ -121,6 +121,7 @@ function harness(
   }[] = [];
   let nextId = 0;
   const inbox = {
+    onTurnStarted: () => undefined,
     accept: vi.fn(
       async (draft: {
         text: string;

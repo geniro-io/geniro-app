@@ -25523,6 +25523,7 @@ describe('ChatService — the command center manager', () => {
   const TELL = { to: ['t1'], message: 'rebase on main', expect_reply: true };
   const inbox = {
     permissionReminder: async () => null,
+    turnStarted: () => undefined,
     takeForTurn: vi.fn(async () => []),
     markDelivered: vi.fn(async () => undefined),
     returnDropped: vi.fn(async () => ({ deliveryIds: [], titles: [] })),

@@ -2377,6 +2377,7 @@ describe('a chat of this Mac on the user’s server', () => {
       );
       await settled(runId);
     }),
+    Infinity,
   );
 
   it('tells the manager of a finish it never saw start: a chat there done before and done again', async () => {

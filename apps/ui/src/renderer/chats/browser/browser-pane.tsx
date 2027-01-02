@@ -6,18 +6,26 @@ import {
   Plus,
   RotateCw,
   Square,
+  SquareMousePointer,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import {
+  BROWSER_PAGE_WIDTHS,
   BROWSER_TAB_NAME_MAX,
+  type BrowserFindQuery,
+  type BrowserPageWidth,
   type BrowserRunState,
   type BrowserTabAction,
   type BrowserTabLabel,
   type BrowserTabState,
+  PHONE_PAGE_WIDTH,
 } from '../../../shared/contracts';
+import { matchesShortcut, primaryKeys } from '../../../shared/shortcuts';
+import { anyOverlayOpen } from '../../components/browser-occlusion';
 import { ColorRenameMenu } from '../../components/color-rename-menu';
+import { ConfirmDialog } from '../../components/confirm-dialog';
 import { EmptyState } from '../../components/empty-state';
 import { ErrorBanner } from '../../components/error-banner';
 import { InlineRenameInput } from '../../components/inline-rename-input';
@@ -31,8 +39,11 @@ import { Menu, type MenuGroup } from '../../components/ui/menu';
 import { PALETTE_DOT_CLASS } from '../../components/ui/palette';
 import { Tag } from '../../components/ui/tag';
 import { cn } from '../../components/ui/utils';
+import { useGlobalChord } from '../../components/use-global-chord';
 import { useLatestCallback } from '../../components/use-latest-callback';
+import { plural } from '../../plural';
 import { BrowserAddressField } from './browser-address-field';
+import { BrowserFindBar } from './browser-find-bar';
 import { BrowserNewTabPage } from './browser-new-tab-page';
 import { BrowserAuthPrompt, BrowserLoadFailed } from './browser-tab-notice';
 import { isPasskeyChallengeUrl } from './passkey-challenge';
@@ -45,6 +56,17 @@ import { usePaneInUse } from './use-pane-in-use';
 const COMPACT_WIDTH_PX = 380;
 
 const TAB_LABEL_MAX = 22;
+
+/** How long the bar says that a picture went to the message, where the message field is out of sight. */
+const ADDED_SHOWN_MS = 2500;
+
+const PAGE_WIDTH_LABEL: Record<BrowserPageWidth, string> = {
+  390: 'Phone · 390',
+  1280: 'Desktop · 1280',
+};
+
+const PANE_WIDTH = 'width:pane';
+const widthValue = (width: BrowserPageWidth): string => `width:${width}`;
 
 function hostOf(address: string): string {
   try {
@@ -126,6 +148,38 @@ function browserMenuGroups({
     {
       items: [
         {
+          value: 'shot',
+          label: 'Add screenshot to message',
+          disabled: noPage,
+        },
+        {
+          value: 'find',
+          label: 'Find on page',
+          shortcut: primaryKeys('find-in-thread'),
+          disabled: noPage,
+        },
+      ],
+    },
+    {
+      label: 'Page width',
+      items: [
+        {
+          value: PANE_WIDTH,
+          label: 'Pane width',
+          checked: !noTab && tab.pageWidth === null,
+          disabled: noTab,
+        },
+        ...BROWSER_PAGE_WIDTHS.map((width) => ({
+          value: widthValue(width),
+          label: PAGE_WIDTH_LABEL[width],
+          checked: tab?.pageWidth === width,
+          disabled: noTab,
+        })),
+      ],
+    },
+    {
+      items: [
+        {
           value: poppedOut ? 'dock' : 'popOut',
           label: poppedOut ? 'Dock back' : 'Open in new window',
         },
@@ -149,7 +203,7 @@ function browserMenuGroups({
       items: [
         { value: 'copyUrl', label: 'Copy address', disabled: noPage },
         { value: 'devtools', label: 'Open DevTools', disabled: noTab },
-        { value: 'clearCookies', label: 'Clear cookies', disabled: noTab },
+        { value: 'clearCookies', label: 'Clear cookies…', disabled: noTab },
       ],
     },
   ];
@@ -157,7 +211,6 @@ function browserMenuGroups({
 
 const TAB_ACTIONS: readonly BrowserTabAction[] = [
   'devtools',
-  'clearCookies',
   'openExternal',
   'copyUrl',
 ];
@@ -228,8 +281,28 @@ export function BrowserPane({
     (windowed || !state.poppedOut) &&
     !startPage &&
     !noticeShown;
-  const { still } = useBrowserView(runId, placeholderRef, wantsView);
+  const pageWidth = active?.pageWidth ?? null;
+  const { still } = useBrowserView(runId, placeholderRef, wantsView, pageWidth);
   usePaneInUse(runId, rootRef, visible);
+
+  const shown = visible && (windowed || !state.poppedOut);
+  /** The tab whose page is on show here, the only one that can be searched or picked from. */
+  const pageTabId = shown && !startPage && !noticeShown ? active.id : null;
+  const [findingIn, setFindingIn] = useState<string | null>(null);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+  const [clearing, setClearing] = useState<{
+    tab: BrowserTabState;
+    busy: boolean;
+    error: string | null;
+  } | null>(null);
+  const [added, setAdded] = useState(false);
+  useEffect(() => {
+    if (!added) {
+      return;
+    }
+    const timer = setTimeout(() => setAdded(false), ADDED_SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [added]);
 
   useEffect(() => {
     const element = rootRef.current;
@@ -252,6 +325,109 @@ export function BrowserPane({
         setFailure(error instanceof Error ? error.message : String(error)),
     );
   }, []);
+
+  const picking = active !== null && active.picked !== null;
+  const pick = useLatestCallback((on: boolean): void => {
+    if (pageTabId !== null) {
+      attempt(window.geniro.browserPick(runId, pageTabId, on));
+    }
+  }, []);
+  // Nothing says that clicks still pick once the page is out of sight, so picking ends with it.
+  useEffect(
+    () =>
+      pageTabId === null
+        ? undefined
+        : () => {
+            window.geniro
+              .browserPick(runId, pageTabId, false)
+              .catch(() => undefined);
+          },
+    [runId, pageTabId],
+  );
+  useEffect(() => {
+    if (!picking || pageTabId === null) {
+      return;
+    }
+    // Ahead of everything else Escape does here: it would stop the agent's turn from the message field.
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !anyOverlayOpen()) {
+        event.preventDefault();
+        event.stopPropagation();
+        pick(false);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [picking, pageTabId, pick]);
+  const isPickChord = useLatestCallback(
+    (event: KeyboardEvent): boolean =>
+      pageTabId !== null && matchesShortcut(event, 'pick-element'),
+    [],
+  );
+  const togglePick = useLatestCallback((): void => pick(!picking), []);
+  useGlobalChord(isPickChord, togglePick);
+
+  const openFind = useLatestCallback((): void => {
+    if (pageTabId === null) {
+      return;
+    }
+    setFindingIn(pageTabId);
+    findInputRef.current?.select();
+    findInputRef.current?.focus();
+  }, []);
+  const find = useLatestCallback(
+    (query: BrowserFindQuery | null): void => {
+      if (pageTabId === null) {
+        return;
+      }
+      const asked = window.geniro.browserFind(runId, pageTabId, query);
+      if (query === null) {
+        asked.catch(() => undefined);
+      } else {
+        attempt(asked);
+      }
+    },
+    [runId, pageTabId],
+  );
+  const closeFind = (): void => {
+    setFindingIn(null);
+    window.geniro.browserFocus(runId).catch(() => undefined);
+  };
+  useEffect(
+    () =>
+      shown
+        ? window.geniro.onBrowserState((event) => {
+            if (event.state.runId !== runId) {
+              return;
+            }
+            if (event.findRequested === true) {
+              openFind();
+            }
+            if (event.problem !== undefined) {
+              setFailure(event.problem);
+            }
+          })
+        : undefined,
+    [runId, shown, openFind],
+  );
+
+  const addScreenshot = async (tabId: string): Promise<void> => {
+    await window.geniro.browserShotToMessage(runId, tabId);
+    setAdded(windowed || fullScreen);
+  };
+  const clearCookies = async (tab: BrowserTabState): Promise<void> => {
+    setClearing({ tab, busy: true, error: null });
+    try {
+      await window.geniro.browserTabAction(runId, tab.id, 'clearCookies');
+      setClearing(null);
+    } catch (error) {
+      setClearing({
+        tab,
+        busy: false,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
 
   const openAddress = useLatestCallback(
     (input: string, typedOver: string | null = active?.id ?? null): void => {
@@ -302,6 +478,21 @@ export function BrowserPane({
       }
       if (value === 'close') {
         attempt(window.geniro.browserCloseTab(runId, active.id));
+      } else if (value === 'shot') {
+        attempt(addScreenshot(active.id));
+      } else if (value === 'find') {
+        openFind();
+      } else if (value.startsWith('width:')) {
+        attempt(
+          window.geniro.browserSetPageWidth(
+            runId,
+            active.id,
+            BROWSER_PAGE_WIDTHS.find((width) => widthValue(width) === value) ??
+              null,
+          ),
+        );
+      } else if (value === 'clearCookies') {
+        setClearing({ tab: active, busy: false, error: null });
       } else if (value === 'rename') {
         setRenaming(active.id);
       } else if (value === 'forward') {
@@ -431,6 +622,33 @@ export function BrowserPane({
       </div>
     );
 
+  const widthChip =
+    active === null || active.pageWidth === null ? null : (
+      <button
+        type="button"
+        data-slot="browser-width-chip"
+        aria-label={`Page held at ${active.pageWidth} px. Follow the pane again`}
+        title="Follow the pane again"
+        className="flex h-[20px] shrink-0 cursor-pointer items-center gap-[4px] rounded-pill bg-info-soft pr-[6px] pl-[8px] text-[12px] whitespace-nowrap text-foreground focus-outline"
+        onClick={() =>
+          attempt(window.geniro.browserSetPageWidth(runId, active.id, null))
+        }>
+        {active.pageWidth} px
+        <X aria-hidden="true" className="size-[10px]" />
+      </button>
+    );
+
+  /** What the bar says in the address's place while clicks pick, or just after a picture went out of sight. */
+  const barNote = picking
+    ? `${
+        active.picked === 0
+          ? 'Click an element to add it'
+          : `${active.picked ?? 0} added`
+      } · Esc`
+    : added
+      ? 'Screenshot added to the message'
+      : null;
+
   const pageMenu = (
     <span className="relative inline-flex">
       <Button
@@ -452,6 +670,7 @@ export function BrowserPane({
         side="bottom"
         align="end"
         anchor="viewport"
+        whole
         triggerRef={menuTriggerRef}
         groups={browserMenuGroups({
           tab: active,
@@ -485,7 +704,17 @@ export function BrowserPane({
     <div
       ref={rootRef}
       data-slot="browser-pane"
-      className="flex h-full min-h-0 flex-col bg-background">
+      className="flex h-full min-h-0 flex-col bg-background"
+      onKeyDown={(event) => {
+        if (
+          pageTabId !== null &&
+          matchesShortcut(event.nativeEvent, 'find-in-thread')
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          openFind();
+        }
+      }}>
       {header}
       <div className="flex h-page-header shrink-0 items-center gap-[4px] border-b border-border px-[8px]">
         <Button
@@ -515,14 +744,44 @@ export function BrowserPane({
             {reloadButton}
           </>
         )}
+        {barNote === null ? null : (
+          <span
+            data-slot="browser-bar-note"
+            role="status"
+            title={barNote}
+            className="flex h-[26px] min-w-28 flex-1 items-center gap-[8px] rounded-pill bg-info-soft pr-[10px] pl-[10px] text-[12px] text-foreground">
+            <SquareMousePointer
+              aria-hidden="true"
+              className="size-[13px] shrink-0"
+            />
+            <span className="min-w-0 truncate">{barNote}</span>
+          </span>
+        )}
         <BrowserAddressField
-          className="min-w-28 flex-1"
+          className={cn('min-w-28 flex-1', barNote !== null && 'hidden')}
           tabId={active?.id ?? null}
           address={active?.url ?? ''}
           loading={loading}
           onSubmit={openAddress}
-          trailing={drivingBanner}
+          trailing={
+            <>
+              {drivingBanner}
+              {widthChip}
+            </>
+          }
         />
+        <Button
+          type="button"
+          variant={picking ? 'default' : 'ghost'}
+          size="icon"
+          className={cn(picking && 'text-primary-foreground')}
+          aria-label="Select an element on the page"
+          aria-pressed={picking}
+          title={`Select an element on the page (${primaryKeys('pick-element')})`}
+          disabled={pageTabId === null}
+          onClick={togglePick}>
+          <SquareMousePointer />
+        </Button>
         {pageMenu}
         {fullScreen || onClose === undefined ? null : (
           <Button
@@ -537,6 +796,15 @@ export function BrowserPane({
           </Button>
         )}
       </div>
+      {pageTabId !== null && findingIn === pageTabId && active !== null ? (
+        <BrowserFindBar
+          key={pageTabId}
+          tab={active}
+          inputRef={findInputRef}
+          onFind={find}
+          onClose={closeFind}
+        />
+      ) : null}
       {active === null || active.ownCookiesLabel === null ? null : (
         <div
           data-slot="browser-tab-marks"
@@ -574,6 +842,7 @@ export function BrowserPane({
         className={cn(
           'relative min-h-0 flex-1',
           still === null ? 'overflow-y-auto' : 'overflow-hidden',
+          pageTabId !== null && pageWidth !== null && 'bg-sidebar',
         )}>
         {still === null ? null : (
           <div className="absolute" style={still.box}>
@@ -581,7 +850,10 @@ export function BrowserPane({
               src={still.src}
               alt=""
               data-slot="browser-still"
-              className="size-full object-cover object-left-top"
+              className={cn(
+                'size-full object-cover object-left-top',
+                pageWidth === PHONE_PAGE_WIDTH && 'rounded-[8px]',
+              )}
               onMouseDown={() => {
                 window.geniro.browserFocus(runId).catch(() => undefined);
               }}
@@ -635,6 +907,23 @@ export function BrowserPane({
           />
         ) : null}
       </div>
+      <ConfirmDialog
+        open={clearing !== null}
+        busy={clearing?.busy}
+        error={clearing?.error}
+        title="Clear cookies?"
+        confirmLabel="Clear cookies"
+        busyLabel="Clearing…"
+        onCancel={() => setClearing(null)}
+        onConfirm={() => {
+          if (clearing !== null) {
+            void clearCookies(clearing.tab);
+          }
+        }}>
+        {clearing?.tab.ownCookiesLabel
+          ? `The tab “${clearing.tab.ownCookiesLabel}” will be signed out of every site.`
+          : 'You will be signed out of every site in this chat’s browser. Other chats keep their cookies.'}
+      </ConfirmDialog>
     </div>
   );
 }

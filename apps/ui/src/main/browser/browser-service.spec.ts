@@ -1,6 +1,9 @@
 import type { EventEmitter } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type BrowserStateEvent, IPC } from '../../shared/contracts';
 import { runBrowserAgentRequest } from './browser-agent';
@@ -68,6 +71,13 @@ const h = vi.hoisted(() => ({
   seq: 0,
   views: [] as FakeView[],
   windows: [] as FakeWindow[],
+  parking: [] as {
+    options: { show?: boolean };
+    contentView: {
+      addChildView: ReturnType<typeof vi.fn>;
+      removeChildView: ReturnType<typeof vi.fn>;
+    };
+  }[],
   sessions: new Map<string, FakeSession>(),
   appListeners: new Map<string, (...args: unknown[]) => void>(),
   menus: [] as {
@@ -133,6 +143,7 @@ vi.mock('electron', async () => {
     getBounds = (): View['bounds'] => this.bounds;
     setVisible = vi.fn();
     setBackgroundColor = vi.fn();
+    setBorderRadius = vi.fn();
     constructor(
       public options: {
         webPreferences: { partition: string };
@@ -186,6 +197,15 @@ vi.mock('electron', async () => {
       h.windows.push(this);
     }
   }
+  /** Where a page off every window is kept drawing; never shown, so it is none of the app's windows. */
+  class ParkingWindow {
+    contentView = { addChildView: vi.fn(), removeChildView: vi.fn() };
+    isDestroyed = (): boolean => false;
+    destroy = vi.fn();
+    constructor(readonly options: { show?: boolean }) {
+      h.parking.push(this);
+    }
+  }
   return {
     app: {
       on: vi.fn((name: string, listener: (...args: unknown[]) => void) => {
@@ -194,6 +214,7 @@ vi.mock('electron', async () => {
       removeListener: vi.fn(),
     },
     BrowserWindow: Window,
+    BaseWindow: ParkingWindow,
     WebContentsView: View,
     clipboard: { writeText: vi.fn() },
     dialog: { showMessageBoxSync: h.showMessageBoxSync },
@@ -234,6 +255,7 @@ import {
   type BrowserTab,
   resolveAddress,
 } from './browser-service';
+import { BrowserTabStore } from './browser-tab-store';
 
 const newWindow = (): FakeWindow =>
   new (BrowserWindow as unknown as new () => FakeWindow)();
@@ -303,12 +325,150 @@ const stateEvents = (main: FakeWindow): BrowserStateEvent[] =>
 beforeEach(() => {
   h.views.length = 0;
   h.windows.length = 0;
+  h.parking.length = 0;
   h.sessions.clear();
   h.appListeners.clear();
   h.menus.length = 0;
   h.configure.mockReset();
   h.configure.mockImplementation(() => Promise.resolve());
   h.showMessageBoxSync.mockReset();
+});
+
+describe('the tabs of a chat after Geniro quits', () => {
+  let dir: string;
+  let store: BrowserTabStore;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'geniro-browser-tabs-'));
+    store = new BrowserTabStore(join(dir, 'browser-tabs'));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const earlierLaunch = async (): Promise<void> => {
+    const { service } = makeService({ tabStore: store });
+    await service.openTab('run-1', 'https://a.test/?key=1', {
+      openedBy: 'Dev',
+    });
+    const work = await service.openTab('run-1', 'https://b.test/', {
+      openedBy: null,
+    });
+    await service.openTab('run-1', 'https://c.test/', { openedBy: null });
+    service.labelTab('run-1', work, { name: 'Work', color: 'teal' }, 'user');
+    service.selectTab('run-1', work);
+    await service.setPageWidth('run-1', work, 390).catch(() => undefined);
+    service.shutdown();
+    h.views.length = 0;
+  };
+
+  it('come back in their order, named, coloured and held, with the same one in front', async () => {
+    await earlierLaunch();
+    const { service } = makeService({ tabStore: store, tabPrefix: 'u' });
+
+    await service.restore('run-1');
+
+    const { tabs, activeTabId } = service.state('run-1');
+    expect(
+      tabs.map(({ url, name, color, pageWidth, openedBy }) => ({
+        url,
+        name,
+        color,
+        pageWidth,
+        openedBy,
+      })),
+    ).toEqual([
+      {
+        url: 'https://a.test/?key=1',
+        name: null,
+        color: null,
+        pageWidth: null,
+        openedBy: 'Dev',
+      },
+      {
+        url: 'https://b.test/',
+        name: 'Work',
+        color: 'teal',
+        pageWidth: 390,
+        openedBy: null,
+      },
+      {
+        url: 'https://c.test/',
+        name: null,
+        color: null,
+        pageWidth: null,
+        openedBy: null,
+      },
+    ]);
+    expect(activeTabId).toBe(tabs[1]?.id);
+  });
+
+  it('go to the network only once shown', async () => {
+    await earlierLaunch();
+    const { service, main } = makeService({ tabStore: store });
+    await service.restore('run-1');
+    const loads = () =>
+      h.views.flatMap(({ webContents }) => webContents.loadURL.mock.calls);
+    expect(loads()).toEqual([]);
+
+    service.setBounds('run-1', DOCKED, asWindow(main));
+
+    expect(loads()).toEqual([['https://b.test/']]);
+  });
+
+  it('give no site the approval the user gave it before', async () => {
+    await earlierLaunch();
+    const { service } = makeService({ tabStore: store });
+
+    await service.restore('run-1');
+
+    expect(service.userHosts('run-1')).toEqual([]);
+  });
+
+  it('go with a deleted chat', async () => {
+    await earlierLaunch();
+    const { service } = makeService({ tabStore: store });
+
+    await service.forgetRun('run-1');
+
+    expect(await store.read('run-1')).toBeNull();
+    await service.restore('run-1');
+    expect(service.state('run-1').tabs).toEqual([]);
+  });
+});
+
+describe('a picture for the message', () => {
+  const pictures = (main: FakeWindow): unknown[] =>
+    main.webContents.send.mock.calls
+      .filter(([channel]) => channel === IPC.onBrowserPicture)
+      .map(([, picture]) => picture);
+
+  it('names the chat the tab belongs to, not the one on screen', async () => {
+    const { service, main } = makeService();
+    const tab = await service.openTab('run-1', 'https://a.test/', {
+      openedBy: null,
+    });
+    await service.openTab('run-2', 'https://b.test/', { openedBy: null });
+    service.setBounds('run-2', DOCKED, asWindow(main));
+    Object.assign(h.views[0]!.webContents, {
+      capturePage: async () => ({
+        isEmpty: () => false,
+        toPNG: () => Buffer.from('png'),
+      }),
+    });
+
+    await service.shotToMessage('run-1', tab);
+
+    expect(pictures(main)).toEqual([
+      {
+        runId: 'run-1',
+        name: 'a.test',
+        data: Buffer.from('png').toString('base64'),
+        element: null,
+      },
+    ]);
+  });
 });
 
 describe('BrowserService', () => {
@@ -1396,23 +1556,23 @@ describe('BrowserService', () => {
     });
   });
 
-  it("stops telling a tab's page it is in view once the user sees the tab", async () => {
+  it('keeps a page an agent works in drawing while nobody sees it, and hands it over once the user does', async () => {
     const { service, main } = makeService();
     await service.openTab('run-1', 'https://a.test/', { openedBy: 'Dev' });
     const tab = service.getTab('run-1', 't1') as BrowserTab;
-    const sendCommand = vi.fn(() => Promise.resolve({}));
-    Object.assign(tab.view.webContents, {
-      debugger: { isAttached: () => true, sendCommand },
-    });
-    tab.toldInView = true;
+    const view = h.views[0];
+    const op = new AgentOp({ memberName: 'Dev', allowedHosts: null });
+
+    service.attachAgentOp(tab, op);
+
+    const parking = h.parking[0];
+    expect(parking?.options.show).toBe(false);
+    expect(parking?.contentView.addChildView).toHaveBeenCalledWith(view);
 
     service.setBounds('run-1', DOCKED, asWindow(main));
 
-    expect(sendCommand).toHaveBeenCalledExactlyOnceWith(
-      'Emulation.setFocusEmulationEnabled',
-      { enabled: false },
-    );
-    expect(tab.toldInView).toBe(false);
+    expect(parking?.contentView.removeChildView).toHaveBeenCalledWith(view);
+    expect(main.contentView.addChildView).toHaveBeenLastCalledWith(view);
   });
 
   describe('while the user is in the browser', () => {

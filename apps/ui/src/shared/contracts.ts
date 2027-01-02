@@ -2742,6 +2742,54 @@ export interface BrowserTabState {
   /** What the tab is for, set by an agent or the user; null shows the page title. */
   name: string | null;
   color: ProfileColor | null;
+  /** The width the page is held at, in CSS pixels; null follows the pane. */
+  pageWidth: BrowserPageWidth | null;
+  /** While clicks in the page pick elements for the message instead of reaching it: how many were picked so far; null otherwise. */
+  picked: number | null;
+  /** What the search on the page found; null while there is none. */
+  find: BrowserFindState | null;
+}
+
+/** The widths a page can be held at; the first is a phone's, with touch. */
+export const BROWSER_PAGE_WIDTHS = [390, 1280] as const;
+export type BrowserPageWidth = (typeof BROWSER_PAGE_WIDTHS)[number];
+export const PHONE_PAGE_WIDTH: BrowserPageWidth = 390;
+
+export interface BrowserFindState {
+  matches: number;
+  /** The match on show, from 1; 0 while there is none. */
+  active: number;
+}
+
+/** What to look for on the page; `next` goes on from the match on show. */
+export interface BrowserFindQuery {
+  text: string;
+  forward: boolean;
+  next: boolean;
+}
+
+/** What main read of an element the user picked: the page's own words, never its fields' values. */
+export interface BrowserPickedElement {
+  name: string;
+  tag: string;
+  role: string;
+  /** The page's address without its query, hash or credentials. */
+  url: string;
+  /** The address of the frame the element stands in, when that is not the page's own. */
+  frame?: string;
+  selector: string;
+  text: string;
+  width: number;
+  height: number;
+}
+
+/** A picture of a page, or of an element of it, for the message of the chat the tab belongs to. */
+export interface BrowserPicture {
+  runId: string;
+  name: string;
+  /** base64 PNG bytes. */
+  data: string;
+  element: BrowserPickedElement | null;
 }
 
 /** A rename or recolour of one tab; a field left out is unchanged, null clears it. */
@@ -2769,6 +2817,10 @@ export interface BrowserStateEvent {
   dockedBack: boolean;
   /** Set when a key went to a page held aside: what covers its box closes, so the typing shows. */
   keyWhileAside?: boolean;
+  /** Set when the user asked, with the keyboard in the page, to search it. */
+  findRequested?: boolean;
+  /** What went wrong after a click that picked an element. */
+  problem?: string;
 }
 
 /** Where the pane's placeholder sits in the window, in CSS pixels. */
@@ -2779,6 +2831,8 @@ export interface BrowserBounds {
   height: number;
   /** Set while a tooltip stands over the box: the view moves out of its way without leaving the window. */
   aside?: boolean;
+  /** All the room the pane has for a page, when this box is only part of it. */
+  room?: { width: number; height: number };
 }
 
 export type BrowserHistoryAction = 'back' | 'forward' | 'reload' | 'stop';
@@ -3543,6 +3597,24 @@ export interface GeniroApi {
   /** End a relayed operation the daemon gave up on (`browser_cancel`). */
   browserAgentCancel(id: string): Promise<void>;
   onBrowserState(listener: (event: BrowserStateEvent) => void): () => void;
+  /** Hold a tab's page at a width until it is changed; null follows the pane. */
+  browserSetPageWidth(
+    runId: string,
+    tabId: string,
+    width: BrowserPageWidth | null,
+  ): Promise<void>;
+  /** Turn picking an element of the tab's page on or off; each click sends an {@link BrowserPicture}. */
+  browserPick(runId: string, tabId: string, on: boolean): Promise<void>;
+  /** Send a picture of the tab's page to its chat's message. */
+  browserShotToMessage(runId: string, tabId: string): Promise<void>;
+  /** Search the tab's page; null ends the search. */
+  browserFind(
+    runId: string,
+    tabId: string,
+    query: BrowserFindQuery | null,
+  ): Promise<void>;
+  /** A picture for a chat's message, sent to the main window alone. */
+  onBrowserPicture(listener: (picture: BrowserPicture) => void): () => void;
   /**
    * The absolute path of a file the OS handed the renderer — a paste, a drop.
    *
@@ -3778,6 +3850,11 @@ export const IPC = {
   browserAgentRequest: 'geniro:browserAgentRequest',
   browserAgentCancel: 'geniro:browserAgentCancel',
   onBrowserState: 'geniro:onBrowserState',
+  browserSetPageWidth: 'geniro:browserSetPageWidth',
+  browserPick: 'geniro:browserPick',
+  browserShotToMessage: 'geniro:browserShotToMessage',
+  browserFind: 'geniro:browserFind',
+  onBrowserPicture: 'geniro:onBrowserPicture',
 } as const satisfies Record<
   Exclude<keyof GeniroApi, PreloadLocalMethod>,
   string

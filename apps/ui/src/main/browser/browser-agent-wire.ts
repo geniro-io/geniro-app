@@ -91,6 +91,11 @@ export const browserOpSchema = z.discriminatedUnion('kind', [
     color: tabColor.optional(),
   }),
   z.strictObject({
+    kind: z.literal('width'),
+    tab,
+    width: z.enum(['phone', 'desktop', 'pane']),
+  }),
+  z.strictObject({
     kind: z.literal('navigate'),
     tab,
     url: z.string().min(1).max(8192),

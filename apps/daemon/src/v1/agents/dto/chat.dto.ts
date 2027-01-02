@@ -40,6 +40,7 @@ import {
   MAX_LOCAL_IMAGE_SIZES,
   MAX_OPTION_ID_LENGTH,
   MAX_RUN_NOTES_LENGTH,
+  PickedElementSchema,
   PressTraceSchema,
   RecommendationApplySchema,
   RecommendationsTextChangeSchema,
@@ -237,6 +238,9 @@ export const messageImagesSchema = z
       .object({
         mediaType: AttachmentMediaTypeSchema,
         data: z.string().min(1).describe('base64-encoded image bytes'),
+        element: PickedElementSchema.optional().describe(
+          'The element of a page in the in-app browser the picture shows',
+        ),
       })
       .meta({ title: 'SendMessageDtoImagesInner' }),
   )

@@ -20979,6 +20979,73 @@ export interface PausedSpan {
     endMs: number | null;
 }
 /**
+ * The element of a page in the in-app browser the picture shows
+ * @export
+ * @interface PickedElement
+ */
+export interface PickedElement {
+    /**
+     * What the user calls it in the message: "1: …"
+     * @type {number}
+     * @memberof PickedElement
+     */
+    number: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof PickedElement
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PickedElement
+     */
+    tag: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PickedElement
+     */
+    role: string;
+    /**
+     * The page address without its query, hash or credentials
+     * @type {string}
+     * @memberof PickedElement
+     */
+    url: string;
+    /**
+     * The address of the frame it stands in, of another site
+     * @type {string}
+     * @memberof PickedElement
+     */
+    frame?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PickedElement
+     */
+    selector: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PickedElement
+     */
+    text: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof PickedElement
+     */
+    width: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof PickedElement
+     */
+    height: number;
+}
+/**
  * 
  * @export
  * @interface PlaceTeamDto
@@ -30167,6 +30234,12 @@ export interface SendMessageDtoImagesInner {
      * @memberof SendMessageDtoImagesInner
      */
     data: string;
+    /**
+     * 
+     * @type {PickedElement}
+     * @memberof SendMessageDtoImagesInner
+     */
+    element?: PickedElement;
 }
 
 

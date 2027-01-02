@@ -249,6 +249,9 @@ export async function unsentMessageContent(
     messageAttachments(item.payload).map(async (attachment) => ({
       mediaType: attachment.mediaType,
       data: await loadAttachment(item.runId, attachment.id),
+      ...(attachment.element === undefined
+        ? {}
+        : { element: attachment.element }),
     })),
   );
   return { text: payloadString(item.payload, 'text') ?? '', images };
@@ -265,7 +268,8 @@ export function stagedFrom(
     mediaType: image.mediaType,
     data: image.data,
     preview: `data:${image.mediaType};base64,${image.data}`,
-    name: 'image',
+    name: image.element?.name ?? 'image',
+    ...(image.element === undefined ? {} : { element: image.element }),
     owner,
     ...(resends === null ? {} : { resends }),
   };

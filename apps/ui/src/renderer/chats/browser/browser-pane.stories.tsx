@@ -24,6 +24,9 @@ function tab(overrides: Partial<BrowserTabState> = {}): BrowserTabState {
     authRequest: null,
     name: null,
     color: null,
+    pageWidth: null,
+    picked: null,
+    find: null,
     ...overrides,
   };
 }

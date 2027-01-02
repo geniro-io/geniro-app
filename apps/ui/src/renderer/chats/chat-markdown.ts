@@ -140,7 +140,8 @@ const RENDERERS: Partial<Record<string, Renderer>> = {
     // raw-JSON fallback. Each one is named as a line instead: the bytes live in
     // the app's attachment store, and the reader needs to know one was there.
     const images = messageAttachments(item.payload).map(
-      (image) => `- 📎 image · ${image.mediaType} · attachment \`${image.id}\``,
+      ({ id, mediaType, element }) =>
+        `- 📎 ${element === undefined ? 'image' : `${element.number} · ${element.name} · ${element.tag} · ${element.url}`} · ${mediaType} · attachment \`${id}\``,
     );
     const hasBody = body !== null && body.trim() !== '';
     if (!hasBody && images.length === 0) {

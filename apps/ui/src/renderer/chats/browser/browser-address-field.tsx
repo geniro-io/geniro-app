@@ -65,7 +65,7 @@ export function BrowserAddressField({
       )}
       <Input
         aria-label="Address"
-        className="h-[26px] min-w-0 flex-1 rounded-none border-0 bg-transparent px-[8px] text-[12px] text-muted-foreground shadow-none focus:text-foreground"
+        className="h-[26px] min-w-0 flex-1 text-ellipsis rounded-none border-0 bg-transparent px-[8px] text-[12px] text-muted-foreground shadow-none focus:text-foreground"
         placeholder="Search or enter an address"
         value={draft?.text ?? displayAddress(address)}
         spellCheck={false}

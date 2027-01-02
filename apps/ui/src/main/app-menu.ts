@@ -14,6 +14,7 @@ import {
   type Chord,
   type MenuCommand,
   PAGE_CHORD_SHORTCUTS,
+  type ShortcutId,
   shortcutOf,
 } from '../shared/shortcuts';
 import { type PresentedWindow, raiseWindow } from './headless';
@@ -69,6 +70,8 @@ export function applicationMenuTemplate({
   openGuide,
   openPractice,
   pageChord,
+  findOnPage,
+  pickOnPage,
   reload,
   componentCatalogUrl = null,
 }: {
@@ -82,6 +85,9 @@ export function applicationMenuTemplate({
   openPractice: () => void;
   /** A chord a focused browser page left alone: {@link sendPageChord}. */
   pageChord: (chord: Chord) => void;
+  /** ⌘F and ⇧⌘C a focused browser page left alone: they act on that page. */
+  findOnPage: () => void;
+  pickOnPage: () => void;
   /** Reload and Force Reload; never the roles, which reload the whole window under the in-app browser. */
   reload: (ignoreCache: boolean) => void;
   /**
@@ -191,6 +197,8 @@ export function applicationMenuTemplate({
         { type: 'separator' },
         commandItem('toggle-sidebar', 'Toggle Sidebar'),
         ...pageChordItems(pageChord),
+        hiddenChord('find-in-thread', findOnPage),
+        hiddenChord('pick-element', pickOnPage),
       ],
     },
     { role: 'windowMenu' },
@@ -219,6 +227,18 @@ function pageChordItems(
       click: () => pageChord(chord),
     })),
   );
+}
+
+function hiddenChord(
+  id: ShortcutId,
+  click: () => void,
+): MenuItemConstructorOptions {
+  return {
+    label: shortcutOf(id).label,
+    accelerator: acceleratorOf(id),
+    visible: false,
+    click,
+  };
 }
 
 /** The part of a window {@link showInMainWindow} drives. */
@@ -356,6 +376,8 @@ export function installApplicationMenu({
   openGuide,
   openPractice,
   pageChord,
+  findOnPage,
+  pickOnPage,
   reload,
 }: {
   /**
@@ -368,6 +390,8 @@ export function installApplicationMenu({
   openGuide: () => void;
   openPractice: () => void;
   pageChord: (chord: Chord) => void;
+  findOnPage: () => void;
+  pickOnPage: () => void;
   reload: (ignoreCache: boolean) => void;
 }): void {
   Menu.setApplicationMenu(
@@ -378,6 +402,8 @@ export function installApplicationMenu({
         openGuide,
         openPractice,
         pageChord,
+        findOnPage,
+        pickOnPage,
         reload,
         // The same reading the About panel above this row and the updater's
         // `currentVersion` already take, so the three cannot disagree. Under a

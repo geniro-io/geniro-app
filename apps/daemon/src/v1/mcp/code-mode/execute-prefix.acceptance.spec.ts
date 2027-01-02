@@ -33,7 +33,7 @@ describe('execute — the geniro. prefix the index lines leave out', () => {
     );
 
     expect(description).toContain('a bare `<name>(input)` is not defined');
-    expect(description).toMatch(/^list_tasks\(input\)$/m);
+    expect(description).toMatch(/^list_tasks\(\{…\}\)$/m);
     expect(bare.error).toMatchObject({ kind: 'runtime' });
     expect(bare.error?.message).toContain("'list_tasks' is not defined");
     expect(bare.calls).toBe(0);

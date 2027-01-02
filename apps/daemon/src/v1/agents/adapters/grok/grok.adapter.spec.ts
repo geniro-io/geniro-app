@@ -1,6 +1,17 @@
 import type { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import type { FakeChild } from '../../__tests__/fake-child';
 import { fakeSpawn } from '../../__tests__/fake-child';
@@ -408,6 +419,61 @@ describe('GrokAdapter turn', () => {
     expect(prompt.prompt[0]!.text.startsWith('/')).toBe(false);
     expect(prompt.prompt[0]!.text).toContain(GROK_ALWAYS_APPROVE_REASON);
     expect(prompt.prompt[0]!.text).toContain('/always-approve on');
+  });
+
+  it('tells the agent the page elements the user picked, in a turn and in a message written into a running one', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'grok-picked-'));
+    onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+    const picture = join(folder, 'pay.png');
+    writeFileSync(picture, 'png');
+    const images = [
+      {
+        path: picture,
+        mediaType: 'image/png',
+        element: {
+          number: 1,
+          name: 'Pay',
+          tag: 'button',
+          role: 'button',
+          url: 'https://shop.test/',
+          selector: '#pay',
+          text: 'Pay',
+          width: 10,
+          height: 10,
+        },
+      },
+    ];
+    const opening = { ...BASE, prompt: '1: make it green', images };
+    const { spawn, child } = fakeSpawn();
+    const session = newAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn,
+    }).startSession(opening, { runScoped: true });
+    const turn = session.startTurn(opening, () => {});
+    handshake(child);
+    expect(turn?.sendUserMessage({ text: '1: no, red', images })).toBe(true);
+    const running = methodFrames(child, 'session/prompt')[0]!;
+    child.stdout.emitData(
+      line({
+        jsonrpc: '2.0',
+        id: running.id,
+        result: { stopReason: 'cancelled' },
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(methodFrames(child, 'session/prompt')).toHaveLength(2),
+    );
+
+    const sent = methodFrames(child, 'session/prompt').map((frame) =>
+      (frame.params as { prompt: { text?: string }[] }).prompt
+        .map(({ text }) => text ?? '')
+        .join('\n'),
+    );
+    for (const [index, words] of ['1: make it green', '1: no, red'].entries()) {
+      expect(sent[index]).toContain(words);
+      expect(sent[index]?.match(/<picked-page-elements>/g)).toHaveLength(1);
+      expect(sent[index]).toContain('#pay');
+    }
   });
 
   it('defuses /always-approve on a kept session: in its next turn and in a message written into a running turn (documented shape)', async () => {

@@ -38,6 +38,7 @@ import {
   validateOllamaModel,
 } from '../utils/ollama';
 import { delegateDeclarationEvent } from '../utils/open-delegates';
+import { withPickedElements } from '../utils/picked-elements';
 import { listProcesses, type ProcessRow } from '../utils/process-descendants';
 import { repositoryRootOf } from '../utils/repository-root';
 import type { PlainProcess } from '../utils/run-process-scan';
@@ -1970,24 +1971,29 @@ export abstract class AgentAdapter {
     );
   }
 
-  private withWithheldCommandsDefused<T extends { prompt: string }>(
+  /** A turn's message as its CLI gets it: no withheld command, and the page elements its pictures show in words. */
+  private asDelivered<T extends Pick<AgentTurnInput, 'prompt' | 'images'>>(
     input: T,
   ): T {
-    const prompt = withWithheldCommandDefused(
-      input.prompt,
-      this.getConfig().withheldCommands,
+    const { text: prompt, images } = withPickedElements(
+      withWithheldCommandDefused(
+        input.prompt,
+        this.getConfig().withheldCommands,
+      ),
+      input.images,
     );
-    return prompt === input.prompt ? input : { ...input, prompt };
+    return prompt === input.prompt ? input : { ...input, prompt, images };
   }
 
-  private withWithheldFollowUpDefused(
-    message: FollowUpMessage,
-  ): FollowUpMessage {
-    const text = withWithheldCommandDefused(
-      message.text,
-      this.getConfig().withheldCommands,
+  private followUpAsDelivered(message: FollowUpMessage): FollowUpMessage {
+    const { text, images } = withPickedElements(
+      withWithheldCommandDefused(
+        message.text,
+        this.getConfig().withheldCommands,
+      ),
+      message.images,
     );
-    return text === message.text ? message : { ...message, text };
+    return text === message.text ? message : { ...message, text, images };
   }
 
   /**
@@ -3371,7 +3377,7 @@ export abstract class AgentAdapter {
       runTag?: Readonly<Record<string, string>>;
     } = {},
   ): AgentSession {
-    input = this.withWithheldCommandsDefused(input);
+    input = this.asDelivered(input);
     const runScoped = opts.runScoped === true && this.canHostSession(input);
     // Turn-scoped resources become SESSION-scoped once the process outlives
     // the turn: claude's `--mcp-config` file is named in argv, so it has to
@@ -3552,7 +3558,7 @@ export abstract class AgentAdapter {
       // answers from its running process reaches it through here.
       ask: (request) => session.ask(request),
       startTurn: (requestedInput, onEvent) => {
-        const turnInput = this.withWithheldCommandsDefused(requestedInput);
+        const turnInput = this.asDelivered(requestedInput);
         // A turn needing different argv cannot run on this process, whatever
         // its stdin can carry. Checked before anything is written, so the
         // caller gets the same null it gets for a dead session.
@@ -3669,9 +3675,7 @@ export abstract class AgentAdapter {
               denyMessage,
             ),
           buildFollowUpPayload: (message) =>
-            this.buildFollowUpPayload(
-              this.withWithheldFollowUpDefused(message),
-            ),
+            this.buildFollowUpPayload(this.followUpAsDelivered(message)),
           followUpConsumptionReported:
             this.getConfig().followUp.consumptionReported,
           promptText: opening.prompt,
@@ -3682,7 +3686,7 @@ export abstract class AgentAdapter {
           // a CLI without one keeps the stdin-line path untouched.
           sendFollowUp: driver.sendFollowUp
             ? (message) =>
-                driver.sendFollowUp!(this.withWithheldFollowUpDefused(message))
+                driver.sendFollowUp!(this.followUpAsDelivered(message))
             : undefined,
           onUserFollowUpTaken: () => driver.onUserFollowUpTaken?.(),
           subagentsAFollowUpCancels: () =>

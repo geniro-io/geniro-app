@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
   app,
+  BaseWindow,
   BrowserWindow,
   clipboard,
   dialog,
@@ -19,7 +20,11 @@ import { wholeBounds } from '../../shared/browser-bounds';
 import {
   type BrowserAuthRequest,
   type BrowserBounds,
+  type BrowserFindQuery,
+  type BrowserFindState,
   type BrowserHistoryAction,
+  type BrowserPageWidth,
+  type BrowserPicture,
   type BrowserRunState,
   type BrowserStateEvent,
   type BrowserTabAction,
@@ -27,6 +32,7 @@ import {
   type BrowserTabLabel,
   type BrowserTabState,
   IPC,
+  PHONE_PAGE_WIDTH,
   type ProfileColor,
 } from '../../shared/contracts';
 import { installContextMenu } from '../context-menu';
@@ -44,7 +50,21 @@ import {
   configureBrowserSession,
   ownCookiePartition,
 } from './browser-sessions';
+import {
+  type BrowserTabStore,
+  savedAddress,
+  type SavedTab,
+  type SavedTabs,
+  savedTitle,
+} from './browser-tab-store';
 import { proxyConnectFailure } from './egress-proxy';
+import { ElementPicker } from './element-picker';
+import {
+  holdPageViewport,
+  type PageViewport,
+  pageViewportOf,
+} from './page-width';
+import { isBlankUrl, isWebUrl, webHostOf } from './web-address';
 
 const RECENT_LIMIT = 20;
 const SEARCH_URL = 'https://duckduckgo.com/?q=';
@@ -73,8 +93,22 @@ function inWindowPoints(
     y: bounds.y * zoom,
     width: bounds.width * zoom,
     height: bounds.height * zoom,
+    ...(bounds.room === undefined
+      ? {}
+      : {
+          room: {
+            width: bounds.room.width * zoom,
+            height: bounds.room.height * zoom,
+          },
+        }),
   };
 }
+
+/** How long a chat's tabs may change before they are written again. */
+const SAVE_AFTER_MS = 500;
+
+/** A phone page's rounded corners, as the pane's own frame for it has. */
+const PHONE_PAGE_RADIUS = 8;
 
 /** A hidden or minimized window paints none of its views, so an agent cannot capture a page in it. */
 const paints = (win: BrowserWindow): boolean =>
@@ -102,8 +136,18 @@ export interface BrowserTab {
   authCallback: ((username?: string, password?: string) => void) | null;
   loading: boolean;
   attachedTo: BrowserWindow | null;
-  /** An agent's input told the page it is in view while the tab was off every window, and nothing has taken that back. */
-  toldInView: boolean;
+  /** In the window nobody sees, where an operation on a tab that is not on show gets its frames. */
+  parked: boolean;
+  /** The width the page is held at; null follows the pane. */
+  pageWidth: BrowserPageWidth | null;
+  /** The window the page is told it is in while its width is held. */
+  viewport: PageViewport | null;
+  /** Brought back from an earlier launch and not loaded since: its address waits here. */
+  asleep: { url: string; title: string } | null;
+  picker: ElementPicker | null;
+  /** How many elements the running {@link picker} has sent. */
+  picked: number;
+  find: (BrowserFindState & { text: string; answered: boolean }) | null;
   /**
    * What to do with the keyboard the next time the view goes back on screen:
    * `kept` when the page had it as the view came off (it gets it back unless
@@ -116,6 +160,17 @@ export interface BrowserTab {
   /** The user named or coloured the tab: an agent's label leaves that field alone. */
   userNamed: boolean;
   userColored: boolean;
+}
+
+/** The address and title of the page a tab is for, loaded or not. */
+function pageOf(tab: BrowserTab): { url: string; title: string } {
+  if (tab.asleep !== null) {
+    return tab.asleep;
+  }
+  const contents = liveContentsOf(tab.view);
+  return contents === null
+    ? { url: '', title: '' }
+    : { url: contents.getURL(), title: contents.getTitle() };
 }
 
 /** The operation that acts on the tab itself, never one that only watches it. */
@@ -161,6 +216,8 @@ export interface BrowserServiceOptions {
   log?: (message: string) => void;
   /** Whether a chat's jar folder is on disk from an earlier launch. */
   hasJarOnDisk?: (runId: string) => boolean;
+  /** Where each chat's tabs are kept between launches; without it they end with this one. */
+  tabStore?: BrowserTabStore;
   onDownload?: (download: BrowserDownload) => void;
   /** What every tab id starts with; its own in every chat of every launch when left out. */
   tabPrefix?: string;
@@ -185,6 +242,11 @@ export interface OpenTabOptions {
   beforeLoad?: (session: Session) => Promise<void>;
   name?: string;
   color?: ProfileColor;
+}
+
+interface TabSession {
+  session: Session;
+  partition: string;
 }
 
 interface NavigationEvent {
@@ -215,25 +277,6 @@ const tabWebPreferences = (partition: string) => ({
   // Else a tab off screen for five minutes wakes its chained timers once a minute.
   backgroundThrottling: false,
 });
-
-/** What `window.open()` and `window.open('')` open before the page sends the window somewhere. */
-function isBlankUrl(url: string): boolean {
-  return url === '' || /^about:blank(?:[?#]|$)/.test(url);
-}
-
-export function isWebUrl(url: string): boolean {
-  try {
-    const protocol = new URL(url).protocol;
-    return protocol === 'http:' || protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
-/** The host of an http or https address or origin, else null. */
-export function webHostOf(url: string): string | null {
-  return isWebUrl(url) ? new URL(url).hostname.toLowerCase() : null;
-}
 
 function isLocalHost(hostname: string): boolean {
   return (
@@ -288,6 +331,14 @@ export class BrowserService {
   private readonly watchedWindows = new WeakSet<BrowserWindow>();
   /** The chat whose browser the user touched last in a window, by the window's own contents. */
   private readonly panesInUse = new WeakMap<WebContents, string>();
+  /** The chats whose tabs of an earlier launch were asked for, each once. */
+  private readonly restored = new Map<string, Promise<void>>();
+  private readonly saves = new Map<string, NodeJS.Timeout>();
+  /** What each chat's file holds, so a page that only loads does not rewrite it. */
+  private readonly saved = new Map<string, string>();
+  private writes: Promise<void> = Promise.resolve();
+  private parking: BaseWindow | null = null;
+  private closing = false;
   private readonly onCertificateError: (
     event: { preventDefault(): void },
     contents: object,
@@ -361,13 +412,7 @@ export class BrowserService {
 
   async chatSession(runId: string): Promise<Session> {
     await this.options.ready;
-    const chatSession = electronSession.fromPartition(chatPartition(runId));
-    await configureBrowserSession(
-      chatSession,
-      this.options.proxyPort,
-      this.options.onDownload,
-    );
-    return chatSession;
+    return (await this.tabSession(runId, false)).session;
   }
 
   async openTab(
@@ -375,19 +420,14 @@ export class BrowserService {
     url: string | null,
     options: OpenTabOptions = {},
   ): Promise<string> {
+    await this.restore(runId);
     const chat = this.chatOf(runId);
     const id = this.nextTabId(chat);
     await this.options.ready;
     const ownCookiesLabel = options.ownCookiesLabel ?? null;
-    const partition =
-      options.ownCookiesLabel === undefined
-        ? chatPartition(runId)
-        : ownCookiePartition(randomUUID());
-    const tabSession = electronSession.fromPartition(partition);
-    await configureBrowserSession(
-      tabSession,
-      this.options.proxyPort,
-      this.options.onDownload,
+    const { session: tabSession, partition } = await this.tabSession(
+      runId,
+      ownCookiesLabel !== null,
     );
     if (this.chats.get(runId) !== chat) {
       throw new Error('The chat was closed before its tab opened');
@@ -432,6 +472,36 @@ export class BrowserService {
       | 'color'
     > & { agentOp?: AgentOp; openedFrom?: BrowserTab },
   ): BrowserTab {
+    const tab = this.makeTab(chat, id, view, init);
+    if (
+      chat.activeTabId === null ||
+      init.openedBy === null ||
+      !this.isPaneInUse(chat)
+    ) {
+      this.showTab(chat, id);
+    }
+    if (init.agentOp !== undefined) {
+      this.attachAgentOp(tab, init.agentOp);
+    }
+    this.layout(chat);
+    this.emitRun(chat.runId, init.openedBy !== null ? id : null);
+    return tab;
+  }
+
+  private makeTab(
+    chat: ChatBrowser,
+    id: string,
+    view: WebContentsView,
+    init: Pick<
+      BrowserTab,
+      | 'session'
+      | 'partition'
+      | 'ownCookiesLabel'
+      | 'openedBy'
+      | 'name'
+      | 'color'
+    > & { openedFrom?: BrowserTab },
+  ): BrowserTab {
     view.setBackgroundColor('#ffffff');
     const tab: BrowserTab = {
       id,
@@ -449,7 +519,13 @@ export class BrowserService {
       authCallback: null,
       loading: false,
       attachedTo: null,
-      toldInView: false,
+      parked: false,
+      pageWidth: null,
+      viewport: null,
+      asleep: null,
+      picker: null,
+      picked: 0,
+      find: null,
       focusOnAttach: null,
       name: init.name,
       color: init.color,
@@ -457,21 +533,200 @@ export class BrowserService {
       userColored: false,
     };
     chat.tabs.set(id, tab);
-    if (
-      chat.activeTabId === null ||
-      init.openedBy === null ||
-      !this.isPaneInUse(chat)
-    ) {
-      chat.activeTabId = id;
-    }
     this.byContents.set(view.webContents, tab);
     this.watch(tab);
-    if (init.agentOp !== undefined) {
-      this.attachAgentOp(tab, init.agentOp);
-    }
-    this.layout(chat);
-    this.emitRun(chat.runId, init.openedBy !== null ? id : null);
     return tab;
+  }
+
+  /** Puts another tab in front; picking an element ends with the tab it was in. */
+  private showTab(chat: ChatBrowser, id: string | null): void {
+    if (chat.activeTabId !== id) {
+      const left = chat.tabs.get(chat.activeTabId ?? '');
+      if (left !== undefined) {
+        void this.stopPicking(left);
+      }
+      chat.activeTabId = id;
+    }
+  }
+
+  /**
+   * Brings back the tabs a chat had when Geniro last quit, once a launch and
+   * before anything else of its browser. None loads here: a page goes to the
+   * network when its tab is shown or an agent works in it.
+   */
+  restore(runId: string): Promise<void> {
+    const store = this.options.tabStore;
+    const before = this.restored.get(runId);
+    if (before !== undefined || store === undefined) {
+      return before ?? Promise.resolve();
+    }
+    const restoring = this.readSavedTabs(runId, store)
+      .then((saved) => {
+        if (saved !== null && this.restored.get(runId) === restoring) {
+          this.bringBack(this.chatOf(runId), saved);
+        }
+      })
+      .catch((error: unknown) => {
+        this.options.log?.(
+          `the browser tabs of a chat could not be read back: ${error instanceof Error ? error.name : 'unknown error'}`,
+        );
+      });
+    this.restored.set(runId, restoring);
+    return restoring;
+  }
+
+  private async readSavedTabs(
+    runId: string,
+    store: BrowserTabStore,
+  ): Promise<{ saved: SavedTabs; sessions: TabSession[] } | null> {
+    await this.options.ready;
+    const saved = await store.read(runId);
+    if (saved === null) {
+      return null;
+    }
+    const sessions = await Promise.all(
+      saved.tabs.map(({ ownCookiesLabel }) =>
+        this.tabSession(runId, ownCookiesLabel !== null),
+      ),
+    );
+    return { saved, sessions };
+  }
+
+  private bringBack(
+    chat: ChatBrowser,
+    { saved, sessions }: { saved: SavedTabs; sessions: TabSession[] },
+  ): void {
+    saved.tabs.forEach((kept, index) => {
+      const { session, partition } = sessions[index]!;
+      const tab = this.makeTab(
+        chat,
+        kept.id,
+        new WebContentsView({ webPreferences: tabWebPreferences(partition) }),
+        {
+          session,
+          partition,
+          ownCookiesLabel: kept.ownCookiesLabel,
+          openedBy: kept.openedBy,
+          name: kept.name,
+          color: kept.color,
+        },
+      );
+      tab.userNamed = kept.userNamed;
+      tab.userColored = kept.userColored;
+      tab.pageWidth = kept.pageWidth;
+      tab.asleep = { url: kept.url, title: kept.title };
+    });
+    chat.activeTabId = chat.tabs.has(saved.activeTabId ?? '')
+      ? saved.activeTabId
+      : (saved.tabs.at(-1)?.id ?? null);
+    this.saved.set(chat.runId, JSON.stringify(saved));
+    this.layout(chat);
+    this.emitRun(chat.runId);
+  }
+
+  /** Loads a tab brought back from an earlier launch. */
+  wake(tab: BrowserTab): void {
+    if (tab.asleep !== null) {
+      this.loadUrl(tab, tab.asleep.url);
+    }
+  }
+
+  private async tabSession(
+    runId: string,
+    ownCookies: boolean,
+  ): Promise<TabSession> {
+    const partition = ownCookies
+      ? ownCookiePartition(randomUUID())
+      : chatPartition(runId);
+    const session = electronSession.fromPartition(partition);
+    await configureBrowserSession(
+      session,
+      this.options.proxyPort,
+      this.options.onDownload,
+    );
+    return { session, partition };
+  }
+
+  private savedTabsOf(chat: ChatBrowser): SavedTabs {
+    const tabs = [...chat.tabs.values()].flatMap((tab): SavedTab[] => {
+      const { url, title } = pageOf(tab);
+      const address = savedAddress(tab.error?.url ?? url);
+      return address === null
+        ? []
+        : [
+            {
+              id: tab.id,
+              url: address,
+              title: savedTitle(title),
+              name: tab.name,
+              color: tab.color,
+              userNamed: tab.userNamed,
+              userColored: tab.userColored,
+              openedBy: tab.openedBy,
+              ownCookiesLabel: tab.ownCookiesLabel,
+              pageWidth: tab.pageWidth,
+            },
+          ];
+    });
+    return {
+      activeTabId:
+        tabs.find(({ id }) => id === chat.activeTabId)?.id ??
+        tabs.at(-1)?.id ??
+        null,
+      tabs,
+    };
+  }
+
+  private saveSoon(runId: string): void {
+    if (
+      this.options.tabStore === undefined ||
+      this.closing ||
+      this.saves.has(runId)
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.saves.delete(runId);
+      const changed = this.unsavedTabs(runId);
+      if (changed !== null) {
+        void this.write((store) => store.write(runId, changed));
+      }
+    }, SAVE_AFTER_MS);
+    timer.unref();
+    this.saves.set(runId, timer);
+  }
+
+  /** The chat's tabs when its file holds others, and the file is from then on taken to hold them. */
+  private unsavedTabs(runId: string): SavedTabs | null {
+    const chat = this.chats.get(runId);
+    if (chat === undefined) {
+      return null;
+    }
+    const tabs = this.savedTabsOf(chat);
+    const text = JSON.stringify(tabs);
+    const held = this.saved.get(runId);
+    if (held === text || (held === undefined && tabs.tabs.length === 0)) {
+      return null;
+    }
+    this.saved.set(runId, text);
+    return tabs;
+  }
+
+  private write(
+    work: (store: BrowserTabStore) => Promise<void>,
+  ): Promise<void> {
+    const store = this.options.tabStore;
+    if (store === undefined) {
+      return Promise.resolve();
+    }
+    this.writes = this.writes
+      .then(() => work(store))
+      .catch((error: unknown) => {
+        this.options.log?.(
+          `the browser tabs of a chat could not be kept: ${error instanceof Error ? error.name : 'unknown error'}`,
+        );
+      });
+    return this.writes;
   }
 
   /**
@@ -522,6 +777,7 @@ export class BrowserService {
     postBody?: HandlerDetails['postBody'],
   ): void {
     const chat = this.chats.get(tab.runId);
+    tab.asleep = null;
     tab.error = null;
     tab.loading = true;
     if (chat !== undefined) {
@@ -540,6 +796,10 @@ export class BrowserService {
   }
 
   reload(tab: BrowserTab, ignoreCache = false): void {
+    if (tab.asleep !== null) {
+      this.wake(tab);
+      return;
+    }
     tab.error = null;
     if (ignoreCache) {
       tab.view.webContents.reloadIgnoringCache();
@@ -658,7 +918,7 @@ export class BrowserService {
     const index = order.indexOf(tabId);
     chat.tabs.delete(tabId);
     if (chat.activeTabId === tabId) {
-      chat.activeTabId = order[index + 1] ?? order[index - 1] ?? null;
+      this.showTab(chat, order[index + 1] ?? order[index - 1] ?? null);
     }
     this.disposeTab(chat, tab);
     this.layout(chat);
@@ -703,9 +963,182 @@ export class BrowserService {
     if (chat === undefined || !chat.tabs.has(tabId)) {
       return;
     }
-    chat.activeTabId = tabId;
+    this.showTab(chat, tabId);
     this.layout(chat);
     this.emitRun(runId);
+  }
+
+  /** Holds the page at a width until it is changed; resolves once the page has it. */
+  async setPageWidth(
+    runId: string,
+    tabId: string,
+    width: BrowserPageWidth | null,
+  ): Promise<void> {
+    const tab = this.requireTab(runId, tabId);
+    await this.stopPicking(tab);
+    tab.pageWidth = width;
+    this.relayout(runId);
+    this.emitRun(runId);
+    await holdPageViewport(tab, tab.viewport);
+  }
+
+  async setPicking(runId: string, tabId: string, on: boolean): Promise<void> {
+    const tab = this.requireTab(runId, tabId);
+    if (!on) {
+      await this.stopPicking(tab);
+      return;
+    }
+    if (tab.picker !== null) {
+      return;
+    }
+    if (drivingOp(tab) !== null) {
+      throw new Error(
+        'An agent is working in this tab. Pick an element once it is done, or press Stop.',
+      );
+    }
+    const picker = new ElementPicker(
+      tab,
+      {
+        onPicked: ({ element, data }) => {
+          if (this.sendPicture({ runId, name: element.name, data, element })) {
+            tab.picked += 1;
+            this.emitRun(runId);
+          }
+        },
+        onProblem: (problem) => this.tellProblem(runId, problem),
+      },
+      tab.pageWidth === PHONE_PAGE_WIDTH,
+    );
+    tab.picker = picker;
+    tab.picked = 0;
+    this.emitRun(runId);
+    try {
+      await picker.start();
+    } catch (error) {
+      await this.stopPicking(tab);
+      throw error;
+    }
+  }
+
+  private async stopPicking(tab: BrowserTab): Promise<void> {
+    const { picker } = tab;
+    if (picker !== null) {
+      tab.picker = null;
+      this.emitRun(tab.runId);
+      await picker.stop();
+    }
+  }
+
+  /** A picture of the tab's page for the message of the chat it belongs to. */
+  async shotToMessage(runId: string, tabId: string): Promise<void> {
+    const tab = this.requireTab(runId, tabId);
+    const { title, url } = pageOf(tab);
+    // A view off every window gives no picture: the menu this was pressed in took it off.
+    const aside = tab.attachedTo === null && !tab.parked;
+    if (aside) {
+      this.park(tab);
+    }
+    try {
+      const image = await tab.view.webContents.capturePage();
+      if (image.isEmpty()) {
+        throw new Error(
+          'The page gave no picture. Try again once it has loaded.',
+        );
+      }
+      this.sendPicture({
+        runId,
+        name: title || webHostOf(url) || 'page',
+        data: image.toPNG().toString('base64'),
+        element: null,
+      });
+    } finally {
+      if (aside && tab.op === null) {
+        this.unpark(tab);
+      }
+    }
+  }
+
+  /** The message field is the main window's, also for a browser in a window of its own. */
+  private sendPicture(picture: BrowserPicture): boolean {
+    const main = this.options.mainWindow();
+    if (main === null || main.isDestroyed()) {
+      this.tellProblem(
+        picture.runId,
+        'Open Geniro’s main window first: the chat’s message field is there.',
+      );
+      return false;
+    }
+    main.webContents.send(IPC.onBrowserPicture, picture);
+    return true;
+  }
+
+  private tellProblem(runId: string, problem: string): void {
+    this.emitState({
+      state: this.state(runId),
+      agentOpenedTabId: null,
+      dockedBack: false,
+      problem,
+    });
+  }
+
+  find(runId: string, tabId: string, query: BrowserFindQuery | null): void {
+    const tab = this.requireTab(runId, tabId);
+    const contents = tab.view.webContents;
+    if (query === null || query.text === '') {
+      tab.find = null;
+      contents.stopFindInPage('clearSelection');
+    } else {
+      const goesOn = query.next && tab.find?.text === query.text;
+      if (!goesOn) {
+        tab.find = {
+          text: query.text,
+          answered: false,
+          matches: 0,
+          active: 0,
+        };
+      }
+      contents.findInPage(query.text, {
+        forward: query.forward,
+        // Electron's name for "begin a new search".
+        findNext: !goesOn,
+      });
+    }
+    this.emitRun(runId);
+  }
+
+  /** The tab whose page has the keyboard, for a chord the page left alone. */
+  private pageWithKeyboard(): BrowserTab | undefined {
+    const focused = webContents.getFocusedWebContents();
+    return focused === null ? undefined : this.byContents.get(focused);
+  }
+
+  /** ⌘F in a page: the search field is the pane's, so the keyboard goes back to its window. */
+  findFromPage(): void {
+    const tab = this.pageWithKeyboard();
+    const host = tab?.attachedTo;
+    if (tab === undefined || host === null || host === undefined) {
+      return;
+    }
+    host.webContents.focus();
+    this.emitState({
+      state: this.state(tab.runId),
+      agentOpenedTabId: null,
+      dockedBack: false,
+      findRequested: true,
+    });
+  }
+
+  pickFromPage(): void {
+    const tab = this.pageWithKeyboard();
+    if (tab !== undefined) {
+      this.setPicking(tab.runId, tab.id, tab.picker === null).catch(
+        (error: unknown) =>
+          this.tellProblem(
+            tab.runId,
+            error instanceof Error ? error.message : String(error),
+          ),
+      );
+    }
   }
 
   setBounds(
@@ -768,12 +1201,12 @@ export class BrowserService {
     } else if (action === 'clearCookies') {
       await tab.session.clearStorageData({ storages: ['cookies'] });
     } else if (action === 'openExternal') {
-      const url = contents.getURL();
+      const { url } = pageOf(tab);
       if (isWebUrl(url)) {
         await shell.openExternal(url);
       }
     } else {
-      await clipboard.writeText(contents.getURL());
+      await clipboard.writeText(pageOf(tab).url);
     }
   }
 
@@ -829,6 +1262,11 @@ export class BrowserService {
   async forgetRun(runId: string): Promise<void> {
     const chat = this.chats.get(runId);
     this.chats.delete(runId);
+    this.restored.set(runId, Promise.resolve());
+    this.saved.delete(runId);
+    clearTimeout(this.saves.get(runId));
+    this.saves.delete(runId);
+    const tabsForgotten = this.write((store) => store.forget(runId));
     if (chat !== undefined) {
       const win = chat.popout;
       chat.popout = null;
@@ -846,6 +1284,7 @@ export class BrowserService {
       const jar = await this.chatSession(runId);
       await jar.clearStorageData();
     }
+    await tabsForgotten;
     this.emitState({
       state: {
         runId,
@@ -871,6 +1310,9 @@ export class BrowserService {
   }
 
   attachAgentOp(tab: BrowserTab, op: AgentOp): void {
+    if (!op.observes) {
+      void this.stopPicking(tab);
+    }
     tab.op = op;
     op.bind(() => {
       if (tab.op === op) {
@@ -892,17 +1334,36 @@ export class BrowserService {
 
   shutdown(): void {
     app.removeListener('certificate-error', this.onCertificateError);
+    this.saveNow();
     for (const chat of this.chats.values()) {
       const win = chat.popout;
       chat.popout = null;
       chat.poppedOut = false;
       for (const tab of chat.tabs.values()) {
         this.detach(tab);
+        this.unpark(tab);
       }
       if (win !== null && !win.isDestroyed()) {
         win.destroy();
       }
     }
+  }
+
+  /** What changed in the last moment, and nothing after: the tabs that close with the app stay. */
+  private saveNow(): void {
+    this.closing = true;
+    for (const [runId, timer] of this.saves) {
+      clearTimeout(timer);
+      const changed = this.unsavedTabs(runId);
+      if (changed !== null) {
+        try {
+          this.options.tabStore?.writeNow(runId, changed);
+        } catch {
+          this.options.log?.('the browser tabs of a chat could not be kept');
+        }
+      }
+    }
+    this.saves.clear();
   }
 
   private chatOf(runId: string): ChatBrowser {
@@ -952,7 +1413,10 @@ export class BrowserService {
       tab.op.abort();
     }
     this.cancelAuth(tab);
+    void tab.picker?.stop();
+    tab.picker = null;
     this.detach(tab);
+    this.unpark(tab);
     liveContentsOf(tab.view)?.close();
     const shared = [...chat.tabs.values()].some(
       (other) => other.partition === tab.partition,
@@ -1006,18 +1470,40 @@ export class BrowserService {
     host.contentView.removeChildView(tab.view);
   }
 
+  /**
+   * Gives a tab an operation works in, and nobody sees, a window that is never
+   * shown. Off every window Chromium draws a page only until it is first hidden
+   * again (a picture taken of it is enough) and then never more, so a click
+   * would wait for a frame that does not come.
+   */
+  private park(tab: BrowserTab): void {
+    if (tab.parked) {
+      return;
+    }
+    this.parking ??= new BaseWindow({ show: false, focusable: false });
+    this.parking.contentView.addChildView(tab.view);
+    tab.parked = true;
+  }
+
+  private unpark(tab: BrowserTab): void {
+    if (!tab.parked) {
+      return;
+    }
+    tab.parked = false;
+    this.parking?.contentView.removeChildView(tab.view);
+    const used = [...this.chats.values()].some((chat) =>
+      [...chat.tabs.values()].some(({ parked }) => parked),
+    );
+    if (!used) {
+      this.parking?.destroy();
+      this.parking = null;
+    }
+  }
+
   private attach(tab: BrowserTab, host: BrowserWindow): void {
+    this.unpark(tab);
     host.contentView.addChildView(tab.view);
     tab.attachedTo = host;
-    if (tab.toldInView && paints(host)) {
-      tab.toldInView = false;
-      const { debugger: agent } = tab.view.webContents;
-      if (agent.isAttached()) {
-        agent
-          .sendCommand('Emulation.setFocusEmulationEnabled', { enabled: false })
-          .catch(() => undefined);
-      }
-    }
     const wanted = tab.focusOnAttach;
     tab.focusOnAttach = null;
     if (
@@ -1067,6 +1553,11 @@ export class BrowserService {
       ) {
         this.detach(tab);
         this.keepSized(chat, tab);
+        if (tab.op === null) {
+          this.unpark(tab);
+        } else {
+          this.park(tab);
+        }
         continue;
       }
       if (tab.attachedTo !== host) {
@@ -1076,7 +1567,21 @@ export class BrowserService {
       const view = wholeBounds(bounds);
       tab.view.setBounds(bounds.aside === true ? asideOf(view, host) : view);
       tab.view.setVisible(true);
+      this.holdWidth(tab);
+      this.wake(tab);
     }
+  }
+
+  private holdWidth(tab: BrowserTab): void {
+    const view = tab.view.getBounds();
+    tab.viewport =
+      tab.pageWidth === null || view.width === 0 || view.height === 0
+        ? null
+        : pageViewportOf(tab.pageWidth, view);
+    tab.view.setBorderRadius(
+      tab.viewport?.phone === true ? PHONE_PAGE_RADIUS : 0,
+    );
+    holdPageViewport(tab, tab.viewport).catch(() => undefined);
   }
 
   private watchPainting(win: BrowserWindow): void {
@@ -1104,23 +1609,32 @@ export class BrowserService {
   private keepSized(chat: ChatBrowser, tab: BrowserTab): void {
     const pane = paneBounds(chat);
     const { width, height } = tab.view.getBounds();
-    if (pane === null && width > 0 && height > 0) {
+    const held = tab.pageWidth;
+    if (
+      pane === null &&
+      width > 0 &&
+      height > 0 &&
+      (held === null ? tab.viewport === null : tab.viewport?.width === held)
+    ) {
       return;
     }
     const size = this.paneSize(chat);
     if (size !== null) {
-      tab.view.setBounds(size);
+      // Out of sight nothing makes the page smaller than the width it is held at.
+      tab.view.setBounds({ ...size, width: held ?? size.width });
+      this.holdWidth(tab);
     }
   }
 
   private paneSize(chat: ChatBrowser): BrowserBounds | null {
     const pane = paneBounds(chat);
     if (pane !== null) {
-      return wholeBounds(pane);
+      return wholeBounds({ ...pane, ...pane.room });
     }
     for (const other of chat.tabs.values()) {
       const shown = other.view.getBounds();
-      if (shown.width > 0 && shown.height > 0) {
+      const follows = other.pageWidth === null && other.viewport === null;
+      if (follows && shown.width > 0 && shown.height > 0) {
         return shown;
       }
     }
@@ -1138,8 +1652,7 @@ export class BrowserService {
     const alive = !contents.isDestroyed();
     return {
       id: tab.id,
-      url: alive ? contents.getURL() : '',
-      title: alive ? contents.getTitle() : '',
+      ...pageOf(tab),
       loading: tab.loading,
       canGoBack: alive && contents.navigationHistory.canGoBack(),
       canGoForward: alive && contents.navigationHistory.canGoForward(),
@@ -1150,6 +1663,12 @@ export class BrowserService {
       authRequest: tab.authRequest,
       name: tab.name,
       color: tab.color,
+      pageWidth: tab.pageWidth,
+      picked: tab.picker === null ? null : tab.picked,
+      find:
+        tab.find?.answered !== true
+          ? null
+          : { matches: tab.find.matches, active: tab.find.active },
     };
   }
 
@@ -1157,6 +1676,7 @@ export class BrowserService {
     if (!this.chats.has(runId)) {
       return;
     }
+    this.saveSoon(runId);
     this.emitState({
       state: this.state(runId),
       agentOpenedTabId,
@@ -1221,7 +1741,15 @@ export class BrowserService {
     });
     contents.on(
       'before-input-event',
-      (_event: unknown, input: { type: string }) => {
+      (
+        event: { preventDefault(): void },
+        input: { type: string; key: string },
+      ) => {
+        if (tab.picker !== null && input.key === 'Escape') {
+          event.preventDefault();
+          void this.stopPicking(tab);
+          return;
+        }
         const chat = this.chats.get(tab.runId);
         if (
           input.type === 'keyDown' &&
@@ -1243,6 +1771,20 @@ export class BrowserService {
         this.setPaneInUse(tab.runId, host.webContents);
       }
     });
+    contents.on(
+      'found-in-page',
+      (
+        _event: unknown,
+        found: { matches: number; activeMatchOrdinal: number },
+      ) => {
+        if (tab.find !== null) {
+          tab.find.answered = true;
+          tab.find.matches = found.matches;
+          tab.find.active = found.activeMatchOrdinal;
+          refresh();
+        }
+      },
+    );
     contents.on('page-title-updated', refresh);
     contents.on('did-navigate-in-page', refresh);
     contents.on(
@@ -1254,6 +1796,7 @@ export class BrowserService {
         httpStatusText: string,
       ) => {
         tab.refs.clear();
+        tab.find = null;
         if (isWebUrl(url) && tab.openedBy === null) {
           tab.openedFrom = null;
         }

@@ -1,7 +1,10 @@
 import { type RefObject, useEffect, useLayoutEffect, useState } from 'react';
 
-import { wholeBounds } from '../../../shared/browser-bounds';
-import type { BrowserBounds } from '../../../shared/contracts';
+import { pageBounds, wholeBounds } from '../../../shared/browser-bounds';
+import type {
+  BrowserBounds,
+  BrowserPageWidth,
+} from '../../../shared/contracts';
 import {
   anyOverlayOpen,
   browserViewsSteppedAside,
@@ -18,17 +21,25 @@ export interface BrowserStill {
   box: { left: number; top: number; right: number; bottom: number };
 }
 
-function viewBox(element: HTMLElement | null): BrowserStill['box'] {
+function roomOf(element: HTMLElement): DOMRect | null {
+  const rect = element.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0 ? rect : null;
+}
+
+function viewBox(
+  element: HTMLElement | null,
+  pageWidth: BrowserPageWidth | null,
+): BrowserStill['box'] {
   if (element === null) {
     return { left: 0, top: 0, right: 0, bottom: 0 };
   }
   const rect = element.getBoundingClientRect();
-  const view = wholeBounds({
-    x: rect.left,
-    y: rect.top,
-    width: rect.width,
-    height: rect.height,
-  });
+  const view = wholeBounds(
+    pageBounds(
+      { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
+      pageWidth,
+    ),
+  );
   return {
     left: view.x - rect.left,
     top: view.y - rect.top,
@@ -46,6 +57,8 @@ function sameBounds(a: BrowserBounds | null, b: BrowserBounds | null): boolean {
       a.y === b.y &&
       a.width === b.width &&
       a.height === b.height &&
+      a.room?.width === b.room?.width &&
+      a.room?.height === b.room?.height &&
       a.aside === b.aside)
   );
 }
@@ -56,12 +69,14 @@ function sameBounds(a: BrowserBounds | null, b: BrowserBounds | null): boolean {
  * `wanted` is whether a page should be showing at all. While any overlay is
  * open the view would sit above it, so a still of the page takes its place: the
  * view is taken off its window, or only held aside while tooltips are all there
- * is, which leaves the page the keyboard.
+ * is, which leaves the page the keyboard. A page held at `pageWidth` takes that
+ * width of the placeholder, in the middle.
  */
 export function useBrowserView(
   runId: string,
   placeholder: RefObject<HTMLElement | null>,
   wanted: boolean,
+  pageWidth: BrowserPageWidth | null,
 ): { still: BrowserStill | null } {
   const overlayOpen = useAnyOverlayOpen();
   const tipsOnly = useOnlyTipsOpen();
@@ -90,7 +105,7 @@ export function useBrowserView(
           setStill(
             capture === null
               ? null
-              : { src: capture, box: viewBox(placeholder.current) },
+              : { src: capture, box: viewBox(placeholder.current, pageWidth) },
           );
           setCovered(true);
         }
@@ -98,7 +113,7 @@ export function useBrowserView(
     return () => {
       cancelled = true;
     };
-  }, [runId, wanted, overlayOpen, placeholder]);
+  }, [runId, wanted, overlayOpen, placeholder, pageWidth]);
 
   // `covered` outlives the last overlay by a render: the view must not leave the window for it.
   const stoodIn = covered && overlayOpen;
@@ -133,17 +148,22 @@ export function useBrowserView(
       return window.geniro.browserSetBounds(runId, next).catch(() => undefined);
     };
     const measure = (): Promise<unknown> => {
-      const rect = element.getBoundingClientRect();
+      const rect = roomOf(element);
       return send(
-        rect.width > 0 && rect.height > 0
-          ? {
-              x: rect.left,
-              y: rect.top,
-              width: rect.width,
-              height: rect.height,
+        rect === null
+          ? null
+          : {
+              ...pageBounds(
+                {
+                  x: rect.left,
+                  y: rect.top,
+                  width: rect.width,
+                  height: rect.height,
+                },
+                pageWidth,
+              ),
               ...(aside ? { aside } : {}),
-            }
-          : null,
+            },
       );
     };
     void measure().then(() => {
@@ -192,7 +212,7 @@ export function useBrowserView(
       stopKeys?.();
       sent = null;
     };
-  }, [runId, onWindow, aside, placeholder]);
+  }, [runId, onWindow, aside, placeholder, pageWidth]);
 
   return { still };
 }

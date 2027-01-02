@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 
-import type { SendMessageImage } from '../chat.types';
+import { PickedElementSchema, type SendMessageImage } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { AttachmentStoreService } from '../services/attachment-store.service';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
@@ -75,7 +75,12 @@ export function resendContent(
     }
     try {
       const { mediaType, bytes } = attachments.read(runId, id);
-      images.push({ mediaType, data: bytes.toString('base64') });
+      const element = PickedElementSchema.safeParse(asRecord(entry)?.element);
+      images.push({
+        mediaType,
+        data: bytes.toString('base64'),
+        ...(element.success ? { element: element.data } : {}),
+      });
     } catch {
       // See the doc block: a missing file costs its image, never the retry.
     }

@@ -39,6 +39,37 @@ describe('resendContent', () => {
     expect(literalMark(content)).toEqual({ literal: true });
   });
 
+  it('sends the elements the user picked again with their pictures', () => {
+    const element = {
+      number: 1,
+      name: 'Pay',
+      tag: 'button',
+      role: 'button',
+      url: 'https://shop.test/',
+      selector: '#pay',
+      text: 'Pay',
+      width: 10,
+      height: 10,
+    };
+
+    const content = resendContent(
+      attachments,
+      'run-a',
+      rows({
+        text: 'look',
+        images: [
+          { id: 'p-1', element },
+          { id: 'p-2', element: { number: 'broken' } },
+        ],
+      }),
+    );
+
+    expect(content?.images).toEqual([
+      { mediaType: 'image/png', data: '', element },
+      { mediaType: 'image/png', data: '' },
+    ]);
+  });
+
   it.each([
     ['a typed command', rows({ text: '/compact' }), '/compact'],
     [

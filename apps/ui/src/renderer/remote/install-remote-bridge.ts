@@ -817,6 +817,11 @@ export function installRemoteBridge(): void {
     browserAgentRequest: () => browserOnTheMac(),
     browserAgentCancel: () => browserOnTheMac(),
     onBrowserState: () => noSubscription(),
+    browserSetPageWidth: () => browserOnTheMac(),
+    browserPick: () => browserOnTheMac(),
+    browserShotToMessage: () => browserOnTheMac(),
+    browserFind: () => browserOnTheMac(),
+    onBrowserPicture: () => noSubscription(),
     // PRELOAD-LOCAL (`PreloadLocalMethod` in contracts.ts) — the real preload
     // answers this from `webUtils.getPathForFile`, a synchronous RENDERER-side
     // Electron API with no IPC channel at all, because a `File` cannot cross

@@ -9,6 +9,7 @@ import type {
   CodeModeBridges,
   DelegateFigures,
   GeniroToolsMode,
+  PickedElement,
   ProbeStatusSchema,
   PromptCacheTtlReason,
 } from '../chat.types';
@@ -2303,6 +2304,8 @@ export interface CardQuestion {
 export interface TurnImage {
   path: string;
   mediaType: string;
+  /** The element of a page the picture shows; the adapter words it beside the message. */
+  element?: PickedElement;
 }
 
 /** What a later turn on a kept process says beside its message. */

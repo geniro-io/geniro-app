@@ -14,6 +14,7 @@ import {
   PHONE_ATTACHMENT_BYTES,
   type StagedAttachment,
   useAttachments,
+  withPicture,
 } from './use-attachments';
 
 vi.mock('../remote/remote-session', async (importOriginal) =>
@@ -501,6 +502,55 @@ describe('useAttachments — a paste still being read', () => {
     expect(parked).toHaveLength(1);
     expect(parked[0]![0]).toBe('thread-a');
     expect(parked[0]![1].owner).toBe('thread-a');
+  });
+
+  it('puts a picture of a page into the message of its own chat, and numbers the elements in the order they were clicked', async () => {
+    const element = {
+      name: 'Pay',
+      tag: 'button',
+      role: 'button',
+      url: 'https://shop.test/',
+      selector: '#pay',
+      text: 'Pay',
+      width: 10,
+      height: 10,
+    };
+    let other: StagedAttachment[] = [];
+    let hook: ReturnType<typeof useAttachments> | null = null;
+    function Probe(): null {
+      hook = useAttachments(codecOf(10, 10, 'image/png'), {
+        current: () => 'thread-a',
+        elsewhere: (_owner, picture) => {
+          other = withPicture(other, picture) ?? other;
+        },
+      });
+      return null;
+    }
+    root = openRoot().root;
+    await act(async () => root!.render(<Probe />));
+    const pick = (box: string, name: string): Promise<void> =>
+      act(async () => hook!.addPicture(box, png(name), { ...element, name }));
+
+    await pick('thread-a', 'first');
+    await pick('thread-b', 'of another chat');
+    await pick('thread-a', 'second');
+    await act(async () => hook!.addPicture('thread-a', png('page'), null));
+    await settle();
+    const first = hook!.attachments[0];
+    await act(async () => hook!.remove(first!.key));
+    await pick('thread-a', 'third');
+    await settle();
+
+    const numbered = (
+      images: { element?: { number: number; name: string } }[],
+    ) =>
+      images.map((image) =>
+        image.element === undefined
+          ? 'page'
+          : `${image.element.number} ${image.element.name}`,
+      );
+    expect(numbered(hook!.toWire())).toEqual(['2 second', 'page', '3 third']);
+    expect(numbered(other)).toEqual(['1 of another chat']);
   });
 
   it('lands on the stage when its thread is still the one on screen', async () => {

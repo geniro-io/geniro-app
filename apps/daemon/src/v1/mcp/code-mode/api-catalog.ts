@@ -76,7 +76,7 @@ export function enumChoices(values: readonly unknown[]): string {
 
 /**
  * How a function's index line names its input: the keys it cannot do
- * without, and the entry keys of each list of objects it takes — or `input`.
+ * without, and the entry keys of each list of objects it takes — or `{…}`.
  */
 function indexInput(
   inputSchema: Record<string, unknown>,
@@ -95,7 +95,7 @@ function indexInput(
     }
     return shape === null ? [] : [`${key}?: ${shape}`];
   });
-  return parts.length === 0 ? 'input' : `{${parts.join(', ')}}`;
+  return parts.length === 0 ? '{…}' : `{${parts.join(', ')}}`;
 }
 
 /**

@@ -1,7 +1,10 @@
 import { HOST_QUESTION_TOOL } from '../../../agents/chat.types';
 import type { QuestionAttachmentsService } from '../../../agents/services/question-attachments.service';
 import type { UserQuestionBroker } from '../../../agents/services/user-question.broker';
+import { ownWordsNote } from '../../../agents/utils/asked-back';
 import {
+  hostCardQuestions,
+  hostQuestionReply,
   hostQuestionTextOverflow,
   readHostQuestions,
 } from '../../../agents/utils/host-question';
@@ -116,6 +119,7 @@ export class AskUserQuestionTool extends BaseMcpTool {
         artifacts.ids,
         rowOriginOf(context),
         calledIn,
+        hostQuestionReply(args),
       ),
     );
     // An error on purpose: a script's call throws, so it has no value to take
@@ -134,6 +138,21 @@ export class AskUserQuestionTool extends BaseMcpTool {
     // unavailable channel are both answers the agent carries on from,
     // and flagging them as errors is how a model comes to retry a
     // question the user has already declined.
-    return this.answerTo(outcome, hostQuestionResultText(outcome));
+    const answer = this.answerTo(outcome, hostQuestionResultText(outcome));
+    // In a call the agent that made it answers, not the user.
+    const note =
+      outcome.status === 'answered' && context.conversationId === null
+        ? ownWordsNote(
+            outcome.answer,
+            hostCardQuestions(questions),
+            'this tool',
+          )
+        : null;
+    return note === null
+      ? answer
+      : {
+          ...answer,
+          content: [...answer.content, { type: 'text', text: note }],
+        };
   }
 }

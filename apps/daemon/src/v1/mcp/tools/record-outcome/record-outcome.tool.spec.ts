@@ -157,3 +157,41 @@ describe('record_outcome with an answer beside a thread outcome', () => {
     expect(markAnswer).not.toHaveBeenCalled();
   });
 });
+
+describe('record_outcome naming the user’s message it answers', () => {
+  const call = (markAnswer: ReturnType<typeof vi.fn>) =>
+    new RecordOutcomeTool({
+      canUse: () => true,
+      markAnswer,
+    } as unknown as RunOutcomeBroker).call(
+      'record_outcome',
+      { answer: 'final', reply_to: 'ab12cd34' },
+      CONTEXT,
+    );
+
+  it('hands the name to the mark and says where the answer shows', async () => {
+    const markAnswer = vi
+      .fn()
+      .mockResolvedValue({ status: 'recorded', seq: 7 });
+    const answer = await call(markAnswer);
+
+    expect(markAnswer).toHaveBeenCalledWith(
+      'run-1',
+      'agent',
+      'agent',
+      'final',
+      undefined,
+      'ab12cd34',
+    );
+    expect(answer.content[0]?.text).toContain('The Manager shows it');
+  });
+
+  it('refuses a name no message gave, so the agent sends it again', async () => {
+    const answer = await call(
+      vi.fn().mockResolvedValue({ status: 'unknown-reply' }),
+    );
+
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0]?.text).toContain('nothing was marked');
+  });
+});

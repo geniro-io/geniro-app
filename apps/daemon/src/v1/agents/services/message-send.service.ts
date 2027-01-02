@@ -6,6 +6,7 @@ import { ItemDao } from '../dao/item.dao';
 import { assertNothingWithheld } from '../utils/failed-turn';
 import { itemToWire } from '../utils/item-wire';
 import { literalAnswer, type SentWords } from '../utils/literal-answer';
+import { managerReplyKey, withReplyNotes } from '../utils/manager-reply';
 import { arriving, handOver, waitingItsTurn } from '../utils/run-arrivals';
 
 /** What the thread says of a message about to go out. */
@@ -34,6 +35,7 @@ export class MessageSendService {
     pressTrace?: PressTrace,
     /** {@link SendExtras.resends}: a message already sent again is answered with that row. */
     resends: readonly string[] = [],
+    fromManager = false,
   ): Promise<ItemWire> {
     if (clientMessageId === undefined && resends.length === 0) {
       return deliver({ said: words, resent: [], paused: false });
@@ -59,6 +61,7 @@ export class MessageSendService {
           deliver,
           pressTrace,
           resends,
+          fromManager,
         ),
       );
     } finally {
@@ -76,6 +79,7 @@ export class MessageSendService {
     deliver: (read: ThreadRead) => Promise<ItemWire>,
     pressTrace: PressTrace | undefined,
     resends: readonly string[],
+    fromManager: boolean,
   ): Promise<ItemWire> {
     const text = words.storedText ?? words.text;
     const resent = await this.assertResendable(runId, text, resends);
@@ -107,7 +111,12 @@ export class MessageSendService {
       }
       return wire;
     }
-    const said = await this.wordsOf(runId, words, resends);
+    const said = withReplyNotes(
+      await this.wordsOf(runId, words, resends),
+      fromManager && clientMessageId !== undefined
+        ? [managerReplyKey(clientMessageId)]
+        : [],
+    );
     const delivered = await handOver(runId, () =>
       deliver({ said, resent, paused: true }),
     );
@@ -121,6 +130,7 @@ export class MessageSendService {
         delivered.id,
         clientMessageId,
         pressTrace,
+        fromManager,
       ),
     );
   }

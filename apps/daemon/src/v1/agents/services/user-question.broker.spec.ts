@@ -116,6 +116,38 @@ describe('UserQuestionBroker — the answered question asked again', () => {
     expect(asker).toHaveBeenCalledTimes(1);
   });
 
+  it('asks it again when the user answered with a question and the agent replies to it, once per reply', async () => {
+    const { broker, asker } = turn({ status: 'answered', answer: 'Why?' });
+    const ask = (reply: string | null) =>
+      broker.ask(
+        'run-1',
+        'lead',
+        merge(),
+        null,
+        undefined,
+        [],
+        undefined,
+        undefined,
+        reply,
+      );
+    await ask(null);
+
+    await expect(ask('It is green.')).resolves.toMatchObject({
+      status: 'answered',
+    });
+    expect(asker).toHaveBeenLastCalledWith(
+      merge(),
+      null,
+      undefined,
+      [],
+      undefined,
+      'It is green.',
+    );
+    await expect(ask('It is green.')).resolves.toMatchObject({
+      status: 'already_answered',
+    });
+  });
+
   it('matches a card with several questions whole, and asks when one is left out', async () => {
     const both = [
       ...merge(),

@@ -44,6 +44,7 @@ import { ProjectInstructionsChangeService } from '../../agents/services/project-
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
 import { ResourceCardService } from '../../agents/services/resource-card.service';
 import { ASKED_AFTER_STOP } from '../../agents/services/user-question.broker';
+import { askedBackFields } from '../../agents/utils/asked-back';
 import {
   hostPluginResultText,
   pluginCardInput,
@@ -95,6 +96,7 @@ import {
 } from '../../agents/utils/team-project-card';
 import type { Run } from '../../runs/entity/run.entity';
 import type { ItemKind } from '../../runs/runs.types';
+import { readTeamSnapshot } from '../utils/team-snapshot';
 import { StageWakeService } from './stage-wake.service';
 import { TeamExecutorService } from './team-executor.service';
 
@@ -182,6 +184,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
         artifacts,
         origin,
         stopped,
+        reply,
       ) =>
         this.askMember(
           runId,
@@ -192,6 +195,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
           artifacts,
           origin,
           stopped,
+          reply,
         ),
       standing: (runId, memberId, asked) =>
         this.standingOutcome(runId, memberId, asked),
@@ -666,6 +670,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     artifacts: readonly string[] = [],
     origin?: RowOrigin,
     stopped?: () => boolean,
+    reply: string | null = null,
   ): Promise<HostQuestionOutcome> {
     const key = StandingQuestions.keyFor(title, questions);
     const claim = `${runId}::${memberId}::${onScreen ?? ''}`;
@@ -683,6 +688,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
             artifacts,
             origin,
             stopped,
+            reply,
           ),
         );
     }
@@ -703,6 +709,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       artifacts,
       origin,
       stopped,
+      reply,
     );
     this.asking.set(claim, { key, outcome, stopped });
     return outcome.finally(() => {
@@ -720,7 +727,8 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     onScreen: string | undefined,
     artifacts: readonly string[],
     origin: RowOrigin | undefined,
-    stopped?: () => boolean,
+    stopped: (() => boolean) | undefined,
+    reply: string | null,
   ): Promise<HostQuestionOutcome> {
     if (onScreen === undefined) {
       const same = await this.standingOutcome(runId, memberId, {
@@ -758,6 +766,14 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
           hostCardQuestions(questions),
           artifacts,
         );
+        const askedBack = await askedBackFields(
+          this.itemDao,
+          runId,
+          memberId,
+          questions,
+          reply,
+          reply === null ? null : await this.memberName(runId, memberId),
+        );
         if (stopped?.() === true) {
           return ASKED_AFTER_STOP;
         }
@@ -768,6 +784,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
           input: hostQuestionCardInput(title, questions),
           questions: hostCardQuestions(questions),
           ...attached,
+          ...askedBack,
           ...originFields(origin),
         });
         raised = true;
@@ -804,6 +821,18 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
         : failedInside('the question card could not be written');
     }
     return { status: 'posted' };
+  }
+
+  private async memberName(
+    runId: string,
+    memberId: string,
+  ): Promise<string | null> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    return (
+      readTeamSnapshot(run?.teamSnapshot ?? null)?.members.find(
+        ({ id }) => id === memberId,
+      )?.name ?? null
+    );
   }
 
   /** {@link MemberQuestionCards.standing}. */

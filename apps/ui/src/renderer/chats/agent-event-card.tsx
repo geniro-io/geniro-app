@@ -62,6 +62,7 @@ export type ThreadEventKind =
   | 'received'
   | 'woken'
   | 'done'
+  | 'replied'
   | 'resumed'
   | 'resumed-waiting'
   | 'resumed-failed';
@@ -111,6 +112,7 @@ const KIND_META: Record<
     tone: 'muted',
   },
   done: { icon: CircleCheck, label: 'Done', tone: 'success' },
+  replied: { icon: Reply, label: 'Answer from', tone: 'muted' },
   resumed: { icon: CirclePlay, label: 'Working again', tone: 'info' },
   'resumed-waiting': {
     icon: MessageCircleQuestion,

@@ -13,7 +13,9 @@ export function recordOutcomeInstructions(): string {
     'written, send `answer: "previous"`. Never mark a line about stages, goals or monitors, or one that ' +
     'points elsewhere ("see above"), and never write one after the answer. The mark stands until the user ' +
     'writes again or you mark another message, so mark again only when a later turn brings news that ' +
-    'changes the answer. An agent answering a call marks nothing: its reply goes to its caller. ' +
+    'changes the answer. A message the user wrote from the Manager ends with a note giving its `reply_to`: ' +
+    'send that with `answer` when the marked message answers it, since the Manager shows the user that message and no other. ' +
+    'An agent answering a call marks nothing: its reply goes to its caller. ' +
     'A thread outcome: `outcome` (`success`, `partial`, `failed` or `abandoned`) and a `summary` ' +
     'of what was done and what is left, once at the very end of a task, or when the user calls it ' +
     'off; a later call replaces it. A `success` is refused while a goal with a check is not proven on the code as it is now: ' +

@@ -59,6 +59,7 @@ const EPIC: EpicDto = {
         changed: false,
       },
     ],
+    waiting: { backlog: 0, todo: 0 },
     cancels: [],
     runId: 'planner',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -152,6 +153,10 @@ describe('EpicThreadAsk', () => {
       document.body.querySelector<HTMLElement>('[role="option"]')!.click();
     });
 
+    expect(epics.readEpicOfThread).toHaveBeenCalledWith({
+      runId: 'planner',
+      flagSeq: 7,
+    });
     expect(epics.approveEpicPlan.mock.calls).toEqual([
       [{ epicId: 'e1', revision: 2, approveEpicPlanDto: { start: true } }],
     ]);

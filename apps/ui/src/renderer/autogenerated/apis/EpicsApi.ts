@@ -46,6 +46,7 @@ export interface EpicsApiReadEpicRequest {
 
 export interface EpicsApiReadEpicOfThreadRequest {
     runId: string;
+    flagSeq: number;
 }
 
 export interface EpicsApiStartEpicRunRequest {
@@ -288,10 +289,21 @@ export class EpicsApi extends runtime.BaseAPI {
             );
         }
 
+        if (requestParameters['flagSeq'] == null) {
+            throw new runtime.RequiredError(
+                'flagSeq',
+                'Required parameter "flagSeq" was null or undefined when calling readEpicOfThread().'
+            );
+        }
+
         const queryParameters: any = {};
 
         if (requestParameters['runId'] != null) {
             queryParameters['runId'] = requestParameters['runId'];
+        }
+
+        if (requestParameters['flagSeq'] != null) {
+            queryParameters['flagSeq'] = requestParameters['flagSeq'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};

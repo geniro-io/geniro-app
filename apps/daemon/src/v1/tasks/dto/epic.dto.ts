@@ -26,7 +26,13 @@ export class DueEpicChecksDto extends createZodDto(
 ) {}
 
 export class EpicOfThreadQueryDto extends createZodDto(
-  z.object({ runId: z.string().min(1) }),
+  z.object({
+    runId: z.string().min(1),
+    flagSeq: z.coerce
+      .number()
+      .int()
+      .describe('The flag the thread stands with (`UserFlag.seq`)'),
+  }),
 ) {}
 export class EpicOfThreadDto extends createZodDto(
   z.object({
@@ -39,7 +45,7 @@ export class EpicOfThreadDto extends createZodDto(
       })
       .nullable()
       .describe(
-        'The open epic whose plan or finished check this thread asks the user about; null when it asks about none',
+        'The open epic whose plan or finished check that flag asks the user about; null when it asks about none',
       ),
   }),
 ) {}
@@ -51,7 +57,7 @@ export const approveEpicPlanSchema = z
       .boolean()
       .optional()
       .describe(
-        'Queue the new tasks where the autopilot takes work; absent or false, they wait in a column nothing starts from',
+        'Queue the new tasks, and those the plan keeps that wait, where the autopilot takes work; absent or false, the new ones wait in a column nothing starts from',
       ),
   })
   .default({});

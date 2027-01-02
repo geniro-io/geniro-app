@@ -66,6 +66,7 @@ function aPlan(over: Partial<EpicPlan> = {}): EpicPlan {
         changed: false,
       },
     ],
+    waiting: { backlog: 0, todo: 0 },
     cancels: [],
     runId: 'planner',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -297,6 +298,26 @@ describe('answering the plan of an epic', () => {
     expect(epics.approveEpicPlan.mock.calls).toEqual([
       [{ epicId: 'e1', revision: 3, approveEpicPlanDto: { start: true } }],
     ]);
+  });
+
+  it('starts a plan made only of tasks already in Later, and says so', async () => {
+    epics.readEpic.mockResolvedValue(
+      anEpicDto({
+        proposal: aPlan({
+          items: aPlan().items.map((item) => ({ ...item, taskId: 't1' })),
+          waiting: { backlog: 1, todo: 0 },
+        }),
+      }),
+    );
+    const { el } = await show(
+      anEpicCard(EpicPhase.Working, { needs: EpicNeed.Approve, total: 1 }),
+      [aTask({ id: 't1', status: TaskStatus.Backlog })],
+    );
+
+    expect(
+      el.querySelector('[aria-label="More ways to approve"]'),
+    ).not.toBeNull();
+    expect(el.textContent).toContain('queues the task already in Later');
   });
 
   it.each<[string, AutopilotState, Partial<EpicPlan>]>([

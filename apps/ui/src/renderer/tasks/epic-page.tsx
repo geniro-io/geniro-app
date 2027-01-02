@@ -780,6 +780,10 @@ export function EpicAsk({
 const newTasksOf = (plan: EpicPlan): number =>
   plan.items.filter((item) => item.taskId === null).length;
 
+/** The tasks the plan keeps that nothing starts now, which a start queues with the new ones. */
+const parkedOf = (plan: EpicPlan, { quiet }: AutopilotState): number =>
+  quiet === TaskStatus.Todo ? plan.waiting.todo : plan.waiting.backlog;
+
 /** Whether tasks can be queued for the autopilot before they are worked; another list it takes tasks from holds work already begun. */
 function queuesTasks(autopilot: AutopilotState): boolean {
   return (
@@ -789,7 +793,7 @@ function queuesTasks(autopilot: AutopilotState): boolean {
   );
 }
 
-/** Approve starts nothing; where the autopilot could take the new tasks at once, that is a second action behind the arrow. */
+/** Approve starts nothing; where the autopilot could take the plan's tasks at once, that is a second action behind the arrow. */
 function ApproveButton({
   plan,
   autopilot,
@@ -804,7 +808,10 @@ function ApproveButton({
     disabled: api.pressing !== null && api.pressing !== 'approve',
     onClick: () => void api.approve(plan.revision, false),
   };
-  if (newTasksOf(plan) === 0 || !queuesTasks(autopilot)) {
+  if (
+    newTasksOf(plan) + parkedOf(plan, autopilot) === 0 ||
+    !queuesTasks(autopilot)
+  ) {
     return <Button {...press}>Approve</Button>;
   }
   return (
@@ -830,16 +837,26 @@ function ApproveButton({
   );
 }
 
-/** Where the new tasks of an approved plan go, and whether anything starts them. */
+/** Where the new tasks of an approved plan go, and what a start queues. */
 function landingWords(
   plan: EpicPlan,
   autopilot: AutopilotState,
 ): string | null {
   const count = newTasksOf(plan);
+  const parked = parkedOf(plan, autopilot);
+  const held =
+    parked === 0
+      ? null
+      : `the ${parked === 1 ? 'task' : `${parked} tasks`} already in ${taskStatusMeta(autopilot.quiet).label}`;
+  const start = (what: string): string =>
+    `Approve and start queues ${what} for Autopilot in the plan’s order.`;
   if (count === 0) {
-    return autopilot.state === 'paused'
-      ? `Nothing new starts yet. ${autopilot.why}`
-      : null;
+    if (autopilot.state === 'paused') {
+      return `Nothing new starts yet. ${autopilot.why}`;
+    }
+    return held === null || !queuesTasks(autopilot)
+      ? null
+      : `Approve starts nothing. ${start(held)}`;
   }
   const one = count === 1;
   const kept = plan.items.length > count;
@@ -854,7 +871,7 @@ function landingWords(
     return `${waits} ${autopilot.why}`;
   }
   return queuesTasks(autopilot)
-    ? `${waits} Approve and start queues ${one ? 'it' : 'them'} for Autopilot in the plan’s order.`
+    ? `${waits} ${start([one ? 'it' : 'them', held].filter((part) => part !== null).join(' and '))}`
     : `${go}. Autopilot takes tasks from ${taskStatusMeta(autopilot.intake).label}, so nothing starts by itself.`;
 }
 

@@ -23,11 +23,13 @@ import {
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import type { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
+import type { AskAction } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import type { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
 import { EpicToolsBroker } from '../../agents/services/epic-tools.broker';
 import type { NotifyBroker } from '../../agents/services/notify.broker';
+import { readUserFlag, writeUserFlag } from '../../agents/utils/user-flag';
 import { readReportEpicCheckArgs } from '../../mcp/tools/report-epic-check/report-epic-check.reader';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -154,6 +156,7 @@ describe('EpicsService (in-memory sqlite)', () => {
       {
         sendMessage: async (runId: string, text: string) => {
           said.push([runId, text]);
+          await runDao.clearUserFlag(runId, em.fork());
         },
       } as unknown as ChatService,
       {} as TeamExecutorService,
@@ -170,13 +173,33 @@ describe('EpicsService (in-memory sqlite)', () => {
         raiseByGeniro: async (
           runId: string,
           message: string,
-          { action }: { action: string },
+          { action, replaces }: { action: AskAction; replaces: boolean },
         ) => {
+          if ((await standingFlag(runId)) !== null && !replaces) {
+            return null;
+          }
           told.push(message);
-          return flags.push({ runId, action });
+          const seq = flags.push({ runId, action });
+          await runDao.updateById(
+            runId,
+            {
+              userFlag: writeUserFlag({
+                message,
+                seq,
+                at: new Date().toISOString(),
+                memberId: null,
+                action,
+              }),
+            },
+            em.fork(),
+          );
+          return seq;
         },
-        clear: async (_runId: string, seq: number) => {
+        clear: async (runId: string, seq: number) => {
           lowered.push(seq);
+          if ((await standingFlag(runId))?.seq === seq) {
+            await runDao.clearUserFlag(runId, em.fork());
+          }
         },
       } as unknown as NotifyBroker,
       {
@@ -201,11 +224,14 @@ describe('EpicsService (in-memory sqlite)', () => {
     );
   }
 
-  async function anEpic(): Promise<TaskWire> {
+  const standingFlag = async (runId: string) =>
+    readUserFlag(await runDao.userFlagOf(runId, em.fork()));
+
+  async function anEpic(title = 'Checkout on one page'): Promise<TaskWire> {
     return tasks.create({
       projectId: project.id,
       type: 'epic',
-      title: 'Checkout on one page',
+      title,
       description: 'A customer pays without leaving the page.',
     });
   }
@@ -340,6 +366,104 @@ describe('EpicsService (in-memory sqlite)', () => {
       }),
     );
     expect(told.at(-1)).toContain('1 task to add, 1 to cancel');
+  });
+
+  it('queues the whole plan on a start, the tasks it keeps in Later among them, in its order', async () => {
+    const epic = await anEpic();
+    const aTask = (title: string, over: object = {}) =>
+      tasks.create({
+        projectId: project.id,
+        parentId: epic.id,
+        title,
+        ...over,
+      });
+    const last = await aTask('Last');
+    const first = await aTask('First');
+    const gone = await aTask('Taken out');
+    const working = await aTask('Working', { status: 'in_progress' });
+    const proposal = (base_revision: number) =>
+      plan(epic, {
+        base_revision,
+        tasks: [
+          { task: first.id },
+          { type: 'bug', title: 'New' },
+          { task: last.id },
+          { task: gone.id },
+          { task: working.id },
+        ],
+      });
+    await broker.propose(PLANNER, proposal(0));
+    expect((await epics.read(epic.id)).proposal?.waiting).toEqual({
+      backlog: 3,
+      todo: 0,
+    });
+    await tasks.update(gone.id, { parentId: null });
+
+    await epics.approve(epic.id, 1, true);
+
+    const board = await taskDao.listBoard(project.id, em.fork());
+    const inColumn = (status: string) =>
+      board
+        .filter((task) => task.status === status && task.type !== 'epic')
+        .sort((a, b) => a.position - b.position)
+        .map(({ title }) => title);
+    expect(inColumn('todo')).toEqual(['First', 'New', 'Last']);
+    expect(inColumn('backlog')).toEqual(['Taken out']);
+    expect(inColumn('in_progress')).toEqual(['Working']);
+  });
+
+  it('leaves the tasks a plan keeps where they stand when it is only approved', async () => {
+    const epic = await anEpic();
+    const held = await tasks.create({
+      projectId: project.id,
+      parentId: epic.id,
+      title: 'Queued',
+      status: 'todo',
+    });
+    await broker.propose(PLANNER, plan(epic, { tasks: [{ task: held.id }] }));
+
+    await epics.approve(epic.id, 1);
+
+    expect((await tasks.get(held.id)).status).toBe('todo');
+  });
+
+  describe('several plans of one thread waiting at once', () => {
+    const askedNow = async () => {
+      const flag = await standingFlag(PLANNER);
+      return {
+        says: flag?.message,
+        epic: flag === null ? null : await epics.ofThread(PLANNER, flag.seq),
+      };
+    };
+    const agree = (title: string) =>
+      vi.waitFor(async () => {
+        const { says, epic } = await askedNow();
+        expect(says).toContain(`“${title}”`);
+        expect(epic?.title).toBe(title);
+      });
+
+    it('puts under the words of the flag the plan those words name', async () => {
+      await broker.propose(PLANNER, plan(await anEpic('Older')));
+      await broker.propose(PLANNER, plan(await anEpic('Newer')));
+
+      await agree('Newer');
+    });
+
+    it.each([
+      ['approved', (id: string) => epics.approve(id, 1)],
+      ['sent back with words', (id: string) => epics.decline(id, 1, 'Fewer')],
+    ])('asks about the next one once a plan is %s', async (_case, answer) => {
+      await broker.propose(PLANNER, plan(await anEpic('Oldest')));
+      const canceled = await anEpic('Canceled');
+      await broker.propose(PLANNER, plan(canceled));
+      const newest = await anEpic('Newest');
+      await broker.propose(PLANNER, plan(newest));
+      await tasks.moveStatus(canceled.id, { from: 'backlog', to: 'canceled' });
+
+      await answer(newest.id);
+
+      await agree('Oldest');
+    });
   });
 
   it('two approvals pressed at once make one set of cards', async () => {

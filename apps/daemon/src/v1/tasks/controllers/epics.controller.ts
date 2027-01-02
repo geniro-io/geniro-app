@@ -48,7 +48,7 @@ export class EpicsController {
   async ofThread(
     @Query() query: EpicOfThreadQueryDto,
   ): Promise<{ epic: EpicOfThread | null }> {
-    return { epic: await this.epics.ofThread(query.runId) };
+    return { epic: await this.epics.ofThread(query.runId, query.flagSeq) };
   }
 
   @Get(':epicId')

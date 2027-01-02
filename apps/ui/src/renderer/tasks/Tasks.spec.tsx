@@ -241,6 +241,7 @@ const plan: NonNullable<EpicDto['proposal']> = {
       changed: false,
     },
   ],
+  waiting: { backlog: 0, todo: 0 },
   cancels: [],
   runId: 'planner',
   createdAt: '2026-01-01T00:00:00.000Z',

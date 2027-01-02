@@ -46,12 +46,13 @@ export function EpicThreadAsk({
     flag?.action === AskAction.Approve || flag?.action === AskAction.Check
       ? `${runId}:${flag.seq}`
       : null;
+  const flagSeq = flag?.seq ?? null;
   useEffect(() => {
-    if (apis === null || of === null) {
+    if (apis === null || of === null || flagSeq === null) {
       return;
     }
     let current = true;
-    apis.epics.readEpicOfThread({ runId }).then(
+    apis.epics.readEpicOfThread({ runId, flagSeq }).then(
       ({ epic }) => {
         if (current) {
           setAsked({ of, epic });
@@ -66,7 +67,7 @@ export function EpicThreadAsk({
     return () => {
       current = false;
     };
-  }, [apis, runId, of]);
+  }, [apis, runId, of, flagSeq]);
   if (host === null || of === null || asked?.of !== of || asked.epic === null) {
     return fallback;
   }

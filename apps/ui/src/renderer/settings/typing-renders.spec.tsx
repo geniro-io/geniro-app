@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typeText } from '../__tests__/typing';
 import type * as settingsGroupModule from '../components/settings-group';
 import { type FastActionDraft, FastActionsPane } from './fast-actions';
 
@@ -45,21 +46,6 @@ function pressButton(text: string): void {
   ].find((candidate) => candidate.textContent?.trim() === text)!;
   act(() => {
     button.click();
-  });
-}
-
-function typeText(
-  field: HTMLInputElement | HTMLTextAreaElement,
-  text: string,
-): void {
-  const prototype =
-    field instanceof HTMLTextAreaElement
-      ? HTMLTextAreaElement.prototype
-      : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(prototype, 'value')!.set!;
-  act(() => {
-    setter.call(field, text);
-    field.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
 

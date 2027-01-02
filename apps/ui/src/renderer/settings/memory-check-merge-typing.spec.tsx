@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { memoryEntry } from '../__fixtures__/memories';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typeText } from '../__tests__/typing';
 import type * as selectModule from '../components/ui/select';
 import { MemoryCheckPanel } from './memory-check-panel';
 import type { MemoryCheck } from './use-memory-check';
@@ -54,21 +55,6 @@ const FINDING = {
 let root: Root | null = null;
 
 const openRoot = mountRoots();
-
-function typeText(
-  field: HTMLInputElement | HTMLTextAreaElement,
-  text: string,
-): void {
-  const prototype =
-    field instanceof HTMLTextAreaElement
-      ? HTMLTextAreaElement.prototype
-      : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(prototype, 'value')!.set!;
-  act(() => {
-    setter.call(field, text);
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
 
 describe('memory check merge — typing redraws the field, not the form', () => {
   it('leaves the filing pickers alone while the merged title is typed, and saves it', () => {

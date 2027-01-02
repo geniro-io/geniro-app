@@ -12,6 +12,7 @@ import {
   vi,
 } from 'vitest';
 
+import { pressKey as press } from '../../__tests__/clicks';
 import { stubFocusVisible } from '../../__tests__/stub-focus-visible';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { Dialog } from './dialog';
@@ -622,19 +623,6 @@ describe('Popover — focus into the panel', () => {
       );
       opener.click();
     });
-  };
-
-  const press = (key: string, init: KeyboardEventInit = {}): KeyboardEvent => {
-    const event = new KeyboardEvent('keydown', {
-      key,
-      bubbles: true,
-      cancelable: true,
-      ...init,
-    });
-    act(() => {
-      document.activeElement?.dispatchEvent(event);
-    });
-    return event;
   };
 
   it('leaves focus on the opener when a press or a tap opened it', () => {

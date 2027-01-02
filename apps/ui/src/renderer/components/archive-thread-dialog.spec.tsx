@@ -12,6 +12,7 @@ import {
 } from 'vitest';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
+import { documentButton as button } from '../__tests__/buttons';
 import { expectAskedAnew } from '../__tests__/changed-question';
 import { emptyRunState } from '../__tests__/run-state';
 import { settleMicrotask as settle } from '../__tests__/settle';
@@ -253,16 +254,6 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
 });
-
-function button(label: string): HTMLButtonElement {
-  const found = [
-    ...document.body.querySelectorAll<HTMLButtonElement>('button'),
-  ].find((el) => el.textContent?.trim() === label);
-  if (!found) {
-    throw new Error(`no "${label}" button (saw: ${document.body.textContent})`);
-  }
-  return found;
-}
 
 function checkbox(): HTMLButtonElement | null {
   return document.body.querySelector<HTMLButtonElement>('[role="checkbox"]');

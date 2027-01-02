@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setVisibility } from '../__tests__/visibility';
 import { useSecondClock } from './use-second-tick';
 
 (
@@ -47,16 +48,6 @@ function Counter({
       {text}
     </span>
   );
-}
-
-function setVisibility(state: 'visible' | 'hidden'): void {
-  Object.defineProperty(document, 'visibilityState', {
-    configurable: true,
-    get: () => state,
-  });
-  act(() => {
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
 }
 
 beforeEach(() => {

@@ -24,6 +24,7 @@ import {
 } from '../__tests__/model-chip';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { settleFiveRounds as settle } from '../__tests__/settle';
+import { typeText as typeInto } from '../__tests__/typing';
 import {
   AgentModelSourceEnum,
   ChatApprovalMode,
@@ -261,21 +262,6 @@ const byLabel = (
 function press(element: HTMLElement): void {
   act(() => {
     element.click();
-  });
-}
-
-function typeInto(
-  input: HTMLInputElement | HTMLTextAreaElement,
-  value: string,
-): void {
-  const prototype =
-    input instanceof HTMLTextAreaElement
-      ? HTMLTextAreaElement.prototype
-      : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
-  act(() => {
-    setter?.call(input, value);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
 

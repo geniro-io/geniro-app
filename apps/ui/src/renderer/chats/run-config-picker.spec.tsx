@@ -8,6 +8,7 @@ import { MAX_RUN_CONFIG_NAME, MAX_RUN_CONFIGS } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
+import { dispatchClick as click } from '../__tests__/clicks';
 import {
   DIALOG_EXITS,
   fieldValue,
@@ -246,12 +247,6 @@ function button(name: string): HTMLButtonElement {
     );
   }
   return found;
-}
-
-function click(el: HTMLElement): void {
-  act(() => {
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
 }
 
 describe('RunConfigPicker — list', () => {

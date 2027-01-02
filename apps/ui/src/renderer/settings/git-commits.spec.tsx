@@ -15,6 +15,7 @@ import {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { teamSummary } from '../__fixtures__/team-files';
+import { pressFoundAndSettle as press } from '../__tests__/clicks';
 import { advanceAsync as wait } from '../__tests__/fake-clock';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { settle } from '../__tests__/settle';
@@ -88,16 +89,6 @@ async function render(
 ): Promise<void> {
   await act(async () => {
     root.render(<GitCommits teamsApi={api} />);
-  });
-  await settle();
-}
-
-async function press(target: HTMLElement | undefined): Promise<void> {
-  if (target === undefined) {
-    throw new Error('nothing to press');
-  }
-  await act(async () => {
-    target.click();
   });
   await settle();
 }

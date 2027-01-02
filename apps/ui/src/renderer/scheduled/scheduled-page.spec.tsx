@@ -16,6 +16,7 @@ import { aProject } from '../__fixtures__/projects';
 import { pastDoubleTap } from '../__tests__/changed-question';
 import { lostAnswer } from '../__tests__/lost-answer';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typeText as typeInto } from '../__tests__/typing';
 import {
   type CreateScheduleDto,
   type Schedule,
@@ -284,21 +285,6 @@ function pickTime(label: string, hour: string, minute: string): void {
     ].find((candidate) => candidate.textContent === value);
     press(option as HTMLElement);
   }
-}
-
-function typeInto(
-  input: HTMLInputElement | HTMLTextAreaElement,
-  value: string,
-): void {
-  const prototype =
-    input instanceof HTMLTextAreaElement
-      ? HTMLTextAreaElement.prototype
-      : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
-  act(() => {
-    setter?.call(input, value);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
 }
 
 function pick(trigger: string, option: string): void {

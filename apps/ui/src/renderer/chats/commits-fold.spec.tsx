@@ -11,6 +11,7 @@ import type {
   PullRequestRef,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { pressElement as press } from '../__tests__/clicks';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type { DaemonApis } from '../daemon-api';
 import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
@@ -168,12 +169,6 @@ function toggle(): HTMLButtonElement {
   return document.querySelector<HTMLButtonElement>(
     '[data-slot="commits-fold"] > button',
   )!;
-}
-
-async function press(element: HTMLElement): Promise<void> {
-  await act(async () => {
-    element.click();
-  });
 }
 
 async function open(): Promise<void> {

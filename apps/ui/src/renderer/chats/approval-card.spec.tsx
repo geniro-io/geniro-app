@@ -7,6 +7,7 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { click } from '../__tests__/picker-dom';
 import {
   answerButtonsOf,
   openFold,
@@ -101,12 +102,6 @@ const answerControlsOf = (el: HTMLElement): HTMLButtonElement[] => [
 
 const toggleOf = (el: HTMLElement): HTMLButtonElement =>
   el.querySelector<HTMLButtonElement>('[data-slot="question-card-toggle"]')!;
-
-const click = (node: HTMLElement): void => {
-  act(() => {
-    node.click();
-  });
-};
 
 const scrollBoxOf = (preview: Element): HTMLElement =>
   preview.querySelector<HTMLElement>('.overflow-y-auto')!;

@@ -57,6 +57,7 @@ import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { runtime } from '../__tests__/remote-runtime';
 import { emptyRunState } from '../__tests__/run-state';
 import { settle } from '../__tests__/settle';
+import { typeText } from '../__tests__/typing';
 import type {
   CommandCenterCard,
   ItemDto as ChatItem,
@@ -34846,17 +34847,6 @@ describe('Chats — a saved prompt writes into the composer', () => {
     return field;
   };
 
-  /** Type into the controlled textarea the way React's own onChange sees it. */
-  function typeInto(field: HTMLTextAreaElement, value: string): void {
-    act(() => {
-      Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        'value',
-      )?.set?.call(field, value);
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-  }
-
   it('a press writes the description into the message and SENDS nothing', async () => {
     // The whole of what an action does. It creates no chat and moves no chip:
     // the user is meant to read what landed, add to it, and press send — or
@@ -34883,7 +34873,7 @@ describe('Chats — a saved prompt writes into the composer', () => {
     withActions([action]);
     const { client } = makeClient();
     const container = await mount(client);
-    typeInto(composer(container), 'In apps/ui:');
+    typeText(composer(container), 'In apps/ui:');
 
     await pickPrompt(container);
 

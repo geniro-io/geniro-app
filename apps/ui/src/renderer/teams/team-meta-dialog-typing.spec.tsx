@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typeText } from '../__tests__/typing';
 import type * as switchModule from '../components/ui/switch';
 import { TeamMetaDialog } from './team-meta-dialog';
 
@@ -27,21 +28,6 @@ vi.mock('../components/ui/switch', async (importOriginal) => {
 let root: Root | null = null;
 
 const openRoot = mountRoots();
-
-function typeText(
-  field: HTMLInputElement | HTMLTextAreaElement,
-  text: string,
-): void {
-  const prototype =
-    field instanceof HTMLTextAreaElement
-      ? HTMLTextAreaElement.prototype
-      : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(prototype, 'value')!.set!;
-  act(() => {
-    setter.call(field, text);
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
 
 describe('team meta dialog — typing redraws the field, not the dialog', () => {
   it('leaves the limit switch alone while the name and description are typed, and submits them', () => {

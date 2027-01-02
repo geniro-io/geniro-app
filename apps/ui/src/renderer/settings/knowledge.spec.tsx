@@ -11,6 +11,7 @@ import {
   type SettingsDeepPatch,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { pressAndSettle as press } from '../__tests__/clicks';
 import { runtime } from '../__tests__/remote-runtime';
 import { settle } from '../__tests__/settle';
 import type { DaemonApis } from '../daemon-api';
@@ -61,13 +62,6 @@ async function render(
     root.render(
       <Knowledge apis={apis} client={null} onOpenKnowledge={onOpenKnowledge} />,
     );
-  });
-  await settle();
-}
-
-async function press(target: HTMLElement): Promise<void> {
-  await act(async () => {
-    target.click();
   });
   await settle();
 }

@@ -13,6 +13,8 @@ import { aCoveredStrip } from '../__fixtures__/covered-strip';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { isBusyButton } from '../__tests__/busy-button';
+import { buttonNamed as button } from '../__tests__/buttons';
+import { pressAndSettle as press } from '../__tests__/clicks';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { settleAfter as settle } from '../__tests__/settle';
 import { AgentIdentityContext } from '../agent-identity';
@@ -266,27 +268,10 @@ async function renderPage(
   await settle();
 }
 
-function button(scope: ParentNode, label: string): HTMLButtonElement {
-  const found = [...scope.querySelectorAll('button')].find(
-    (candidate) => candidate.textContent?.trim() === label,
-  );
-  if (!found) {
-    throw new Error(`no button "${label}"`);
-  }
-  return found;
-}
-
 function findButton(label: string): HTMLButtonElement | undefined {
   return [...container.querySelectorAll('button')].find(
     (candidate) => candidate.textContent?.trim() === label,
   );
-}
-
-async function press(target: HTMLElement): Promise<void> {
-  await act(async () => {
-    target.click();
-  });
-  await settle();
 }
 
 async function choose(

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ConfigProfile } from '../../shared/contracts';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typeText } from '../__tests__/typing';
 import type * as rowActionsModule from '../components/row-actions-menu';
 import { ConfigProfileList } from './config-profiles';
 
@@ -36,17 +37,6 @@ const PROFILE: ConfigProfile = {
 let root: Root | null = null;
 
 const openRoot = mountRoots();
-
-function typeText(field: HTMLInputElement, text: string): void {
-  const setter = Object.getOwnPropertyDescriptor(
-    HTMLInputElement.prototype,
-    'value',
-  )!.set!;
-  act(() => {
-    setter.call(field, text);
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
 
 describe('config profiles — typing redraws the name, not the list', () => {
   it('leaves the row menus alone while the name is typed, and saves it on leaving the field', () => {

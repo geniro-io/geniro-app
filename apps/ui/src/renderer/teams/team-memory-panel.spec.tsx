@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { memoryEntry } from '../__fixtures__/memories';
 import { afterPopstate } from '../__tests__/after-popstate';
+import { buttonNamed as button } from '../__tests__/buttons';
+import { pressAndSettle as press } from '../__tests__/clicks';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import {
   memoryRowActions,
@@ -123,23 +125,6 @@ async function render(
 ): Promise<void> {
   await act(async () => {
     root.render(<Harness apis={apis} client={client} query={query} />);
-  });
-  await settle();
-}
-
-function button(scope: ParentNode, label: string): HTMLButtonElement {
-  const found = [...scope.querySelectorAll('button')].find(
-    (candidate) => candidate.textContent?.trim() === label,
-  );
-  if (!found) {
-    throw new Error(`no button "${label}"`);
-  }
-  return found;
-}
-
-async function press(target: HTMLElement): Promise<void> {
-  await act(async () => {
-    target.click();
   });
   await settle();
 }

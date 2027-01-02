@@ -7,6 +7,7 @@ import type { MemoryService } from '../../memory/services/memory.service';
 import { Project } from '../../projects/entity/project.entity';
 import type { RunPlace } from '../../projects/projects.types';
 import { Run } from '../../runs/entity/run.entity';
+import { applied } from '../__tests__/applied';
 import { knowledgeDb } from '../__tests__/knowledge-db';
 import { KnowledgeRevision } from '../entity/knowledge-revision.entity';
 import {
@@ -53,12 +54,6 @@ describe('KnowledgeService', () => {
   let index: () => KnowledgeTextIndexService;
   let memory: MemoryService;
 
-  const applied = (outcome: KnowledgeSaveOutcome) => {
-    if (outcome.kind !== 'applied') {
-      throw new Error(`expected applied, got ${JSON.stringify(outcome)}`);
-    }
-    return outcome.document;
-  };
   const proposed = (outcome: KnowledgeSaveOutcome) => {
     if (outcome.kind !== 'proposed') {
       throw new Error(`expected proposed, got ${JSON.stringify(outcome)}`);

@@ -8,6 +8,8 @@ import {
   LESSON_REFINES,
   REFLECTION_FOOTER,
 } from '../__fixtures__/lessons';
+import { buttonNamed } from '../__tests__/buttons';
+import { pressElement as press } from '../__tests__/clicks';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { formatUsd } from '../chats/agent-activity';
 import { formatDuration } from '../stats/stats-format';
@@ -55,22 +57,6 @@ async function render(
     );
   });
   return container;
-}
-
-function buttonNamed(el: HTMLElement, name: string): HTMLButtonElement {
-  const found = [...el.querySelectorAll('button')].find(
-    (button) => button.textContent?.trim() === name,
-  );
-  if (!found) {
-    throw new Error(`no button named ${name}`);
-  }
-  return found;
-}
-
-async function press(target: HTMLElement): Promise<void> {
-  await act(async () => {
-    target.click();
-  });
 }
 
 function typeInto(

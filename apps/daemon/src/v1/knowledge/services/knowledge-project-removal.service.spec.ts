@@ -10,11 +10,9 @@ import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { ProjectsService } from '../../projects/services/projects.service';
 import { LabelInstructionDao } from '../../tasks/dao/label-instruction.dao';
 import { TaskDao } from '../../tasks/dao/task.dao';
+import { applied } from '../__tests__/applied';
 import { knowledgeDb } from '../__tests__/knowledge-db';
-import type {
-  KnowledgeCreateInput,
-  KnowledgeSaveOutcome,
-} from '../knowledge.types';
+import type { KnowledgeCreateInput } from '../knowledge.types';
 import { KnowledgeProjectRemovalService } from './knowledge-project-removal.service';
 
 const doc = (
@@ -26,13 +24,6 @@ const doc = (
   body: 'Tag only after CI is green.',
   ...over,
 });
-
-const applied = (outcome: KnowledgeSaveOutcome) => {
-  if (outcome.kind !== 'applied') {
-    throw new Error(`expected applied, got ${JSON.stringify(outcome)}`);
-  }
-  return outcome.document;
-};
 
 describe('KnowledgeProjectRemovalService', () => {
   let db: Awaited<ReturnType<typeof knowledgeDb>>;

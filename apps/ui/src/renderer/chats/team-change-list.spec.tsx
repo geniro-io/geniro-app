@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { click } from '../__tests__/picker-dom';
 import { REPLACE_TO_AUTO_PROPOSAL } from './__fixtures__/member-team-proposals';
 import { ApprovalCard } from './approval-card';
 import { PROPOSE_TEAM } from './geniro-tool';
@@ -27,12 +28,6 @@ function render(element: React.ReactElement): HTMLDivElement {
 }
 
 const openRoot = mountRoots();
-
-const click = (node: HTMLElement): void => {
-  act(() => {
-    node.click();
-  });
-};
 
 const changeRow = (el: HTMLElement, key: string): HTMLElement =>
   el.querySelector<HTMLElement>(

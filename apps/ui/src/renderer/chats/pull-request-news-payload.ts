@@ -11,6 +11,8 @@ export interface PullRequestNews {
   url: string;
   failed: readonly string[];
   conflict: boolean;
+  /** Every check finished and none failed. */
+  passed: boolean;
   try: number;
   maxTries: number | null;
   /** What the agent was told, word for word. */
@@ -46,6 +48,7 @@ function readNews(raw: unknown): PullRequestNews | null {
     url,
     failed,
     conflict,
+    passed: row.passed === true,
     try: tried,
     maxTries,
     text,

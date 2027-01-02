@@ -6,7 +6,8 @@ import {
   type RunNotification,
   type Settings,
 } from '../../shared/contracts';
-import { type PresentedWindow, setHeadless } from '../headless';
+import { fakeWindow } from '../__tests__/fake-window';
+import { setHeadless } from '../headless';
 import { PermissionAnswer } from './notification-permission';
 import {
   DOWNLOAD_NOTICE_MS,
@@ -64,21 +65,6 @@ function fakeNotifier(
       }
       onClick();
     },
-  };
-}
-
-function fakeWindow(
-  overrides: Partial<PresentedWindow> = {},
-): PresentedWindow & { calls: string[] } {
-  const calls: string[] = [];
-  return {
-    calls,
-    isDestroyed: () => false,
-    isMinimized: () => false,
-    restore: () => calls.push('restore'),
-    show: () => calls.push('show'),
-    focus: () => calls.push('focus'),
-    ...overrides,
   };
 }
 

@@ -12,6 +12,9 @@ import { useThreadFlag } from './thread-ui-memory';
 const NAMED_CHECKS = 3;
 
 function headline(news: PullRequestNews): string {
+  if (news.passed) {
+    return `Checks passed on ${news.label}`;
+  }
   if (news.failed.length === 0) {
     return `Conflict on ${news.label}`;
   }

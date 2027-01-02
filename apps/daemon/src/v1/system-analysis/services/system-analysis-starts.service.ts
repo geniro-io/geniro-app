@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { Subscription } from 'rxjs';
 
+import { messageOf } from '../../../utils/message-of';
 import { ChatService } from '../../agents/services/chat.service';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -17,10 +18,6 @@ import { TaskDao } from '../../tasks/dao/task.dao';
 import type { Task } from '../../tasks/entity/task.entity';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import { SystemAnalysisEventBus } from './system-analysis-events.bus';
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /**
  * What became of the cards a system analysis's Implement right away asked to

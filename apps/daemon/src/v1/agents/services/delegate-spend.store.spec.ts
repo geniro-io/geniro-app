@@ -18,6 +18,7 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
+import { delegateFigures as figures } from '../__tests__/delegate-figures';
 import type { DelegateFigures } from '../adapters/adapter.types';
 import { RunDao } from '../dao/run.dao';
 import { readDelegateSpend, writeDelegateSpend } from '../utils/delegate-spend';
@@ -70,21 +71,6 @@ describe('DelegateSpendStore (in-memory sqlite)', () => {
 
   const column = async (runId = 'r1'): Promise<Map<string, DelegateFigures>> =>
     readDelegateSpend(await new RunDao(orm.em.fork()).delegateSpendOf(runId));
-
-  const figures = (
-    overrides: Partial<DelegateFigures> = {},
-  ): DelegateFigures => ({
-    requests: 4,
-    inputTokens: 2_000,
-    outputTokens: 800,
-    cacheReadTokens: 30_000,
-    cacheCreationTokens: 1_000,
-    contextTokens: 31_000,
-    model: 'claude-haiku-5-5',
-    costUsd: 0.02,
-    estimatedCostUsd: 0.019,
-    ...overrides,
-  });
 
   it('writes a final reading to the run row at once, and reads it back whole', async () => {
     store.set('r1', 'call-1', figures({ requests: 2 }), true);

@@ -3,6 +3,7 @@ import { act, memo } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { advance } from '../__tests__/fake-clock';
 import { createLiveValue, type LiveValue } from '../components/live-value';
 import {
   CLOCK_TICK_MS,
@@ -38,12 +39,6 @@ async function paint(
 ): Promise<void> {
   await act(async () => {
     root.render(<Probe active={active} typing={typing} />);
-  });
-}
-
-function advance(ms: number): void {
-  act(() => {
-    vi.advanceTimersByTime(ms);
   });
 }
 

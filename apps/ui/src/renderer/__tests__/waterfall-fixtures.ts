@@ -141,3 +141,51 @@ export function wfDto(
     ...over,
   };
 }
+
+export function engineerLane(
+  over: Partial<RunWaterfallLane> = {},
+): RunWaterfallLane {
+  return {
+    memberId: 'engineer',
+    agentKind: 'claude',
+    costUsd: 12.5,
+    estimatedCostUsd: null,
+    turns: 2,
+    toolCalls: 40,
+    delegateToolCalls: 0,
+    workedMs: 600_000,
+    ...over,
+  };
+}
+
+export const PANEL_FROM = '2026-09-07T12:00:00.000Z';
+export const PANEL_TO = '2026-09-07T13:00:00.000Z';
+
+export function panelDto(over: Partial<RunWaterfallDto> = {}): RunWaterfallDto {
+  return {
+    from: PANEL_FROM,
+    to: PANEL_TO,
+    lanes: [engineerLane()],
+    toolUse: [],
+    turns: [],
+    calls: [],
+    waits: [],
+    delegates: [],
+    criticalPath: [],
+    totals: {
+      turns: 2,
+      costedTurns: 2,
+      costUsd: 12.5,
+      estimatedCostUsd: null,
+      inputTokens: null,
+      outputTokens: null,
+      cacheReadTokens: null,
+      cacheCreationTokens: null,
+      thinkingTokens: null,
+      workedMs: 600_000,
+    },
+    waitedOnUserMs: null,
+    partialReason: null,
+    ...over,
+  };
+}

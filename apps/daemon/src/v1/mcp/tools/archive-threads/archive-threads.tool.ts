@@ -1,12 +1,6 @@
 import { HOST_ARCHIVE_THREADS_TOOL } from '../../../agents/chat.types';
-import type { CommandCenterBroker } from '../../../agents/services/command-center.broker';
-import type { CommandCenterOpsBroker } from '../../../agents/services/command-center-ops.broker';
-import type {
-  McpCallContext,
-  McpListContext,
-  McpToolResult,
-} from '../../mcp.types';
-import { BaseMcpTool } from '../base-mcp-tool';
+import type { McpCallContext, McpToolResult } from '../../mcp.types';
+import { CommandCenterMcpTool } from '../command-center-mcp-tool';
 import { archiveThreadsInstructions } from './archive-threads.instructions';
 import {
   archiveThreadsResultText,
@@ -14,23 +8,8 @@ import {
 } from './archive-threads.reader';
 import { archiveThreadsSchema } from './archive-threads.schema';
 
-/**
- * `archive_threads` — offered only on a command-center manager turn. `tools/call`
- * skips `isOffered`, so the command center refuses any other run from its row.
- */
-export class ArchiveThreadsTool extends BaseMcpTool {
+export class ArchiveThreadsTool extends CommandCenterMcpTool {
   readonly name = HOST_ARCHIVE_THREADS_TOOL;
-
-  constructor(
-    private readonly managers: CommandCenterBroker,
-    private readonly ops: CommandCenterOpsBroker,
-  ) {
-    super();
-  }
-
-  protected isOffered({ runId, memberId }: McpListContext): boolean {
-    return this.managers.canManage(runId, memberId);
-  }
 
   protected instructions(): string {
     return archiveThreadsInstructions();
@@ -40,17 +19,14 @@ export class ArchiveThreadsTool extends BaseMcpTool {
     return archiveThreadsSchema();
   }
 
-  protected async run(
+  protected run(
     args: Record<string, unknown>,
     { runId }: McpCallContext,
   ): Promise<McpToolResult> {
-    const read = readArchiveThreadsArgs(args);
-    if (!read.ok) {
-      return this.invalidArgs(read.error);
-    }
-    const answer = await this.ops.archive(runId, read.query);
-    return 'error' in answer
-      ? this.text(answer.error, true)
-      : this.text(archiveThreadsResultText(answer));
+    return this.ask(
+      readArchiveThreadsArgs(args),
+      (input) => this.ops.archive(runId, input),
+      (answer) => this.text(archiveThreadsResultText(answer)),
+    );
   }
 }

@@ -22,6 +22,8 @@ vi.mock('./ui/md-editor', () => ({
   ),
 }));
 
+import { documentButton as button } from '../__tests__/buttons';
+import { dispatchClick as click } from '../__tests__/clicks';
 import {
   DIALOG_EXITS,
   leaveAsked,
@@ -81,22 +83,6 @@ function type(el: HTMLTextAreaElement, value: string): void {
       'value',
     )!.set!.call(el, value);
     el.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
-
-function button(label: string): HTMLButtonElement {
-  const found = [
-    ...document.body.querySelectorAll<HTMLButtonElement>('button'),
-  ].find((el) => el.textContent?.trim() === label);
-  if (!found) {
-    throw new Error(`no "${label}" button (saw: ${document.body.textContent})`);
-  }
-  return found;
-}
-
-function click(el: HTMLElement): void {
-  act(() => {
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   });
 }
 

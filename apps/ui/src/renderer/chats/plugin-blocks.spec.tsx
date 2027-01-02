@@ -18,6 +18,7 @@ import {
   pluginResult,
 } from '../__fixtures__/plugin-blocks';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settle as flush } from '../__tests__/settle';
 import type {
   PluginBlock,
   PluginDetailDto,
@@ -252,13 +253,6 @@ const daemonRefusal = (route: string, code: string, message: string): Error =>
   new Error(
     `daemon POST /v1/plugins/weather/${route} failed (400): ${JSON.stringify({ code, message })}`,
   );
-
-const flush = (): Promise<void> =>
-  act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
 
 function click(element: HTMLElement): void {
   act(() => {

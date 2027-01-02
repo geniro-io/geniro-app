@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { aCoveredStrip, aLowDiskAlert } from '../../__fixtures__/covered-strip';
 import { afterPopstate } from '../../__tests__/after-popstate';
+import { pressKey as press } from '../../__tests__/clicks';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { shareCoveredStrip } from '../alert-strip';
 import {
@@ -244,19 +245,6 @@ describe('Dialog focus management', () => {
  * ("abandon this label") would close the whole form around it, draft and all.
  */
 describe('Dialog — the key that opened it, still held', () => {
-  const press = (key: string, init: KeyboardEventInit = {}): KeyboardEvent => {
-    const event = new KeyboardEvent('keydown', {
-      key,
-      bubbles: true,
-      cancelable: true,
-      ...init,
-    });
-    act(() => {
-      document.activeElement?.dispatchEvent(event);
-    });
-    return event;
-  };
-
   it('does not repeat onto the control that took focus', () => {
     renderDialog(true);
 

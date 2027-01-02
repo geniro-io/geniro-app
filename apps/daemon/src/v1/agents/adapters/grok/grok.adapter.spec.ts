@@ -17,6 +17,7 @@ import type { FakeChild } from '../../__tests__/fake-child';
 import { fakeSpawn } from '../../__tests__/fake-child';
 import { AgentAdapterRegistry } from '../../services/agent-adapter.registry';
 import { fakeGroupChild } from '../__tests__/fake-group-child';
+import { framesOn } from '../__tests__/frames';
 import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
 import type { AgentEvent, AgentTurnInput } from '../adapter.types';
 import { ClaudeAdapter } from '../claude/claude.adapter';
@@ -147,13 +148,6 @@ const ENTITLEMENT_ERROR_FRAME = {
 
 function newAdapter(options: ConstructorParameters<typeof GrokAdapter>[0]) {
   return new GrokAdapter(options);
-}
-
-function framesOn(child: FakeChild): Record<string, unknown>[] {
-  return child.stdin.written
-    .split('\n')
-    .filter((line) => line.length > 0)
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
 function line(message: unknown): string {

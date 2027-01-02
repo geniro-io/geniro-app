@@ -19,6 +19,8 @@ import {
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { isBusyButton } from '../__tests__/busy-button';
+import { buttonNamed as button } from '../__tests__/buttons';
+import { pressAndSettle as press } from '../__tests__/clicks';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import {
   memoryRowActions,
@@ -27,6 +29,7 @@ import {
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { provenanceItems } from '../__tests__/provenance-items';
 import { pressRowMenuItem } from '../__tests__/row-menu';
+import { settleAfter as settle } from '../__tests__/settle';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
   MemoriesApiListMemoryReviewRequest,
@@ -417,14 +420,6 @@ function fakeClient() {
   };
 }
 
-async function settle(ms = 0): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, ms);
-    });
-  });
-}
-
 async function render(
   props: Partial<React.ComponentProps<typeof Memory>> = {},
   identities: React.ContextType<typeof AgentIdentityContext> = [],
@@ -561,23 +556,6 @@ function tab(
     throw new Error(`no tab "${label}" counting ${count ?? 'nothing'}`);
   }
   return found;
-}
-
-function button(scope: ParentNode, label: string): HTMLButtonElement {
-  const found = [...scope.querySelectorAll('button')].find(
-    (candidate) => candidate.textContent?.trim() === label,
-  );
-  if (!found) {
-    throw new Error(`no button "${label}"`);
-  }
-  return found;
-}
-
-async function press(target: HTMLElement): Promise<void> {
-  await act(async () => {
-    target.click();
-  });
-  await settle();
 }
 
 async function type(input: HTMLInputElement, value: string): Promise<void> {

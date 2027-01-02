@@ -19,6 +19,7 @@ vi.mock('./task-fields', async (importOriginal) => {
 });
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typeFirstFour as typeInto } from '../__tests__/typing';
 import { aTask } from './__tests__/fixtures';
 import { TaskDetail } from './task-detail';
 
@@ -35,23 +36,6 @@ function mount(node: React.ReactNode): void {
   act(() => {
     root!.render(node);
   });
-}
-
-function typeInto(
-  field: HTMLInputElement | HTMLTextAreaElement,
-  text: string,
-): void {
-  const prototype =
-    field instanceof HTMLTextAreaElement
-      ? HTMLTextAreaElement.prototype
-      : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(prototype, 'value')!.set!;
-  for (const end of [1, 2, 3, 4].map((n) => text.slice(0, n))) {
-    act(() => {
-      setter.call(field, field.value + end.slice(-1));
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-  }
 }
 
 describe('typing redraws the field, not the card around it', () => {

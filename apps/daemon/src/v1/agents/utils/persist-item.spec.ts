@@ -10,6 +10,7 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
+import { prRef as pr } from '../__tests__/pr-ref';
 import type { ItemWire, RunStatusEvent } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { itemToWire } from './item-wire';
@@ -232,13 +233,6 @@ describe('runToWire', () => {
   });
 
   it('projects the pull requests a run opened and those its CLI recorded it touching as one list, in thread order', () => {
-    const pr = (number: number, seq: number) => ({
-      owner: 'acme',
-      repo: 'platform',
-      number,
-      url: `https://github.com/acme/platform/pull/${number}`,
-      seq,
-    });
     const run = new Run();
     run.pullRequests = JSON.stringify([pr(87, 9)]);
     run.touchedPullRequests = JSON.stringify([pr(6841, 4), pr(87, 12)]);

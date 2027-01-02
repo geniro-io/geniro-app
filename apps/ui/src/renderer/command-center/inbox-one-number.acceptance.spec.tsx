@@ -11,6 +11,7 @@ import {
   questionRequest,
 } from '../__fixtures__/open-requests';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { settleFiveRounds as settle } from '../__tests__/settle';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type {
   CommandCenterCard,
@@ -285,16 +286,6 @@ afterEach(() => {
 /** What the rail's Chats item, the Waiting filter and the phone header read. */
 function ChatsCount({ store }: { store: InboxStore }): React.JSX.Element {
   return <output data-slot="chats-count">{useNeedsYou(store)}</output>;
-}
-
-async function settle(): Promise<void> {
-  for (let round = 0; round < 5; round += 1) {
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-  }
 }
 
 const textOf = (name: string): string | null =>

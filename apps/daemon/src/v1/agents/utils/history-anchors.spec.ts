@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ItemKind } from '../../runs/runs.types';
+import { timedWireItem as row } from '../__tests__/wire-item';
 import type { ItemWire } from '../chat.types';
 import {
   anchorNeedsOf,
@@ -10,19 +10,6 @@ import {
   pageBoundsOf,
   workflowEdgeRows,
 } from './history-anchors';
-
-function row(seq: number, kind: ItemKind, payload: unknown): ItemWire {
-  return {
-    id: `i${seq}`,
-    runId: 'run',
-    memberId: null,
-    seq,
-    kind,
-    role: null,
-    payload,
-    createdAt: new Date(seq * 1000).toISOString(),
-  };
-}
 
 describe('anchorNeedsOf', () => {
   it('collects the calls a page names, including the thread a continuation continues', () => {

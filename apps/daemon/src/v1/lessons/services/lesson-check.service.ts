@@ -8,6 +8,7 @@ import {
 import type { Subscription } from 'rxjs';
 
 import { environment } from '../../../environments';
+import { messageOf } from '../../../utils/message-of';
 import { overLimit } from '../../../utils/over-limit';
 import type { AnalysisTurn } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -464,8 +465,4 @@ function refusedWith(
   reason: string,
 ): LessonChecked {
   return { status: 'refused', problems: [{ code, reason }] };
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

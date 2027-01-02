@@ -6,9 +6,9 @@ import {
   REMOTE_VIA_VALUE,
 } from '../../../auth/remote-marker';
 import type { RuntimeInfo } from '../../../auth/runtime';
+import { wireItem } from '../../agents/__tests__/wire-item';
 import {
   HOST_SAVE_MCP_SERVER_TOOL,
-  type ItemWire,
   type RunWire,
 } from '../../agents/chat.types';
 import { FakeContextWindowStore } from '../../agents/services/__tests__/fake-context-window-store';
@@ -94,19 +94,6 @@ function partials(
     new FakeDelegateSpendStore().asStore(),
     new FakeUnmeasuredContextStore().asStore(),
   );
-}
-
-function wireItem(runId: string, seq: number): ItemWire {
-  return {
-    id: `i-${seq}`,
-    runId,
-    memberId: null,
-    seq,
-    kind: 'message',
-    role: 'assistant',
-    payload: { text: 'hi' },
-    createdAt: new Date(0).toISOString(),
-  };
 }
 
 function gatewayFor(

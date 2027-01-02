@@ -33,6 +33,7 @@ import { TeamStoreService } from '../../../teams/services/team-store.service';
 import type { Team } from '../../../teams/teams.types';
 import { teamTextFields } from '../../../teams/utils/team-text-fields';
 import type { McpCallContext } from '../../mcp.types';
+import { textOf } from '../__tests__/text-of';
 import {
   analyzedThreadResultText,
   readAnalyzedThreadArgs,
@@ -132,10 +133,6 @@ function historyReader(history: unknown, runIds: string[] | null = ['newest']) {
     },
     runIds,
   );
-}
-
-function textOf(result: { content: { text: string }[] }): string {
-  return result.content[0]!.text;
 }
 
 function pageOf(text: string): Record<string, unknown> {

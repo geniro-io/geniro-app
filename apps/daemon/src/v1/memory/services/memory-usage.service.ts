@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 
 import { environment } from '../../../environments';
+import { messageOf } from '../../../utils/message-of';
 import { MemoryUsageDao } from '../dao/memory-usage.dao';
 import type { MemoryUsageField } from '../memory.types';
 import { usesOf } from '../utils/memory-usage-day';
@@ -70,7 +71,7 @@ export class MemoryUsageService implements OnModuleInit {
       text = await readFile(this.markerPath, 'utf8');
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-        this.logger.warn(`memory usage marker not read: ${errorText(err)}`);
+        this.logger.warn(`memory usage marker not read: ${messageOf(err)}`);
         this.live = true;
         return;
       }
@@ -105,7 +106,7 @@ export class MemoryUsageService implements OnModuleInit {
       this.marker = next;
     } catch (err) {
       this.logger.warn(
-        `could not record the memory usage backfill as done: ${errorText(err)}`,
+        `could not record the memory usage backfill as done: ${messageOf(err)}`,
       );
     }
   }
@@ -121,7 +122,7 @@ export class MemoryUsageService implements OnModuleInit {
     try {
       await this.usage.add(usesOf(memoryIds, field, new Date()));
     } catch (err) {
-      this.logger.warn(`memory usage not counted: ${errorText(err)}`);
+      this.logger.warn(`memory usage not counted: ${messageOf(err)}`);
     }
   }
 
@@ -133,7 +134,7 @@ export class MemoryUsageService implements OnModuleInit {
       this.live = true;
     } catch (err) {
       this.logger.warn(
-        `memory usage marker not written; nothing is counted until the next launch: ${errorText(err)}`,
+        `memory usage marker not written; nothing is counted until the next launch: ${messageOf(err)}`,
       );
     }
   }
@@ -163,8 +164,4 @@ function parseMarker(text: string): MemoryUsageMarker | null {
   } catch {
     return null;
   }
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

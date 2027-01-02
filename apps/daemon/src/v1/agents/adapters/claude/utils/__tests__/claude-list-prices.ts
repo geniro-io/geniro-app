@@ -45,3 +45,15 @@ export function catalogClaudePrices(scale = 1): ClaudeListPrices {
   return (model: string): ModelPrice | null =>
     lookupModelPrice(table, 'anthropic', model);
 }
+
+export const FLAT_HAIKU_PRICES: ClaudeListPrices = (model) =>
+  model === 'claude-haiku-5-5'
+    ? {
+        input: 1,
+        output: 1,
+        cacheRead: 1,
+        cacheWrite: 1,
+        tiers: [],
+        contextTokens: null,
+      }
+    : null;

@@ -9,6 +9,7 @@ import {
 import { CommandCenterBroker } from '../../../agents/services/command-center.broker';
 import { CommandCenterOpsBroker } from '../../../agents/services/command-center-ops.broker';
 import type { McpCallContext, McpListContext } from '../../mcp.types';
+import { textOf } from '../__tests__/text-of';
 import {
   readStartThreadArgs,
   startThreadResultText,
@@ -81,10 +82,6 @@ function tool(
   commandOps: CommandCenterOpsBroker,
 ): StartThreadTool {
   return new StartThreadTool(managers, commandOps);
-}
-
-function textOf(result: { content: { text: string }[] }): string {
-  return result.content[0]!.text;
 }
 
 describe('readStartThreadArgs', () => {

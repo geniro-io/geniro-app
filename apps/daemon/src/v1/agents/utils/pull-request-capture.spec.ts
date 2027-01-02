@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { prRef as pr } from '../__tests__/pr-ref';
 import {
   MAX_RUN_PULL_REQUESTS,
   mergePullRequests,
@@ -260,13 +261,6 @@ describe('mergePullRequests', () => {
 
 describe('readDisplayedPullRequests', () => {
   it('shows every opened pull request however many touched ones sort ahead of it', () => {
-    const pr = (number: number, seq: number) => ({
-      owner: 'acme',
-      repo: 'platform',
-      number,
-      url: `https://github.com/acme/platform/pull/${number}`,
-      seq,
-    });
     const touched = Array.from({ length: MAX_RUN_PULL_REQUESTS }, (_, i) =>
       pr(1000 + i, i),
     );
@@ -282,14 +276,6 @@ describe('readDisplayedPullRequests', () => {
   });
 
   it('marks which ones the run opened, also when its CLI recorded that one earlier', () => {
-    const pr = (number: number, seq: number) => ({
-      owner: 'acme',
-      repo: 'platform',
-      number,
-      url: `https://github.com/acme/platform/pull/${number}`,
-      seq,
-    });
-
     const shown = readDisplayedPullRequests(
       JSON.stringify([pr(87, 5)]),
       JSON.stringify([pr(87, 2), pr(7207, 9)]),

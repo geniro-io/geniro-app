@@ -38,6 +38,7 @@ import {
   canonicalGraphJson,
   canonicalGraphOf,
 } from '../../teams/utils/team-version';
+import { stage } from '../__tests__/stage';
 import { MemberAssessmentDao } from '../dao/member-assessment.dao';
 import { MemberCommitDao } from '../dao/member-commit.dao';
 import { MetricLedgerDao } from '../dao/metric-ledger.dao';
@@ -913,12 +914,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
           durationMs: 10,
         });
       }
-      const stage = (id: string, responsible: string[]) => ({
-        id,
-        title: id,
-        goal: `${id} done`,
-        responsible,
-      });
+
       await new TeamVersionDao(orm.em.fork()).register(
         'dev-team',
         'v1',

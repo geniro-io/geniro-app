@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { isBusyButton, isHeldClose, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typeIntoTextarea as type } from '../__tests__/typing';
 import type {
   MoveTeamRunStageDto,
   StageMoveResultDto,
@@ -100,18 +101,6 @@ function mount({
     rerender: (next) => drawFor(next, shown),
     show: (nextRequest) => drawFor(progress, nextRequest),
   };
-}
-
-function type(el: HTMLElement, text: string): void {
-  const field = el.querySelector('textarea')!;
-  const setValue = Object.getOwnPropertyDescriptor(
-    HTMLTextAreaElement.prototype,
-    'value',
-  )!.set!;
-  act(() => {
-    setValue.call(field, text);
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  });
 }
 
 const submitButton = (el: HTMLElement): HTMLButtonElement =>

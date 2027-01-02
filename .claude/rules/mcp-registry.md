@@ -4,6 +4,7 @@ paths:
   - "apps/daemon/src/v1/mcp-registry/**"
   - "apps/daemon/src/v1/agents/utils/keychain-store*"
   - "apps/daemon/src/utils/approved-file-store*"
+  - "apps/daemon/src/utils/yaml-merge*"
   - "apps/daemon/src/v1/agents/**/mcp-gateway*"
   - "apps/daemon/src/v1/agents/**/account-connections*"
   - "apps/daemon/src/v1/mcp/**/*gateway*"

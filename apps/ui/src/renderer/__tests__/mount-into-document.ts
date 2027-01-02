@@ -52,3 +52,33 @@ export function mountIntoDocument(): (
     return container;
   };
 }
+
+/** Renders into a fresh container on the body and records its root in `roots`, for a spec that unmounts them itself. */
+export function renderTracked(
+  roots: Root[],
+  element: React.ReactNode,
+): HTMLDivElement {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => {
+    root.render(element);
+  });
+  return container;
+}
+
+/** {@link renderTracked} inside an async `act`, recording the container beside its root. */
+export async function renderSettled(
+  mounted: { root: Root; container: HTMLElement }[],
+  element: React.ReactNode,
+): Promise<HTMLDivElement> {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  mounted.push({ root, container });
+  await act(async () => {
+    root.render(element);
+  });
+  return container;
+}

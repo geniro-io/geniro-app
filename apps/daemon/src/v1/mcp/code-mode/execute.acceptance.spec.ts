@@ -41,6 +41,7 @@ import {
   type Row,
   rpc,
   RUN_ID,
+  waitFor,
 } from './__tests__/execute-harness';
 import { SCRIPT_RESULT_FORMAT } from './script-result';
 import { ScriptSandbox } from './script-sandbox';
@@ -59,19 +60,6 @@ function teamCallTools(): BaseMcpTool[] {
 
 const sandbox = new ScriptSandbox();
 afterAll(() => sandbox.onModuleDestroy());
-
-async function waitFor<T>(read: () => T | undefined, what: string): Promise<T> {
-  for (let attempt = 0; attempt < 500; attempt += 1) {
-    const found = read();
-    if (found !== undefined) {
-      return found;
-    }
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 10);
-    });
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
 
 function cardOf(rows: Row[]): Promise<Row> {
   return waitFor(

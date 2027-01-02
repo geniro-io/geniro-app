@@ -9,6 +9,7 @@ import {
 import { ConflictException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { messageOf } from '../../../utils/message-of';
 import { RunDao } from '../../agents/dao/run.dao';
 import { BackgroundAccountsService } from '../../background-jobs/services/background-accounts.service';
 import { isTerminalRunStatus } from '../../runs/runs.types';
@@ -287,8 +288,4 @@ function stillReflecting(err: unknown): boolean {
   return (
     err instanceof ConflictException && err.errorCode === 'LESSONS_REFLECTING'
   );
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

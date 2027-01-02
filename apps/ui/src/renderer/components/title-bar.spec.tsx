@@ -12,6 +12,7 @@ import {
   type UpdateState,
 } from '../../shared/contracts';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { updateState } from '../__tests__/update-state';
 import { footerUpdate } from '../updates/update-status';
 import { TitleBar } from './title-bar';
 
@@ -60,29 +61,6 @@ function bar(
     );
   });
   return container;
-}
-
-/** An `UpdateState` with only the fields a case cares about spelled out. */
-function updateState(patch: Partial<UpdateState>): UpdateState {
-  return {
-    channel: 'stable',
-    heldBeta: null,
-    phase: 'idle',
-    version: null,
-    progress: null,
-    message: null,
-    currentVersion: '1.2.3',
-    canInstall: true,
-    failedPhase: null,
-    lastFailure: null,
-    environment: {
-      os: 'macOS 15.0',
-      arch: 'arm64',
-      installPath: '/Applications/Geniro.app',
-      logPath: '/Users/test/Library/Logs/Geniro/update.log',
-    },
-    ...patch,
-  };
 }
 
 const updateControl = (el: HTMLElement): HTMLButtonElement | null =>

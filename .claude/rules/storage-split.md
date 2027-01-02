@@ -2,7 +2,7 @@
 description: Where each kind of data lives (YAML, settings.json, the Keychain, SQLite, userData folders) and what outlives a run's teardown
 paths:
   - "apps/daemon/src/db/mikro-orm.config*"
-  - "apps/daemon/src/db/*-text-index*"
+  - "apps/daemon/src/db/*text-index*"
   - "apps/daemon/src/v1/**/dao/**"
   - "apps/daemon/src/v1/**/entity/**"
   - "apps/daemon/src/v1/**/*teardown*"

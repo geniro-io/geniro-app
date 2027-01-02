@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { advance } from '../../__tests__/fake-clock';
 import { mountRoots } from '../../__tests__/mount-into-document';
 import { usePresence } from './use-presence';
 
@@ -34,12 +35,6 @@ function mountProbe(open: boolean): HTMLSpanElement {
 function setOpen(open: boolean): void {
   act(() => {
     root!.render(<Probe open={open} />);
-  });
-}
-
-function advance(ms: number): void {
-  act(() => {
-    vi.advanceTimersByTime(ms);
   });
 }
 

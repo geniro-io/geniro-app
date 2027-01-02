@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { nextTimerTurn as flush } from '../../../__tests__/next-timer-turn';
 import { ARTIFACT_COMPONENT_STYLE } from './artifact-components';
 import {
   ARTIFACT_FRAME_SOURCE,
@@ -616,16 +617,6 @@ describe('the injected wrapper script', () => {
       new MessageEvent('message', { data, source: window.parent }),
     );
   };
-
-  /**
-   * jsdom delivers `postMessage` on a later task, so anything the script POSTS
-   * is unobservable in the turn that triggered it. The theme assertions need
-   * no flush — those read a synchronous `setProperty`.
-   */
-  const flush = (): Promise<void> =>
-    new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
 
   afterEach(() => {
     for (const [target, type, handler, options] of listeners) {

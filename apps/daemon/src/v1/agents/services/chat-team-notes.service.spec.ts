@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { NotFoundException } from '@packages/common';
 import { describe, expect, it } from 'vitest';
 
+import { type Row, row } from '../__tests__/journal-row';
 import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
 import { ChatTeamNotesService } from './chat-team-notes.service';
@@ -16,21 +17,6 @@ const PULL_REQUESTS = JSON.stringify([
     seq: 1,
   },
 ]);
-
-interface Row {
-  seq: number;
-  payload: string;
-  createdAt: Date;
-}
-
-/** JSON TEXT, as the `payload` column hands it back — see the artifacts spec. */
-function row(seq: number, payload: unknown): Row {
-  return {
-    seq,
-    payload: typeof payload === 'string' ? payload : JSON.stringify(payload),
-    createdAt: new Date(seq * 1000),
-  };
-}
 
 function note(
   kind: string,

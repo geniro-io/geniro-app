@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { describe, expect, it } from 'vitest';
 
-import { teamNoteBrokerOver } from '../__tests__/team-note-broker';
+import { teamNoteBrokerOver, writerOf } from '../__tests__/team-note-broker';
 import type {
   ItemWire,
   TeamNoteWriteInput,
@@ -9,7 +9,7 @@ import type {
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { TeamNoteBroker } from './team-note.broker';
-import { type TeamNoteSink, type TeamNoteWriter } from './team-note.broker';
+import { type TeamNoteSink } from './team-note.broker';
 
 /** An in-memory `items` table for `team_note` rows, payloads kept as JSON text. */
 class FakeItems {
@@ -47,15 +47,6 @@ class FakeItems {
 }
 
 const NAMES: Record<string, string> = { engineer: 'Backend Engineer' };
-
-function writerOf(caller: string): TeamNoteWriter {
-  const [memberId, conversationId] = caller.split('/');
-  return {
-    memberId: memberId!,
-    conversationId: conversationId ?? null,
-    callId: conversationId === undefined ? null : `call-${conversationId}`,
-  };
-}
 
 function sinkFor(items: FakeItems, runId: string): TeamNoteSink {
   return {

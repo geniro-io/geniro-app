@@ -13,6 +13,7 @@ import {
   typeInto,
 } from '../__tests__/dialog-exits';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typeText as type } from '../__tests__/typing';
 import { AgentIdentityContext } from '../agent-identity';
 import type { McpSource, McpSourceDocument } from './new-config-profile';
 import {
@@ -54,16 +55,6 @@ async function render(
 }
 
 const openRoot = mountRoots();
-
-function type(el: HTMLInputElement, value: string): void {
-  act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      'value',
-    )?.set?.call(el, value);
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
 
 function button(text: string): HTMLButtonElement {
   const found = [...document.querySelectorAll('button')].find((b) =>

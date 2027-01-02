@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { messageOf } from '../../shared/message-of';
 import type {
   LessonDedup,
   LessonInstructionsRoom,
@@ -608,10 +609,6 @@ function summaryOf(
   outcomes: Readonly<Record<string, LessonOutcomeView>>,
 ): string {
   return `Lessons: ${countsOf(lessons, outcomes)}`;
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 export function LessonsCard({

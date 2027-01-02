@@ -25,7 +25,10 @@ import type { ItemKind } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
-import type { CommandCenterChangedEvent } from '../command-center.types';
+import type {
+  CommandCenterChangedEvent,
+  RosterReason,
+} from '../command-center.types';
 import { CommandCenterDoneDismissalDao } from '../dao/command-center-done-dismissal.dao';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import type { CommandCenterService } from './command-center.service';
@@ -228,11 +231,22 @@ describe('CommandCenterNotifyService', () => {
       roster,
       {
         ownedManagerRunId: vi.fn(() => Promise.resolve(ownedManager)),
+        threadOrManager: (runId: string) =>
+          Promise.resolve(
+            boardThreads.has(runId) ? (runs.get(runId) ?? null) : null,
+          ),
       } as unknown as CommandCenterService,
       {
         allChanges: () => changes.asObservable(),
       } as unknown as CommandCenterEventBus,
-      { syncRoster } as unknown as CommandCenterChatService,
+      {
+        syncRoster,
+        addToRoster: (
+          managerRunId: string,
+          threadRunIds: readonly string[],
+          reason: RosterReason,
+        ) => roster.join(managerRunId, threadRunIds, reason, new Date()),
+      } as unknown as CommandCenterChatService,
       new ManagerAnnouncementsService(db.em, itemDao),
       dismissalDao,
       outbox,
@@ -547,6 +561,82 @@ describe('CommandCenterNotifyService', () => {
     expect(rows[1]?.threadDone[0]?.finishKey).not.toBe(
       rows[0]?.threadDone[0]?.finishKey,
     );
+  });
+
+  it('tells of a thread that finished again so fast that it was never read working', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    const outcome = { summary: 'Artifact restored', seq: 3 };
+    setThread({
+      id: THREAD,
+      outcome,
+      attentionAt: new Date().toISOString(),
+    });
+    await tick();
+    await service.review(THREAD);
+    await tick();
+    await db.seedItem(
+      THREAD,
+      7,
+      new Date(),
+      'message',
+      { text: 'Add a comment for Sagar' },
+      { role: 'user' },
+    );
+    await service.review(THREAD);
+    expect(await managerRows()).toHaveLength(1);
+
+    await db.seedItem(
+      THREAD,
+      8,
+      new Date(),
+      'message',
+      { text: 'The comment is added.' },
+      { role: 'assistant' },
+    );
+    setThread({
+      id: THREAD,
+      outcome,
+      attentionAt: new Date().toISOString(),
+    });
+    await service.review(THREAD);
+    await service.review(THREAD);
+
+    expect(await managerRows()).toMatchObject([
+      { threadDone: [{ summary: 'Artifact restored' }] },
+      {
+        threadDone: [
+          {
+            summary: 'The comment is added.',
+            previous: { answered: { text: 'Add a comment for Sagar' } },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('tells of a fast second finish on the next review when its row could not be written', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({ id: THREAD, outcome: { summary: 'First', seq: 3 } });
+    await service.review(THREAD);
+    await tick();
+    setThread({
+      id: THREAD,
+      outcome: { summary: 'Second', seq: 9 },
+      attentionAt: new Date().toISOString(),
+    });
+    const read = vi
+      .spyOn(ThreadAnswerService.prototype, 'answersOf')
+      .mockRejectedValueOnce(new Error('database is locked'));
+    await service.review(THREAD);
+    read.mockRestore();
+    expect(await managerRows()).toHaveLength(1);
+
+    await service.review(THREAD);
+
+    expect(await managerRows()).toMatchObject([
+      { threadDone: [{ summary: 'First' }] },
+      { threadDone: [{ summary: 'Second' }] },
+    ]);
   });
 
   it("records on each row what the user did with the thread's previous event, for every pair of reply, dismiss, archive-then-unarchive and nothing", async () => {
@@ -1222,6 +1312,21 @@ describe('CommandCenterNotifyService', () => {
       expect(await managerRows()).toHaveLength(1);
     });
 
+    it('writes no second row when the time of the finish is stored after it was told', async () => {
+      await roster.join(MANAGER, [THREAD], 'auto', new Date());
+      setThread({ id: THREAD, status: 'running' });
+      await service.review(THREAD);
+      const finish = { id: THREAD, outcome: goalsDone, goals: achieved };
+      const attentionAt = new Date().toISOString();
+      await tick();
+      setThread(finish);
+      await service.review(THREAD);
+      setThread({ ...finish, attentionAt });
+      await service.review(THREAD);
+
+      expect(await managerRows()).toHaveLength(1);
+    });
+
     it('records the finish told in the old form at a first reading, with no row and no wake', async () => {
       await watched(THREAD);
       const [joined] = await roster.listOf(MANAGER);
@@ -1818,6 +1923,41 @@ describe('CommandCenterNotifyService', () => {
         { text: 'Pathing.', inReplyTo: { text: 'Which check is open?' } },
         { text: 'The release.', inReplyTo: { text: 'And then?' } },
       ]);
+    });
+
+    it('comes from a team the manager did not hold yet, while its monitor still runs, and brings no other thread with it', async () => {
+      await roster.deleteOf(MANAGER);
+      boardThreads.add(THREAD).add(OFF_ROSTER);
+      setThread({ id: OFF_ROSTER, status: 'running' });
+      setThread({ ...LEADING, rootsWorking: 1 });
+      await reply('Which check is open?');
+      await service.review(THREAD);
+      await answers('Pathing.', 'Which check is open?');
+      setThread({ ...LEADING, status: 'completed', monitorsOpen: 1 });
+      await service.review(THREAD);
+
+      expect(await managerRows()).toMatchObject([
+        {
+          threadReplied: {
+            text: 'Pathing.',
+            inReplyTo: { text: 'Which check is open?' },
+          },
+        },
+      ]);
+      expect(
+        (await roster.listOf(MANAGER)).map((entry) => entry.threadRunId),
+      ).toEqual([THREAD]);
+    });
+
+    it('does not bring an archived thread back', async () => {
+      await roster.leave(MANAGER, [THREAD], new Date());
+      await reply('Which check is open?');
+      await answers('Pathing.', 'Which check is open?');
+      setThread({ ...LEADING, status: 'completed', monitorsOpen: 1 });
+      await service.review(THREAD);
+
+      expect(await managerRows()).toEqual([]);
+      expect(await roster.activeEntry(MANAGER, THREAD)).toBeNull();
     });
 
     it('is left to the finish when that shows it, and is not repeated when the thread works again', async () => {

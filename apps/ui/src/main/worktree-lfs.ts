@@ -12,6 +12,7 @@ import {
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { messageOf } from '../shared/message-of';
 import { canCloneFiles, cloneFilesInto } from './file-clone';
 import { type ObjectFormat, withFileStats } from './git-index-stats';
 import { SAFE_CONFIG } from './git-safe-config';
@@ -73,10 +74,6 @@ function gitUntilQuit(
 
 function namesOf(listing: string): string[] {
   return listing.split('\0').filter((name) => name !== '');
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 async function eachInBatches<T>(

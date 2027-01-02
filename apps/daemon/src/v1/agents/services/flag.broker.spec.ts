@@ -10,6 +10,7 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { AgentFlag } from '../../runs/entity/agent-flag.entity';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
+import { seedItemInto, seedRunInto } from '../__tests__/seed-rows';
 import type { UsageSignal } from '../chat.types';
 import { AgentFlagDao } from '../dao/agent-flag.dao';
 import { ItemDao } from '../dao/item.dao';
@@ -64,27 +65,11 @@ describe('FlagBroker.raiseAutomatic', () => {
     await em.nativeDelete(Run, {});
   });
 
-  const seedRun = async (id: string, extra: Partial<Run> = {}) => {
-    const em = orm.em.fork();
-    em.persist(
-      Object.assign(new Run(), { id, status: 'running', ...extra } as Run),
-    );
-    await em.flush();
-  };
+  const seedRun = (id: string, extra: Partial<Run> = {}) =>
+    seedRunInto(orm, id, extra);
 
-  const seedItem = async (runId: string, seq: number) => {
-    const em = orm.em.fork();
-    em.persist(
-      Object.assign(new Item(), {
-        runId,
-        seq,
-        kind: 'message',
-        role: 'assistant',
-        payload: JSON.stringify({ text: 'hi' }),
-      } as Item),
-    );
-    await em.flush();
-  };
+  const seedItem = (runId: string, seq: number) =>
+    seedItemInto(orm, runId, seq);
 
   const auto = (cause: string, extra: { seq?: number | null } = {}) => ({
     cause,

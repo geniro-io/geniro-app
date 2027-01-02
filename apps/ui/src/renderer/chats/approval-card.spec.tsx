@@ -7,6 +7,7 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { click } from '../__tests__/picker-dom';
 import {
   answerButtonsOf,
   openFold,
@@ -15,6 +16,7 @@ import {
   settledLineOf,
   verdictOf,
 } from '../__tests__/receipt';
+import { settle as flush } from '../__tests__/settle';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard, pickedLabelsOf } from './approval-card';
 import { ThreadContextReaderContext } from './thread-question-context';
@@ -100,12 +102,6 @@ const answerControlsOf = (el: HTMLElement): HTMLButtonElement[] => [
 
 const toggleOf = (el: HTMLElement): HTMLButtonElement =>
   el.querySelector<HTMLButtonElement>('[data-slot="question-card-toggle"]')!;
-
-const click = (node: HTMLElement): void => {
-  act(() => {
-    node.click();
-  });
-};
 
 const scrollBoxOf = (preview: Element): HTMLElement =>
   preview.querySelector<HTMLElement>('.overflow-y-auto')!;
@@ -2534,14 +2530,6 @@ describe("a question the thread asked, on the thread's own card", () => {
     summary: null,
     key: 'k2',
   };
-
-  async function flush(): Promise<void> {
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-  }
 
   it('draws its pages as compact cards, and no page content, while the question is open', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {

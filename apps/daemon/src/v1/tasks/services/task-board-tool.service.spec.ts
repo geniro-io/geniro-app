@@ -1991,10 +1991,8 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         const card = await loose({ blockedBy: [before.id] });
         await tasks.update(card.id, { report: 'Half done', branch: 'b' });
         const rest = async () => {
-          const { parent, step, updatedAt, ...others } = await tasks.get(
-            card.id,
-          );
-          return others;
+          const wire = await tasks.get(card.id);
+          return { ...wire, parent: null, step: null, updatedAt: null };
         };
         const was = await rest();
 

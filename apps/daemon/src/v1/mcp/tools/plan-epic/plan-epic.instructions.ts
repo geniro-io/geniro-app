@@ -1,7 +1,4 @@
-import {
-  HOST_PLAN_EPIC_TOOL,
-  HOST_PLAN_TOOL,
-} from '../../../agents/chat.types';
+import { HOST_PLAN_TOOL } from '../../../agents/chat.types';
 import { EPIC_OPEN_TASKS_MAX } from '../../../tasks/epics.types';
 
 export function planEpicInstructions(): string {

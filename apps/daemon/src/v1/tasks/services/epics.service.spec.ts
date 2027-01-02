@@ -381,9 +381,8 @@ describe('EpicsService (in-memory sqlite)', () => {
     const first = await aTask('First');
     const gone = await aTask('Taken out');
     const working = await aTask('Working', { status: 'in_progress' });
-    const proposal = (base_revision: number) =>
+    const proposal = () =>
       plan(epic, {
-        base_revision,
         tasks: [
           { task: first.id },
           { type: 'bug', title: 'New' },
@@ -392,7 +391,7 @@ describe('EpicsService (in-memory sqlite)', () => {
           { task: working.id },
         ],
       });
-    await broker.propose(PLANNER, proposal(0));
+    await broker.propose(PLANNER, proposal());
     expect((await epics.read(epic.id)).proposal?.waiting).toEqual({
       backlog: 3,
       todo: 0,

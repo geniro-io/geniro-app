@@ -22,7 +22,10 @@ import {
   useHeldAnswer,
 } from './question-draft';
 import { sendFailureOf } from './send-failure';
-import { AnswerRefusalContext } from './use-question-answers';
+import {
+  type AnswerRefusal,
+  AnswerRefusalContext,
+} from './use-question-answers';
 import { VerdictNoteEcho } from './verdict-note';
 
 /** An answer whose question has closed, as the ordinary message it goes out as. */
@@ -118,31 +121,33 @@ export function closedAnswerMessage(
 }
 
 type Delivery =
-  { state: 'idle' | 'sending' | 'sent' } | { state: 'failed'; reason: string };
+  | { state: 'idle' | 'sending' }
+  | { state: 'sent'; text: string }
+  | { state: 'failed'; reason: string };
 
-/**
- * The foot of a question card that can no longer be answered: why, the answer
- * it still holds, and the one button that sends that answer as a message.
- */
-export function ClosedAnswer({
-  questions,
-  runId,
-  requestId,
-  asker = null,
-  onSend,
-  note = <ExpiredNote className="text-xs text-muted-foreground" />,
-}: {
+/** A question that can no longer be answered, and where its answer goes as a message. */
+export interface ClosedQuestion {
   questions: readonly AskedQuestion[];
   runId: string | null;
   requestId: string | null;
   asker?: string | null;
   /** Absent where nothing can be written to the thread: the answer is not offered. */
   onSend?: SendClosedAnswer;
-  /** Says the question is closed, unless a refusal of the answer already does. */
-  note?: React.ReactNode;
-}): React.JSX.Element {
+}
+
+/** The answer a closed question still holds, and sending it as a message. */
+export function useClosedAnswer(
+  { questions, runId, requestId, asker = null, onSend }: ClosedQuestion,
+  /** Told once the chat has the answer, the card still drawn or not. */
+  onSent?: () => void,
+): {
+  /** The refusal of an answer pressed on the card, or null. */
+  refusal: AnswerRefusal | null;
+  answers: ReturnType<typeof answersIn>;
+  delivery: Delivery;
+  send: () => void;
+} {
   const refusal = useContext(AnswerRefusalContext);
-  const gallery = useCardLayout() === 'gallery';
   const held = useHeldAnswer({ runId, requestId, questions });
   const [delivery, setDelivery] = useState<Delivery>({ state: 'idle' });
   const answers =
@@ -173,13 +178,18 @@ export function ClosedAnswer({
       taken();
       return;
     }
+    const words = answersIn(questions, draft)
+      .map((answer) => answer.text)
+      .filter((part) => part !== '')
+      .join(' · ');
     onItsWay.current = true;
     setDelivery({ state: 'sending' });
     sent
       .then(
         () => {
           taken();
-          setDelivery({ state: 'sent' });
+          onSent?.();
+          setDelivery({ state: 'sent', text: words });
         },
         (err: unknown) =>
           setDelivery({
@@ -191,6 +201,29 @@ export function ClosedAnswer({
         onItsWay.current = false;
       });
   };
+  return { refusal, answers, delivery, send };
+}
+
+/**
+ * The foot of a question card that can no longer be answered: why, the answer
+ * it still holds, and the one button that sends that answer as a message.
+ */
+export function ClosedAnswer({
+  note = <ExpiredNote className="text-xs text-muted-foreground" />,
+  onHide,
+  onSent,
+  ...closed
+}: ClosedQuestion & {
+  /** Says the question is closed, unless a refusal of the answer already does. */
+  note?: React.ReactNode;
+  /** Told when the user puts a refused answer away. */
+  onHide?: () => void;
+  /** Told once the chat has the answer as a message. */
+  onSent?: () => void;
+}): React.JSX.Element {
+  const { questions } = closed;
+  const gallery = useCardLayout() === 'gallery';
+  const { refusal, answers, delivery, send } = useClosedAnswer(closed, onSent);
   const sending = delivery.state === 'sending';
   const actionClass = gallery ? GALLERY_ACTION_CLASS : undefined;
   return (
@@ -244,7 +277,10 @@ export function ClosedAnswer({
               type="button"
               variant="ghost"
               className={cn(actionClass, 'ml-auto')}
-              onClick={refusal.forget}>
+              onClick={() => {
+                refusal.forget();
+                onHide?.();
+              }}>
               Hide
             </Button>
           )}

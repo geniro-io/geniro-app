@@ -1,3 +1,5 @@
+import { createContext, useContext } from 'react';
+
 import {
   GALLERY_ACTION_CLASS,
   receiptOutcome,
@@ -10,6 +12,7 @@ import { cn } from '../components/ui/utils';
 import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import { formatClockTime } from './relative-time';
 import { HazardAck, type useHazardGate } from './text-hazard-gate';
+import { ANSWER_RAIL_CLASS } from './thread-receipt';
 import { useThreadOverride } from './thread-ui-memory';
 import { VerdictNoteEcho } from './verdict-note';
 
@@ -179,6 +182,9 @@ export function VerdictFooter({
   );
 }
 
+/** True inside a card whose head already says what the user answered and when, so its foot says only the rest. */
+export const VerdictAboveContext = createContext(false);
+
 /**
  * The foot of a card the user answered, which stays drawn whole: who did what
  * and when ("You allowed · Saved as release-crew · 15:31"), the note they
@@ -204,7 +210,31 @@ export function CardVerdict({
   /** The user's own words, sent with the verdict. */
   note?: string | null;
   children?: React.ReactNode;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
+  const saidAbove = useContext(VerdictAboveContext);
+  if (saidAbove) {
+    const wrote = note === null || note.trim() === '' ? null : note;
+    return detail === null &&
+      wrote === null &&
+      children === undefined ? null : (
+      <div
+        data-slot="card-verdict"
+        data-outcome={receiptOutcome(outcome)}
+        className="flex w-full min-w-0 flex-col gap-[6px]">
+        {detail === null ? null : (
+          <p className="m-0 text-[13px] leading-5 wrap-anywhere text-muted-foreground">
+            {detail}
+          </p>
+        )}
+        {wrote === null ? null : (
+          <p data-slot="verdict-words" className={cn('m-0', ANSWER_RAIL_CLASS)}>
+            {wrote}
+          </p>
+        )}
+        {children}
+      </div>
+    );
+  }
   return (
     <div
       data-slot="card-verdict"

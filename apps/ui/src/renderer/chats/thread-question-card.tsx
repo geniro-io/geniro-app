@@ -1,5 +1,7 @@
 import { ArrowUpRight } from 'lucide-react';
+import { useLayoutEffect, useRef } from 'react';
 
+import { ErrorText } from '../components/error-text';
 import {
   type MarkState,
   STATE_GLYPH,
@@ -20,14 +22,22 @@ import {
   useCardLayout,
   WRAPPED_HEAD_CLASS,
 } from '../components/transcript-card';
+import { Button } from '../components/ui/button';
 import { Tag } from '../components/ui/tag';
 import {
   PHONE_TOUCH_CLUSTER_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
   PHONE_TOUCH_REACH_UP_CLASS,
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { type AskedBack, askedBackOf } from './asked-back-payload';
+import { AttachmentStrip } from './attachment-strip';
+import {
+  ClosedAnswer,
+  type ClosedQuestion,
+  useClosedAnswer,
+} from './closed-answer';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
 import {
   type QuestionAttachmentSet,
@@ -35,9 +45,17 @@ import {
 } from './question-attachments-payload';
 import { QuestionContextMessages } from './question-context-messages';
 import type { CardFold } from './settled-fold';
-import { ThreadReceipt } from './thread-receipt';
+import {
+  ANSWER_RAIL_CLASS,
+  SMALL_LINE_CLASS,
+  ThreadReceipt,
+  type ThreadReceiptNote,
+  ThreadReceiptNoteLine,
+} from './thread-receipt';
 import { useGoToThread, useThreadIdentity } from './thread-title';
+import { useThreadFlag } from './thread-ui-memory';
 import { recordOf } from './tool-result-text';
+import { VerdictAboveContext } from './verdict-footer';
 
 /** A managed thread's open request, as the manager chat's relayed card carries it. */
 export interface ThreadQuestionRelay {
@@ -119,9 +137,7 @@ export function threadQuestionRelayOfRow(
  * says; null once the thread's agent has it. TWIN PARSER:
  * `ThreadAnswerOutcome` in the daemon's `command-center-notify.service.ts`.
  */
-function deliveryNote(
-  outcome: unknown,
-): { text: string; lost: boolean } | null {
+function deliveryNote(outcome: unknown): ThreadReceiptNote | null {
   switch (outcome) {
     case 'waiting':
       return {
@@ -148,22 +164,12 @@ function deliveryNote(
   }
 }
 
-/** The line under an answered request saying its answer did not reach the chat; null once the chat's agent has it. */
+/** Says that an answer did not reach the chat; null once the chat's agent has it. */
 export function relayedAnswerNote(
   verdict: boolean | null,
   outcome: unknown,
-): React.JSX.Element | null {
-  const note = verdict === null ? null : deliveryNote(outcome);
-  return note === null ? null : (
-    <p
-      data-slot="thread-question-delivery"
-      className={cn(
-        'm-0 text-xs',
-        note.lost ? 'text-destructive' : 'text-muted-foreground',
-      )}>
-      {note.text}
-    </p>
-  );
+): ThreadReceiptNote | null {
+  return verdict === null ? null : deliveryNote(outcome);
 }
 
 type QuestionState = 'waiting' | 'answered' | 'declined' | 'closed';
@@ -417,6 +423,179 @@ export interface RelayedAsk {
   whole: React.ReactNode;
 }
 
+/** What the user did with the answer a closed request holds, remembered on the device that holds it. */
+function useClosedAnswerFate(requestId: string | null): {
+  hidden: boolean;
+  hide: () => void;
+  sent: boolean;
+  noteSent: () => void;
+} {
+  const keyOf = (fate: string): string | undefined =>
+    requestId === null ? undefined : `closed-answer-${fate}:${requestId}`;
+  const [hidden, setHidden] = useThreadFlag(keyOf('hidden'), false);
+  const [sent, setSent] = useThreadFlag(keyOf('sent'), false);
+  return {
+    hidden,
+    hide: () => setHidden(true),
+    sent,
+    noteSent: () => setSent(true),
+  };
+}
+
+/** The closed request's foot where its card stands whole, as an ordinary chat draws it. */
+function ClosedRequestFoot({
+  closed,
+}: {
+  closed: ClosedQuestion;
+}): React.JSX.Element {
+  const { hide, noteSent } = useClosedAnswerFate(closed.requestId);
+  return (
+    <ClosedAnswer
+      {...closed}
+      note={CLOSED_NOTE}
+      onHide={hide}
+      onSent={noteSent}
+    />
+  );
+}
+
+/**
+ * A request that closed with no answer, in the feed. One that still holds an
+ * answer shows it with the press that sends it as a message and the one that
+ * puts it away; put away, the answer waits inside the open card.
+ */
+function ClosedRequestRow({
+  fold,
+  asked,
+  closed,
+}: {
+  fold: CardFold;
+  asked: RelayedAsk;
+  closed: ClosedQuestion;
+}): React.JSX.Element {
+  const { hidden, hide, sent, noteSent } = useClosedAnswerFate(
+    closed.requestId,
+  );
+  const { refusal, answers, delivery, send } = useClosedAnswer(
+    closed,
+    noteSent,
+  );
+  const open = !fold.collapsed;
+  const unsent = answers.length > 0 || refusal !== null;
+  const standing = unsent && !hidden;
+  const wentOut = sent && !unsent;
+  const sending = delivery.state === 'sending';
+  const reason =
+    delivery.state === 'failed' ? delivery.reason : (refusal?.reason ?? null);
+  const word = standing
+    ? 'Answer not sent'
+    : wentOut
+      ? 'Sent as a message'
+      : 'No longer open';
+  const toggleRef = useRef<HTMLButtonElement | null>(null);
+  const pressed = useRef(false);
+  useLayoutEffect(() => {
+    if (pressed.current && document.activeElement === document.body) {
+      toggleRef.current?.focus({ preventScroll: true });
+    }
+    pressed.current = false;
+  }, [standing, unsent]);
+  return (
+    <ThreadReceipt
+      outcome={standing ? 'lost' : wentOut ? 'yes' : 'closed'}
+      verb={word}
+      name={fold.askedBy}
+      line={delivery.state === 'sent' ? delivery.text : asked.line}
+      at={fold.at}
+      actions={open ? fold.actions : null}
+      onOpenChat={fold.onOpenChat}
+      fold={{
+        open,
+        onToggle: () => fold.setCollapsed(open),
+        slot: 'question-card-toggle',
+        toggleRef,
+      }}
+      under={
+        unsent && (standing || open) ? (
+          <div
+            data-slot="unsent-answer"
+            className="flex min-w-0 flex-wrap items-center justify-between gap-x-[16px] gap-y-[10px]">
+            {answers.length === 0 ? null : (
+              <div
+                className={cn(
+                  'flex flex-1 basis-[240px] flex-col gap-[6px]',
+                  ANSWER_RAIL_CLASS,
+                )}>
+                {answers.map(({ asked: question, index, text, images }) => (
+                  <div key={index} className="min-w-0">
+                    {closed.questions.length > 1 ? (
+                      <p className="m-0 text-[12px] text-hint max-sm:text-[13px]">
+                        {question.header ?? `Question ${index + 1}`}
+                      </p>
+                    ) : null}
+                    {text === '' ? null : <p className="m-0">{text}</p>}
+                    <AttachmentStrip attachments={images} className="px-0" />
+                  </div>
+                ))}
+              </div>
+            )}
+            <span className="flex shrink-0 items-center gap-[8px]">
+              {answers.length === 0 ? null : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  data-slot="unsent-answer-send"
+                  busy={sending}
+                  className={PHONE_TOUCH_REACH_TALL_CLASS}
+                  onClick={() => {
+                    pressed.current = true;
+                    send();
+                  }}>
+                  Send as a message
+                </Button>
+              )}
+              {standing ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  data-slot="unsent-answer-hide"
+                  aria-label={`Hide your unsent answer to ${fold.askedBy}`}
+                  title="Put this answer away; open the row to find it again"
+                  disabled={sending}
+                  className={PHONE_TOUCH_REACH_TALL_CLASS}
+                  onClick={() => {
+                    pressed.current = true;
+                    refusal?.forget();
+                    hide();
+                  }}>
+                  Hide
+                </Button>
+              ) : null}
+            </span>
+            {reason === null || sending ? null : (
+              <ErrorText className={cn(SMALL_LINE_CLASS, 'basis-full')}>
+                {reason}
+              </ErrorText>
+            )}
+          </div>
+        ) : null
+      }>
+      <div className="min-w-0 empty:hidden has-[[data-away]]:hidden">
+        {fold.context}
+      </div>
+      {asked.whole}
+      {refusal === null && !wentOut ? CLOSED_NOTE : null}
+      <span role="status" className="sr-only">
+        {wentOut ? word : ''}
+      </span>
+    </ThreadReceipt>
+  );
+}
+
+/** An open answered card's body, its text on the left edge of the lines above it. */
+const BODY_AT_TEXT_EDGE_CLASS =
+  '[&_[data-slot=transcript-card-body]]:pl-[36px] [&_[data-slot=transcript-card-footer]]:pl-[36px] [&_[data-slot=transcript-card-footer]:empty]:hidden [&_[data-slot=transcript-card-header]]:pl-[36px]';
+
 const CLOSED_NOTE = (
   <p className="m-0 text-xs text-muted-foreground">
     Answered in the chat, or its turn ended.
@@ -449,8 +628,8 @@ export function ThreadQuestionCard({
   asked: RelayedAsk;
   /** How many questions the relayed request asks; 0 for a permission. */
   questionCount?: number;
-  /** Draws the foot of a closed card around the line saying so. */
-  closed: (note: React.ReactNode) => React.ReactNode;
+  /** What a request closed with no answer still holds. */
+  closed: ClosedQuestion;
   children: React.ReactNode;
 }): React.JSX.Element {
   const state = stateOf(verdict, expired);
@@ -474,13 +653,15 @@ export function ThreadQuestionCard({
         {state === 'closed' ? (
           <div className="flex min-w-0 flex-col gap-[10px] px-[12px] pb-[12px]">
             {asked.whole}
-            {closed(CLOSED_NOTE)}
+            <ClosedRequestFoot closed={closed} />
           </div>
         ) : (
           children
         )}
         {fold.note === null ? null : (
-          <div className="px-[12px] pb-[12px]">{fold.note}</div>
+          <div className="px-[12px] pb-[12px]">
+            <ThreadReceiptNoteLine note={fold.note} />
+          </div>
         )}
       </TranscriptCard>
     );
@@ -506,7 +687,7 @@ export function ThreadQuestionCard({
               // The docked footer brings its own padding, as wide as the card.
               <div className="flex min-w-0 flex-col gap-[10px] px-[12px] pb-[12px] [&_[data-slot=transcript-card-footer]]:-mx-[12px] [&_[data-slot=transcript-card-footer]]:-mb-[12px]">
                 {asked.whole}
-                {closed(CLOSED_NOTE)}
+                <ClosedRequestFoot closed={closed} />
               </div>
             ) : (
               children
@@ -514,50 +695,45 @@ export function ThreadQuestionCard({
           </div>
         </DockedHeadAboveProvider>
         {fold.note === null ? null : (
-          <div className="px-[12px] pb-[12px]">{fold.note}</div>
+          <div className="px-[12px] pb-[12px]">
+            <ThreadReceiptNoteLine note={fold.note} />
+          </div>
         )}
       </TranscriptCard>
     );
   }
   if (verdict !== null) {
     return (
+      <article
+        {...root}
+        className={cn('w-full min-w-0', BODY_AT_TEXT_EDGE_CLASS)}>
+        <VerdictAboveContext.Provider value={true}>
+          {children}
+        </VerdictAboveContext.Provider>
+      </article>
+    );
+  }
+  if (expired) {
+    return (
       <article {...root} className="w-full min-w-0">
-        {children}
+        <ClosedRequestRow fold={fold} asked={asked} closed={closed} />
       </article>
     );
   }
   const open = !fold.collapsed;
   return (
-    <TranscriptCard
-      {...root}
-      needsYou={state === 'waiting'}
-      className="flex w-full min-w-0 flex-col">
+    <TranscriptCard {...root} needsYou className="flex w-full min-w-0 flex-col">
       <ThreadReceipt
-        outcome={expired ? 'closed' : 'waiting'}
-        verb={expired ? 'No longer open' : 'Question for you'}
+        outcome="waiting"
+        verb="Question for you"
         name={fold.askedBy}
-        line={open ? undefined : asked.line}
+        line={open ? '' : asked.line}
+        at={fold.at}
         actions={open ? fold.actions : null}
         onOpenChat={fold.onOpenChat}
-        fold={
-          expired
-            ? {
-                open,
-                onToggle: () => fold.setCollapsed(open),
-                slot: 'question-card-toggle',
-              }
-            : undefined
-        }
       />
       {open ? context : null}
-      {expired ? (
-        <div className="flex min-w-0 flex-col gap-[10px] px-[12px] pb-[12px] empty:hidden">
-          {open ? asked.whole : null}
-          {closed(open ? CLOSED_NOTE : null)}
-        </div>
-      ) : (
-        children
-      )}
+      {children}
     </TranscriptCard>
   );
 }

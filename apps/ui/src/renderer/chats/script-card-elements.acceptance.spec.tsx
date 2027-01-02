@@ -532,10 +532,11 @@ describe('a thread answered for the user in a script with another call', () => {
       innerResult('ans', 'ans#2', '[]'),
       executeResult('ans', 2),
     ]);
-    expect(
-      cardOf(open).querySelector('[data-slot="thread-answer-card"]')
-        ?.textContent,
-    ).toBe('Answered for you: ExponentialRetry policy');
+    const answer = cardOf(open).querySelector(
+      '[data-slot="thread-answer-card"]',
+    );
+    expect(answer?.textContent).toContain('Retry policy Answered for you');
+    expect(answer?.textContent).toContain('Exponential');
   });
 });
 

@@ -131,7 +131,7 @@ function fateLineOf(
     return null;
   }
   const { label, detail } = rowFateWords(fate, done, card);
-  return detail === undefined ? label : `${label} ${detail}`;
+  return detail === undefined ? label : `${label}: ${detail}`;
 }
 
 function endedLineOf(

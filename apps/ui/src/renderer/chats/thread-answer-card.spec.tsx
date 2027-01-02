@@ -69,10 +69,9 @@ describe('ThreadAnswerCard', () => {
       ),
     );
 
-    const card = container.querySelector('button')!;
-    expect(card.textContent).toContain('Answered for you: Exponential');
-    expect(card.textContent).toContain('Retry policy');
-    act(() => card.click());
+    expect(container.textContent).toContain('Retry policy Answered for you');
+    expect(container.textContent).toContain('Exponential');
+    act(() => container.querySelector('button')!.click());
     expect(open).toHaveBeenCalledWith('run-1');
   });
 

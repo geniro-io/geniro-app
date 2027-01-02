@@ -347,7 +347,7 @@ describe('Reply on a finished thread card', () => {
         ),
       ),
     );
-    expect(slot('thread-event-archived')).not.toBeNull();
+    expect(slot('thread-event-settled')).not.toBeNull();
     expect(slot('thread-event-reply')).toBeNull();
   });
 

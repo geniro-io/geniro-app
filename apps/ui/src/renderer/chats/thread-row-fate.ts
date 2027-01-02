@@ -11,8 +11,8 @@ import type { ThreadDone, ThreadDoneAnswer } from './thread-message-payload';
 
 /** What the user last did with the event one thread row announces. */
 export type RowFate =
-  | { kind: 'replied'; text: string }
-  | { kind: 'dismissed' }
+  | { kind: 'replied'; text: string; at?: string }
+  | { kind: 'dismissed'; at?: string }
   | { kind: 'archived' }
   | { kind: 'untouched' };
 
@@ -30,7 +30,7 @@ function timeOf(at: string | undefined): number {
 
 function replied(answer: ThreadDoneAnswer): Act {
   return {
-    fate: { kind: 'replied', text: answer.text },
+    fate: { kind: 'replied', text: answer.text, at: answer.at },
     at: timeOf(answer.at),
   };
 }
@@ -100,56 +100,97 @@ export function rowFateOf(
       previous.answered === undefined ? null : replied(previous.answered),
       previous.dismissedAt === undefined
         ? null
-        : { fate: { kind: 'dismissed' }, at: timeOf(previous.dismissedAt) },
+        : {
+            fate: { kind: 'dismissed', at: previous.dismissedAt },
+            at: timeOf(previous.dismissedAt),
+          },
       previous.restoredAt === undefined
         ? null
         : { fate: { kind: 'archived' }, at: timeOf(previous.restoredAt) },
     ]);
   }
   const reply = done.failed === true ? null : (card?.reply ?? null);
+  const dismissedAt = board.dismissals.dismissedAt.get(done.runId);
   return lastOf([
     reply === null ? null : replied(reply),
     dismissedNow(done, seq, card, board)
       ? {
-          fate: { kind: 'dismissed' },
-          at: timeOf(board.dismissals.dismissedAt.get(done.runId)),
+          fate: { kind: 'dismissed', at: dismissedAt },
+          at: timeOf(dismissedAt),
         }
       : null,
   ]);
 }
 
-/** A folded row's line: what became of its event, in a few words. */
+/** A settled row in words: what became of its event, and when where that is known. */
+export interface RowFateWords {
+  outcome: 'replied' | 'hidden' | 'archived' | 'failed' | 'reran' | 'finished';
+  label: string;
+  /** What to say in place of the chat's report. */
+  detail?: string;
+  /** When what `label` names happened; absent, the row's own time stands. */
+  at?: string;
+  /** The label at more length. */
+  hint: string;
+}
+
 export function rowFateWords(
   fate: RowFate,
   done: ThreadDone,
   card: CommandCenterCard | null,
-): { label: string; detail?: string; hint: string } {
+): RowFateWords {
   switch (fate.kind) {
     case 'replied': {
       const said = plainPreview(fate.text);
       return {
-        ...(said === ''
-          ? { label: 'You replied' }
-          : { label: 'You replied:', detail: said }),
-        hint: 'was answered; what came of it is below or on its card',
+        outcome: 'replied',
+        label: 'You replied',
+        ...(said === '' ? {} : { detail: said }),
+        at: fate.at,
+        hint: 'You replied; what came of it is below or on its card',
       };
     }
     case 'dismissed':
-      return { label: 'Hidden', hint: 'was hidden' };
+      return {
+        outcome: 'hidden',
+        label: 'Hidden',
+        at: fate.at,
+        hint: 'Hidden',
+      };
     case 'archived':
-      return { label: 'Archived', hint: 'was archived, then restored' };
+      return {
+        outcome: 'archived',
+        label: 'Archived',
+        hint: 'Archived, then restored',
+      };
     case 'untouched':
-      return done.failed === true
+      if (done.failed !== true) {
+        return {
+          outcome: 'finished',
+          label: 'Finished earlier',
+          hint: 'Finished earlier; a newer finish is below or on its card',
+        };
+      }
+      return card?.run.status === 'failed'
         ? {
-            label:
-              card?.run.status === 'failed'
-                ? 'Failed earlier'
-                : 'Failed, then ran again',
-            hint: 'failed here; what it did next is below or on its card',
+            outcome: 'failed',
+            label: 'Failed earlier',
+            hint: 'Failed here; what it did next is below or on its card',
           }
         : {
-            label: 'Finished earlier',
-            hint: 'finished earlier; a newer finish is below or on its card',
+            outcome: 'reran',
+            label: 'Failed, then ran again',
+            hint: 'Failed here; what it did next is below or on its card',
           };
   }
+}
+
+/** The words of a chat in the archive now. */
+export function archivedRowWords(archivedAt: string): RowFateWords {
+  return {
+    outcome: 'archived',
+    label: 'Archived',
+    at: archivedAt,
+    hint: 'Archived',
+  };
 }

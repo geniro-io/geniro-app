@@ -41,6 +41,7 @@ import {
 } from './thread-question-context';
 import { ThreadOpenContext } from './thread-title';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
+import { AnswerRefusalContext } from './use-question-answers';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -862,9 +863,143 @@ describe('a thread question relayed into the manager chat', () => {
     expect(foldToggleOf(container)?.getAttribute('aria-expanded')).toBe(
       'false',
     );
-    expect(container.textContent).toContain('Your answer was not sent');
+    expect(settledLineOf(container)).toContain('Answer not sent');
     act(() => button('Send as a message')!.click());
     expect(onSendAsMessage.mock.calls[0]?.[0].text).toContain('Redis');
+  });
+
+  describe('an answer never sent', () => {
+    beforeEach(() => localStorage.clear());
+    afterEach(() => localStorage.clear());
+
+    /** Picks Redis while the request waits, then draws it closed in the feed. */
+    function closeWithAnswer(
+      requestId: string,
+      onSendAsMessage: () => Promise<void>,
+    ): void {
+      const draw = (expired: boolean): void =>
+        act(() =>
+          root.render(
+            <ThreadUiMemoryContext.Provider value="manager-run">
+              <CardLayoutProvider value={expired ? 'chat' : 'docked'}>
+                <ApprovalCard
+                  toolName={THREAD_QUESTION_CARD}
+                  input={{
+                    ...RELAYED_QUESTION,
+                    questions: [
+                      { ...RELAYED_QUESTION.questions[0], multiSelect: true },
+                    ],
+                  }}
+                  requestId={requestId}
+                  verdict={null}
+                  expired={expired}
+                  onRespond={vi.fn()}
+                  onSendAsMessage={onSendAsMessage}
+                />
+              </CardLayoutProvider>
+            </ThreadUiMemoryContext.Provider>,
+          ),
+        );
+      draw(false);
+      act(() =>
+        [...container.querySelectorAll('button')]
+          .find((candidate) => candidate.textContent?.startsWith('Redis'))!
+          .click(),
+      );
+      draw(true);
+    }
+
+    it('goes away with one Hide, before any refusal, stays away after the feed is drawn anew, and is still there to send once the row is opened', () => {
+      const send = vi.fn().mockResolvedValue(undefined);
+      closeWithAnswer('relay-hide', send);
+      act(() => button('Hide')!.click());
+      expect(settledLineOf(container)).toContain('No longer open');
+      expect(button('Send as a message')).toBeUndefined();
+
+      act(() => root.unmount());
+      root = openRoot(container).root;
+      act(() =>
+        root.render(
+          <ThreadUiMemoryContext.Provider value="manager-run">
+            <ApprovalCard
+              toolName={THREAD_QUESTION_CARD}
+              input={{
+                ...RELAYED_QUESTION,
+                questions: [
+                  { ...RELAYED_QUESTION.questions[0], multiSelect: true },
+                ],
+              }}
+              requestId="relay-hide"
+              verdict={null}
+              expired
+              onRespond={vi.fn()}
+              onSendAsMessage={send}
+            />
+          </ThreadUiMemoryContext.Provider>,
+        ),
+      );
+      expect(settledLineOf(container)).toContain('No longer open');
+
+      pressFold(container);
+      expect(container.textContent).toContain('Redis');
+      expect(button('Hide')).toBeUndefined();
+      act(() => button('Send as a message')!.click());
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('names why a refused answer did not go, and one Hide puts both away', () => {
+      const forget = vi.fn();
+      const draw = (refused: boolean): void =>
+        act(() =>
+          root.render(
+            <ThreadUiMemoryContext.Provider value="manager-run">
+              <AnswerRefusalContext.Provider
+                value={
+                  refused
+                    ? { reason: 'Not sent: it closed', closed: true, forget }
+                    : null
+                }>
+                <ApprovalCard
+                  toolName={THREAD_QUESTION_CARD}
+                  input={RELAYED_PERMISSION}
+                  requestId="relay-refused"
+                  verdict={null}
+                  expired
+                  onRespond={vi.fn()}
+                />
+              </AnswerRefusalContext.Provider>
+            </ThreadUiMemoryContext.Provider>,
+          ),
+        );
+      draw(true);
+      expect(settledLineOf(container)).toContain('Answer not sent');
+      expect(container.textContent).toContain('Not sent: it closed');
+      expect(button('Send as a message')).toBeUndefined();
+
+      act(() => button('Hide')!.click());
+      expect(forget).toHaveBeenCalledTimes(1);
+      draw(false);
+      expect(settledLineOf(container)).toContain('No longer open');
+      expect(container.textContent).not.toContain('Not sent: it closed');
+    });
+
+    it('reads Sent as a message once the chat has it, and keeps the answer with the reason when it could not go', async () => {
+      const send = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('no connection'))
+        .mockResolvedValueOnce(undefined);
+      closeWithAnswer('relay-send', send);
+      await act(async () => button('Send as a message')!.click());
+      expect(container.querySelector('[role="alert"]')).not.toBeNull();
+      expect(settledLineOf(container)).toContain('Answer not sent');
+      expect(container.textContent).toContain('Redis');
+
+      await act(async () => button('Send as a message')!.click());
+      expect(settledLineOf(container)).toBe(
+        'Sent as a message · Billing cache · Redis',
+      );
+      expect(button('Send as a message')).toBeUndefined();
+    });
   });
 
   it('reads nothing for a closed question until it is opened and its messages asked for', async () => {

@@ -8,7 +8,12 @@ import {
 } from '../components/transcript-card';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { formatClockTime } from './relative-time';
-import { ThreadReceipt, type ThreadReceiptFold } from './thread-receipt';
+import {
+  ThreadReceipt,
+  type ThreadReceiptFold,
+  type ThreadReceiptNote,
+  type ThreadReceiptOutcome,
+} from './thread-receipt';
 import { useThreadOverride } from './thread-ui-memory';
 
 /** What a chat's request relayed to the Manager gives the card that draws it: its fold, and the head naming the chat. */
@@ -19,7 +24,9 @@ export interface CardFold {
   askedBy: string;
   onOpenChat: (() => void) | null;
   /** What became of an answer that did not reach the chat. */
-  note: React.ReactNode;
+  note: ThreadReceiptNote | null;
+  /** When the user answered, or the chat asked where they did not (ISO). */
+  at: string | null;
   /** The head's own icons while the card is open. */
   actions: React.ReactNode;
   /** Drawn between the head and the card's body while it is open. */
@@ -162,7 +169,7 @@ export function RelayedReceipt({
   fold,
 }: {
   relayed: CardFold;
-  outcome: boolean | null;
+  outcome: ThreadReceiptOutcome;
   verb: string;
   line: string;
   lineTitle?: string;
@@ -172,19 +179,20 @@ export function RelayedReceipt({
   return (
     <>
       <ThreadReceipt
-        outcome={receiptOutcome(outcome)}
+        outcome={relayed.note?.lost === true ? 'lost' : outcome}
         verb={verb}
         name={relayed.askedBy}
-        line={fold.open ? undefined : line}
+        line={line}
         lineTitle={lineTitle}
-        wrote={fold.open ? null : wrote}
+        at={relayed.at}
+        wrote={wrote}
         note={relayed.note}
         actions={fold.open ? relayed.actions : null}
         onOpenChat={relayed.onOpenChat}
         fold={fold}
       />
       {fold.open ? (
-        <div className="min-w-0 bg-card px-[12px] pb-[8px] empty:hidden">
+        <div className="min-w-0 bg-card pr-[12px] pb-[8px] pl-[36px] empty:hidden">
           {relayed.context}
         </div>
       ) : null}
@@ -247,7 +255,7 @@ export function SettledCardHeader({
       <>
         <RelayedReceipt
           relayed={fold.relayed}
-          outcome={outcome}
+          outcome={receiptOutcome(outcome)}
           verb={verb}
           line={
             cut === -1

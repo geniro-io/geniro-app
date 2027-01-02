@@ -15,6 +15,7 @@
 
 import * as runtime from '../runtime';
 import type {
+  ApproveEpicPlanDto,
   DeclineEpicPlanDto,
   DueEpicChecksDto,
   EpicDto,
@@ -26,6 +27,7 @@ import type {
 export interface EpicsApiApproveEpicPlanRequest {
     epicId: string;
     revision: number;
+    approveEpicPlanDto: ApproveEpicPlanDto;
 }
 
 export interface EpicsApiDeclineEpicPlanRequest {
@@ -74,9 +76,18 @@ export class EpicsApi extends runtime.BaseAPI {
             );
         }
 
+        if (requestParameters['approveEpicPlanDto'] == null) {
+            throw new runtime.RequiredError(
+                'approveEpicPlanDto',
+                'Required parameter "approveEpicPlanDto" was null or undefined when calling approveEpicPlan().'
+            );
+        }
+
         const queryParameters: any = {};
 
         const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
@@ -96,6 +107,7 @@ export class EpicsApi extends runtime.BaseAPI {
             method: 'POST',
             headers: headerParameters,
             query: queryParameters,
+            body: requestParameters['approveEpicPlanDto'],
         }, initOverrides);
 
         return new runtime.JSONApiResponse(response);

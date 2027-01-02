@@ -43,7 +43,22 @@ const EPIC: EpicDto = {
     change: false,
     note: null,
     doneWhen: [],
-    items: [],
+    items: [
+      {
+        key: 'a',
+        taskId: null,
+        number: null,
+        type: 'feature',
+        title: 'Guest checkout',
+        description: null,
+        labels: [],
+        waitsFor: [],
+        teamSlug: null,
+        agentId: null,
+        agentKind: null,
+        changed: false,
+      },
+    ],
     cancels: [],
     runId: 'planner',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -104,7 +119,7 @@ const type = (field: HTMLTextAreaElement, words: string): Promise<void> =>
   });
 
 describe('EpicThreadAsk', () => {
-  it('approves the plan a thread asks about, once its stopped Autopilot goes on again', async () => {
+  it('approves and starts the plan a thread asks about, once its stopped Autopilot goes on again', async () => {
     epics.readEpicOfThread.mockResolvedValue({
       epic: {
         id: 'e1',
@@ -122,15 +137,23 @@ describe('EpicThreadAsk', () => {
     epics.readEpic.mockResolvedValue(EPIC);
     epics.approveEpicPlan.mockResolvedValue({ ...EPIC, proposal: null });
     const el = await ask(flagged(AskAction.Approve));
+    const more = (): HTMLElement | null =>
+      el.querySelector('[aria-label="More ways to approve"]');
+    expect(more()).toBeNull();
 
     await press(el, /^Start it again$/);
     expect(projects.rearmProjectAutopilot.mock.calls).toEqual([
       [{ projectId: 'p1' }],
     ]);
-    await press(el, /^Approve and start$/);
+    await act(async () => {
+      more()!.click();
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLElement>('[role="option"]')!.click();
+    });
 
     expect(epics.approveEpicPlan.mock.calls).toEqual([
-      [{ epicId: 'e1', revision: 2 }],
+      [{ epicId: 'e1', revision: 2, approveEpicPlanDto: { start: true } }],
     ]);
     await press(el, /Open the initiative/);
     expect(onOpenEpic).toHaveBeenCalledWith('p1', 'e1');

@@ -13,6 +13,7 @@ import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import {
+  ApproveEpicPlanDto,
   DeclineEpicPlanDto,
   DueEpicChecksDto,
   DueEpicChecksQueryDto,
@@ -63,8 +64,9 @@ export class EpicsController {
   approve(
     @Param('epicId') epicId: string,
     @Param('revision', ParseIntPipe) revision: number,
+    @Body() dto: ApproveEpicPlanDto,
   ): Promise<EpicWire> {
-    return this.epics.approve(epicId, revision);
+    return this.epics.approve(epicId, revision, dto.start);
   }
 
   @Post(':epicId/plans/:revision/decline')

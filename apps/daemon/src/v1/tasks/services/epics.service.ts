@@ -50,7 +50,7 @@ import {
   type TaskStatus,
   type TaskWire,
 } from '../tasks.types';
-import { WAITING_COLUMNS } from '../utils/armed-intake';
+import { quietColumn, WAITING_COLUMNS } from '../utils/armed-intake';
 import {
   type BriefedEpic,
   type BriefedTask,
@@ -231,11 +231,21 @@ export class EpicsService
     );
   }
 
-  /** Approve a proposal: its cards, their order and the epic's conditions land together, once. */
-  async approve(epicId: string, revision: number): Promise<EpicWire> {
+  /**
+   * Approve a proposal: its cards, their order and the epic's conditions land
+   * together, once. They wait where nothing starts them unless `start` queues
+   * them for the autopilot.
+   */
+  async approve(
+    epicId: string,
+    revision: number,
+    start = false,
+  ): Promise<EpicWire> {
     const { projectId } = await this.requireEpic(epicId, this.em.fork());
     return this.turns.run(epicId, () =>
-      this.tasks.serialized(projectId, () => this.approveNow(epicId, revision)),
+      this.tasks.serialized(projectId, () =>
+        this.approveNow(epicId, revision, start),
+      ),
     );
   }
 
@@ -268,6 +278,7 @@ export class EpicsService
   private async approveNow(
     epicId: string,
     revision: number,
+    start: boolean,
   ): Promise<EpicWire> {
     const read = this.em.fork();
     const plan = await this.requirePlan(epicId, revision, read);
@@ -292,9 +303,11 @@ export class EpicsService
       }
       const canceled = await this.cancelLeftOut(plan, at, tx);
       const items = planItems(plan);
-      const column = WAITING_COLUMNS.includes(project.autopilotIntakeStatus)
-        ? project.autopilotIntakeStatus
-        : 'todo';
+      const column = !start
+        ? quietColumn(project)
+        : WAITING_COLUMNS.includes(project.autopilotIntakeStatus)
+          ? project.autopilotIntakeStatus
+          : 'todo';
       const cards = new Map<string, Task>();
       for (const item of items) {
         const card =
@@ -327,6 +340,7 @@ export class EpicsService
         if (card === undefined || (item.taskId !== null && !item.changed)) {
           continue;
         }
+        refuseTakenOut([card], epicId);
         const outside = parseBlockedBy(card.blockedBy).filter(
           (id) => !items.some((other) => other.taskId === id),
         );
@@ -364,6 +378,7 @@ export class EpicsService
     const doomed = (await this.taskDao.listByIds(ids, tx)).filter(
       (task) => !isClosedStatus(task.status),
     );
+    refuseTakenOut(doomed, plan.epicId);
     const started = doomed.filter(isStarted);
     if (started.length > 0) {
       throw new ConflictException(
@@ -1014,6 +1029,17 @@ function planChanged(): ConflictException {
     'PLAN_CHANGED',
     'this plan was answered or replaced meanwhile; nothing was changed',
   );
+}
+
+/** A plan is read against the cards the epic held: one taken out since is no longer the plan's to change. */
+function refuseTakenOut(cards: readonly Task[], epicId: string): void {
+  const gone = cards.filter((card) => card.parentId !== epicId);
+  if (gone.length > 0) {
+    throw new ConflictException(
+      'PLAN_CHANGED',
+      `${gone.map((card) => `"${card.title}"`).join(', ')} left this initiative since the plan was proposed, and the plan would change it. Ask for changes.`,
+    );
+  }
 }
 
 function isStarted(task: Task): boolean {

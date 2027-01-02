@@ -3388,6 +3388,19 @@ export type ApprovalMode = typeof ApprovalMode[keyof typeof ApprovalMode];
 /**
  * 
  * @export
+ * @interface ApproveEpicPlanDto
+ */
+export interface ApproveEpicPlanDto {
+    /**
+     * Queue the new tasks where the autopilot takes work; absent or false, they wait in a column nothing starts from
+     * @type {boolean}
+     * @memberof ApproveEpicPlanDto
+     */
+    start?: boolean;
+}
+/**
+ * 
+ * @export
  * @interface ApproveKnowledgeRevisionDto
  */
 export interface ApproveKnowledgeRevisionDto {

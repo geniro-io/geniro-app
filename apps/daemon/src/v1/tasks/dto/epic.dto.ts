@@ -44,6 +44,19 @@ export class EpicOfThreadDto extends createZodDto(
   }),
 ) {}
 
+/** A request with no body approves without starting anything. */
+export const approveEpicPlanSchema = z
+  .object({
+    start: z
+      .boolean()
+      .optional()
+      .describe(
+        'Queue the new tasks where the autopilot takes work; absent or false, they wait in a column nothing starts from',
+      ),
+  })
+  .default({});
+export class ApproveEpicPlanDto extends createZodDto(approveEpicPlanSchema) {}
+
 export const declineEpicPlanSchema = z.object({
   answer: z
     .string()

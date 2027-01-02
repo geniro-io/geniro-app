@@ -12,6 +12,8 @@ paths:
 - **No agent works an epic as a task**: its two runs, planning and checking, are the project's own.
 - **One level** (user decision): an epic is never inside an epic. A card's epic is an open one of the same project (`EPIC_INVALID`). A card an agent works does not become an epic (`EPIC_CONVERT_BUSY`), and an epic with tasks or an approved plan stays one (`EPIC_HOLDS_TASKS`).
 - **An agent proposes, only a person approves** (user decision), whatever the approval mode or a label's instructions say: `plan_epic` writes a proposal and never a card, and approval has a route and no tool.
-- **Approval is one transaction** in the project's own line (`TasksService.serialized`): cards, what they wait for and cancels land together, or the autopilot's next tick starts a card before its blocker is written.
+- **An agent puts a card into an epic, or takes it out, on the user's own words** (user decision): the `epic` of `create_task` and `update_task`. It moves no card to another column. A chat not in `auto` is refused when the move changes who works the card, since a card that names nobody takes its epic's worker.
+- **Approval starts nothing unless asked to** (user decision): the new cards land in `quietColumn`, and only `start` puts them where the autopilot takes work.
+- **Approval is one transaction** in the project's own line (`TasksService.serialized`): cards, what they wait for and cancels land together, or the autopilot's next tick starts a card before its blocker is written. A card the plan would change or cancel that left the epic since is refused `PLAN_CHANGED`.
 - **The whole is checked by a fresh agent** (user decision) once the last task closes, however it closed. The check works in a worktree main cuts for it alone, never in the user's checkout. The autopilot may start a due check; planning is only ever a person's press.
 - Only a person closes an epic (user decision), whatever its check found.

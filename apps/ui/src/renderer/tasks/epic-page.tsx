@@ -42,6 +42,7 @@ import { DataState } from '../components/load-state';
 import { holdsWords } from '../components/overlay-closers';
 import { PageHeader } from '../components/page-header';
 import { SECTION_HEADER_COLUMN } from '../components/section-header';
+import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { Spinner } from '../components/ui/spinner';
@@ -147,6 +148,7 @@ export function EpicPage({
   const canPlan =
     !closed && phase !== EpicPhase.Planning && phase !== EpicPhase.Checking;
   const proposal = api.epic?.proposal ?? null;
+  const stalled = closed ? null : stalledWords(tasks, facts, autopilot);
   const details = (
     <PropertyGroup>
       <PropertyRow name="Project">
@@ -377,6 +379,11 @@ export function EpicPage({
                     <PanelSection
                       name="Tasks"
                       aside={summary === null ? null : doneWords(summary)}>
+                      {stalled === null ? null : (
+                        <p className="text-[13px]/[19px] text-muted-foreground max-sm:text-[15px]/[21px]">
+                          {stalled}
+                        </p>
+                      )}
                       <EpicSteps
                         tasks={tasks}
                         facts={facts}
@@ -465,7 +472,7 @@ function Ask({
       </h3>
       {children}
       {actions ? (
-        <div className="flex flex-wrap gap-[8px] max-sm:[&>button]:h-touch max-sm:[&>button]:flex-auto">
+        <div className="flex flex-wrap gap-[8px] max-sm:[&>button]:h-touch max-sm:[&>button]:flex-auto max-sm:[&>[data-slot=split-button]]:flex-auto">
           {actions}
         </div>
       ) : null}
@@ -606,12 +613,7 @@ export function EpicAsk({
         title={`The plan is ready: ${taskCount(proposal.items.length)}`}
         actions={
           <>
-            <Button
-              busy={busy === 'approve'}
-              disabled={busy !== null && busy !== 'approve'}
-              onClick={() => void api.approve(proposal.revision)}>
-              {autopilot.state === 'on' ? 'Approve and start' : 'Approve'}
-            </Button>
+            <ApproveButton plan={proposal} autopilot={autopilot} api={api} />
             <Button
               variant="secondary"
               disabled={busy !== null}
@@ -620,14 +622,11 @@ export function EpicAsk({
             </Button>
           </>
         }>
-        <p>
-          {autopilot.state === 'on'
-            ? 'You approve it once. Then the tasks go where Autopilot starts work, in the plan’s order. Any later change comes back to you.'
-            : autopilot.state === 'off'
-              ? 'You approve it once. Autopilot is off, so the tasks wait for you to start them. With it on they start by themselves and run unattended.'
-              : `You approve it once, but nothing starts yet. ${autopilot.why}`}
-        </p>
-        <ResumeAutopilot autopilot={autopilot} onResume={onResumeAutopilot} />
+        <PlanLanding
+          plan={proposal}
+          autopilot={autopilot}
+          onResumeAutopilot={onResumeAutopilot}
+        />
       </Ask>
     );
   }
@@ -642,12 +641,7 @@ export function EpicAsk({
         }
         actions={
           <>
-            <Button
-              busy={busy === 'approve'}
-              disabled={busy !== null && busy !== 'approve'}
-              onClick={() => void api.approve(proposal.revision)}>
-              Approve
-            </Button>
+            <ApproveButton plan={proposal} autopilot={autopilot} api={api} />
             <Button
               variant="secondary"
               disabled={busy !== null}
@@ -678,15 +672,11 @@ export function EpicAsk({
           <p className="wrap-anywhere">{proposal.note}</p>
         )}
         <PlanChanges plan={proposal} />
-        {autopilot.state === 'paused' ? (
-          <>
-            <p>{`Nothing new starts yet. ${autopilot.why}`}</p>
-            <ResumeAutopilot
-              autopilot={autopilot}
-              onResume={onResumeAutopilot}
-            />
-          </>
-        ) : null}
+        <PlanLanding
+          plan={proposal}
+          autopilot={autopilot}
+          onResumeAutopilot={onResumeAutopilot}
+        />
       </Ask>
     );
   }
@@ -782,6 +772,143 @@ export function EpicAsk({
     );
   }
   return null;
+}
+
+const newTasksOf = (plan: EpicPlan): number =>
+  plan.items.filter((item) => item.taskId === null).length;
+
+/** Whether tasks can be queued for the autopilot before they are worked; another list it takes tasks from holds work already begun. */
+function queuesTasks(autopilot: AutopilotState): boolean {
+  return (
+    autopilot.state === 'on' &&
+    (autopilot.intake === TaskStatus.Backlog ||
+      autopilot.intake === TaskStatus.Todo)
+  );
+}
+
+/** Approve starts nothing; where the autopilot could take the new tasks at once, that is a second action behind the arrow. */
+function ApproveButton({
+  plan,
+  autopilot,
+  api,
+}: {
+  plan: EpicPlan;
+  autopilot: AutopilotState;
+  api: EpicApi;
+}): React.JSX.Element {
+  const press = {
+    busy: api.pressing === 'approve',
+    disabled: api.pressing !== null && api.pressing !== 'approve',
+    onClick: () => void api.approve(plan.revision, false),
+  };
+  if (newTasksOf(plan) === 0 || !queuesTasks(autopilot)) {
+    return <Button {...press}>Approve</Button>;
+  }
+  return (
+    <SplitButton
+      {...press}
+      className="max-sm:[&>button]:h-touch max-sm:[&>button:first-child]:flex-auto"
+      menuClassName="max-sm:w-touch"
+      menuLabel="More ways to approve"
+      groups={[
+        {
+          items: [
+            {
+              value: 'start',
+              label: 'Approve and start',
+              icon: <Zap className="size-[14px]" aria-hidden />,
+            },
+          ],
+        },
+      ]}
+      onSelect={() => void api.approve(plan.revision, true)}>
+      Approve
+    </SplitButton>
+  );
+}
+
+/** Where the new tasks of an approved plan go, and whether anything starts them. */
+function landingWords(
+  plan: EpicPlan,
+  autopilot: AutopilotState,
+): string | null {
+  const count = newTasksOf(plan);
+  if (count === 0) {
+    return autopilot.state === 'paused'
+      ? `Nothing new starts yet. ${autopilot.why}`
+      : null;
+  }
+  const one = count === 1;
+  const kept = plan.items.length > count;
+  const go = `The ${kept ? 'new ' : ''}${one ? 'task goes' : 'tasks go'} to ${taskStatusMeta(autopilot.quiet).label}`;
+  const waits = kept
+    ? `${go} and ${one ? 'waits' : 'wait'} there.`
+    : `${go} and nothing starts.`;
+  if (autopilot.state === 'off') {
+    return `${go}. Autopilot is off, so nothing starts by itself.`;
+  }
+  if (autopilot.state === 'paused') {
+    return `${waits} ${autopilot.why}`;
+  }
+  return queuesTasks(autopilot)
+    ? `${waits} Approve and start queues ${one ? 'it' : 'them'} for Autopilot in the plan’s order.`
+    : `${go}. Autopilot takes tasks from ${taskStatusMeta(autopilot.intake).label}, so nothing starts by itself.`;
+}
+
+function PlanLanding({
+  plan,
+  autopilot,
+  onResumeAutopilot,
+}: {
+  plan: EpicPlan;
+  autopilot: AutopilotState;
+  onResumeAutopilot: () => void;
+}): React.JSX.Element | null {
+  const words = landingWords(plan, autopilot);
+  return words === null ? null : (
+    <>
+      <p>{words}</p>
+      <ResumeAutopilot autopilot={autopilot} onResume={onResumeAutopilot} />
+    </>
+  );
+}
+
+/** What the page says when nothing of the epic can start: every open task waits in the quiet list, or for one that does. */
+export function stalledWords(
+  tasks: readonly TaskDto[],
+  facts: Pick<CardFacts, 'stateOf'>,
+  autopilot: AutopilotState,
+): string | null {
+  const { quiet, intake } = autopilot;
+  const open = tasks.filter((task) => !isClosed(task.status));
+  const parked = open.filter((task) => task.status === quiet).length;
+  if (!queuesTasks(autopilot) || parked === 0) {
+    return null;
+  }
+  const byId = new Map(open.map((task) => [task.id, task]));
+  const held = (
+    id: string,
+    status: TaskStatus,
+    seen: ReadonlySet<string>,
+  ): boolean =>
+    status === quiet ||
+    (status === intake &&
+      (byId.get(id)?.blockedBy ?? []).some(
+        (blocker) =>
+          !seen.has(blocker.id) &&
+          held(blocker.id, blocker.status, new Set([...seen, blocker.id])),
+      ));
+  if (
+    open.some(
+      (task) =>
+        facts.stateOf(task)?.kind === 'working' ||
+        !held(task.id, task.status, new Set([task.id])),
+    )
+  ) {
+    return null;
+  }
+  const one = parked === 1;
+  return `${taskCount(parked)} ${one ? 'is' : 'are'} in ${taskStatusMeta(quiet).label}. Move ${one ? 'it' : 'them'} to ${taskStatusMeta(intake).label} when ${one ? 'it' : 'they'} should start.`;
 }
 
 /** What stands between an epic's tasks and their start by themselves, and the way past it. */

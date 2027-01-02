@@ -768,20 +768,23 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     },
   );
 
-  it('names `todo` as the quiet column where `backlog` itself is the armed intake', async () => {
-    const row = await projectDao.getById(project.id, em);
-    row!.autopilotEnabled = true;
-    row!.autopilotIntakeStatus = 'backlog';
-    await em.flush();
+  it('files a card with no column named in `todo` where `backlog` itself is the armed intake, and refuses an `ask` chat the intake', async () => {
+    await arm('backlog');
+    const file = (args: object) =>
+      call(
+        'create_task',
+        { type: 'task', project: 'GEN', title: 'x', ...args },
+        'ask-chat',
+      );
 
-    const answer = await call(
-      'create_task',
-      { type: 'task', project: 'GEN', title: 'x', agentKind: 'claude' },
-      'ask-chat',
-    );
+    const refused = await file({ status: 'backlog' });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('File new cards in `todo`');
+    expect((await file({})).isError).toBe(false);
 
-    expect(answer.isError).toBe(true);
-    expect(answer.text).toContain('File new cards in `todo`');
+    expect(
+      (await taskDao.listAll(orm.em.fork())).map(({ status }) => status),
+    ).toEqual(['todo']);
   });
 
   it('refuses a bad enum by naming the values it allows, and writes nothing', async () => {
@@ -1951,35 +1954,190 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       ).toBe(false);
     });
 
-    it.each(['epic', 'epicId', 'parentId'])(
-      'sends an agent putting a card into an epic by `%s` to plan_epic, on create and on update',
-      async (argument) => {
-        const epic = await anEpic();
-        const task = await tasks.create({ projectId: project.id, title: 'x' });
+    describe('a card put into an epic by an agent', () => {
+      const loose = (over: object = {}) =>
+        tasks.create({ projectId: project.id, title: 'Potions', ...over });
+      const epicWorkedBy = async (agentKind: 'claude' | 'codex') =>
+        tasks.create({
+          projectId: project.id,
+          type: 'epic',
+          title: 'Shop',
+          agentKind,
+        });
 
-        const created = await call('create_task', {
+      it('is filed there by key, in a column nothing starts from', async () => {
+        await arm();
+        const epic = await anEpic();
+
+        const answer = await call('create_task', {
+          type: 'feature',
+          project: 'GEN',
+          title: 'Potions',
+          epic: 'gen-1',
+        });
+
+        expect(answer.isError).toBe(false);
+        expect(answer.text.split('\n')[0]).toContain('GEN-1 "Checkout"');
+        expect(jsonOf(answer.text)).toMatchObject({
+          status: 'backlog',
+          epic: { id: epic.id },
+        });
+      });
+
+      it('moves in, over and out with nothing else of it changed', async () => {
+        const first = await anEpic();
+        const second = await anEpic();
+        const before = await loose();
+        const card = await loose({ blockedBy: [before.id] });
+        await tasks.update(card.id, { report: 'Half done', branch: 'b' });
+        const rest = async () => {
+          const { parent, step, updatedAt, ...others } = await tasks.get(
+            card.id,
+          );
+          return others;
+        };
+        const was = await rest();
+
+        for (const [epic, parentId] of [
+          [first.id, first.id],
+          ['GEN-2', second.id],
+          [null, null],
+        ]) {
+          const answer = await call('update_task', { task: card.id, epic });
+          expect(answer.isError).toBe(false);
+          expect((await fresh(card.id))?.parentId).toBe(parentId);
+        }
+
+        expect(await rest()).toEqual(was);
+      });
+
+      it('is refused, with nothing of the call saved, where the epic cannot hold it', async () => {
+        const other = await projectDao.create({
+          name: 'Other',
+          folder: '/tmp/geniro-task-board-tool-other',
+          taskKey: 'OTH',
+        });
+        const card = await loose();
+        const inner = await anEpic();
+        const closed = await anEpic();
+        await tasks.moveStatus(closed.id, { from: 'backlog', to: 'done' });
+        const far = await tasks.create({
+          projectId: other.id,
+          type: 'epic',
+          title: 'Far',
+        });
+        const open = await anEpic();
+
+        for (const [task, epic, code] of [
+          [card.id, closed.id, 'EPIC_INVALID'],
+          [card.id, far.id, 'EPIC_INVALID'],
+          [card.id, (await loose()).id, 'EPIC_INVALID'],
+          [card.id, 'GEN-99', 'UNKNOWN_TASK'],
+          [inner.id, open.id, 'EPIC_NO_PARENT'],
+        ]) {
+          const answer = await call('update_task', {
+            task,
+            epic,
+            title: 'Renamed',
+          });
+          expect(answer.isError).toBe(true);
+          expect(answer.text).toMatch(new RegExp(`^${code}`));
+          expect(await fresh(task!)).toMatchObject({ parentId: null });
+          expect((await fresh(task!))?.title).not.toBe('Renamed');
+        }
+
+        const made = await call('create_task', {
           type: 'task',
           project: 'GEN',
-          title: 'y',
-          [argument]: epic.id,
+          title: 'Never filed',
+          epic: closed.id,
         });
-        const updated = await call('update_task', {
-          task: task.id,
-          [argument]: epic.id,
-        });
-
-        for (const answer of [created, updated]) {
-          expect(answer.isError).toBe(true);
-          expect(answer.text).toMatch(/^EPIC_NEEDS_PLAN/);
-          expect(answer.text).toContain('plan_epic');
-        }
+        expect(made.text).toMatch(/^EPIC_INVALID/);
         expect(
           (await taskDao.listBoard(project.id, orm.em.fork())).map(
-            ({ parentId }) => parentId,
+            ({ title }) => title,
           ),
-        ).toEqual([null, null]);
-      },
-    );
+        ).not.toContain('Never filed');
+      });
+
+      it('stays where it was when an `ask` chat moves it on an armed board', async () => {
+        const epic = await anEpic();
+        const card = await loose();
+        const move = () =>
+          call('update_task', { task: card.id, epic: epic.id }, 'ask-chat');
+
+        await arm();
+        expect((await move()).isError).toBe(true);
+        expect((await fresh(card.id))?.parentId).toBeNull();
+
+        const row = await projectDao.getById(project.id, em);
+        row!.autopilotEnabled = false;
+        await em.flush();
+        expect((await move()).isError).toBe(false);
+      });
+
+      it('is refused to an `ask` chat when the move changes who works it, in or out', async () => {
+        const epic = await epicWorkedBy('codex');
+        const card = await loose();
+        const own = await loose({ agentKind: 'claude' });
+        const inside = await loose({ parentId: epic.id });
+        const move = (task: string, to: string | null, run = 'ask-chat') =>
+          call('update_task', { task, epic: to }, run);
+
+        expect((await move(card.id, epic.id)).isError).toBe(true);
+        expect((await move(inside.id, null)).isError).toBe(true);
+        expect((await fresh(card.id))?.parentId).toBeNull();
+        expect((await fresh(inside.id))?.parentId).toBe(epic.id);
+
+        expect((await move(own.id, epic.id)).isError).toBe(false);
+        expect((await move(card.id, epic.id, 'chat')).isError).toBe(false);
+        expect(
+          (
+            await call(
+              'create_task',
+              {
+                type: 'task',
+                project: 'GEN',
+                title: 'New',
+                epic: epic.id,
+              },
+              'ask-chat',
+            )
+          ).text,
+        ).toContain('It runs on codex (from the initiative)');
+      });
+
+      it('owes its note once it is in, when the same call finishes it', async () => {
+        const epic = await anEpic();
+        const card = await loose();
+        const finish = (to: string | null) =>
+          call('update_task', { task: card.id, epic: to, status: 'in_review' });
+
+        expect((await finish(epic.id)).text).toMatch(/^HANDOFF_REQUIRED/);
+        expect(await fresh(card.id)).toMatchObject({
+          parentId: null,
+          status: 'backlog',
+        });
+
+        await tasks.update(card.id, { parentId: epic.id });
+        expect((await finish(null)).isError).toBe(false);
+      });
+
+      it('leaves behind an epic whose check is due, and the answer says so', async () => {
+        await arm();
+        const epic = await anEpic();
+        const finished = await loose({ parentId: epic.id });
+        await tasks.moveStatus(finished.id, { from: 'backlog', to: 'done' });
+        const last = await loose({ parentId: epic.id });
+        const take = (task: string) =>
+          call('update_task', { task, epic: null });
+
+        expect((await take(last.id)).text).toContain(
+          'AUTOPILOT starts an agent on that check',
+        );
+        expect((await take(finished.id)).text).not.toContain('AUTOPILOT');
+      });
+    });
 
     it('files no card without a type, and never lets an agent close an epic', async () => {
       const untyped = await call('create_task', { project: 'GEN', title: 'x' });

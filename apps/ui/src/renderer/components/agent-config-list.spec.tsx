@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -12,7 +11,7 @@ import {
 import { isBusyButton } from '../__tests__/busy-button';
 import { detected as det } from '../__tests__/cli-detection';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
-import { mountRoots } from '../__tests__/mount-into-document';
+import { mountIntoDocument } from '../__tests__/mount-into-document';
 import {
   countCliSignInsNeeded,
   signInsNeededText,
@@ -65,9 +64,6 @@ describe('statusFor', () => {
   });
 });
 
-let root: Root | null = null;
-let container: HTMLDivElement | null = null;
-
 /** The buttons a user sees: a phone's copy of an action is hidden on desktop. */
 /** The default setup's line of the nth CLI, in the order the list draws them. */
 const defaultSetupRow = (el: HTMLElement, index: number): HTMLElement =>
@@ -78,15 +74,7 @@ const defaultSetupRow = (el: HTMLElement, index: number): HTMLElement =>
 const shownButtons = (el: HTMLElement): HTMLButtonElement[] =>
   [...el.querySelectorAll('button')].filter((b) => !b.closest('.hidden'));
 
-function render(element: React.ReactElement): HTMLDivElement {
-  ({ root, container } = openRoot());
-  act(() => {
-    root!.render(element);
-  });
-  return container;
-}
-
-const openRoot = mountRoots();
+const render = mountIntoDocument();
 
 describe('AgentConfigList — CLI sign-in control', () => {
   const baseProps = {

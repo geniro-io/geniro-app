@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { advance } from '../__tests__/fake-clock';
+import { renderTracked } from '../__tests__/mount-into-document';
 import { WHOLE_SECOND } from '../__tests__/whole-second';
 import {
   ComposingRow,
@@ -21,16 +22,8 @@ Element.prototype.scrollTo = vi.fn();
 
 const roots: Root[] = [];
 
-function render(node: React.ReactNode): HTMLElement {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => {
-    root.render(node);
-  });
-  return container;
-}
+const render = (node: React.ReactNode): HTMLElement =>
+  renderTracked(roots, node);
 
 /** Unmount everything this test rendered, inside `act`. */
 function unmountAll(): void {

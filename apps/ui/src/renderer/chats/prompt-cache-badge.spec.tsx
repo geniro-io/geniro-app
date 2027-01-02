@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { renderTracked } from '../__tests__/mount-into-document';
 import { PromptCacheBadge } from './prompt-cache-badge';
 
 const NOW = Date.parse('2026-10-11T10:00:00.000Z');
@@ -14,16 +15,8 @@ const inMinutes = (minutes: number) =>
 
 const roots: Root[] = [];
 
-function render(node: React.ReactNode): HTMLElement {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => {
-    root.render(node);
-  });
-  return container;
-}
+const render = (node: React.ReactNode): HTMLElement =>
+  renderTracked(roots, node);
 
 function badge(container: HTMLElement): HTMLElement | null {
   return container.querySelector('[data-slot="prompt-cache-badge"]');

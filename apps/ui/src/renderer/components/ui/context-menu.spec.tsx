@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { renderSettled } from '../../__tests__/mount-into-document';
 import { ContextMenu, useContextMenu } from './context-menu';
 import type { MenuGroup } from './menu';
 
@@ -12,16 +13,8 @@ import type { MenuGroup } from './menu';
 
 const mounted: { root: Root; container: HTMLElement }[] = [];
 
-async function mount(ui: React.ReactElement): Promise<HTMLElement> {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  mounted.push({ root, container });
-  await act(async () => {
-    root.render(ui);
-  });
-  return container;
-}
+const mount = (ui: React.ReactElement): Promise<HTMLElement> =>
+  renderSettled(mounted, ui);
 
 afterEach(() => {
   for (const { root, container } of mounted.splice(0)) {

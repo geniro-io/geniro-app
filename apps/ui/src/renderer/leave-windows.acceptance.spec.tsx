@@ -363,6 +363,7 @@ const planReady = {
     note: null,
     doneWhen: [],
     items: [],
+    waiting: { backlog: 0, todo: 0 },
     cancels: [],
     runId: RUN,
     createdAt: '2026-01-01T00:00:00.000Z',

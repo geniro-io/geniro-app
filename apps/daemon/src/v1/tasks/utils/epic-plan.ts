@@ -68,7 +68,7 @@ export function readEpicPlan(input: {
       const task = heldBy(line.task);
       if (task === undefined) {
         return no(
-          `${at}: ${line.task} is not a task of this initiative — only the user moves a card into an initiative`,
+          `${at}: ${line.task} is not a task of this initiative. If the user asked for it there, put it in first with update_task({task: "${line.task}", epic}) and propose again`,
         );
       }
       if (kept.has(task.id)) {

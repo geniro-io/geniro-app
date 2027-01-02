@@ -22,6 +22,7 @@ import { ChatService } from '../../agents/services/chat.service';
 import { EpicToolsBroker } from '../../agents/services/epic-tools.broker';
 import { NotifyBroker } from '../../agents/services/notify.broker';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
+import { readUserFlag } from '../../agents/utils/user-flag';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { limitHoldUntil } from '../../projects/utils/breaker';
@@ -50,7 +51,7 @@ import {
   type TaskStatus,
   type TaskWire,
 } from '../tasks.types';
-import { WAITING_COLUMNS } from '../utils/armed-intake';
+import { quietColumn, WAITING_COLUMNS } from '../utils/armed-intake';
 import {
   type BriefedEpic,
   type BriefedTask,
@@ -171,12 +172,21 @@ export class EpicsService
     return this.reader.factsFor(tasks, this.em.fork());
   }
 
-  /** The open epic a thread asks the user about: its unanswered plan, or its finished check. */
-  async ofThread(runId: string): Promise<EpicOfThread | null> {
+  /** The open epic the flag at `flagSeq` of a thread asks about: an unanswered plan, or a finished check. */
+  async ofThread(runId: string, flagSeq: number): Promise<EpicOfThread | null> {
     const em = this.em.fork();
+    await this.flagsWritten(runId, em);
     const asked =
-      (await this.planDao.getOne({ runId, state: 'proposed' }, {}, em)) ??
-      (await this.checkDao.getOne({ runId, state: 'finished' }, {}, em));
+      (await this.planDao.getOne(
+        { runId, state: 'proposed', flagSeq },
+        {},
+        em,
+      )) ??
+      (await this.checkDao.getOne(
+        { runId, state: 'finished', flagSeq },
+        {},
+        em,
+      ));
     const epic =
       asked === null ? null : await this.taskDao.getById(asked.epicId, em);
     if (epic === null || isClosedStatus(epic.status)) {
@@ -189,6 +199,20 @@ export class EpicsService
       title: epic.title,
       phase: summary?.phase ?? 'draft',
     };
+  }
+
+  /** A flag is announced before its seq is kept on the plan or check, in the same turn of its epic. */
+  private async flagsWritten(runId: string, em: EntityManager): Promise<void> {
+    const asking = [
+      ...(await this.planDao.getAll({ runId, state: 'proposed' }, {}, em)),
+      ...(await this.checkDao.getAll({ runId, state: 'finished' }, {}, em)),
+    ];
+    await Promise.all(
+      [...new Set(asking.map(({ epicId }) => epicId))].map((epicId) =>
+        this.turns.run(epicId, () => Promise.resolve()),
+      ),
+    );
+    em.clear();
   }
 
   /** The runs an epic has: one that plans it and one that checks the whole. */
@@ -231,11 +255,21 @@ export class EpicsService
     );
   }
 
-  /** Approve a proposal: its cards, their order and the epic's conditions land together, once. */
-  async approve(epicId: string, revision: number): Promise<EpicWire> {
+  /**
+   * Approve a proposal: its cards, their order and the epic's conditions land
+   * together, once. They wait where nothing starts them unless `start` queues
+   * them for the autopilot.
+   */
+  async approve(
+    epicId: string,
+    revision: number,
+    start = false,
+  ): Promise<EpicWire> {
     const { projectId } = await this.requireEpic(epicId, this.em.fork());
     return this.turns.run(epicId, () =>
-      this.tasks.serialized(projectId, () => this.approveNow(epicId, revision)),
+      this.tasks.serialized(projectId, () =>
+        this.approveNow(epicId, revision, start),
+      ),
     );
   }
 
@@ -259,7 +293,7 @@ export class EpicsService
         await this.tell(plan.runId, answer, em);
       }
       await this.planDao.decide(plan.id, 'declined', answer, new Date(), em);
-      await this.lower(plan);
+      await this.answered(plan);
       this.tasks.announceInPlace(epic);
       return this.wireOf(epic, this.em.fork());
     });
@@ -268,6 +302,7 @@ export class EpicsService
   private async approveNow(
     epicId: string,
     revision: number,
+    start: boolean,
   ): Promise<EpicWire> {
     const read = this.em.fork();
     const plan = await this.requirePlan(epicId, revision, read);
@@ -292,9 +327,12 @@ export class EpicsService
       }
       const canceled = await this.cancelLeftOut(plan, at, tx);
       const items = planItems(plan);
-      const column = WAITING_COLUMNS.includes(project.autopilotIntakeStatus)
-        ? project.autopilotIntakeStatus
-        : 'todo';
+      const quiet = quietColumn(project);
+      const column = !start
+        ? quiet
+        : WAITING_COLUMNS.includes(project.autopilotIntakeStatus)
+          ? project.autopilotIntakeStatus
+          : 'todo';
       const cards = new Map<string, Task>();
       for (const item of items) {
         const card =
@@ -318,15 +356,20 @@ export class EpicsService
                 tx,
               )
             : await this.taskDao.getById(item.taskId, tx);
-        if (card !== null) {
-          cards.set(item.key, card);
+        if (card === null) {
+          continue;
         }
+        if (item.taskId !== null && isParked(card, epicId, quiet)) {
+          await this.moveParked(card, column, at, tx);
+        }
+        cards.set(item.key, card);
       }
       for (const item of items) {
         const card = cards.get(item.key);
         if (card === undefined || (item.taskId !== null && !item.changed)) {
           continue;
         }
+        refuseTakenOut([card], epicId);
         const outside = parseBlockedBy(card.blockedBy).filter(
           (id) => !items.some((other) => other.taskId === id),
         );
@@ -347,9 +390,38 @@ export class EpicsService
     for (const card of moved) {
       this.tasks.announceInPlace(card);
     }
-    await this.lower(plan);
+    await this.answered(plan);
     await this.followTasksNow(epicId);
     return this.read(epicId);
+  }
+
+  /** Put a task the plan keeps where the new ones go, after those before it in the plan. */
+  private async moveParked(
+    card: Task,
+    column: TaskStatus,
+    at: Date,
+    tx: EntityManager,
+  ): Promise<void> {
+    if (card.status === column) {
+      return;
+    }
+    const position = await this.taskDao.nextPositionIn(
+      card.projectId,
+      column,
+      tx,
+    );
+    const moved = await this.taskDao.compareAndSetStatus(
+      card.id,
+      card.status,
+      column,
+      position,
+      at,
+      tx,
+    );
+    if (moved) {
+      card.status = column;
+      card.position = position;
+    }
   }
 
   private async cancelLeftOut(
@@ -364,6 +436,7 @@ export class EpicsService
     const doomed = (await this.taskDao.listByIds(ids, tx)).filter(
       (task) => !isClosedStatus(task.status),
     );
+    refuseTakenOut(doomed, plan.epicId);
     const started = doomed.filter(isStarted);
     if (started.length > 0) {
       throw new ConflictException(
@@ -460,18 +533,7 @@ export class EpicsService
         await this.lower(row);
       }
     }
-    const name = nameOf(epic, project);
-    const counted = (count: number) =>
-      `${count} ${count === 1 ? 'task' : 'tasks'}`;
-    await this.raise(
-      runId,
-      approved === null
-        ? `The plan of ${name} “${epic.title}” is ready: ${counted(reading.adds)}. Approve it or ask for changes.`
-        : `A change to the plan of ${name} “${epic.title}”: ${args.note ?? `${counted(reading.adds)} to add`}`,
-      'approve',
-      (flagSeq) =>
-        this.planDao.updateById(plan.id, { flagSeq }, this.em.fork()),
-    );
+    await this.askAbout(plan, epic, { replaces: true });
     this.tasks.announceInPlace(epic);
     return {
       status: 'proposed',
@@ -816,27 +878,126 @@ export class EpicsService
     }
   }
 
+  /** Flag the thread of a proposal for the user's answer. */
+  private async askAbout(
+    plan: EpicPlan,
+    epic: Task,
+    { replaces }: { replaces: boolean },
+  ): Promise<void> {
+    if (plan.runId === null) {
+      return;
+    }
+    const em = this.em.fork();
+    const name = nameOf(epic, await this.requireProject(epic.projectId, em));
+    const { approved } = plansOf(await this.planDao.listOf([epic.id], em));
+    await this.raise(
+      plan.runId,
+      approved === null
+        ? `The plan of ${name} “${epic.title}” is ready: ${taskCount(planItems(plan).length)}. Approve it or ask for changes.`
+        : `A change to the plan of ${name} “${epic.title}”: ${plan.note ?? changeWords(plan)}`,
+      'approve',
+      (flagSeq) =>
+        this.planDao.updateById(plan.id, { flagSeq }, this.em.fork()),
+      replaces,
+    );
+  }
+
+  /**
+   * A thread has one flag, and a later plan takes it: once that one is
+   * answered, the thread asks about the plan that has waited longest.
+   */
+  private async askNext(runId: string): Promise<void> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    if (run === null || run.archivedAt !== null) {
+      return;
+    }
+    const waiting = await this.planDao.getAll(
+      { runId, state: 'proposed' },
+      { orderBy: { createdAt: 'asc' } },
+      em,
+    );
+    for (const { id, epicId } of waiting) {
+      if (await this.turns.run(epicId, () => this.askAgain(id))) {
+        return;
+      }
+    }
+  }
+
+  private async askAgain(planId: string): Promise<boolean> {
+    const em = this.em.fork();
+    const plan = await this.planDao.getById(planId, em);
+    const epic =
+      plan?.state === 'proposed'
+        ? await this.taskDao.getById(plan.epicId, em)
+        : null;
+    if (plan === null || epic === null || isClosedStatus(epic.status)) {
+      return false;
+    }
+    await this.askAbout(plan, epic, { replaces: false });
+    return true;
+  }
+
   private async raise(
     runId: string,
     message: string,
     action: 'approve' | 'check',
     keep: (flagSeq: number) => Promise<unknown>,
+    replaces = true,
   ): Promise<void> {
     const seq = await this.notify.raiseByGeniro(runId, message, {
       action,
-      replaces: true,
+      replaces,
     });
     if (seq !== null) {
       await keep(seq);
     }
   }
 
+  private async isAsking(
+    held: Pick<EpicPlan | EpicCheck, 'runId' | 'flagSeq'>,
+  ): Promise<boolean> {
+    return (
+      held.runId !== null &&
+      held.flagSeq !== null &&
+      readUserFlag(await this.runDao.userFlagOf(held.runId, this.em.fork()))
+        ?.seq === held.flagSeq
+    );
+  }
+
+  /** The user answered a plan: its thread asks about the next one, also when a message or a dismissal took the flag down before. */
+  private async answered(
+    plan: Pick<EpicPlan, 'runId' | 'flagSeq'>,
+  ): Promise<void> {
+    const { runId, flagSeq } = plan;
+    if (runId === null) {
+      return;
+    }
+    if (flagSeq !== null) {
+      await this.notify.clear(runId, flagSeq, 'resolved');
+    }
+    this.askNextSoon(runId);
+  }
+
+  /** Something other than an answer ended what is held: only a flag it takes down leaves room for the next plan. */
   private async lower(
     held: Pick<EpicPlan | EpicCheck, 'runId' | 'flagSeq'>,
   ): Promise<void> {
-    if (held.runId !== null && held.flagSeq !== null) {
-      await this.notify.clear(held.runId, held.flagSeq, 'resolved');
+    const { runId, flagSeq } = held;
+    if (runId === null || flagSeq === null) {
+      return;
     }
+    const wasAsking = await this.isAsking(held);
+    await this.notify.clear(runId, flagSeq, 'resolved');
+    if (wasAsking) {
+      this.askNextSoon(runId);
+    }
+  }
+
+  private askNextSoon(runId: string): void {
+    this.quietly(`run ${runId} not asked about its next plan`, () =>
+      this.askNext(runId),
+    );
   }
 
   /** The user's words into a thread; an archived or deleted one takes none, and the next plan is briefed with them. */
@@ -924,13 +1085,23 @@ export class EpicsService
     em: EntityManager,
   ): Promise<EpicPlanWire> {
     const cancels = await this.taskDao.listByIds(parseLabels(plan.cancels), em);
+    const items = planItems(plan);
+    const kept = (
+      await this.taskDao.listByIds(
+        items.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])),
+        em,
+      )
+    ).filter((task) => task.parentId === plan.epicId);
+    const waitingIn = (column: TaskStatus): number =>
+      kept.filter((task) => task.status === column).length;
     return {
       revision: plan.revision,
       state: plan.state,
       change,
       note: plan.note,
       doneWhen: parseLabels(plan.doneWhen),
-      items: planItems(plan),
+      items,
+      waiting: { backlog: waitingIn('backlog'), todo: waitingIn('todo') },
       cancels: cancels.map(({ id, number, title }) => ({ id, number, title })),
       runId: plan.runId,
       createdAt: plan.createdAt.toISOString(),
@@ -1014,6 +1185,46 @@ function planChanged(): ConflictException {
     'PLAN_CHANGED',
     'this plan was answered or replaced meanwhile; nothing was changed',
   );
+}
+
+/** What a change with no reason of its own does, in the user's words. */
+function changeWords(plan: Pick<EpicPlan, 'items' | 'cancels'>): string {
+  const items = planItems(plan);
+  const parts = [
+    {
+      count: items.filter((item) => item.taskId === null).length,
+      does: 'to add',
+    },
+    { count: items.filter((item) => item.changed).length, does: 'to change' },
+    { count: parseLabels(plan.cancels).length, does: 'to cancel' },
+  ].filter(({ count }) => count > 0);
+  return parts.length === 0
+    ? 'no task changes'
+    : parts
+        .map(({ count, does }, at) =>
+          at === 0 ? `${taskCount(count)} ${does}` : `${count} ${does}`,
+        )
+        .join(', ');
+}
+
+/** A task the epic holds that stands where nothing starts it. */
+function isParked(card: Task, epicId: string, quiet: TaskStatus): boolean {
+  return card.parentId === epicId && card.status === quiet;
+}
+
+function taskCount(count: number): string {
+  return count === 1 ? '1 task' : `${count} tasks`;
+}
+
+/** A plan is read against the cards the epic held: one taken out since is no longer the plan's to change. */
+function refuseTakenOut(cards: readonly Task[], epicId: string): void {
+  const gone = cards.filter((card) => card.parentId !== epicId);
+  if (gone.length > 0) {
+    throw new ConflictException(
+      'PLAN_CHANGED',
+      `${gone.map((card) => `"${card.title}"`).join(', ')} left this initiative since the plan was proposed, and the plan would change it. Ask for changes.`,
+    );
+  }
 }
 
 function isStarted(task: Task): boolean {

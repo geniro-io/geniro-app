@@ -241,6 +241,7 @@ const plan: NonNullable<EpicDto['proposal']> = {
       changed: false,
     },
   ],
+  waiting: { backlog: 0, todo: 0 },
   cancels: [],
   runId: 'planner',
   createdAt: '2026-01-01T00:00:00.000Z',
@@ -2346,6 +2347,36 @@ describe('a new task', () => {
     });
   });
 
+  it.each([
+    ['todo', 'backlog', 'In review', 'in_review'],
+    ['backlog', 'todo', null, null],
+  ] as const)(
+    'waits where nothing starts it when added to an initiative, while Autopilot takes %s, until another status is picked',
+    async (autopilotIntakeStatus, quiet, label, picked) => {
+      mocks.listProjects.mockResolvedValue([
+        aProject({ autopilotEnabled: true, autopilotIntakeStatus }),
+      ]);
+      mocks.reconcileTasks.mockResolvedValue([epicCard(EpicPhase.Draft)]);
+      const el = await board();
+      await ask({ projectId: 'p1', taskId: 'e1' });
+      await pressButton('Add a task myself', el);
+      await type(input('new-task-title'), 'One more');
+      if (label !== null) {
+        await press(
+          document.body.querySelector<HTMLElement>(
+            '[role="dialog"] [aria-label^="Status"]',
+          )!,
+        );
+        await pickRow(label);
+      }
+      await pressButton('Create task');
+
+      expect(mocks.createTask).toHaveBeenCalledWith({
+        createTaskDto: expect.objectContaining({ status: picked ?? quiet }),
+      });
+    },
+  );
+
   it('goes to the status whose + was pressed', async () => {
     mocks.reconcileTasks.mockResolvedValue([
       card({ status: TaskStatus.InReview }),
@@ -2873,6 +2904,7 @@ describe('on a phone', () => {
     expect(mocks.approveEpicPlan).toHaveBeenCalledWith({
       epicId: 'e1',
       revision: 3,
+      approveEpicPlanDto: { start: false },
     });
   });
 

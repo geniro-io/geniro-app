@@ -18,6 +18,7 @@ import { forgetQuestionDrafts } from './question-draft';
 import { forgetQueuedEdits } from './queued-edits';
 import { forgetReviewMemory } from './review-memory';
 import { forgetViewed } from './review-viewed';
+import { forgetSentAnswers } from './sent-answers';
 import { forgetHeldNotes } from './thread-notes-held';
 import { forgetUnsavedValues } from './unsaved-surface-values';
 
@@ -253,6 +254,7 @@ export const reviewFoldsOf = (runId: string): string => `${runId}:review`;
  */
 export function forgetThread(runId: string): void {
   forgetQuestionDrafts(runId);
+  forgetSentAnswers(runId);
   forgetReviewMemory(runId);
   forgetViewed(runId);
   forgetStoredComposerDrafts(runId);

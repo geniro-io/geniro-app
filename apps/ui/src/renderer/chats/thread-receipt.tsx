@@ -1,5 +1,6 @@
 import {
   Archive,
+  Check,
   CircleCheck,
   CircleX,
   EyeOff,
@@ -46,6 +47,8 @@ const OUTCOME_LOOK: Record<
   { icon: LucideIcon; className: string }
 > = {
   ...RECEIPT_LOOK,
+  // Green in the feed is a chat that is done now.
+  yes: { icon: Check, className: 'text-hint' },
   waiting: { icon: MessageCircleQuestion, className: 'text-attention' },
   asked: { icon: MessageCircleQuestion, className: 'text-hint' },
   replied: { icon: Reply, className: 'text-hint' },

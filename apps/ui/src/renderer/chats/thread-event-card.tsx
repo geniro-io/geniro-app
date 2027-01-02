@@ -27,6 +27,7 @@ import {
 } from '../components/thread-head';
 import {
   PullRequestLabel,
+  ThreadLabelsRow,
   type ThreadPullRequest,
 } from '../components/thread-labels';
 import { EventRow } from '../components/transcript-card';
@@ -426,7 +427,8 @@ function ThreadAnsweredCard({
 }): React.JSX.Element {
   const { runId, text, inReplyTo } = replied;
   const name = useThreadName(runId, replied.title);
-  const pullRequest = useThreadIdentity(runId)?.pullRequest ?? null;
+  const known = useThreadIdentity(runId);
+  const pullRequest = known?.pullRequest ?? null;
   const goTo = useGoToThread(runId);
   const archive = useThreadArchive(runId);
   const replyParts = useThreadReplyParts({
@@ -465,21 +467,29 @@ function ThreadAnsweredCard({
               toggleClassName="text-[12px]"
               memoryKey={memoryKey}
             />
-            <div className="-ml-[8px] flex min-w-0 items-center gap-[4px] empty:hidden max-sm:gap-[12px]">
-              {replyParts.button}
-              {archive === null ? null : (
-                <ThreadCardSecondaryButton
-                  slot="thread-event-archive"
-                  action={archiveThreadAction(name, archive)}
-                />
-              )}
-              {label === null ? null : (
-                <span className="ml-auto flex shrink-0">
-                  {(pullRequest?.url ?? null) === null
-                    ? label
-                    : linkPullRequest(pullRequest!.url!, label)}
-                </span>
-              )}
+            {/* With no room beside the presses, the labels stand over them. */}
+            <div className="flex min-w-0 flex-wrap-reverse items-center justify-between gap-x-[12px] gap-y-[8px]">
+              <span className="-ml-[8px] flex items-center gap-[4px] empty:hidden max-sm:gap-[12px]">
+                {replyParts.button}
+                {archive === null ? null : (
+                  <ThreadCardSecondaryButton
+                    slot="thread-event-archive"
+                    action={archiveThreadAction(name, archive)}
+                  />
+                )}
+              </span>
+              <span className="flex min-w-0 flex-wrap items-center gap-[4px] empty:hidden">
+                {known === null ? null : (
+                  <ThreadLabelsRow
+                    view={{ ...known, agentLabel: null, project: null }}
+                    slot="thread-event"
+                    className="contents"
+                  />
+                )}
+                {label === null || (pullRequest?.url ?? null) === null
+                  ? label
+                  : linkPullRequest(pullRequest!.url!, label)}
+              </span>
             </div>
             {replyParts.box}
           </>

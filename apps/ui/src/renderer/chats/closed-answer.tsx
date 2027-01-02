@@ -101,9 +101,7 @@ export function closedAnswerMessage(
     lead,
     ...answers.flatMap(({ asked, text: answer, images }) => {
       const pictures =
-        images.length === 0
-          ? ''
-          : `(${images.length === 1 ? '1 image' : `${images.length} images`} attached)`;
+        images.length === 0 ? '' : `(${imageCount(images.length)} attached)`;
       return [
         quoted(asked.question),
         [answer, pictures].filter((part) => part !== '').join('\n'),
@@ -120,10 +118,11 @@ export function closedAnswerMessage(
   };
 }
 
+const imageCount = (count: number): string =>
+  count === 1 ? '1 image' : `${count} images`;
+
 type Delivery =
-  | { state: 'idle' | 'sending' }
-  | { state: 'sent'; text: string }
-  | { state: 'failed'; reason: string };
+  { state: 'idle' | 'sending' | 'sent' } | { state: 'failed'; reason: string };
 
 /** A question that can no longer be answered, and where its answer goes as a message. */
 export interface ClosedQuestion {
@@ -138,8 +137,8 @@ export interface ClosedQuestion {
 /** The answer a closed question still holds, and sending it as a message. */
 export function useClosedAnswer(
   { questions, runId, requestId, asker = null, onSend }: ClosedQuestion,
-  /** Told once the chat has the answer, the card still drawn or not. */
-  onSent?: () => void,
+  /** Told the words that went out once the chat has them, the card still drawn or not. */
+  onSent?: (words: string) => void,
 ): {
   /** The refusal of an answer pressed on the card, or null. */
   refusal: AnswerRefusal | null;
@@ -179,8 +178,9 @@ export function useClosedAnswer(
       return;
     }
     const words = answersIn(questions, draft)
-      .map((answer) => answer.text)
-      .filter((part) => part !== '')
+      .map(({ text, images }) =>
+        text === '' ? imageCount(images.length) : text,
+      )
       .join(' · ');
     onItsWay.current = true;
     setDelivery({ state: 'sending' });
@@ -188,8 +188,8 @@ export function useClosedAnswer(
       .then(
         () => {
           taken();
-          onSent?.();
-          setDelivery({ state: 'sent', text: words });
+          onSent?.(words);
+          setDelivery({ state: 'sent' });
         },
         (err: unknown) =>
           setDelivery({
@@ -218,8 +218,8 @@ export function ClosedAnswer({
   note?: React.ReactNode;
   /** Told when the user puts a refused answer away. */
   onHide?: () => void;
-  /** Told once the chat has the answer as a message. */
-  onSent?: () => void;
+  /** Told the words that went out once the chat has them as a message. */
+  onSent?: (words: string) => void;
 }): React.JSX.Element {
   const { questions } = closed;
   const gallery = useCardLayout() === 'gallery';

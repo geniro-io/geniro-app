@@ -22,6 +22,7 @@ import {
 } from './thread-done-context';
 import { ThreadEventCard, ThreadEventRow } from './thread-event-card';
 import type { ThreadMessageRow } from './thread-message-payload';
+import { ThreadReplyContext } from './thread-reply';
 import { ThreadIdentityContext, ThreadOpenContext } from './thread-title';
 
 (
@@ -720,6 +721,93 @@ describe('ThreadEventCard — archive', () => {
       expect(card(el).dataset.run).toBe('r-otter');
       expect(el.querySelector('[data-slot="thread-event-dismiss"]')).toBeNull();
     });
+  });
+});
+
+describe('ThreadEventRow — a chat’s answer to a Reply', () => {
+  const REPLIED: ThreadMessageRow = {
+    kind: 'replied',
+    replied: {
+      runId: 'r-pelican',
+      title: 'Pelican',
+      handle: 't7',
+      text: 'The redirect is fixed',
+      inReplyTo: { text: 'How is it going?', at: '2026-11-06T10:00:00.000Z' },
+    },
+  };
+
+  function drawReplied(identity: ThreadIdentity | null) {
+    const open = vi.fn();
+    const archive = vi.fn();
+    const send = vi.fn(() => Promise.resolve());
+    const el = render(
+      <ThreadIdentityContext.Provider
+        value={new Map(identity === null ? [] : [['r-pelican', identity]])}>
+        <OpensThreads open={open}>
+          <ThreadArchiveContext.Provider value={() => archive}>
+            <ThreadReplyContext.Provider
+              value={{ send, upload: () => Promise.resolve('/tmp/upload') }}>
+              <ThreadEventRow row={REPLIED} seq={5} />
+            </ThreadReplyContext.Provider>
+          </ThreadArchiveContext.Provider>
+        </OpensThreads>
+      </ThreadIdentityContext.Provider>,
+    );
+    const slot = (name: string) =>
+      el.querySelector<HTMLElement>(`[data-slot="${name}"]`);
+    return {
+      el,
+      open,
+      archive,
+      slot,
+      press: (name: string) => act(() => slot(name)!.click()),
+    };
+  }
+
+  it('says what the chat answered, to which words of the user, and opens the chat', () => {
+    const { el, open, slot, press } = drawReplied(PELICAN);
+    expect(slot('receipt-verb')?.textContent).toBe('Answered you');
+    expect(slot('receipt-name')?.textContent).toBe(PELICAN.title);
+    expect(el.querySelector('[data-receipt="detail"]')?.textContent).toBe(
+      'How is it going?',
+    );
+    expect(slot('thread-event-text')?.textContent).toContain(
+      'The redirect is fixed',
+    );
+    press('thread-question-go');
+    expect(open).toHaveBeenCalledExactlyOnceWith('r-pelican');
+  });
+
+  it('archives the chat with one press, and opens a reply under the answer', () => {
+    const { el, archive, slot, press } = drawReplied(PELICAN);
+    expect(el.querySelector('textarea')).toBeNull();
+    press('thread-event-reply');
+    expect(el.querySelector('textarea')).not.toBeNull();
+    expect(slot('thread-event-text')).not.toBeNull();
+    press('thread-event-archive');
+    expect(archive).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the chat’s status, its flag, its board card and its pull request in sight, and no agent or project', () => {
+    const { slot } = drawReplied({
+      ...PELICAN,
+      status: { attention: 'working', text: 'Working', flag: 'beside' },
+    });
+    expect(slot('thread-event-status')?.textContent).toBe('Working');
+    expect(slot('thread-event-flag')).not.toBeNull();
+    expect(slot('thread-event-board-card')?.textContent).toBe('WEB-7');
+    expect(slot('thread-event-pull-request-link')?.getAttribute('href')).toBe(
+      'https://github.com/acme/app/pull/88',
+    );
+    expect(slot('thread-event-agent')).toBeNull();
+    expect(slot('thread-event-project')).toBeNull();
+  });
+
+  it('draws no labels of a chat the view does not know', () => {
+    const { slot } = drawReplied(null);
+    expect(slot('receipt-name')?.textContent).toBe('Pelican');
+    expect(slot('thread-event-labels')).toBeNull();
+    expect(slot('thread-event-pull-request')).toBeNull();
   });
 });
 

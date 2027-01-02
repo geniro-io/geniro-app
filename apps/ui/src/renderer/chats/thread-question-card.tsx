@@ -44,6 +44,7 @@ import {
   readQuestionAttachmentSet,
 } from './question-attachments-payload';
 import { QuestionContextMessages } from './question-context-messages';
+import { useSentAnswer } from './sent-answers';
 import type { CardFold } from './settled-fold';
 import {
   ANSWER_RAIL_CLASS,
@@ -424,22 +425,19 @@ export interface RelayedAsk {
 }
 
 /** What the user did with the answer a closed request holds, remembered on the device that holds it. */
-function useClosedAnswerFate(requestId: string | null): {
+function useClosedAnswerFate({ runId, requestId }: ClosedQuestion): {
   hidden: boolean;
   hide: () => void;
-  sent: boolean;
-  noteSent: () => void;
+  /** The words that went out as a message; null while none did. */
+  sent: string | null;
+  noteSent: (words: string) => void;
 } {
-  const keyOf = (fate: string): string | undefined =>
-    requestId === null ? undefined : `closed-answer-${fate}:${requestId}`;
-  const [hidden, setHidden] = useThreadFlag(keyOf('hidden'), false);
-  const [sent, setSent] = useThreadFlag(keyOf('sent'), false);
-  return {
-    hidden,
-    hide: () => setHidden(true),
-    sent,
-    noteSent: () => setSent(true),
-  };
+  const [hidden, setHidden] = useThreadFlag(
+    requestId === null ? undefined : `closed-answer-hidden:${requestId}`,
+    false,
+  );
+  const [sent, noteSent] = useSentAnswer(runId, requestId);
+  return { hidden, hide: () => setHidden(true), sent, noteSent };
 }
 
 /** The closed request's foot where its card stands whole, as an ordinary chat draws it. */
@@ -448,7 +446,7 @@ function ClosedRequestFoot({
 }: {
   closed: ClosedQuestion;
 }): React.JSX.Element {
-  const { hide, noteSent } = useClosedAnswerFate(closed.requestId);
+  const { hide, noteSent } = useClosedAnswerFate(closed);
   return (
     <ClosedAnswer
       {...closed}
@@ -473,9 +471,7 @@ function ClosedRequestRow({
   asked: RelayedAsk;
   closed: ClosedQuestion;
 }): React.JSX.Element {
-  const { hidden, hide, sent, noteSent } = useClosedAnswerFate(
-    closed.requestId,
-  );
+  const { hidden, hide, sent, noteSent } = useClosedAnswerFate(closed);
   const { refusal, answers, delivery, send } = useClosedAnswer(
     closed,
     noteSent,
@@ -483,13 +479,13 @@ function ClosedRequestRow({
   const open = !fold.collapsed;
   const unsent = answers.length > 0 || refusal !== null;
   const standing = unsent && !hidden;
-  const wentOut = sent && !unsent;
+  const wentOut = unsent ? null : sent;
   const sending = delivery.state === 'sending';
   const reason =
     delivery.state === 'failed' ? delivery.reason : (refusal?.reason ?? null);
   const word = standing
     ? 'Answer not sent'
-    : wentOut
+    : wentOut !== null
       ? 'Sent as a message'
       : 'No longer open';
   const toggleRef = useRef<HTMLButtonElement | null>(null);
@@ -502,10 +498,10 @@ function ClosedRequestRow({
   }, [standing, unsent]);
   return (
     <ThreadReceipt
-      outcome={standing ? 'lost' : wentOut ? 'yes' : 'closed'}
+      outcome={standing ? 'lost' : wentOut !== null ? 'yes' : 'closed'}
       verb={word}
       name={fold.askedBy}
-      line={delivery.state === 'sent' ? delivery.text : asked.line}
+      line={wentOut ?? asked.line}
       at={fold.at}
       actions={open ? fold.actions : null}
       onOpenChat={fold.onOpenChat}
@@ -584,9 +580,14 @@ function ClosedRequestRow({
         {fold.context}
       </div>
       {asked.whole}
-      {refusal === null && !wentOut ? CLOSED_NOTE : null}
+      {wentOut === null ? null : (
+        <p data-slot="sent-answer" className={cn('m-0', ANSWER_RAIL_CLASS)}>
+          {wentOut}
+        </p>
+      )}
+      {refusal === null && wentOut === null ? CLOSED_NOTE : null}
       <span role="status" className="sr-only">
-        {wentOut ? word : ''}
+        {wentOut === null ? '' : word}
       </span>
     </ThreadReceipt>
   );

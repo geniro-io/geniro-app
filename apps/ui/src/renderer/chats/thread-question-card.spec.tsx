@@ -24,13 +24,14 @@ import {
   settledLineOf,
 } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
-import { ApprovalCard } from './approval-card';
+import { ApprovalCard, questionsOfRow } from './approval-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
 import {
   KnownImageContext,
   LocalImageLoaderContext,
 } from './local-image-loader';
 import { PinnedRequests } from './pinned-requests';
+import { addToHeldAnswer } from './question-draft';
 import {
   readThreadQuestionRelay,
   threadQuestionRelayOfRow,
@@ -40,7 +41,7 @@ import {
   ThreadContextReaderContext,
 } from './thread-question-context';
 import { ThreadOpenContext } from './thread-title';
-import { ThreadUiMemoryContext } from './thread-ui-memory';
+import { forgetThread, ThreadUiMemoryContext } from './thread-ui-memory';
 import { AnswerRefusalContext } from './use-question-answers';
 
 (
@@ -872,41 +873,58 @@ describe('a thread question relayed into the manager chat', () => {
     beforeEach(() => localStorage.clear());
     afterEach(() => localStorage.clear());
 
-    /** Picks Redis while the request waits, then draws it closed in the feed. */
-    function closeWithAnswer(
+    const questions = [{ ...RELAYED_QUESTION.questions[0], multiSelect: true }];
+
+    function draw(
       requestId: string,
       onSendAsMessage: () => Promise<void>,
+      expired: boolean,
     ): void {
-      const draw = (expired: boolean): void =>
-        act(() =>
-          root.render(
-            <ThreadUiMemoryContext.Provider value="manager-run">
-              <CardLayoutProvider value={expired ? 'chat' : 'docked'}>
-                <ApprovalCard
-                  toolName={THREAD_QUESTION_CARD}
-                  input={{
-                    ...RELAYED_QUESTION,
-                    questions: [
-                      { ...RELAYED_QUESTION.questions[0], multiSelect: true },
-                    ],
-                  }}
-                  requestId={requestId}
-                  verdict={null}
-                  expired={expired}
-                  onRespond={vi.fn()}
-                  onSendAsMessage={onSendAsMessage}
-                />
-              </CardLayoutProvider>
-            </ThreadUiMemoryContext.Provider>,
-          ),
-        );
-      draw(false);
+      act(() =>
+        root.render(
+          <ThreadUiMemoryContext.Provider value="manager-run">
+            <CardLayoutProvider value={expired ? 'chat' : 'docked'}>
+              <ApprovalCard
+                toolName={THREAD_QUESTION_CARD}
+                input={{ ...RELAYED_QUESTION, questions }}
+                requestId={requestId}
+                verdict={null}
+                expired={expired}
+                onRespond={vi.fn()}
+                onSendAsMessage={onSendAsMessage}
+              />
+            </CardLayoutProvider>
+          </ThreadUiMemoryContext.Provider>,
+        ),
+      );
+    }
+
+    const pickRedis = (): void =>
       act(() =>
         [...container.querySelectorAll('button')]
           .find((candidate) => candidate.textContent?.startsWith('Redis'))!
           .click(),
       );
-      draw(true);
+
+    /** Answers while the request waits, then draws it closed in the feed. */
+    function closeWithAnswer(
+      requestId: string,
+      onSendAsMessage: () => Promise<void>,
+      give: () => void = pickRedis,
+    ): void {
+      draw(requestId, onSendAsMessage, false);
+      give();
+      draw(requestId, onSendAsMessage, true);
+    }
+
+    /** The closed request as a feed loaded again draws it. */
+    function drawAnew(
+      requestId: string,
+      onSendAsMessage: () => Promise<void>,
+    ): void {
+      act(() => root.unmount());
+      root = openRoot(container).root;
+      draw(requestId, onSendAsMessage, true);
     }
 
     it('goes away with one Hide, before any refusal, stays away after the feed is drawn anew, and is still there to send once the row is opened', () => {
@@ -916,28 +934,7 @@ describe('a thread question relayed into the manager chat', () => {
       expect(settledLineOf(container)).toContain('No longer open');
       expect(button('Send as a message')).toBeUndefined();
 
-      act(() => root.unmount());
-      root = openRoot(container).root;
-      act(() =>
-        root.render(
-          <ThreadUiMemoryContext.Provider value="manager-run">
-            <ApprovalCard
-              toolName={THREAD_QUESTION_CARD}
-              input={{
-                ...RELAYED_QUESTION,
-                questions: [
-                  { ...RELAYED_QUESTION.questions[0], multiSelect: true },
-                ],
-              }}
-              requestId="relay-hide"
-              verdict={null}
-              expired
-              onRespond={vi.fn()}
-              onSendAsMessage={send}
-            />
-          </ThreadUiMemoryContext.Provider>,
-        ),
-      );
+      drawAnew('relay-hide', send);
       expect(settledLineOf(container)).toContain('No longer open');
 
       pressFold(container);
@@ -999,6 +996,50 @@ describe('a thread question relayed into the manager chat', () => {
         'Sent as a message · Billing cache · Redis',
       );
       expect(button('Send as a message')).toBeUndefined();
+    });
+
+    it('still says what went out after the feed is drawn anew, folded and open, until its chat is gone', async () => {
+      const send = vi.fn().mockResolvedValue(undefined);
+      closeWithAnswer('relay-sent', send);
+      await act(async () => button('Send as a message')!.click());
+
+      drawAnew('relay-sent', send);
+      expect(settledLineOf(container)).toBe(
+        'Sent as a message · Billing cache · Redis',
+      );
+      pressFold(container);
+      expect(slotText('sent-answer')).toBe('Redis');
+
+      forgetThread('thread-1');
+      drawAnew('relay-sent', send);
+      expect(settledLineOf(container)).toContain('No longer open');
+    });
+
+    it('counts the pictures of an answer sent with no words', async () => {
+      const send = vi.fn().mockResolvedValue(undefined);
+      closeWithAnswer('relay-pictures', send, () =>
+        act(() => {
+          addToHeldAnswer({
+            runId: 'thread-1',
+            requestId: 'req-1',
+            questions: questionsOfRow({ questions }),
+            images: [
+              {
+                key: 'picture',
+                mediaType: 'image/png',
+                data: STUB_PICTURE_DATA_URL.split(',')[1]!,
+                preview: STUB_PICTURE_DATA_URL,
+                name: 'picture.png',
+                owner: null,
+              },
+            ],
+          });
+        }),
+      );
+      await act(async () => button('Send as a message')!.click());
+      expect(settledLineOf(container)).toBe(
+        'Sent as a message · Billing cache · 1 image',
+      );
     });
   });
 
@@ -1152,6 +1193,9 @@ describe('a relayed question once settled', () => {
       'You answered · Billing cache · Redis',
     );
     expect(
+      container.querySelector('[data-slot="receipt-glyph"]')?.className,
+    ).not.toContain('text-success');
+    expect(
       container.querySelector<HTMLElement>('[data-receipt="detail"]')?.title,
     ).toContain('Which cache should I clear?');
 
@@ -1298,6 +1342,26 @@ describe('a relayed question once settled', () => {
       }
     },
   );
+
+  it.each([
+    [
+      'an option’s own words are not written again under it',
+      'Redis',
+      undefined,
+    ],
+    [
+      'the user’s own words stand under the question',
+      'The one on staging',
+      'The one on staging',
+    ],
+  ])('open, says once that it was answered: %s', (_, answer, words) => {
+    renderOpenable({ verdict: true, answer });
+    press();
+    expect(
+      container.querySelector('[data-slot="verdict-words"]')?.textContent,
+    ).toBe(words);
+    expect(container.textContent?.match(/You answered/g)).toHaveLength(1);
+  });
 
   it('still says when the answer did not reach the thread while folded', () => {
     renderOpenable({

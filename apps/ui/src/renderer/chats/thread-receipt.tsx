@@ -163,9 +163,8 @@ export function ThreadReceipt({
       </time>
     );
   const look = outcome === 'sending' ? null : OUTCOME_LOOK[outcome];
-  const secondLine = phone
-    ? said !== '' || time !== null || !open
-    : !open && (said !== '' || !hasUnder);
+  const secondLine =
+    !open && (said !== '' || !hasUnder || (phone && time !== null));
   return (
     <div
       data-slot="receipt"
@@ -232,10 +231,13 @@ export function ThreadReceipt({
                 )}>
                 {name}
               </span>{' '}
-              <span
-                data-slot="receipt-verb"
-                className="shrink-0 text-[12px] leading-[24px] text-hint max-sm:text-[13px]">
-                {verb}
+              <span className="flex shrink-0 items-baseline gap-x-[8px]">
+                <span
+                  data-slot="receipt-verb"
+                  className="text-[12px] leading-[24px] text-hint max-sm:text-[13px]">
+                  {verb}
+                </span>
+                {phone && open ? time : null}
               </span>
             </span>
             <span className="flex h-[24px] shrink-0 items-center gap-[8px] max-sm:gap-[4px]">
@@ -267,15 +269,13 @@ export function ThreadReceipt({
           </div>
           {secondLine ? (
             <Row className="h-[20px] gap-[8px] pl-[24px]">
-              {open ? null : (
-                <RowText
-                  id={`${id}-line`}
-                  data-receipt="detail"
-                  title={lineTitle === '' ? undefined : lineTitle}
-                  className="flex-1 text-[13px] leading-5 text-muted-foreground">
-                  {said}
-                </RowText>
-              )}
+              <RowText
+                id={`${id}-line`}
+                data-receipt="detail"
+                title={lineTitle === '' ? undefined : lineTitle}
+                className="flex-1 text-[13px] leading-5 text-muted-foreground">
+                {said}
+              </RowText>
               {phone ? time : null}
             </Row>
           ) : null}

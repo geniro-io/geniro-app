@@ -769,7 +769,7 @@ export function BrowserPane({
               ) : null}
             </span>
             {picking && drivingBanner !== null ? (
-              <span className="ml-auto flex min-w-0">{drivingBanner}</span>
+              <span className="ml-auto flex shrink-0">{drivingBanner}</span>
             ) : null}
           </span>
         )}

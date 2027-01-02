@@ -24,10 +24,18 @@ const NEWS = {
   url: 'https://github.com/atlas/atlas-web/pull/482',
   failed: ['Unit tests'],
   conflict: false,
+  passed: false,
   try: 1,
   maxTries: 3,
   text: TEXT,
 };
+
+const PASSED_TEXT = `Geniro checked pull request #482 after all its checks finished (commit 4f21c9a).
+
+None failed: 12 passed, 3 skipped.
+
+This is about the checks of that commit alone. It does not say the pull request can be merged: conflicts, reviews and the rules of the project are separate. Do not merge because of this message.
+Go on with what waited for the checks. If nothing did, there is nothing to do.`;
 
 const meta = {
   title: 'Chats/PullRequestNewsRow',
@@ -40,6 +48,21 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Folded: Story = {};
+
+export const Passed: Story = {
+  args: {
+    news: [
+      {
+        ...NEWS,
+        failed: [],
+        passed: true,
+        try: 0,
+        maxTries: null,
+        text: PASSED_TEXT,
+      },
+    ],
+  },
+};
 
 export const SeveralAtOnce: Story = {
   args: {

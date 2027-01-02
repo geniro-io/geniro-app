@@ -308,17 +308,64 @@ describe('a followed pull request', () => {
     SCENARIO_LIMIT_MS,
   );
 
-  it('says nothing for a green pull request, nor while a check still runs', async () => {
-    const url = github();
-    const runId = await chatWith('green', [url]);
-    await settle(runId, [[url, reading(url, 'a1', 'running')]]);
-    await settle(runId, [[url, reading(url, 'a1', 'passed')]]);
-    await settled(runId, 1, 'green');
-    expect(await followOf(runId, url)).toMatchObject({
-      phase: 'watching',
-      problem: null,
-      tries: 0,
+  it(
+    'tells a chat of passed checks once for a commit, over a restart too, and again after a push',
+    async () => {
+      const url = github();
+      const runId = await chatWith('green', [url]);
+      const green = (sha: string): [string, PullRequestReading][] => [
+        [url, reading(url, sha, 'passed')],
+      ];
+      await settle(runId, [[url, reading(url, 'a1', 'running')]]);
+      await settled(runId, 1, 'green');
+      await settle(runId, green('a1'));
+      await settled(runId, 2, 'green');
+      await report(runId, green('a1'));
+      const [row, ...more] = await deliveredRows(runId);
+      expect(more).toEqual([]);
+      expect(row?.text).toContain('None failed: 1 passed.');
+      expect(agent.prompts('green').at(-1)).toContain(row?.text);
+      expect(await followOf(runId, url)).toMatchObject({
+        phase: 'watching',
+        problem: null,
+        tries: 0,
+      });
+
+      await stopDaemon(child);
+      await writeFollow(url, {
+        phase: 'owed',
+        delivery: row?.delivery ?? '',
+        green_sha: null,
+      });
+      await boot();
+      await report(runId, green('a1'));
+      await report(runId, green('a1'));
+      await settled(runId, 2, 'green');
+
+      await settle(runId, green('b2'));
+      await settled(runId, 3, 'green');
+      expect(newsIn(agent.prompts('green')).at(-1)).toContain('commit b2');
+    },
+    SCENARIO_LIMIT_MS,
+  );
+
+  it('tells of no passed checks once the switch is off or the pull request is merged or closed', async () => {
+    const off = github();
+    const merged = github();
+    const closed = github();
+    const runId = await chatWith('green-off', [off, merged, closed]);
+    await call('PUT', '/v1/pull-requests/follows/fix', {
+      runId,
+      url: off,
+      on: false,
     });
+    await settle(runId, [
+      [off, reading(off, 'a1', 'passed')],
+      [merged, { ...reading(merged, 'a1', 'passed'), state: 'merged' }],
+      [closed, { ...reading(closed, 'a1', 'passed'), state: 'closed' }],
+    ]);
+    await settled(runId, 1, 'green-off');
+    expect(await deliveredRows(runId)).toEqual([]);
   });
 
   it(

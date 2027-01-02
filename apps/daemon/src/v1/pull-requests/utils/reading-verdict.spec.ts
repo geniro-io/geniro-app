@@ -137,6 +137,31 @@ describe('readingVerdict', () => {
     ).toBe('news');
   });
 
+  it('has passed checks to tell of only where some were listed and none waits for a person', () => {
+    const counted = (answer: PullRequestReading) => {
+      const verdict = settled(answer, HOUR);
+      return verdict.kind === 'healthy' ? verdict.green?.green : verdict.kind;
+    };
+    const passed = check('unit', 'passed');
+    expect(
+      counted(
+        reading(
+          [
+            passed,
+            check('docs', 'skipped'),
+            check('flaky', 'optional-failed'),
+            check('deploy', 'waits'),
+          ],
+          { host: 'gitlab' },
+        ),
+      ),
+    ).toEqual({ passed: 1, skipped: 1, allowedToFail: 1, notStarted: 1 });
+    expect(counted(reading([]))).toBeUndefined();
+    expect(
+      counted(reading([passed], { checks: { waitsForPress: true } })),
+    ).toBeUndefined();
+  });
+
   it.each([
     ['merged', { state: 'merged' as const }],
     ['closed', { state: 'closed' as const }],
@@ -161,6 +186,7 @@ class Followed {
     toldKey: null,
     toldNames: [],
     toldSha: null,
+    greenSha: null,
     sendNow: false,
     startFailures: 0,
     openedAt: iso(START - HOUR),
@@ -173,7 +199,7 @@ class Followed {
     freeSince: START,
     updatedAt: iso(START - HOUR),
   };
-  /** What geniro did, in order: `send` or `call:<why>`. */
+  /** What geniro did, in order: `send`, `green` or `call:<why>`. */
   readonly did: string[] = [];
 
   read(answer: PullRequestReading): this {
@@ -185,7 +211,16 @@ class Followed {
       this.now,
     );
     this.state = { ...this.state, ...patch };
-    if (action === 'send') {
+    if (action === 'send' && verdict.kind === 'healthy') {
+      this.did.push('green');
+      this.state = {
+        ...this.state,
+        phase: 'watching',
+        greenSha: answer.headSha,
+        sendNow: false,
+        startFailures: 0,
+      };
+    } else if (action === 'send') {
       this.did.push('send');
       if (verdict.kind === 'news') {
         this.state = {
@@ -346,7 +381,7 @@ describe('followStep', () => {
       .later(5 * MINUTE)
       .settle(green('sha-1'));
     pr.later(HOUR).read(green('sha-1'));
-    expect(pr.did).toEqual(['send']);
+    expect(pr.did).toEqual(['send', 'green']);
     expect(pr.state).toMatchObject({ phase: 'watching', needsUser: null });
   });
 
@@ -354,7 +389,7 @@ describe('followStep', () => {
     const conflict = reading([check('unit', 'passed')], { conflict: true });
     const pr = new Followed().settle(conflict).settle(green('sha-1'));
     pr.settle(conflict);
-    expect(pr.did).toEqual(['send', 'send']);
+    expect(pr.did).toEqual(['send', 'green', 'send']);
     expect(pr.state.tries).toBe(2);
   });
 
@@ -366,11 +401,11 @@ describe('followStep', () => {
       pr.settle(conflict(`c${day}`)).settle(green(`g${day}`));
       pr.later(DAY);
     }
-    expect(pr.did).toEqual(Array(6).fill('send'));
+    expect(pr.did).toEqual(Array(6).fill(['send', 'green']).flat());
     pr.later(DAY).settle(green('g9'));
-    expect(pr.did).toHaveLength(6);
+    expect(pr.did).toHaveLength(12);
     pr.settle(conflict('late'));
-    expect(pr.did.slice(6)).toEqual(['call:unattended']);
+    expect(pr.did.slice(12)).toEqual(['call:unattended']);
     pr.person().settle(conflict('back'));
     expect(pr.did.at(-1)).toBe('send');
   });
@@ -396,6 +431,7 @@ describe('followStep', () => {
     expect(pr.did).toEqual(['send']);
     const healthy = new Followed();
     healthy.state = { ...healthy.state, sendNow: true };
+    healthy.facts = { ...healthy.facts, fixOn: false };
     healthy.settle(green('a'));
     expect(healthy.did).toEqual([]);
     expect(healthy.state.sendNow).toBe(false);
@@ -438,6 +474,66 @@ describe('followStep', () => {
     const dead = new Followed();
     dead.state = { ...dead.state, startFailures: 3 };
     expect(dead.settle(red('a')).did).toEqual(['call:start_failed']);
+  });
+
+  it('tells of passed checks once for a commit, whatever they do after, and again for the next one', () => {
+    const pr = new Followed().settle(green('a'));
+    pr.working().later(MINUTE).read(green('a'));
+    pr.free().later(HOUR).settle(green('a'));
+    expect(pr.did).toEqual(['green']);
+    pr.settle(red('a')).settle(green('a'));
+    expect(pr.did).toEqual(['green', 'send']);
+    pr.settle(green('b'));
+    expect(pr.did).toEqual(['green', 'send', 'green']);
+  });
+
+  it('tells of passed checks where the failure told before was only run again', () => {
+    const pr = new Followed().settle(red('a')).settle(green('a'));
+    expect(pr.did).toEqual(['send', 'green']);
+  });
+
+  it('holds passed checks back until the turn at work is over', () => {
+    const pr = new Followed().working().settle(green('a'));
+    expect(pr.did).toEqual([]);
+    expect(pr.state).toMatchObject({ phase: 'watching', waitsFor: null });
+    pr.free().read(green('a'));
+    expect(pr.did).toEqual(['green']);
+  });
+
+  it.each<[string, (pr: Followed) => void]>([
+    [
+      'while fixing is off',
+      (pr) => {
+        pr.facts = { ...pr.facts, fixOn: false };
+      },
+    ],
+    [
+      'to a thread the user stopped',
+      (pr) => {
+        pr.facts = {
+          ...pr.facts,
+          gate: { open: false, waitsFor: 'stopped', until: null },
+        };
+      },
+    ],
+    [
+      'to a thread whose folder is gone',
+      (pr) => {
+        pr.facts = { ...pr.facts, gate: { open: false, waitsFor: null } };
+      },
+    ],
+    ['after a week without the user', (pr) => pr.later(8 * DAY)],
+    [
+      'once its turn failed to start three times',
+      (pr) => {
+        pr.state = { ...pr.state, startFailures: 3 };
+      },
+    ],
+  ])('sends no passed checks %s, and calls nobody', (_why, hold) => {
+    const pr = new Followed();
+    hold(pr);
+    pr.settle(green('a'));
+    expect(pr.did).toEqual([]);
   });
 
   it('leaves a stopped thread alone even after a week', () => {

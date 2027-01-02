@@ -10,6 +10,7 @@ import { pluginFolders } from './m0008-plugin-folders';
 import { savedAgentsAndBasedOnTeams } from './m0009-saved-agents-and-based-on-teams';
 import { taskTypes } from './m0010-task-types';
 import { runStartedFrom } from './m0011-run-started-from';
+import { pullRequestGreenSha } from './m0012-pull-request-green-sha';
 
 /** Every migration, in the order a profile applies them. Append only. */
 export const MIGRATIONS: readonly Migration[] = [
@@ -24,4 +25,5 @@ export const MIGRATIONS: readonly Migration[] = [
   savedAgentsAndBasedOnTeams,
   taskTypes,
   runStartedFrom,
+  pullRequestGreenSha,
 ];

@@ -24,8 +24,18 @@ const PLAIN_BRANCH = /^[\w][\w./-]{0,99}$/;
 export const PULL_REQUEST_WAKE_PROMPT =
   'Geniro opened this turn because of a pull request or merge request this thread opened. What happened follows below. If nothing follows, it was settled before you could read it and there is nothing to do.';
 
-/** What a reading found wrong with one commit, before it is anyone's news. */
-export interface PullRequestTrouble {
+/** How the finished checks of a commit none of which failed came out. */
+export interface PassedChecks {
+  passed: number;
+  skipped: number;
+  /** Failed GitLab jobs that are allowed to. */
+  allowedToFail: number;
+  /** Jobs nobody started, which their pipeline does not wait for. */
+  notStarted: number;
+}
+
+/** What a reading found out about one commit, before it is anyone's news. */
+export interface PullRequestFindings {
   host: 'github' | 'gitlab';
   sha: string;
   base: string;
@@ -33,9 +43,11 @@ export interface PullRequestTrouble {
   conflict: boolean;
   /** Checks that have not moved for an hour while something else already failed. */
   stuck: string[];
+  /** Set when every check finished and none failed: there is nothing to fix. */
+  green: PassedChecks | null;
 }
 
-export interface PullRequestNews extends PullRequestTrouble {
+export interface PullRequestNews extends PullRequestFindings {
   key: string;
   delivery: string;
   label: string;
@@ -74,12 +86,31 @@ function firstLine(news: PullRequestNews): string {
   return `Geniro checked ${what} ${when} (commit ${news.sha.slice(0, SHORT_SHA_CHARS)}).`;
 }
 
+function greenText(news: PullRequestNews, checks: PassedChecks): string {
+  const counts = [
+    [checks.passed, 'passed'],
+    [checks.skipped, 'skipped'],
+    [checks.allowedToFail, 'failed but allowed to'],
+    [checks.notStarted, 'left for a person to start'],
+  ]
+    .filter(([count]) => count !== 0)
+    .map((part) => part.join(' '));
+  return [
+    firstLine(news),
+    `${checks.allowedToFail === 0 ? 'None failed' : 'None that counts failed'}: ${counts.join(', ')}.`,
+    'This is about the checks of that commit alone. It does not say the pull request can be merged: conflicts, reviews and the rules of the project are separate. Do not merge because of this message.\nGo on with what waited for the checks. If nothing did, there is nothing to do.',
+  ].join('\n\n');
+}
+
 /**
  * One pull request's news as its agent reads it. Names and addresses come from
  * whoever wrote the workflow, so they stay inside a fence nobody can name in
  * advance; the text of a review comment is never part of it.
  */
 export function pullRequestNewsText(news: PullRequestNews): string {
+  if (news.green !== null) {
+    return greenText(news, news.green);
+  }
   const tag = randomFenceTag('checks');
   const shown = news.failed.slice(0, PULL_REQUEST_NEWS_MAX_CHECKS);
   const stuck = news.stuck.slice(0, PULL_REQUEST_NEWS_MAX_CHECKS);
@@ -142,6 +173,7 @@ function checksRowOf(news: PullRequestNews): PullRequestChecksRow {
       .slice(0, PULL_REQUEST_NEWS_MAX_CHECKS)
       .map((check) => checkName(check.name)),
     conflict: news.conflict,
+    ...(news.green === null ? {} : { passed: true }),
     try: news.try,
     maxTries: news.maxTries,
     text: pullRequestNewsText(news),
@@ -150,11 +182,13 @@ function checksRowOf(news: PullRequestNews): PullRequestChecksRow {
 
 function headline(row: PullRequestChecksRow): string {
   const what =
-    row.failed.length === 0
-      ? 'Conflict'
-      : row.conflict
-        ? 'CI failed and conflict'
-        : 'CI failed';
+    row.passed === true
+      ? 'Checks passed'
+      : row.failed.length === 0
+        ? 'Conflict'
+        : row.conflict
+          ? 'CI failed and conflict'
+          : 'CI failed';
   return `${what} on ${row.label}`;
 }
 

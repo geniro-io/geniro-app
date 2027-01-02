@@ -42,6 +42,7 @@ import {
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import {
+  greenPatch,
   PERSON_ACTED,
   prKeysOf,
   PullRequestNewsService,
@@ -117,8 +118,8 @@ interface Aftermath {
 /**
  * Follows every pull request the threads opened until it is merged or closed:
  * Electron main reads them ({@link due}, {@link report}), this service decides
- * what is news, sends it to the thread once, counts the tries and calls the
- * user after the third. It writes nothing to a host.
+ * what is news, sends it to the thread once, counts the tries at trouble and
+ * calls the user after the third. It writes nothing to a host.
  *
  * Above `agents` and `teams`, since a turn is opened in either; what a turn
  * takes is `PullRequestNewsService`'s.
@@ -420,6 +421,7 @@ export class PullRequestFollowService implements OnModuleInit {
       },
       now,
     );
+    const lowers = verdict.kind === 'healthy' || action === 'end';
     const { toldNames, ...rest } = patch;
     const written: Partial<PullRequestFollow> = {
       ...rest,
@@ -428,14 +430,14 @@ export class PullRequestFollowService implements OnModuleInit {
         : { toldNames: JSON.stringify(toldNames) }),
       ...(patch.phase === 'owed' ? {} : { delivery: null }),
       ...(action === 'send' ? { delivery: randomUUID() } : {}),
-      ...(action === 'lower' || action === 'end'
-        ? { flagSeq: null, flagKey: null }
-        : {}),
+      ...(lowers ? { flagSeq: null, flagKey: null } : {}),
       nextReadAt: nextReadAt === null ? null : iso(nextReadAt),
     };
     await this.follows.patch(followId, written, em);
     if (verdict.kind === 'news') {
-      this.news.hold(followId, { key: verdict.key, trouble: verdict.trouble });
+      this.news.hold(followId, { key: verdict.key, found: verdict.trouble });
+    } else if (verdict.kind === 'healthy' && verdict.green !== null) {
+      this.news.hold(followId, { key: verdict.key, found: verdict.green });
     } else if (patch.phase !== 'owed') {
       this.news.hold(followId, null);
     }
@@ -445,7 +447,7 @@ export class PullRequestFollowService implements OnModuleInit {
         ? Date.parse(verdict.track.headSeenAt ?? '') + AWAKE_FOR_CHECKS_MS
         : null,
     );
-    if (action === 'lower' || action === 'end') {
+    if (lowers) {
       after.lower.push(follow);
     }
     if (action === 'call' && verdict.kind === 'news') {
@@ -523,12 +525,15 @@ export class PullRequestFollowService implements OnModuleInit {
     if (row === undefined) {
       return follow;
     }
-    const patch = toldPatch(follow.tries, {
-      key: row.key,
-      sha: follow.headSha,
-      names: row.failed,
-      at: iso(Date.now()),
-    });
+    const patch =
+      row.passed === true
+        ? greenPatch(follow.headSha)
+        : toldPatch(follow.tries, {
+            key: row.key,
+            sha: follow.headSha,
+            names: row.failed,
+            at: iso(Date.now()),
+          });
     await this.follows.patch(follow.id, patch, em);
     return Object.assign(follow, patch);
   }

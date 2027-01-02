@@ -20,6 +20,7 @@ import {
   useCardLayout,
   WRAPPED_HEAD_CLASS,
 } from '../components/transcript-card';
+import { Tag } from '../components/ui/tag';
 import {
   PHONE_TOUCH_CLUSTER_CLASS,
   PHONE_TOUCH_REACH_UP_CLASS,
@@ -195,6 +196,14 @@ function DockStateGlyph({ state }: { state: MarkState }): React.JSX.Element {
   );
 }
 
+function RepliedTag(): React.JSX.Element {
+  return (
+    <Tag variant="type" hue="caramel" data-slot="thread-question-replied">
+      Replied
+    </Tag>
+  );
+}
+
 /** The messages' icon stands beside the dock's controls on a phone, so the name keeps off both. */
 const HEAD_CONTROLS = '[--head-controls:calc(var(--dock-controls,12px)+44px)]';
 
@@ -216,11 +225,13 @@ const NAME_END = /\S{1,12}\s*$/u;
 function ThreadRequestPhoneHead({
   identity,
   state,
+  replied,
   onOpen,
   actions,
 }: {
   identity: ThreadIdentity;
   state: MarkState;
+  replied: boolean;
   onOpen: (() => void) | null;
   actions: React.ReactNode;
 }): React.JSX.Element {
@@ -238,6 +249,7 @@ function ThreadRequestPhoneHead({
         {nameEnd}{' '}
         <span className="ml-[3px] inline-flex h-[24px] items-center gap-[6px] align-top">
           <DockStateGlyph state={state} />
+          {replied ? <RepliedTag /> : null}
           {onOpen === null ? null : (
             <ArrowUpRight
               aria-hidden="true"
@@ -306,6 +318,7 @@ function ThreadRequestDockHead({
   threadRunId,
   title,
   state,
+  replied,
   meta,
   actions,
 }: {
@@ -313,6 +326,8 @@ function ThreadRequestDockHead({
   /** The thread's title, until its identity is known. */
   title: string;
   state: MarkState;
+  /** The card came back with what the chat says to the user's question. */
+  replied: boolean;
   /** The card's count of questions, after the title; null for one question. */
   meta: string | null;
   /** Drawn before the way into the chat. */
@@ -327,6 +342,7 @@ function ThreadRequestDockHead({
       <ThreadRequestPhoneHead
         identity={identity}
         state={state}
+        replied={replied}
         onOpen={goTo}
         actions={actions}
       />
@@ -352,6 +368,7 @@ function ThreadRequestDockHead({
               </span>
             )}
             <DockStateGlyph state={state} />
+            {replied ? <RepliedTag /> : null}
           </span>
         }
         aside={
@@ -478,6 +495,7 @@ export function ThreadQuestionCard({
           threadRunId={relay.threadRunId}
           title={relay.threadTitle}
           state={DOCK_MARK[state]}
+          replied={state === 'waiting' && relay.cameBack !== undefined}
           meta={questionCount > 1 ? `· ${questionCount} questions` : null}
           actions={fold.actions}
         />

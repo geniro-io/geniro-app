@@ -199,6 +199,7 @@ import {
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { itemToWire } from '../../agents/utils/item-wire';
 import { lateResultNotice } from '../../agents/utils/late-script-result';
+import { managerReplyKey } from '../../agents/utils/manager-reply';
 import { unreachableConnectorsNotice } from '../../agents/utils/mcp-allow-list';
 import type { ModelPriceLookup } from '../../agents/utils/model-prices';
 import {
@@ -2805,7 +2806,15 @@ describe('TeamExecutorService', () => {
     await drain();
     expect(delivered.payload).toMatchObject({ fromManager: true });
     expect(own.payload).not.toHaveProperty('fromManager');
-    expect(walked.payload).toMatchObject({ fromManager: true });
+    expect(walked.payload).toMatchObject({ fromManager: true, text: 'next' });
+    expect(claude.starts[0]!.sendUserMessage.mock.calls[0]![0]).toMatchObject({
+      text: expect.stringContaining(
+        `reply_to: "${managerReplyKey('manager-1')}"`,
+      ),
+    });
+    expect(claude.starts[1]!.input.prompt).toContain(
+      `reply_to: "${managerReplyKey('manager-2')}"`,
+    );
     completeTurn(claude.starts[1]!, 'done');
     await drain();
   });

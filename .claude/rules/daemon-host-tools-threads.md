@@ -44,6 +44,7 @@ paths:
 - The manager's roster in `teamInstructions` stays byte-identical while its membership does not change: a finish must not rewrite the brief (user decision).
 - A thread with a command started after its finish is not done (user decision).
 - What a thread answers to a message the user sent from the manager's chat or the Inbox (`fromManager` on its row) reaches that chat once, also while the thread waits on its agents (user decision), and wakes nobody. A message typed in the thread itself never does.
+  - Never a false answer (user decision): only the message the agent itself named with `record_outcome`'s `reply_to` is one. The name (`utils/manager-reply.ts`) goes out with the user's message, so nothing marked before the agent had it can carry it. Never a guess from a plain answer mark, a turn's end, timing or words: agents mark "passed it on" and news of other work too. Where nothing is named, nothing is shown.
 - `finishKeyHash` (`utils/finish-key.ts`) is the one identity of a finish that the Done news, the Inbox and Hide share. A finish wakes the manager only for a `watch`ed thread, and a watch lasts one finish (user decision).
 - Items waiting for review (memory, lessons, knowledge) are host rows written once per item, not owned cards: a standing card would keep the manager run `awaiting`.
 - A share notice to the manager carries the place's name, never a link or key.

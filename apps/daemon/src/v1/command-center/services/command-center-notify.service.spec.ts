@@ -19,7 +19,9 @@ import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { itemToWire } from '../../agents/utils/item-wire';
+import { managerReplyKey } from '../../agents/utils/manager-reply';
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
+import type { ItemKind } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
@@ -1726,24 +1728,35 @@ describe('CommandCenterNotifyService', () => {
       await roster.join(MANAGER, [THREAD], 'auto', new Date());
     });
 
-    async function said(
-      role: 'user' | 'assistant',
-      text: string,
-      extra: Record<string, unknown> = {},
+    async function row(
+      kind: ItemKind,
+      payload: object,
+      role: string | null = null,
     ): Promise<void> {
       await tick();
       seq += 1;
-      await db.seedItem(
-        THREAD,
-        seq,
-        new Date(),
-        'message',
-        { text, ...extra },
-        { role },
-      );
+      await db.seedItem(THREAD, seq, new Date(), kind, payload, { role });
       await tick();
     }
-    const reply = (text: string) => said('user', text, { fromManager: true });
+    const said = (role: 'user' | 'assistant', text: string) =>
+      row('message', { text }, role);
+    const reply = (text: string) =>
+      row(
+        'message',
+        { text, clientMessageId: text, fromManager: true },
+        'user',
+      );
+    const turnEnds = () => row('turn_complete', {});
+    /** One turn of the agent's: its words, marked as the answer, naming the user's message only when `to` is given. */
+    async function answers(text: string, to?: string): Promise<void> {
+      await row('answer_mark', {
+        message: 'final',
+        nodeId: 'lead',
+        ...(to === undefined ? {} : { replyTo: managerReplyKey(to) }),
+      });
+      await said('assistant', text);
+      await turnEnds();
+    }
 
     async function answersShown(): Promise<unknown[]> {
       return (await managerRows()).flatMap((row) => {
@@ -1752,18 +1765,20 @@ describe('CommandCenterNotifyService', () => {
       });
     }
 
-    it('reaches that chat once while the thread waits on its agents, also after a restart', async () => {
+    it('is the message that names it, however late it comes: never the acknowledgement before it, nor the report after', async () => {
       leadsWaiting.add(THREAD);
-      setThread({ ...LEADING, rootsWorking: 1 });
+      setThread(LEADING);
       await reply('Which check is open?');
+      await said('assistant', 'Got it, asking the tester.');
+      await turnEnds();
       await service.review(THREAD);
-      await said('assistant', 'Pathing. An agent is on it.');
+      await answers('The draft is pushed.');
       await service.review(THREAD);
       expect(await answersShown()).toEqual([]);
 
-      setThread(LEADING);
+      await answers('Pathing: it fails on one map.', 'Which check is open?');
       await service.review(THREAD);
-      await said('assistant', 'The agent reported one more case.');
+      await answers('The agent reported one more case.');
       await service.review(THREAD);
       const restarted = makeService();
       await restarted.review(THREAD);
@@ -1772,9 +1787,10 @@ describe('CommandCenterNotifyService', () => {
       expect(await answersShown()).toEqual([
         {
           runId: THREAD,
+          answerSeq: 8,
           title: 'Billing cache',
           handle: 't1',
-          text: 'Pathing. An agent is on it.',
+          text: 'Pathing: it fails on one map.',
           inReplyTo: {
             text: 'Which check is open?',
             at: expect.any(String),
@@ -1784,38 +1800,29 @@ describe('CommandCenterNotifyService', () => {
       expect(publish).not.toHaveBeenCalled();
     });
 
-    it('reaches it while the lead sits in a wait inside its turn, and while a chat waits on a monitor', async () => {
+    it('waits while the lead works, and comes once it rests, in a wait inside its turn or on a monitor', async () => {
       await reply('Which check is open?');
-      await said('assistant', 'Pathing.');
+      await answers('Pathing.', 'Which check is open?');
+      setThread({ ...LEADING, rootsWorking: 1 });
+      await service.review(THREAD);
+      expect(await answersShown()).toEqual([]);
+
       setThread({ ...LEADING, rootsWorking: 1, awaitingCalls: 1 });
       await service.review(THREAD);
       await reply('And then?');
-      await said('assistant', 'The release.');
+      await answers('The release.', 'And then?');
       setThread({ id: THREAD, monitorsOpen: 1 });
       await service.review(THREAD);
 
       expect(await answersShown()).toMatchObject([
-        { text: 'Pathing.' },
-        { text: 'The release.' },
+        { text: 'Pathing.', inReplyTo: { text: 'Which check is open?' } },
+        { text: 'The release.', inReplyTo: { text: 'And then?' } },
       ]);
     });
 
-    it('says nothing of a message typed in the chat itself, nor of one not answered yet', async () => {
-      leadsWaiting.add(THREAD);
-      setThread(LEADING);
-      await said('assistant', 'Started.');
+    it('is left to the finish when that shows it, and is not repeated when the thread works again', async () => {
       await reply('Which check is open?');
-      await service.review(THREAD);
-      await said('user', 'Never mind, which agent is out?');
-      await said('assistant', 'The tester.');
-      await service.review(THREAD);
-
-      expect(await answersShown()).toEqual([]);
-    });
-
-    it('leaves it to the finish when the thread is done, and does not repeat it when the thread works again', async () => {
-      await reply('Which check is open?');
-      await said('assistant', 'None, it is ready.');
+      await answers('None, it is ready.', 'Which check is open?');
       setThread({ id: THREAD, outcome: { summary: null, seq: 9 } });
       await service.review(THREAD);
       await tick();
@@ -1825,6 +1832,19 @@ describe('CommandCenterNotifyService', () => {
       expect(await answersShown()).toEqual([]);
       expect(await managerRows()).toMatchObject([
         { threadDone: [{ summary: 'None, it is ready.' }] },
+      ]);
+    });
+
+    it('stands before the finish when the finish says something else', async () => {
+      await reply('Which check is open?');
+      await answers('Pathing.', 'Which check is open?');
+      await answers('The whole task is done.');
+      setThread({ id: THREAD, outcome: { summary: null, seq: 9 } });
+      await service.review(THREAD);
+
+      expect(await managerRows()).toMatchObject([
+        { threadReplied: { text: 'Pathing.' } },
+        { threadDone: [{ summary: 'The whole task is done.' }] },
       ]);
     });
   });

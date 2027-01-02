@@ -20,6 +20,7 @@ import type {
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
+import { managerReplyKey } from '../utils/manager-reply';
 import { readRunOutcomes } from '../utils/run-outcomes';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentEventBus } from './agent-events.bus';
@@ -59,6 +60,8 @@ interface Harness {
   /** The seq of the user's newest message, and of the run's newest own turn end. */
   userMessageSeq: number | null;
   turnEndSeq: number | null;
+  /** The user's messages, as their rows hold them. */
+  userMessages: object[];
 }
 
 function setUp(): Harness {
@@ -85,9 +88,14 @@ function setUp(): Harness {
     listingReads: 0,
     userMessageSeq: null,
     turnEndSeq: null,
+    userMessages: [],
   };
   const em = { fork: () => em } as unknown as EntityManager;
   const itemDao = {
+    newestUserMessages: async () =>
+      harness.userMessages.map((payload) => ({
+        payload: JSON.stringify(payload),
+      })),
     newestUserMessagePerRun: async ([runId]: string[]) =>
       new Map(
         harness.userMessageSeq === null
@@ -167,6 +175,9 @@ function setUp(): Harness {
       },
     } as unknown as ChatArtifactsService,
     harness.goalWriters,
+    undefined,
+    undefined,
+    itemDao,
   );
   return harness;
 }
@@ -986,6 +997,31 @@ describe('RunOutcomeBroker — the answer mark', () => {
         payload: { message: 'previous', nodeId: 'manager' },
       },
     ]);
+  });
+
+  it('names the user’s message from the Manager it answers, and marks nothing for a name no such message gave', async () => {
+    const harness = setUp();
+    harness.userMessages = [
+      { clientMessageId: 'own-1', text: 'typed here' },
+      { clientMessageId: 'm-1', fromManager: true, text: 'what is that?' },
+    ];
+    harness.broker.register('run-1', 'manager', sinkFor(harness));
+    const markFor = (id: string) =>
+      harness.broker.markAnswer(
+        'run-1',
+        'manager',
+        'manager',
+        'final',
+        undefined,
+        managerReplyKey(id),
+      );
+
+    expect(await markFor('own-1')).toEqual({ status: 'unknown-reply' });
+    expect(harness.rows).toHaveLength(0);
+    expect(await markFor('m-1')).toMatchObject({ status: 'recorded' });
+    expect(harness.rows[0]?.payload).toMatchObject({
+      replyTo: managerReplyKey('m-1'),
+    });
   });
 
   it('stamps the script call that marked it', async () => {

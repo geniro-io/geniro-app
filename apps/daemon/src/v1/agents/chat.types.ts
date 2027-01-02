@@ -8514,13 +8514,16 @@ export const AnswerMarkPayloadSchema = z.object({
   message: AnswerMessageSchema,
   nodeId: z.string(),
   scriptCallId: z.string().optional(),
+  /** The user's message from the manager's chat it answers, by `managerReplyKey`. */
+  replyTo: z.string().optional(),
 });
 export type AnswerMarkPayload = z.infer<typeof AnswerMarkPayloadSchema>;
 
 export type AnswerMarkOutcome =
   | { status: 'recorded'; seq: number }
   | { status: 'in-call' }
-  | { status: 'compacting' };
+  | { status: 'compacting' }
+  | { status: 'unknown-reply' };
 
 /** Why a compaction turn records no thread outcome. */
 export const COMPACTION_RECORDS_NOTHING =
@@ -9008,6 +9011,8 @@ export interface ThreadDoneAnswer {
 
 export interface ThreadRepliedRow {
   runId: string;
+  /** The thread's own message, by its seq there. */
+  answerSeq: number;
   title: string;
   handle: string;
   text: string;

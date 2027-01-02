@@ -221,6 +221,46 @@ describe('PinnedRequests over the requests of other chats', () => {
     ).toBe('half');
   });
 
+  it('points the way to a card that came back with a reply until it was on screen, and leaves it in its place', () => {
+    const back = relayed('c', {
+      toolName: 'ask_user_question',
+      questions: [{ question: 'Which one, c?' }],
+      askedBack: { words: 'what is c?', reply: 'C is the cache.' },
+    });
+    const marks = (el: HTMLElement): string[] =>
+      [
+        ...el.querySelectorAll('button:not([hidden]) [data-slot="unseen-dot"]'),
+      ].map(
+        (dot) =>
+          dot.closest('button')!.getAttribute('aria-label') ??
+          dot.closest('button')!.textContent,
+      );
+    const { el, redraw } = draw(
+      <Dock own={[OWN]} others={[asked('a'), asked('b')]} />,
+    );
+    expect(marks(el)).toEqual([]);
+    redraw(<Dock own={[OWN]} others={[asked('a'), asked('b'), back]} />);
+    expect(marks(el)).toEqual([
+      'Waiting on you · 3 questions · 1 with a reply',
+    ]);
+
+    redraw(<Dock own={[]} others={[asked('a'), asked('b'), back]} />);
+    press(el, 'button[data-part="others"]:not([hidden])');
+    expect(openCard(el)).toBe('b');
+    expect(marks(el)).toEqual(['Next request, a chat replied to you']);
+
+    press(el, '[aria-label="Previous request"]');
+    expect(openCard(el)).toBe('a');
+    expect(marks(el)).toEqual(['Next request, a chat replied to you']);
+
+    press(el, '[aria-label^="Next request"]');
+    press(el, '[aria-label^="Next request"]');
+    expect(openCard(el)).toBe('c');
+    expect(marks(el)).toEqual([]);
+    press(el, '[aria-label="Previous request"]');
+    expect(marks(el)).toEqual([]);
+  });
+
   it('shows the first card of a part that stood empty until then', () => {
     const { el, redraw } = draw(<Dock own={[]} others={[]} />);
     redraw(<Dock own={[]} others={[asked('a')]} />);

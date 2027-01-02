@@ -58,6 +58,9 @@ describe('a question of another chat the user answered with a question', () => {
       </CardLayoutProvider>,
     );
 
+    expect(
+      el.querySelector('[data-slot="thread-question-replied"]')?.textContent,
+    ).toBe('Replied');
     const note = el.querySelector('[data-slot="asked-back"]');
     expect(note?.textContent).toContain('What is the difference?');
     expect(note?.textContent).toContain('Redis is the shared one.');

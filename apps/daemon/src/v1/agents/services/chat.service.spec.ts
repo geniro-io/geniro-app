@@ -133,6 +133,7 @@ import {
 } from '../utils/host-question';
 import { hostResourceResultText } from '../utils/host-resource-card';
 import { lateResultNotice } from '../utils/late-script-result';
+import { managerReplyKey } from '../utils/manager-reply';
 import { MCP_GRANT_TOOL_OPTION } from '../utils/mcp-gateway';
 import {
   readPendingCards,
@@ -12753,6 +12754,16 @@ describe('ChatService', () => {
     expect(opening.payload).toMatchObject({ fromManager: true });
     expect(followUp.payload).toMatchObject({ fromManager: true });
     expect(own.payload).not.toHaveProperty('fromManager');
+
+    const prompt = claude.start.mock.calls[0]![0].prompt;
+    const [taken, typed] = claude.handles[0]!.sendUserMessage.mock.calls.map(
+      ([message]) => (message as { text: string }).text,
+    );
+    expect(prompt).toContain(`reply_to: "${managerReplyKey('manager-1')}"`);
+    expect(taken).toContain(`reply_to: "${managerReplyKey('manager-2')}"`);
+    expect(typed).toBe('third');
+    expect(opening.payload).toMatchObject({ text: 'first' });
+    expect(followUp.payload).toMatchObject({ text: 'second' });
     claude.finish();
     await drain();
   });

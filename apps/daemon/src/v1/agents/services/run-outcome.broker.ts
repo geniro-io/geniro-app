@@ -19,9 +19,12 @@ import {
   type ThreadOutcomePayload,
   type ThreadOutcomeWriteOutcome,
 } from '../chat.types';
+import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { unprovenGoals } from '../utils/goal-check-rules';
+import { parseJsonColumn } from '../utils/json-util';
 import { KeyedChain } from '../utils/keyed-chain';
+import { managerReplyKeyOf } from '../utils/manager-reply';
 import {
   pullRequestLabel,
   pullRequestOutcomeKey,
@@ -51,6 +54,9 @@ import { GoalsService } from './goals.service';
 import { HostSinkBroker, type HostSinkUnavailable } from './host-sink.broker';
 import { PullRequestCaptureService } from './pull-request-capture.service';
 import { RunOutcomeHistoryService } from './run-outcome-history.service';
+
+/** How many of the user's newest messages are looked at for the one an answer names. */
+const REPLIES_READ = 200;
 
 /** The conversation behind a `record_outcome` call. */
 export interface RunOutcomeRecorder {
@@ -109,6 +115,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     /** The goals as they stand and the code their checks ran on. Optional for the positional specs. */
     @Optional() private readonly goals?: GoalsService,
     @Optional() private readonly proofs?: GoalProofService,
+    @Optional() private readonly itemDao?: ItemDao,
   ) {
     super();
   }
@@ -167,6 +174,8 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
   /**
    * Mark one message of the thread as the answer the user asked for. Only the
    * thread's own flow has one: an agent answering a call replies to its caller.
+   * `replyTo` names the user's message from the manager's chat it answers, which
+   * is what carries it there.
    */
   async markAnswer(
     runId: string,
@@ -174,6 +183,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     caller: string,
     message: AnswerMessage,
     origin?: RowOrigin,
+    replyTo: string | null = null,
   ): Promise<AnswerMarkOutcome | HostSinkUnavailable> {
     return this.deliver(
       runId,
@@ -189,10 +199,14 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
           if (recorder.callId !== null || recorder.conversationId !== null) {
             return { status: 'in-call' };
           }
+          if (replyTo !== null && !(await this.isReply(runId, replyTo))) {
+            return { status: 'unknown-reply' };
+          }
           const payload: AnswerMarkPayload = {
             message,
             nodeId: recorder.memberId,
             ...originFields(origin),
+            ...(replyTo === null ? {} : { replyTo }),
           };
           const item = await sink.persistItem(
             memberId,
@@ -202,6 +216,19 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
           );
           return { status: 'recorded', seq: item.seq };
         }),
+    );
+  }
+
+  private async isReply(runId: string, key: string): Promise<boolean> {
+    const rows = await this.itemDao?.newestUserMessages(
+      runId,
+      REPLIES_READ,
+      this.em.fork(),
+    );
+    return (
+      rows?.some(
+        (row) => managerReplyKeyOf(parseJsonColumn(row.payload)) === key,
+      ) === true
     );
   }
 

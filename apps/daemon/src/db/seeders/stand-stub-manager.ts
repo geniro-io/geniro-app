@@ -84,7 +84,9 @@ const LONG_REPLY = [
  * message names, on every such message; it passes the user's permission on with
  * `tell_threads` to the handles it names; and a
  * thread asks permission to run a command, whether to merge, or a question it
- * puts again with its reply when the user asks something back.
+ * puts again with its reply when the user asks something back. A message from
+ * the manager's chat is acknowledged, then a report of other work is marked as
+ * an answer, and only the turn after names its words as the answer to it.
  */
 export const STAND_STUB_MANAGER = `const START_CHATS = ${JSON.stringify(START_CHATS)};
 const askedChats = (message) => Object.keys(START_CHATS)
@@ -142,6 +144,19 @@ const askToMergeTurn = (first) => {
   send(initLine(['AskUserQuestion']));
   void askToMerge(first).then(turn.release);
   return turn;
+};
+const replyKeyOf = (message) => (/reply_to: "([0-9a-f]+)"/.exec(textOf(message)) || [])[1];
+const answerLater = (message) => {
+  const server = geniroServer();
+  const turn = (after, text, mark) => setTimeout(async () => {
+    send(initLine([geniroToolName(server, 'record_outcome')]));
+    await useGeniroTools(server, null, [{ name: 'record_outcome', input: { answer: 'final', ...mark } }]);
+    say(text, { kind: 'task-notification', producer: 'session-task' });
+  }, after);
+  send(replayLine(message));
+  say('Got it, asking the tester.');
+  turn(5000, 'The draft of the release notes is pushed.', {});
+  turn(10000, 'It compares the two texts, not a list of words: “pnpm only” and “never npm” count as one.', { reply_to: replyKeyOf(message) });
 };
 const DUPLICATES_QUESTIONS = ${JSON.stringify(DUPLICATES_QUESTIONS)};
 const askAgainTurn = (first) => {

@@ -6,6 +6,7 @@ import { ItemDao } from '../dao/item.dao';
 import { assertNothingWithheld } from '../utils/failed-turn';
 import { itemToWire } from '../utils/item-wire';
 import { literalAnswer, type SentWords } from '../utils/literal-answer';
+import { managerReplyKey, withReplyNotes } from '../utils/manager-reply';
 import { arriving, handOver, waitingItsTurn } from '../utils/run-arrivals';
 
 /** What the thread says of a message about to go out. */
@@ -110,7 +111,12 @@ export class MessageSendService {
       }
       return wire;
     }
-    const said = await this.wordsOf(runId, words, resends);
+    const said = withReplyNotes(
+      await this.wordsOf(runId, words, resends),
+      fromManager && clientMessageId !== undefined
+        ? [managerReplyKey(clientMessageId)]
+        : [],
+    );
     const delivered = await handOver(runId, () =>
       deliver({ said, resent, paused: true }),
     );

@@ -4953,6 +4953,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         'manager',
         'previous',
         { scriptCallId: 'x1#2' },
+        null,
       ],
     ]);
 

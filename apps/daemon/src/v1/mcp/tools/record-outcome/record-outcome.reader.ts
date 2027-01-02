@@ -123,31 +123,46 @@ export const ThreadOutcomeArgsSchema = z
   .strict();
 
 /**
- * Take `answer` out of a call: it marks a message whatever else the call
- * records, so the two other readers never see it.
+ * Take `answer`, and the `reply_to` that goes with it, out of a call: they mark
+ * a message whatever else the call records, so the two other readers never see
+ * them.
  */
-export function takeAnswer(
-  args: Record<string, unknown>,
-):
-  | { answer: AnswerMessage | null; rest: Record<string, unknown> }
+export function takeAnswer(args: Record<string, unknown>):
+  | {
+      answer: AnswerMessage | null;
+      replyTo: string | null;
+      rest: Record<string, unknown>;
+    }
   | { error: string } {
-  const { answer, ...rest } = args;
+  const { answer, reply_to: named, ...rest } = args;
+  const replyTo = typeof named === 'string' ? named.trim() || null : null;
+  if (replyTo === null && (named ?? '') !== '') {
+    return { error: 'reply_to is the text a message of the user gives for it' };
+  }
   if (answer === undefined || answer === null) {
-    return { answer: null, rest };
+    return replyTo === null
+      ? { answer: null, replyTo, rest }
+      : { error: 'reply_to goes with answer: send both' };
   }
   const read = AnswerMessageSchema.safeParse(answer);
   return read.success
-    ? { answer: read.data, rest }
+    ? { answer: read.data, replyTo, rest }
     : {
         error:
           'answer is "final" (the message you end this turn with) or "previous" (the last message you wrote before this call)',
       };
 }
 
+export const UNKNOWN_REPLY =
+  'nothing was marked: reply_to names no message the user sent this thread from the Manager. Copy it from the note under that message, or leave it out';
+
 /** The receipt for a marked answer that was not refused. */
 export function answerMarkResultText(
   message: AnswerMessage,
-  outcome: AnswerMarkOutcome | HostSinkUnavailable,
+  replyTo: string | null,
+  outcome:
+    | Exclude<AnswerMarkOutcome, { status: 'unknown-reply' }>
+    | HostSinkUnavailable,
 ): string {
   if (outcome.status === 'unavailable') {
     return `Answer not marked: ${outcome.reason}.`;
@@ -158,9 +173,13 @@ export function answerMarkResultText(
   if (outcome.status === 'in-call') {
     return "Nothing to mark: you are answering another agent's call, so your reply goes to your caller as its result. End your turn with your full answer.";
   }
-  return message === 'final'
-    ? 'The message you end this turn with is marked as the answer: write the whole answer in it, and nothing after it.'
-    : "Your last message before this call is marked as the answer: the user reads it on the thread's card, so do not repeat it or point back to it.";
+  const receipt =
+    message === 'final'
+      ? 'The message you end this turn with is marked as the answer: write the whole answer in it, and nothing after it.'
+      : "Your last message before this call is marked as the answer: the user reads it on the thread's card, so do not repeat it or point back to it.";
+  return replyTo === null
+    ? receipt
+    : `${receipt} The Manager shows it as the answer to the user's message.`;
 }
 
 /** Whether a call records how the thread ended rather than a pull request. */

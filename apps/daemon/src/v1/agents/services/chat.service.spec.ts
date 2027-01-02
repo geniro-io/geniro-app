@@ -135,6 +135,7 @@ import {
 } from '../utils/host-question';
 import { hostResourceResultText } from '../utils/host-resource-card';
 import { lateResultNotice } from '../utils/late-script-result';
+import { managerReplyKey } from '../utils/manager-reply';
 import { MCP_GRANT_TOOL_OPTION } from '../utils/mcp-gateway';
 import {
   readPendingCards,
@@ -704,6 +705,7 @@ class FakeItemDao {
     itemId: string,
     clientMessageId: string,
     pressTrace?: unknown,
+    fromManager = false,
   ): Promise<Item> {
     const item = this.items.find(
       (row) => row.runId === runId && row.id === itemId,
@@ -715,6 +717,7 @@ class FakeItemDao {
       ...JSON.parse(item.payload),
       clientMessageId,
       ...(pressTrace === undefined ? {} : { pressTrace }),
+      ...(fromManager ? { fromManager } : {}),
     });
     return item;
   }
@@ -863,6 +866,16 @@ class FakeItemDao {
           i.seq <= throughSeq,
       )
       .sort((a, b) => a.seq - b.seq);
+  }
+  async newestRowsOfKinds(
+    runId: string,
+    kinds: readonly string[],
+    limit: number,
+  ): Promise<Item[]> {
+    return this.items
+      .filter((i) => i.runId === runId && kinds.includes(i.kind))
+      .sort((a, b) => a.seq - b.seq)
+      .slice(-limit);
   }
   /** The real one's contract: rows of `kinds` whose payload's `id` is in `ids`. */
   async rowsByPayloadId(
@@ -1368,8 +1381,8 @@ function fakeAdapter(
       approvalProbe: () => real.approvalProbe(),
       // The answer fold is the adapter's too: the double must not decide
       // where a verdict's free text lands inside a CLI's tool input.
-      withAnswer: (input: unknown, answer: string) =>
-        real.withAnswer(input, answer),
+      withAnswer: (input: unknown, answer: string, note?: string) =>
+        real.withAnswer(input, answer, note),
       // Mirrors the real adapters: only claude can stream partial text.
       // A test seam for the claim→register window: the real adapter probes the
       // installed CLI here, so this is where a concurrent delete lands.
@@ -2898,6 +2911,58 @@ describe('ChatService', () => {
         await drain();
 
         expect(cards()).toBe(2);
+        await settle(claude);
+      });
+
+      it('brings the question back with what the user asked and the reply to it, and the answer given then reaches the agent once', async () => {
+        const { service, claude, userQuestions, approvals, itemDao } = setup();
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await service.sendMessage(run.id, 'hello');
+        const answerCard = async (words: string): Promise<string> => {
+          await drain();
+          const { requestId } = approvals.listByRun(run.id)[0]!;
+          approvals.resolve(run.id, requestId, true, words);
+          await drain();
+          return requestId;
+        };
+        const asked = userQuestions.ask(run.id, SINGLE_AGENT_NODE, MERGE, null);
+        const first = await answerCard('What is merged?');
+        await asked;
+
+        const again = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          MERGE,
+          null,
+          undefined,
+          [],
+          undefined,
+          undefined,
+          'The export fix.',
+        );
+        const second = await answerCard('Yes');
+
+        await expect(again).resolves.toEqual({
+          status: 'answered',
+          answer: 'Yes',
+        });
+        expect(approvals.listByRun(run.id)).toEqual([]);
+        expect(
+          itemDao.items
+            .filter((i) => i.kind === 'approval_request')
+            .map((i): unknown => JSON.parse(i.payload)),
+        ).toMatchObject([
+          { id: first },
+          {
+            id: second,
+            questions: [{ question: 'Merge it?' }],
+            askedBack: {
+              reply: 'The export fix.',
+              words: 'What is merged?',
+              requestId: first,
+            },
+          },
+        ]);
         await settle(claude);
       });
 
@@ -12805,6 +12870,37 @@ describe('ChatService', () => {
     await drain();
   });
 
+  it('marks the user row of a message sent from the Manager, on a new turn and on a delivered follow-up', async () => {
+    const { service, claude } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    const opening = await service.sendMessage(run.id, 'first', [], {
+      clientMessageId: 'manager-1',
+      fromManager: true,
+    });
+    const followUp = await service.sendMessage(run.id, 'second', [], {
+      clientMessageId: 'manager-2',
+      fromManager: true,
+    });
+    const own = await service.sendMessage(run.id, 'third', [], {
+      clientMessageId: 'own-1',
+    });
+    expect(opening.payload).toMatchObject({ fromManager: true });
+    expect(followUp.payload).toMatchObject({ fromManager: true });
+    expect(own.payload).not.toHaveProperty('fromManager');
+
+    const prompt = claude.start.mock.calls[0]![0].prompt;
+    const [taken, typed] = claude.handles[0]!.sendUserMessage.mock.calls.map(
+      ([message]) => (message as { text: string }).text,
+    );
+    expect(prompt).toContain(`reply_to: "${managerReplyKey('manager-1')}"`);
+    expect(taken).toContain(`reply_to: "${managerReplyKey('manager-2')}"`);
+    expect(typed).toBe('third');
+    expect(opening.payload).toMatchObject({ text: 'first' });
+    expect(followUp.payload).toMatchObject({ text: 'second' });
+    claude.finish();
+    await drain();
+  });
+
   it('keeps on the user row of a new turn and of a delivered follow-up when a person typed it, and nothing on a message nobody typed', async () => {
     const { service, claude } = setup();
     const run = await service.createChat({ agentKind: 'claude', cwd: dir });
@@ -17747,6 +17843,64 @@ describe('ChatService — approval modes (parity M1)', () => {
     await drain();
     expect(approvals.listByRun(run.id)).toEqual([]);
   });
+
+  it.each([
+    ['names geniro’s question tool', 'auto', 'ask_user_question'],
+    ['names none in plan mode', 'plan', 'ask it again with this tool'],
+  ] as const)(
+    'tells claude how to answer a question the user put back on its own card, and %s',
+    async (_what, approval, named) => {
+      const { service, claude, approvals } = setup();
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        approval,
+      });
+      await service.sendMessage(run.id, 'hi');
+      const ask = {
+        type: 'approval_request' as const,
+        toolName: 'AskUserQuestion',
+        input: QUESTION_INPUT,
+        requiresUserInteraction: true,
+        questions: [
+          {
+            question: 'Which color?',
+            header: null,
+            options: [{ label: 'Blue', description: null, preview: null }],
+            multiSelect: false,
+          },
+        ],
+      };
+      claude.emit({ ...ask, id: 'q-1' });
+      await drain();
+      approvals.resolve(
+        run.id,
+        cardIdFor(approvals, run.id, 'q-1'),
+        true,
+        'What is blue?',
+      );
+      claude.finish();
+      await drain();
+      const respond = vi.fn(() => true);
+      claude.sessions[0]!.onHeldApproval!({ ...ask, id: 'q-off' }, respond);
+      await drain();
+      approvals.resolve(
+        run.id,
+        cardIdFor(approvals, run.id, 'q-off'),
+        true,
+        'What is blue?',
+      );
+
+      for (const sent of [
+        claude.handles[0]!.respondApproval.mock.calls[0]![2],
+        (respond.mock.calls as unknown[][])[0]![1],
+      ]) {
+        expect(sent).toMatchObject({ response: 'What is blue?' });
+        expect(JSON.stringify(sent)).toContain(named);
+      }
+      await drain();
+    },
+  );
 
   describe('the CLI’s own question once Stop was pressed', () => {
     const ASKED = {

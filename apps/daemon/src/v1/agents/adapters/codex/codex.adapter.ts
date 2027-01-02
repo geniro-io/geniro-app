@@ -921,8 +921,8 @@ export class CodexAdapter extends AgentAdapter {
   }
 
   /** Carry the card's free text to the reply encoder. */
-  override withAnswer(input: unknown, answer: string): unknown {
-    return withCodexAnswer(input, answer);
+  override withAnswer(input: unknown, answer: string, note?: string): unknown {
+    return withCodexAnswer(input, answer, note);
   }
 
   // ── One-shot questions to a fresh app-server ──────────────────────────────

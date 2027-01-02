@@ -680,8 +680,11 @@ export abstract class AgentAdapter {
    * sanctioned mutation of a tool input anywhere: the base echoes the input
    * UNCHANGED, because a CLI with no question channel has no field to fold
    * into and inventing one would hand a tool an argument it never asked for.
+   *
+   * `_note` is geniro's word to the model about that answer. It goes where the
+   * model reads the answer, never into what a script or a card takes for it.
    */
-  withAnswer(input: unknown, _answer: string): unknown {
+  withAnswer(input: unknown, _answer: string, _note?: string): unknown {
     return input;
   }
 

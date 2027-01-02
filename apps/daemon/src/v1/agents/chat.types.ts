@@ -8555,13 +8555,16 @@ export const AnswerMarkPayloadSchema = z.object({
   message: AnswerMessageSchema,
   nodeId: z.string(),
   scriptCallId: z.string().optional(),
+  /** The user's message from the manager's chat it answers, by `managerReplyKey`. */
+  replyTo: z.string().optional(),
 });
 export type AnswerMarkPayload = z.infer<typeof AnswerMarkPayloadSchema>;
 
 export type AnswerMarkOutcome =
   | { status: 'recorded'; seq: number }
   | { status: 'in-call' }
-  | { status: 'compacting' };
+  | { status: 'compacting' }
+  | { status: 'unknown-reply' };
 
 /** Why a compaction turn records no thread outcome. */
 export const COMPACTION_RECORDS_NOTHING =
@@ -8850,6 +8853,14 @@ export interface HostRowWire {
    */
   threadDone?: ThreadDoneRow[];
   /**
+   * A thread's answer to what the user wrote it from the manager's chat, while
+   * the thread is not done.
+   *
+   * TWIN PARSER: read by `readThreadMessageRow` in
+   * `apps/ui/src/renderer/chats/thread-message-payload.ts`.
+   */
+  threadReplied?: ThreadRepliedRow;
+  /**
    * Items waiting for the user's review, announced in the command center's
    * manager chat: one item, or a summary of several of one kind.
    *
@@ -9039,6 +9050,17 @@ export interface ThreadDonePrevious {
 export interface ThreadDoneAnswer {
   text: string;
   at: string;
+}
+
+export interface ThreadRepliedRow {
+  runId: string;
+  /** The thread's own message, by its seq there. */
+  answerSeq: number;
+  title: string;
+  handle: string;
+  text: string;
+  /** The user's message it answers. */
+  inReplyTo: ThreadDoneAnswer;
 }
 
 export const WAITING_ITEM_KINDS = ['memory', 'lesson', 'knowledge'] as const;
@@ -13427,6 +13449,8 @@ export interface ThreadQuestionCardInput {
   options?: unknown;
   /** The thread row's `attachments`, as written (`utils/question-attachments.ts`). */
   attachments?: unknown;
+  /** The thread row's `askedBack`, as written (`utils/asked-back.ts`). */
+  askedBack?: unknown;
 }
 
 /** How many managed threads one `tell_threads` call may reach. */

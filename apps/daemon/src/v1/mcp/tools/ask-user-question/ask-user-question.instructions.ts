@@ -19,6 +19,7 @@ export function askUserQuestionInstructions(answeringACall: boolean): string {
     'IDENTICAL title and questions to keep waiting — that re-attaches to the same card and returns their answer as soon as it ' +
     'arrives, including one given while you were not waiting. Changing a word raises a second card and asks them twice. ' +
     'Once a call has had the answer, the same words asked again in that turn raise no card and are not answered: the call fails with ALREADY_ANSWERED and quotes the old answer as history, so go on from it only if you lost it. ' +
+    'When the user answers by asking you something ("what is that?", "explain it simpler"), the question is still open: call this tool again with the questions and options word for word as before and your whole answer to them in reply, not in the question. The card comes back with what they asked, your answer and the options; do not explain it in your reply text instead, which they may never see. ' +
     'For a new decision, say in the question what changed. A new message from the user or Stop clears this, and a question with pages or a picture is always asked.'
   );
 }

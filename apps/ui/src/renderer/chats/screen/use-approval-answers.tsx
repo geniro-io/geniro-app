@@ -68,7 +68,7 @@ export function useApprovalAnswers({
         const thread = await readRunById(chatApi, teamApi, threadRunId);
         await deliverToThread(
           { runId: threadRunId, isTeam: (thread?.teamId ?? null) !== null },
-          sendDtoOf(message),
+          { ...sendDtoOf(message), fromManager: true },
           apis,
           client,
         );

@@ -90,6 +90,7 @@ export const MAX_HOST_QUESTION_TEXT_LENGTH = 2000;
 export const MAX_HOST_OPTION_LABEL_LENGTH = 200;
 export const MAX_HOST_OPTION_DESCRIPTION_LENGTH = 600;
 export const MAX_HOST_QUESTION_TITLE_LENGTH = 200;
+export const MAX_HOST_QUESTION_REPLY_LENGTH = 4000;
 
 /**
  * Read an `ask_user_question` tool call's arguments into questions the card can
@@ -197,6 +198,14 @@ export function hostQuestionTextOverflow(
   if (titleOverflow !== null) {
     return titleOverflow;
   }
+  const replyOverflow = overflowOf(
+    'reply',
+    hostQuestionReply(args),
+    MAX_HOST_QUESTION_REPLY_LENGTH,
+  );
+  if (replyOverflow !== null) {
+    return replyOverflow;
+  }
   const raw: unknown[] = Array.isArray(args.questions)
     ? args.questions.slice(0, MAX_HOST_QUESTIONS)
     : [];
@@ -235,6 +244,15 @@ export function hostQuestionTextOverflow(
     }
   }
   return null;
+}
+
+/** What the agent says to a question the user answered this one with, or null. */
+export function hostQuestionReply(
+  args: Record<string, unknown>,
+): string | null {
+  return typeof args.reply === 'string' && args.reply.trim() !== ''
+    ? args.reply.trim()
+    : null;
 }
 
 function optionFields(option: unknown): {

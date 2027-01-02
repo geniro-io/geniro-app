@@ -19,7 +19,9 @@ import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { itemToWire } from '../../agents/utils/item-wire';
+import { managerReplyKey } from '../../agents/utils/manager-reply';
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
+import type { ItemKind } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
@@ -93,6 +95,10 @@ interface RunFields {
   lastActivityAt?: string | null;
   attentionAt?: string | null;
   machine?: { id: string };
+  teamId?: string;
+  leadMemberId?: string;
+  rootsWorking?: number;
+  awaitingCalls?: number;
 }
 
 function runOf(fields: RunFields): RunWire {
@@ -103,6 +109,10 @@ function runOf(fields: RunFields): RunWire {
     teamId: null,
     outcome: null,
     pullRequests: [],
+    holdingFor: 0,
+    awaitingCalls: 0,
+    rootsWorking: 0,
+    leadMemberId: null,
     ...fields,
   } as unknown as RunWire;
 }
@@ -134,12 +144,15 @@ describe('CommandCenterNotifyService', () => {
   let ownedManager: string | null;
   /** Threads whose end one turn for the whole request tells. */
   let toldWhole: Set<string>;
+  /** Team runs whose lead waits on agents it started. */
+  let leadsWaiting: Set<string>;
   let outbox: AnswerOutbox;
   let service: CommandCenterNotifyService;
 
   beforeEach(async () => {
     ownedManager = MANAGER;
     toldWhole = new Set();
+    leadsWaiting = new Set();
     changes = new Subject<CommandCenterChangedEvent>();
     boardThreads = new Set();
     db = await commandCenterDb();
@@ -205,6 +218,7 @@ describe('CommandCenterNotifyService', () => {
       } as unknown as ChatService,
       {
         listRuns: vi.fn(() => Promise.resolve([])),
+        leadWaitsOnWork: (runId: string) => leadsWaiting.has(runId),
       } as unknown as TeamExecutorService,
       approvals,
       itemDao,
@@ -1707,6 +1721,165 @@ describe('CommandCenterNotifyService', () => {
     const input = raiseOwnedCard.mock.calls[0]?.[2].input;
     expect(input).toMatchObject({ threadRequestId: REQUEST, attachments });
     expect(input).not.toHaveProperty('moreAttachments');
+  });
+
+  it('brings a question back to the manager with what the user asked and the answer to it', async () => {
+    boardThreads.add(THREAD);
+    setThread({ id: THREAD, title: 'Billing cache', status: 'running' });
+    const askedBack = {
+      reply: 'Redis is the shared one.',
+      words: 'What is the difference?',
+      requestId: 'req-0',
+    };
+    await openQuestion(
+      THREAD,
+      vi.fn<Responder>(() => true),
+      { askedBack },
+    );
+
+    await service.review(THREAD);
+
+    expect(raiseOwnedCard).toHaveBeenCalledTimes(1);
+    expect(raiseOwnedCard.mock.calls[0]?.[2].input).toMatchObject({
+      threadRequestId: REQUEST,
+      questions: QUESTIONS,
+      askedBack,
+    });
+  });
+
+  describe('an answer to a message the user sent from the manager’s chat', () => {
+    const LEADING = {
+      id: THREAD,
+      status: 'running',
+      teamId: 'crew',
+      leadMemberId: 'lead',
+    };
+    let seq: number;
+
+    beforeEach(async () => {
+      seq = 0;
+      await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    });
+
+    async function row(
+      kind: ItemKind,
+      payload: object,
+      role: string | null = null,
+    ): Promise<void> {
+      await tick();
+      seq += 1;
+      await db.seedItem(THREAD, seq, new Date(), kind, payload, { role });
+      await tick();
+    }
+    const said = (role: 'user' | 'assistant', text: string) =>
+      row('message', { text }, role);
+    const reply = (text: string) =>
+      row(
+        'message',
+        { text, clientMessageId: text, fromManager: true },
+        'user',
+      );
+    const turnEnds = () => row('turn_complete', {});
+    /** One turn of the agent's: its words, marked as the answer, naming the user's message only when `to` is given. */
+    async function answers(text: string, to?: string): Promise<void> {
+      await row('answer_mark', {
+        message: 'final',
+        nodeId: 'lead',
+        ...(to === undefined ? {} : { replyTo: managerReplyKey(to) }),
+      });
+      await said('assistant', text);
+      await turnEnds();
+    }
+
+    async function answersShown(): Promise<unknown[]> {
+      return (await managerRows()).flatMap((row) => {
+        const { threadReplied } = row as { threadReplied?: unknown };
+        return threadReplied === undefined ? [] : [threadReplied];
+      });
+    }
+
+    it('is the message that names it, however late it comes: never the acknowledgement before it, nor the report after', async () => {
+      leadsWaiting.add(THREAD);
+      setThread(LEADING);
+      await reply('Which check is open?');
+      await said('assistant', 'Got it, asking the tester.');
+      await turnEnds();
+      await service.review(THREAD);
+      await answers('The draft is pushed.');
+      await service.review(THREAD);
+      expect(await answersShown()).toEqual([]);
+
+      await answers('Pathing: it fails on one map.', 'Which check is open?');
+      await service.review(THREAD);
+      await answers('The agent reported one more case.');
+      await service.review(THREAD);
+      const restarted = makeService();
+      await restarted.review(THREAD);
+      restarted.onModuleDestroy();
+
+      expect(await answersShown()).toEqual([
+        {
+          runId: THREAD,
+          answerSeq: 8,
+          title: 'Billing cache',
+          handle: 't1',
+          text: 'Pathing: it fails on one map.',
+          inReplyTo: {
+            text: 'Which check is open?',
+            at: expect.any(String),
+          },
+        },
+      ]);
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('waits while the lead works, and comes once it rests, in a wait inside its turn or on a monitor', async () => {
+      await reply('Which check is open?');
+      await answers('Pathing.', 'Which check is open?');
+      setThread({ ...LEADING, rootsWorking: 1 });
+      await service.review(THREAD);
+      expect(await answersShown()).toEqual([]);
+
+      setThread({ ...LEADING, rootsWorking: 1, awaitingCalls: 1 });
+      await service.review(THREAD);
+      await reply('And then?');
+      await answers('The release.', 'And then?');
+      setThread({ id: THREAD, monitorsOpen: 1 });
+      await service.review(THREAD);
+
+      expect(await answersShown()).toMatchObject([
+        { text: 'Pathing.', inReplyTo: { text: 'Which check is open?' } },
+        { text: 'The release.', inReplyTo: { text: 'And then?' } },
+      ]);
+    });
+
+    it('is left to the finish when that shows it, and is not repeated when the thread works again', async () => {
+      await reply('Which check is open?');
+      await answers('None, it is ready.', 'Which check is open?');
+      setThread({ id: THREAD, outcome: { summary: null, seq: 9 } });
+      await service.review(THREAD);
+      await tick();
+      setThread({ id: THREAD, monitorsOpen: 1 });
+      await service.review(THREAD);
+
+      expect(await answersShown()).toEqual([]);
+      expect(await managerRows()).toMatchObject([
+        { threadDone: [{ summary: 'None, it is ready.' }] },
+      ]);
+    });
+
+    it('stands before the finish when the finish says something else', async () => {
+      await reply('Which check is open?');
+      await answers('Pathing.', 'Which check is open?');
+      await answers('The whole task is done.');
+      setThread({ id: THREAD, outcome: { summary: null, seq: 9 } });
+      await service.review(THREAD);
+
+      expect(await managerRows()).toMatchObject([
+        { threadReplied: { text: 'Pathing.' } },
+        { threadDone: [{ summary: 'The whole task is done.' }] },
+      ]);
+    });
   });
 
   it('puts no attachments on the manager card for a question row written before they existed', async () => {

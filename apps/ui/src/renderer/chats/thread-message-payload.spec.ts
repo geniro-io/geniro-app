@@ -330,6 +330,23 @@ describe('readThreadMessageRow', () => {
   });
 });
 
+it('reads what a chat answered a message sent from the manager’s chat, and nothing without its words', () => {
+  const replied = {
+    runId: 'r-otter',
+    title: 'Otter',
+    handle: 't3',
+    text: 'Pathing is open.',
+    inReplyTo: { text: 'Which one?', at: '2027-01-02T10:00:00.000Z' },
+  };
+  expect(readThreadMessageRow({ threadReplied: replied })).toEqual({
+    kind: 'replied',
+    replied,
+  });
+  expect(
+    readThreadMessageRow({ threadReplied: { ...replied, text: '' } }),
+  ).toBeNull();
+});
+
 describe('readThreadMessageRow waiting items', () => {
   it('reads a kind with its items', () => {
     expect(

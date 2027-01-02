@@ -32783,6 +32783,12 @@ export interface SendMessageDto {
      * @memberof SendMessageDto
      */
     pressTrace?: SendMessageDtoPressTrace;
+    /**
+     * Sent from a card in the manager's chat or the Inbox, so the chat's answer is shown there too
+     * @type {boolean}
+     * @memberof SendMessageDto
+     */
+    fromManager?: boolean;
 }
 
 

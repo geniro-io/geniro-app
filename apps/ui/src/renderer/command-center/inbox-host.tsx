@@ -746,7 +746,7 @@ export function InboxHost({
       const { teamId } = card?.run ?? (await readThread(apis, runId));
       await deliverToThread(
         { runId, isTeam: teamId !== null },
-        message,
+        { ...message, fromManager: true },
         apis,
         client,
       );

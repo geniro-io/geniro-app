@@ -335,7 +335,10 @@ import {
   claudeCardQuestions,
   withResponse,
 } from './utils/claude-question.utils';
-import { ClaudeQuestionLeadIn } from './utils/claude-question-lead-in.utils';
+import {
+  ClaudeQuestionLeadIn,
+  withAnswerNote,
+} from './utils/claude-question-lead-in.utils';
 import { inClaudeTempRoot } from './utils/claude-scratchpad.utils';
 import {
   heldSessionContext,
@@ -1241,8 +1244,8 @@ export class ClaudeAdapter extends AgentAdapter {
    * Code Mode script read on every card, and per question on `answers`, keyed by
    * its text. `withResponse` owns that shape.
    */
-  override withAnswer(input: unknown, answer: string): unknown {
-    return withResponse(input, answer);
+  override withAnswer(input: unknown, answer: string, note?: string): unknown {
+    return withAnswerNote(withResponse(input, answer), note);
   }
 
   /** Per-turn `--mcp-config` file paths, written by prepareTurn. */

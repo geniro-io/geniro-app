@@ -336,6 +336,7 @@ export class TeamsController {
       true,
       undefined,
       typedAtOf(dto.pressTrace),
+      dto.fromManager,
     );
   }
 

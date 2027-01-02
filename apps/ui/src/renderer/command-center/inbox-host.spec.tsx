@@ -475,7 +475,10 @@ describe('InboxHost — what the cards’ presses reach', () => {
 
       expect(send).toHaveBeenCalledExactlyOnceWith({
         runId: 'run-b',
-        sendMessageDto: expect.objectContaining({ text: 'Ship it, please' }),
+        sendMessageDto: expect.objectContaining({
+          text: 'Ship it, please',
+          fromManager: true,
+        }),
       });
       expect(
         (fakes.board as { reload: ReturnType<typeof vi.fn> }).reload,

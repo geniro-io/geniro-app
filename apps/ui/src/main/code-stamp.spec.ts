@@ -1,5 +1,5 @@
 import type * as childProcess from 'node:child_process';
-import { type ExecFileOptions, execFileSync } from 'node:child_process';
+import { type ExecFileOptions } from 'node:child_process';
 import {
   appendFileSync,
   chmodSync,
@@ -27,6 +27,7 @@ import {
   vi,
 } from 'vitest';
 
+import { gitOutput as git } from './__tests__/git-output';
 import { readCodeStamp, sweepCodeStampLeftovers } from './code-stamp';
 
 /** Called in this process before each git the reading starts. */
@@ -81,14 +82,6 @@ beforeEach(() => {
   gitCalls.before = null;
   repo = newRepository(mkdtempSync(join(root, 'case-')), 'repo');
 });
-
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-  }).trim();
-}
 
 function newRepository(top: string, name: string): string {
   const dir = join(top, name);

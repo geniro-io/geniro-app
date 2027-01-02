@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle, GitStamp } from '../shared/contracts';
+import { textReply as reply } from './__tests__/fetch-answers';
 import {
   ThreadStartConductor,
   type ThreadStartDeps,
@@ -71,15 +72,6 @@ function thread(
 
 function idOf(row: ApprovedRow): string {
   return row.kind === 'thread' ? row.startId : row.taskId;
-}
-
-function reply(status: number, body = ''): Response {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    text: async () => body,
-    json: async () => JSON.parse(body) as unknown,
-  } as Response;
 }
 
 /**

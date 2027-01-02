@@ -12,6 +12,7 @@ import {
   pullRequestFixing,
   pullRequestResult,
 } from '../__fixtures__/pull-request-follows';
+import { liveState as live } from '../__tests__/live-state';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { pressRowMenuItem } from '../__tests__/row-menu';
 import { sharePanelsStub } from '../__tests__/share-panels';
@@ -2681,21 +2682,7 @@ describe('AgentCard — the instances of a called agent', () => {
 
   it('follows the callee’s live words in an instance’s line as each delta lands, the card itself unchanged', () => {
     const key = 'engineer::call-1';
-    const live = (text: string): LiveState => ({
-      text,
-      thinkingTokens: null,
-      thinkingText: null,
-      thinkingSince: null,
-      thinkingStretch: null,
-      composingTool: null,
-      composingBytes: null,
-      contextTokens: null,
-      contextWindowTokens: null,
-      spentInputTokens: null,
-      spentOutputTokens: null,
-      spentCacheReadTokens: null,
-      spentCostUsd: null,
-    });
+
     const store = createLiveValue<ReadonlyMap<string, LiveState>>(
       new Map([[key, live('Reading the lexer')]]),
     );

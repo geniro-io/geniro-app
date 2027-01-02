@@ -8,6 +8,7 @@ import {
 import { CommandCenterBroker } from '../../../agents/services/command-center.broker';
 import { CommandCenterOpsBroker } from '../../../agents/services/command-center-ops.broker';
 import type { McpCallContext, McpListContext } from '../../mcp.types';
+import { textOf } from '../__tests__/text-of';
 import {
   COMMAND_CENTER_GRAPH_PREFACE,
   readCommandCenterResultText,
@@ -76,10 +77,6 @@ function tool(
   commandOps: CommandCenterOpsBroker,
 ): ReadCommandCenterTool {
   return new ReadCommandCenterTool(managers, commandOps);
-}
-
-function textOf(result: { content: { text: string }[] }): string {
-  return result.content[0]!.text;
 }
 
 describe('readReadCommandCenterArgs', () => {

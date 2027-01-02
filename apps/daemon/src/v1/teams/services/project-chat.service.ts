@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
 
+import { messageOf } from '../../../utils/message-of';
 import type { ChangeChatSummary, RunWire } from '../../agents/chat.types';
 import { ChatService } from '../../agents/services/chat.service';
 import type { ProjectWire } from '../../projects/projects.types';
@@ -30,10 +31,6 @@ function canonical(path: string): string {
   } catch {
     return resolve(path);
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**

@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settle } from '../__tests__/settle';
 import type { DaemonClient, ProjectsChangedEvent } from '../daemon-client';
 import { announceTeamsChanged } from '../teams/team-write-signals';
 import type { McpProjectProfiles } from './mcp-migration-groups';
@@ -27,14 +28,6 @@ function Probe({
 }): null {
   seen = useProjectCliProfiles(teams, projectId, client);
   return null;
-}
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
 }
 
 afterEach(() => {

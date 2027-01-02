@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { Subscription } from 'rxjs';
 
+import { messageOf } from '../../../utils/message-of';
 import type { ThreadMessageSent } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { SPAN_ROW_KINDS } from '../../agents/utils/active-spans';
@@ -24,10 +25,6 @@ const CARD_KINDS = new Set<ItemKind>([
   'thread_outcome',
   'answer_mark',
 ]);
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /**
  * Turns what other modules publish into the command center's event of a run

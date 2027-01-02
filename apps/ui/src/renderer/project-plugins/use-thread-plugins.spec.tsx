@@ -10,6 +10,7 @@ import {
 } from '../__fixtures__/plugin-blocks';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
+import { settle } from '../__tests__/settle';
 import type {
   PluginBlock,
   PluginProjectBlocksDto,
@@ -68,12 +69,6 @@ const project = (
 });
 
 const openRoot = mountRoots();
-const settle = (): Promise<void> =>
-  act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
 
 const ignore = (): void => undefined;
 

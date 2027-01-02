@@ -7,6 +7,8 @@ import {
   DEFAULT_PRACTICE,
   type PracticeProgress,
 } from '../../shared/contracts';
+import { buttonNamed as button } from '../__tests__/buttons';
+import { dispatchClickAsync as click } from '../__tests__/clicks';
 import { CONFETTI_MS } from '../components/reward';
 import { PracticeColumn, PracticeTitleChip } from './practice-panel';
 import type { RemovalPlan } from './sample-items';
@@ -78,22 +80,6 @@ afterEach(() => {
   }
   mounted = [];
 });
-
-function button(scope: ParentNode, text: string): HTMLButtonElement {
-  const found = [...scope.querySelectorAll('button')].find(
-    (item) => item.textContent?.trim() === text,
-  );
-  if (!found) {
-    throw new Error(`button not found: ${text}`);
-  }
-  return found;
-}
-
-async function click(target: HTMLElement): Promise<void> {
-  await act(async () => {
-    target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
-}
 
 const SAMPLE_PROJECT = {
   id: 'p1',

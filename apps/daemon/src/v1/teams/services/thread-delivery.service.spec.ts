@@ -35,6 +35,7 @@ import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
 import type { ThreadMessage } from '../../runs/entity/thread-message.entity';
+import { runOf, TARGET } from '../__tests__/delivery-run';
 import type { HostWord } from '../teams.types';
 import type {
   TeamExecutorService,
@@ -61,7 +62,6 @@ vi.mock('../../agents/utils/persist-item', () => ({
 }));
 
 const SENDER = 'sender';
-const TARGET = 'target';
 
 const from: HostWakeOwner = {
   target: 'chat',
@@ -84,30 +84,6 @@ interface Row {
   status: 'waiting' | 'delivered' | 'cancelled';
   deliveryId: string | null;
   permissionEnded?: 'user' | 'time';
-}
-
-function runOf(extra: Partial<Run> = {}): Run {
-  return {
-    id: TARGET,
-    title: 'Target',
-    status: 'completed',
-    teamId: null,
-    agentKind: 'claude',
-    archivedAt: null,
-    projectId: null,
-    cwd: '/tmp',
-    createdAt: new Date(0),
-    updatedAt: new Date(0),
-    editsTeamSlug: null,
-    editsProjectId: null,
-    analysisSourceRunId: null,
-    analysisTeamSlug: null,
-    promptCacheExpiresAt: null,
-    promptCacheTtlMs: null,
-    contextTokens: null,
-    contextWindowTokens: null,
-    ...extra,
-  } as Run;
 }
 
 const ENDED_AT = '2026-12-31T22:28:01.000Z';

@@ -26,6 +26,7 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
+import { queueRows } from '../../tasks/__tests__/queue-rows';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { Task } from '../../tasks/entity/task.entity';
 import { ProjectDao } from '../dao/project.dao';
@@ -111,31 +112,12 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     projectId = project.id;
   });
 
-  async function addTask(
-    title: string,
-    status: Task['status'],
-    position: number,
-    runId: string | null = null,
-  ): Promise<Task> {
-    const task = await taskDao.create({
-      projectId,
-      title,
-      status,
-      position,
-      runId,
-    });
-    await em.flush();
-    return task;
-  }
-
-  async function addRun(
-    status: Run['status'],
-    agentKind: Run['agentKind'] = 'claude',
-  ): Promise<Run> {
-    const run = await runDao.create({ status, agentKind });
-    await em.flush();
-    return run;
-  }
+  const { addTask, addRun } = queueRows(() => ({
+    em,
+    taskDao,
+    runDao,
+    projectId,
+  }));
 
   async function arm(patch: Partial<Project>): Promise<void> {
     const project = await projectDao.getById(projectId, em);

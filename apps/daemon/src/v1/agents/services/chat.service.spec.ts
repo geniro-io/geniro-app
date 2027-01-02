@@ -46,11 +46,13 @@ import type { Item } from '../../runs/entity/item.entity';
 import type { NodeState } from '../../runs/entity/node-state.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import { AgentKind } from '../../runs/runs.types';
+import { delegateEvent as delegate } from '../__tests__/delegate-event';
 import { fakeSpawn } from '../__tests__/fake-child';
 import { fakeEntityManager } from '../__tests__/fake-entity-manager';
 import { profileOwning } from '../__tests__/fake-profile-identity';
 import { FakeWallTurnDao } from '../__tests__/fake-wall-turn-dao';
 import { runningGoalCheck } from '../__tests__/goal-checks-db';
+import { heldWorkDouble } from '../__tests__/held-work-double';
 import { NO_CALL_INDEX } from '../__tests__/no-call-index';
 import { NO_COMMANDS } from '../__tests__/no-commands';
 import { NO_STOPS } from '../__tests__/no-stops';
@@ -11655,20 +11657,6 @@ describe('ChatService', () => {
       finalText: null,
     });
 
-    /** A held-time double that records each catch-up it is asked for. */
-    function heldWorkDouble(
-      onCatchUp: (runId: string) => void = () => undefined,
-    ) {
-      const catchUpRun = vi.fn(async (runId: string) => {
-        onCatchUp(runId);
-        return new Map();
-      });
-      return {
-        catchUpRun,
-        held: { catchUpRun } as unknown as Pick<HeldWorkService, 'catchUpRun'>,
-      };
-    }
-
     it('catches up a CLI-timed turn before its settle is announced', async () => {
       const settledAtCatchUp: number[] = [];
       let statusesSeen: { status: string | null }[] = [];
@@ -22045,25 +22033,7 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
     });
     await service.sendMessage(run.id, 'go');
     await drain();
-    const delegate = (open: boolean): AgentEvent => ({
-      type: 'subagent_info',
-      id: 'call_spawn',
-      label: null,
-      kind: null,
-      prompt: null,
-      model: null,
-      durationMs: null,
-      tokens: null,
-      toolUses: null,
-      inputTokens: null,
-      outputTokens: null,
-      cacheReadTokens: null,
-      cacheCreationTokens: null,
-      costUsd: null,
-      stepsUnavailableReason: null,
-      backgroundOpen: open,
-      backgroundOutcome: open ? null : 'completed',
-    });
+
     claude.emit(delegate(true));
     claude.emit({
       type: 'turn_complete',

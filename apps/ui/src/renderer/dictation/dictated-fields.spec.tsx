@@ -19,6 +19,7 @@ import {
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
+import { settle as flush } from '../__tests__/settle';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import { ApprovalCard } from '../chats/approval-card';
 import { forgetQuestionDrafts } from '../chats/question-draft';
@@ -219,13 +220,6 @@ const FIELDS: Record<string, DictatedField> = {
 
 const MICROPHONE = 'Dictate (⌘D)';
 const SPOKEN = 'сделай commit';
-
-const flush = (): Promise<void> =>
-  act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
 
 const key = async (
   target: EventTarget,

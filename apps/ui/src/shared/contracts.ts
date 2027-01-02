@@ -1058,8 +1058,8 @@ export interface Settings {
    */
   agentsAtOnce: number | null;
   /**
-   * Whether geniro sends failed checks and conflicts of the pull requests its
-   * threads open back to their agents. `offSince` is when it was last switched
+   * Whether geniro sends what the checks of the pull requests its threads open
+   * came to, and their conflicts, back to their agents. `offSince` is when it was last switched
    * off and `followSince` when this Geniro first ran; both are main's alone.
    *
    * TWIN PARSER: `PullRequestFixConfigSchema` in the daemon's `v1/agents/chat.types.ts`.

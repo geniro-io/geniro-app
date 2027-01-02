@@ -59,9 +59,6 @@ describe('BlockShell', () => {
     expect(
       container.querySelector('[data-slot="block-state"][data-state="done"]'),
     ).not.toBeNull();
-    expect(
-      container.querySelector('[data-slot="block-status-badge"]'),
-    ).toBeNull();
 
     act(() => {
       button?.dispatchEvent(new MouseEvent('click', { bubbles: true }));

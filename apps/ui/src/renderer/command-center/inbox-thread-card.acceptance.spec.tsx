@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
+import { pastAskDelay as pause } from '../__tests__/past-ask-delay';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { pressRowMenuItem, rowMenuLabels } from '../__tests__/row-menu';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
@@ -26,7 +27,6 @@ import {
   ThreadIdentityContext,
   ThreadOpenContext,
 } from '../chats/thread-title';
-import { ASK_AFTER_MS } from '../chats/use-suggested-reply';
 import { ThreadArchiveContext } from '../components/thread-archive';
 import type { ThreadIdentity } from '../components/thread-head';
 import { CardLayoutProvider } from '../components/transcript-card';
@@ -583,14 +583,6 @@ describe("a suggested reply in an Inbox card's Reply", () => {
       },
     };
   }
-
-  const pause = (): Promise<void> =>
-    act(
-      () =>
-        new Promise<void>((resolve) => {
-          setTimeout(resolve, ASK_AFTER_MS + 100);
-        }),
-    );
 
   async function openReply(
     card: AttentionCard,

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { stubMatchMedia } from '../../__tests__/match-media';
 import { initTheme, setThemePreference } from '../../theme/apply-theme';
 import { MdEditor } from './md-editor';
 
@@ -26,17 +27,6 @@ vi.mock('@uiw/react-md-editor/markdown-editor.css', () => ({}));
 
 let container: HTMLDivElement;
 let root: Root | null = null;
-
-function stubMatchMedia(dark: boolean): void {
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn(() => ({
-      matches: dark,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })),
-  );
-}
 
 beforeEach(() => {
   container = document.createElement('div');

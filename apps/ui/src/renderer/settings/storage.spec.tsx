@@ -9,7 +9,9 @@ import type {
   WorktreeRemoval,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { deferred } from '../__tests__/deferred';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settleTwoMicrotasks as flush } from '../__tests__/settle';
 import {
   type StorageArchivedPeriod,
   type StorageCleanOption,
@@ -132,13 +134,6 @@ afterEach(() => {
 
 const openRoot = mountRoots();
 
-async function flush(): Promise<void> {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-}
-
 function buttonNamed(text: string): HTMLButtonElement {
   const button = [...container.querySelectorAll('button')].find((b) =>
     b.textContent?.includes(text),
@@ -231,17 +226,6 @@ async function remount(api: StorageClient): Promise<void> {
   act(() => root.unmount());
   root = openRoot(container).root;
   await act(async () => root.render(<Storage api={api} />));
-}
-
-function deferred<T>(): {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-} {
-  let resolve: (value: T) => void = () => undefined;
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
-  });
-  return { promise, resolve };
 }
 
 async function pressTwice(rowName: string, label = 'Delete'): Promise<void> {

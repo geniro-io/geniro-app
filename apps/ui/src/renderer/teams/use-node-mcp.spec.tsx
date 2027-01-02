@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliKind } from '../../shared/contracts';
 import { aRegistryServer, claudeAccount } from '../__fixtures__/mcp-registry';
+import { advanceAsync as wait } from '../__tests__/fake-clock';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   AccountConnectionsOff,
@@ -37,12 +38,6 @@ afterEach(() => {
 });
 
 const openRoot = mountRoots();
-
-async function wait(ms: number): Promise<void> {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms);
-  });
-}
 
 function listing(...names: string[]): AgentMcpListing {
   return {

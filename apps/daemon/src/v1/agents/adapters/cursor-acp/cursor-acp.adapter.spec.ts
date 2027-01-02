@@ -46,6 +46,7 @@ import { gatewayEndpointPath } from '../../utils/mcp-gateway';
 import { OpenExecuteCalls } from '../../utils/open-execute-calls';
 import type { SpawnedProcess, SpawnFn } from '../../utils/spawn-cli';
 import { fakeGroupChild } from '../__tests__/fake-group-child';
+import { framesOn } from '../__tests__/frames';
 import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
 import {
   DELEGATE_HOLD_IDLE_MS,
@@ -84,14 +85,6 @@ import {
   CURSOR_UNREACHABLE_FAILURE_PATTERN,
   CURSOR_USAGE_MAX_PAGES,
 } from './cursor-acp.const';
-
-/** The frames the adapter wrote to the child's stdin, parsed. */
-function framesOn(child: FakeChild): Record<string, unknown>[] {
-  return child.stdin.written
-    .split('\n')
-    .filter((line) => line.length > 0)
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
-}
 
 /** One NDJSON line of the agent's stdout. */
 function stdoutLine(message: unknown): string {

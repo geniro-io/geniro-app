@@ -3,6 +3,7 @@ import { act, Profiler } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { callItem as item } from '../__tests__/call-items';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { pinWholeSecond } from '../__tests__/whole-second';
 import { AgentIdentityContext } from '../agent-identity';
@@ -79,25 +80,6 @@ const CURSOR_IDENTITY: AgentIdentityCapability = {
   answersOneOff: false,
   oneOffParameters: [],
 };
-
-let seq = 0;
-function item(
-  kind: ChatItem['kind'],
-  payload: unknown,
-  memberId: string,
-): ChatItem {
-  seq += 1;
-  return {
-    id: `i-${seq}`,
-    runId: 'run-1',
-    memberId,
-    seq,
-    kind,
-    role: null,
-    payload,
-    createdAt: 'now',
-  };
-}
 
 function makeBlock(
   title?: string,
@@ -614,11 +596,7 @@ describe('CallBlock', () => {
         if (count === from) {
           expand();
         }
-        lines.push(
-          container.querySelector('[data-slot="block-pending"]')?.textContent ??
-            stateWords() ??
-            '',
-        );
+        lines.push(stateWords() ?? '');
       }
       return lines;
     }
@@ -1127,7 +1105,6 @@ describe('CallBlock', () => {
     expect(standingFacts()).toMatch(/^“pnpm test” · 39m \d+s$/);
     expand();
     expect(standingFacts()).toMatch(/^“pnpm test” · 39m \d+s$/);
-    expect(container.querySelector('[data-slot="block-pending"]')).toBeNull();
 
     const woken = [
       ...ended,

@@ -1,6 +1,7 @@
 import { readFileSync, rmSync } from 'node:fs';
 
 import { atomicWriteSync } from '../../../utils/atomic-file';
+import { messageOf } from '../../../utils/message-of';
 import {
   parseStartTimes,
   readProcessStartTimes,
@@ -234,7 +235,7 @@ export class ChildJournal {
       atomicWriteSync(this.path, JSON.stringify(file));
     } catch (err) {
       this.logger?.warn(
-        `could not write the child journal at ${this.path}: ${errorText(err)} — strays from this launch will not be reaped`,
+        `could not write the child journal at ${this.path}: ${messageOf(err)} — strays from this launch will not be reaped`,
       );
     }
   }
@@ -269,7 +270,7 @@ export function readChildJournal(
     return { ...parsed, commandGroups: commandGroupsOf(parsed, path, logger) };
   } catch (err) {
     logger?.warn(
-      `could not parse the child journal at ${path}: ${errorText(err)} — ignoring it`,
+      `could not parse the child journal at ${path}: ${messageOf(err)} — ignoring it`,
     );
     return null;
   }
@@ -374,10 +375,6 @@ function isJournaledChild(value: unknown): value is JournaledChild {
     typeof startedAt === 'number' &&
     typeof command === 'string'
   );
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /**

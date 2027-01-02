@@ -7,6 +7,7 @@ import {
   REMOTE_ROUTE_PAIR,
   REMOTE_ROUTE_SESSION,
 } from '../../shared/remote';
+import { jsonResponse } from '../__tests__/json-response';
 import { clockOf, setTwelveHourClock } from '../clock';
 import {
   answerSameDevice,
@@ -16,13 +17,6 @@ import {
   readSession,
   submitPairing,
 } from './remote-session';
-
-function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 describe('macAnswers', () => {
   afterEach(() => {

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typeText as typeInto } from '../__tests__/typing';
 import { typedWordsIn, wordsHolderOf } from '../components/overlay-closers';
 import {
   ReviewCommentEditor,
@@ -20,16 +21,6 @@ import type { ReviewComment } from './use-review-comments';
 let root: Root | null = null;
 
 const openRoot = mountRoots();
-
-function typeInto(field: HTMLTextAreaElement, value: string): void {
-  act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      'value',
-    )?.set?.call(field, value);
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
 
 const DRAFT: ReviewComment = {
   id: 'c1',

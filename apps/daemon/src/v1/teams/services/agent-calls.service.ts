@@ -10,6 +10,7 @@ import {
 } from '@packages/common';
 
 import { HOST_NOUN } from '../../../utils/host-noun';
+import { messageOf } from '../../../utils/message-of';
 import {
   type SavedAgentWire,
   SavedAgentWireSchema,
@@ -1843,8 +1844,4 @@ function reasonOf(refusal: Refusal): string {
 
 function clip(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

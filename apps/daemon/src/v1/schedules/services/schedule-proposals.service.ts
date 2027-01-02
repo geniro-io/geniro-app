@@ -4,6 +4,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 import { BaseException } from '@packages/common';
 
+import { messageOf } from '../../../utils/message-of';
 import {
   type ChatApprovalMode,
   type DeferredCardResponder,
@@ -122,10 +123,6 @@ const ARCHIVED_REFUSAL = refused(
   'CARD_NOT_SHOWN',
   'this chat is archived, so the card cannot be shown',
 );
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /**
  * What an agent's `list_schedules` reads and its `propose_schedule` raises.

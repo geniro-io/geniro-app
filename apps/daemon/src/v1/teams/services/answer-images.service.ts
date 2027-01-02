@@ -21,6 +21,7 @@ import {
   timer,
 } from 'rxjs';
 
+import { messageOf } from '../../../utils/message-of';
 import {
   type ActionVia,
   HOST_THREAD_QUESTION_CARD,
@@ -485,8 +486,4 @@ function requestClosed(): ConflictException {
     'QUESTION_CLOSED',
     'this request is no longer open',
   );
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

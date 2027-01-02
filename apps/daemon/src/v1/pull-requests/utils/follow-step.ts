@@ -5,6 +5,7 @@ import {
   type PullRequestProblem,
   type PullRequestWait,
 } from '../../agents/chat.types';
+import { greenIsNews } from '../../agents/utils/pull-request-news-text';
 import type { ReadingTrack, ReadingVerdict } from './reading-verdict';
 import type { ThreadGate } from './thread-gate';
 
@@ -30,6 +31,8 @@ export interface FollowState extends ReadingTrack {
   toldKey: string | null;
   toldNames: readonly string[];
   toldSha: string | null;
+  greenSha: string | null;
+  greenPassed: number | null;
   sendNow: boolean;
   startFailures: number;
   openedAt: string;
@@ -50,8 +53,8 @@ export interface FollowStep {
   patch: Partial<Omit<FollowState, 'toldNames'>> & {
     toldNames?: readonly string[];
   };
-  /** `send`: open the thread a turn. `call`: the user is needed. `lower`: take our flag down. */
-  action: 'none' | 'send' | 'call' | 'lower' | 'end';
+  /** `send`: open the thread a turn. `call`: the user is needed. */
+  action: 'none' | 'send' | 'call' | 'end';
   nextReadAt: number | null;
 }
 
@@ -139,11 +142,30 @@ export function followStep(
       facts.freeSince !== null &&
       track.headSha !== follow.toldSha &&
       follow.toldNames.every((name) => passed.has(name));
-    return step('lower', {
+    const healthy = {
       ...settled,
       toldKey: null,
       ...(fixed ? { tries: 0, toldNames: [] } : {}),
-    });
+    };
+    if (
+      verdict.green === null ||
+      !greenIsNews(follow, verdict.green) ||
+      !facts.fixOn ||
+      unattended ||
+      follow.startFailures >= PULL_REQUEST_MAX_TRIES
+    ) {
+      return step('none', healthy);
+    }
+    if (phase === 'owed' && follow.problem === null) {
+      return step('none', { ...healthy, phase: 'owed' });
+    }
+    return facts.gate.open
+      ? step('send', { ...healthy, phase: 'owed' })
+      : step(
+          'none',
+          healthy,
+          facts.gate.waitsFor === null ? null : facts.gate.until,
+        );
   }
   const { key, trouble } = verdict;
   const problem = trouble.failed.length > 0 ? 'checks' : 'conflict';

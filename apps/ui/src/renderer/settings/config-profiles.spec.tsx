@@ -15,6 +15,7 @@ import {
 } from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
+import { typeText as type } from '../__tests__/typing';
 import { AgentIdentityContext } from '../agent-identity';
 import { ConfigProfileList, defaultName } from './config-profiles';
 
@@ -99,24 +100,6 @@ describe('ConfigProfileList — a new configuration', () => {
     expect(onCreateNew).toHaveBeenCalledTimes(1);
   });
 });
-
-/**
- * Type into a controlled field the way React's own onChange sees it.
- *
- * React tracks an input's value on the node, so assigning `.value` directly and
- * firing `input` is swallowed — the handler never runs and the assertion passes
- * against a component that did nothing. The native setter is what defeats the
- * tracker; the same helper is in `fast-actions.spec.tsx` for the same reason.
- */
-function type(el: HTMLInputElement, value: string): void {
-  act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      'value',
-    )?.set?.call(el, value);
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
 
 /** The one control whose label starts with `text` — rows are keyed by name. */
 /** The nth configuration row, in the order the list draws them. */

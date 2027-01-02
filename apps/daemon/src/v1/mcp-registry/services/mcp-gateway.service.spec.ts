@@ -18,12 +18,10 @@ import type { RuntimeInfo } from '../../../auth/runtime';
 import { fakeKeychain } from '../../agents/__tests__/fake-keychain';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
-import {
-  McpGatewayDirectory,
-  type McpGatewayTurnQuery,
-} from '../../agents/services/mcp-gateway-directory';
+import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
 import type { RunHomes } from '../../machines/services/run-homes.registry';
 import type { ProjectsService } from '../../projects/services/projects.service';
+import { gatewayTurn as turnOf } from '../__tests__/gateway-turn';
 import {
   freePort,
   type LoopbackMcpOffers,
@@ -204,22 +202,6 @@ function cliCopiesAsMoved(
       return copies;
     },
   } as unknown as McpDiscoveryService;
-}
-
-function turnOf(
-  options: Partial<McpGatewayTurnQuery> = {},
-): McpGatewayTurnQuery {
-  return {
-    runId: 'run-1',
-    memberId: 'member-1',
-    projectId: null,
-    agent: 'claude',
-    configDir: null,
-    cwd: '/work/app',
-    memberDisabled: [],
-    readOnly: false,
-    ...options,
-  };
 }
 
 /** The tool names a member reaches on a registry server, or null when it was not offered. */

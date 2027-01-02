@@ -15,10 +15,7 @@ import { tempDir } from '../../agents/__tests__/temp-dir';
 import type { AccountConnections } from '../../agents/services/account-connections.service';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
-import {
-  McpGatewayDirectory,
-  type McpGatewayTurnQuery,
-} from '../../agents/services/mcp-gateway-directory';
+import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
 import type { KeychainCommandRunner } from '../../agents/utils/keychain-store';
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
@@ -30,6 +27,7 @@ import {
   type FakeOAuthServer,
   startFakeOAuthServer,
 } from '../__tests__/fake-oauth-server';
+import { gatewayTurn as turnOf } from '../__tests__/gateway-turn';
 import {
   putServer,
   rewriteServer,
@@ -275,22 +273,6 @@ async function signIn(h: Harness, name: string) {
   const { authorizeUrl } = await startSignIn(h, name);
   const { code, state } = await approveInBrowser(authorizeUrl);
   return h.oauth.complete({ state, code });
-}
-
-function turnOf(
-  options: Partial<McpGatewayTurnQuery> = {},
-): McpGatewayTurnQuery {
-  return {
-    runId: 'run-1',
-    memberId: 'member-1',
-    projectId: null,
-    agent: 'claude',
-    configDir: null,
-    cwd: '/work/app',
-    memberDisabled: [],
-    readOnly: false,
-    ...options,
-  };
 }
 
 describe('McpOAuthService sign-in', () => {

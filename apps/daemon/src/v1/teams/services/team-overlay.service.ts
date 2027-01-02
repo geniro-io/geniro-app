@@ -14,6 +14,7 @@ import {
 } from '@packages/common';
 
 import { detailField, detailOf } from '../../../utils/error-detail';
+import { messageOf } from '../../../utils/message-of';
 import {
   type LibraryEntry,
   namesOf,
@@ -1119,10 +1120,6 @@ export class TeamOverlayService
     }
     return project;
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** What a project's first team based on `slug` is called, and the slug it asks for. */

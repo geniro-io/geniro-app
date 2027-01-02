@@ -12,6 +12,7 @@ import { parseDocument } from 'yaml';
 
 import { environment } from '../../../environments';
 import { atomicWrite } from '../../../utils/atomic-file';
+import { messageOf } from '../../../utils/message-of';
 import type {
   FileWrite,
   TogetherOptions,
@@ -1870,8 +1871,4 @@ function placeOfAgent(before: AgentDefinition): {
     ...(callable === undefined ? {} : { callable }),
     ...(location === undefined ? {} : { location }),
   };
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

@@ -1,23 +1,16 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { renderTracked } from '../__tests__/mount-into-document';
 import { ComposingCard, formatComposedBytes } from './composing-card';
 import type { GeniroCardKind } from './geniro-tool';
 
 const roots: Root[] = [];
 
-function render(node: React.ReactNode): HTMLElement {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => {
-    root.render(node);
-  });
-  return container;
-}
+const render = (node: React.ReactNode): HTMLElement =>
+  renderTracked(roots, node);
 
 afterEach(() => {
   act(() => {

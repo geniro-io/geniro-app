@@ -9,6 +9,7 @@ import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RemoteGatewayState } from '../../shared/remote';
+import { settlesWithin } from '../__tests__/settles-within';
 import { IpcRegistry } from '../ipc-registry';
 import { DeviceRegistry } from './device-registry';
 import { Pairing } from './pairing';
@@ -380,18 +381,6 @@ describe('RemoteAccess.revokeDevice against a real gateway', () => {
         reject(new Error(`expected a 101, got ${chunk.toString('utf8')}`));
       });
     });
-  }
-
-  function settlesWithin(
-    promise: Promise<unknown>,
-    ms: number,
-  ): Promise<boolean> {
-    return Promise.race([
-      promise.then(() => true),
-      new Promise<boolean>((resolve) => {
-        setTimeout(() => resolve(false), ms);
-      }),
-    ]);
   }
 
   /**

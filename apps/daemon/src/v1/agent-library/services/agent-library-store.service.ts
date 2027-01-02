@@ -10,6 +10,7 @@ import {
 } from '@packages/common';
 
 import { environment } from '../../../environments';
+import { messageOf } from '../../../utils/message-of';
 import {
   type FileWrite,
   recoverFilesTogether,
@@ -615,10 +616,6 @@ function baseFault(files: AgentFiles, id: string): string {
 
 function notFound(id: string): NotFoundException {
   return new NotFoundException('AGENT_NOT_FOUND', `No agent '${id}'`);
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function sentence(text: string): string {

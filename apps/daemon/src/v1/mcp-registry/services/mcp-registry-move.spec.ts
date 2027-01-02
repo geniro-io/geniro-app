@@ -22,10 +22,7 @@ import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
 import type { AccountConnections } from '../../agents/services/account-connections.service';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
-import {
-  McpGatewayDirectory,
-  type McpGatewayTurnQuery,
-} from '../../agents/services/mcp-gateway-directory';
+import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
 import type { CliProfileDirs } from '../../app-settings/app-settings.types';
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { RunHomes } from '../../machines/services/run-homes.registry';
@@ -33,6 +30,7 @@ import type { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import type { ProjectsService } from '../../projects/services/projects.service';
 import type { AgentKind } from '../../runs/runs.types';
+import { gatewayTurn as turnOf } from '../__tests__/gateway-turn';
 import {
   type LoopbackMcpServer,
   startLoopbackMcpServer,
@@ -139,22 +137,6 @@ function harness(
   );
   gateway.onModuleInit();
   return { store, discovery, registry, gateway, keychain, pool, checks };
-}
-
-function turnOf(
-  options: Partial<McpGatewayTurnQuery> = {},
-): McpGatewayTurnQuery {
-  return {
-    runId: 'run-1',
-    memberId: 'member-1',
-    projectId: null,
-    agent: 'claude',
-    configDir: null,
-    cwd: '/work/app',
-    memberDisabled: [],
-    readOnly: false,
-    ...options,
-  };
 }
 
 function writeClaudeConfig(

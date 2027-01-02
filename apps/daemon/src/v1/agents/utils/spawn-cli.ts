@@ -1,6 +1,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { basename } from 'node:path';
 
+import { messageOf } from '../../../utils/message-of';
 import { awakeTimeout, type AwakeTimer } from '../../../utils/sleep-watch';
 import type {
   AgentApprovalMode,
@@ -602,10 +603,6 @@ export interface CliSession {
  */
 export interface SessionCloseOptions {
   graceful?: boolean;
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 function toUtf8(chunk: string | Buffer): string {
@@ -3042,7 +3039,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         } while (shellSweepOwed && !processGone);
       } catch (err) {
         opts.logger?.warn(
-          `${opts.command}: could not read which of its commands still run: ${errorMessage(err)}`,
+          `${opts.command}: could not read which of its commands still run: ${messageOf(err)}`,
         );
       } finally {
         shellSweep = null;
@@ -3193,7 +3190,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       } while (readGroupsAgain && !processGone);
     } catch (err) {
       opts.logger?.warn(
-        `${opts.command}: could not record where its background commands run: ${errorMessage(err)}`,
+        `${opts.command}: could not record where its background commands run: ${messageOf(err)}`,
       );
     } finally {
       readingGroups = false;
@@ -3891,7 +3888,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     // — the whole closure is abandoned for a stand-in. The failure still
     // reaches the caller the way every other terminal condition does: as an
     // `error` event on the first turn's own handle, never as a throw.
-    return deadSession(`failed to spawn ${cliName}: ${errorMessage(err)}`);
+    return deadSession(`failed to spawn ${cliName}: ${messageOf(err)}`);
   }
 
   // The whole group, not the direct child: a single-PID SIGTERM would orphan
@@ -4575,7 +4572,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         if (!turn.terminalEmitted) {
           emit({
             type: 'error',
-            message: `failed to write ${cliName} stdin: ${errorMessage(err)}`,
+            message: `failed to write ${cliName} stdin: ${messageOf(err)}`,
           });
         }
         endProcess();
@@ -4615,7 +4612,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
           // holding — the un-gated write is precisely the behaviour that
           // shipped before any gate existed.
           opts.logger?.warn(
-            `${opts.command}: prompt gate failed, sending anyway: ${errorMessage(err)}`,
+            `${opts.command}: prompt gate failed, sending anyway: ${messageOf(err)}`,
           );
         }
         // Cleared BEFORE the drop check, not after the write: from here the
@@ -4947,7 +4944,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
             answer = request.read(obj);
           } catch (err) {
             opts.logger?.warn(
-              `${opts.command}: an out-of-band reply reader threw: ${errorMessage(err)}`,
+              `${opts.command}: an out-of-band reply reader threw: ${messageOf(err)}`,
             );
             finish(null);
             return;

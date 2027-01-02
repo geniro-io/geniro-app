@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { PullRequestReading } from '../../agents/chat.types';
 import {
   checkName,
-  type PullRequestTrouble,
+  type PullRequestFindings,
 } from '../../agents/utils/pull-request-news-text';
 
 const MINUTE_MS = 60_000;
@@ -30,15 +30,21 @@ export type ReadingVerdict =
   | { kind: 'ended' }
   /** The host is not done, or the reading is too young to act on. */
   | { kind: 'wait'; track: ReadingTrack; checksOver: boolean }
-  /** Nothing to tell the agent, for certain. `passed` are the checks that did. */
-  | { kind: 'healthy'; track: ReadingTrack; passed: string[] }
+  /** Nothing to fix, for certain. `passed` are the checks that did; `green` is null where none did or one waits for a person. */
+  | {
+      kind: 'healthy';
+      track: ReadingTrack;
+      passed: string[];
+      key: string;
+      green: PullRequestFindings | null;
+    }
   /** Neither good nor bad: a cancelled check, a conflict the host cannot tell. */
   | { kind: 'neutral'; track: ReadingTrack; conflictFree: boolean }
   | {
       kind: 'news';
       track: ReadingTrack;
       key: string;
-      trouble: PullRequestTrouble;
+      trouble: PullRequestFindings;
     };
 
 function digest(value: unknown): string {
@@ -136,17 +142,37 @@ export function readingVerdict(
         })),
         conflict: conflict === true,
         stuck: stuck ? running.map((check) => check.name) : [],
+        green: null,
       },
     };
   }
   if (conflict === null || checks.cancelled || !checks.complete) {
     return { kind: 'neutral', track, conflictFree: conflict === false };
   }
+  const passed = checks.list.filter((check) => check.state === 'passed');
+  const count = (state: (typeof checks.list)[number]['state']): number =>
+    checks.list.filter((check) => check.state === state).length;
   return {
     kind: 'healthy',
     track,
-    passed: checks.list
-      .filter((check) => check.state === 'passed')
-      .map((check) => checkName(check.name)),
+    passed: passed.map((check) => checkName(check.name)),
+    key: digest([headSha, 'green']),
+    green:
+      passed.length > 0 && !checks.waitsForPress
+        ? {
+            host: reading.host,
+            sha: headSha,
+            base: reading.base,
+            failed: [],
+            conflict: false,
+            stuck: [],
+            green: {
+              passed: passed.length,
+              skipped: count('skipped'),
+              allowedToFail: count('optional-failed'),
+              notStarted: count('waits'),
+            },
+          }
+        : null,
   };
 }

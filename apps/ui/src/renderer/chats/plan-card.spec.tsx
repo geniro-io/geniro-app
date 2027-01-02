@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { click } from '../__tests__/picker-dom';
 import {
   openFold,
   pressFold,
   settledLineOf,
   verdictOf,
 } from '../__tests__/receipt';
+import { typeText as typeInto } from '../__tests__/typing';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import { PlanCard, PROPOSE_PLAN, readPlan } from './plan-card';
@@ -21,24 +23,6 @@ const render = mountIntoDocument();
 
 const buttonNamed = (el: HTMLElement, text: string): HTMLButtonElement =>
   [...el.querySelectorAll('button')].find((b) => b.textContent === text)!;
-
-const click = (node: HTMLElement): void => {
-  act(() => {
-    node.click();
-  });
-};
-
-/** Type into the controlled note box the way React's value tracker sees it. */
-function typeInto(box: HTMLTextAreaElement, value: string): void {
-  act(() => {
-    const setter = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      'value',
-    )!.set!;
-    setter.call(box, value);
-    box.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
 
 const PLAN = {
   title: 'Make the queue test deterministic',

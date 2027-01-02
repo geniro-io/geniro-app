@@ -212,31 +212,16 @@ export class CliAuthService {
         loginUnavailableReason ?? `${input.agent} has no sign-in command`,
       );
     }
-    const id = randomUUID();
     const configDir = this.resolveConfigDir(input.configDir);
     const elsewhere =
       input.browser === 'elsewhere' ? new BrowserElsewhere() : null;
-    const run: LoginRun = {
+    const run = this.open({
+      agent: input.agent,
       elsewhere,
-      session: {
-        id,
-        agent: input.agent,
-        status: 'waiting',
-        url: null,
-        message: null,
-      },
-      child: null,
-      output: '',
-      lastStream: null,
-      startedAt: Date.now(),
-      endedAt: null,
-      sinceCode: null,
-      evictTimer: null,
       server: null,
       cwd: null,
       configDir,
-    };
-    this.runs.set(id, run);
+    });
     if (
       this.signIns.isUnreadable(input.agent, configDir) &&
       (await this.savedLogins.recheck(input.agent, configDir))
@@ -257,7 +242,7 @@ export class CliAuthService {
         browserReturns: elsewhere !== null || !environment.windowless,
         ...(elsewhere === null ? {} : { env: elsewhere.env }),
         timeoutMs: LOGIN_TIMEOUT_MS,
-        onSpawn: this.watching(run),
+        onSpawn: (child, spawnInfo) => this.watch(run, child, spawnInfo),
       })
       .then((out) => this.settleAccount(run, out !== null))
       .catch(() => this.settleAccount(run, false));
@@ -306,31 +291,16 @@ export class CliAuthService {
         ? ensureFolderlessDir()
         : resolveValidCwd(input.cwd);
     const configDir = this.resolveConfigDir(input.configDir);
-    const id = randomUUID();
-    const run: LoginRun = {
+    const run = this.open({
+      agent: input.agent,
       elsewhere: null,
-      session: {
-        id,
-        agent: input.agent,
-        status: 'waiting',
-        url: null,
-        message: null,
-      },
-      child: null,
-      output: '',
-      lastStream: null,
-      startedAt: Date.now(),
-      endedAt: null,
-      sinceCode: null,
-      evictTimer: null,
       server: input.server,
       // Canonicalized ONCE and reused for both the child and the session
       // retirement below — the registry matches on the string a turn recorded,
       // which is the resolved one.
       cwd: projectDir,
       configDir,
-    };
-    this.runs.set(id, run);
+    });
 
     void adapter
       .runMcpLogin({
@@ -340,7 +310,7 @@ export class CliAuthService {
         cwd: projectDir,
         configDir,
         timeoutMs: LOGIN_TIMEOUT_MS,
-        onSpawn: this.watching(run),
+        onSpawn: (child, spawnInfo) => this.watch(run, child, spawnInfo),
       })
       // `runMcpLogin` captures the output whatever the exit status, so a null
       // is the spawn itself having failed — the CLI never ran, which is not
@@ -352,25 +322,53 @@ export class CliAuthService {
     return run.session;
   }
 
-  /**
-   * Registers the child and listens beside the adapter, which reads the same
-   * streams: it owns the spawn, this service what the output means.
-   */
-  private watching(
-    run: LoginRun,
-  ): (child: ChildProcess, spawnInfo: AgentSpawnInfo) => void {
-    return (child, spawnInfo) => {
-      run.child = child;
-      this.processes.register(
-        `auth:login:${run.session.id}`,
-        childProcessHandle(child, spawnInfo),
-      );
-      for (const stream of ['stdout', 'stderr'] as const) {
-        child[stream]?.on('data', (chunk: Buffer | string) =>
-          this.absorb(run, String(chunk), stream),
-        );
-      }
+  private open({
+    agent,
+    ...where
+  }: Pick<LoginRun, 'server' | 'cwd' | 'configDir' | 'elsewhere'> & {
+    agent: AgentKind;
+  }): LoginRun {
+    const run: LoginRun = {
+      session: {
+        id: randomUUID(),
+        agent,
+        status: 'waiting',
+        url: null,
+        message: null,
+      },
+      child: null,
+      output: '',
+      lastStream: null,
+      startedAt: Date.now(),
+      endedAt: null,
+      sinceCode: null,
+      evictTimer: null,
+      ...where,
     };
+    this.runs.set(run.session.id, run);
+    return run;
+  }
+
+  /**
+   * Takes the child the adapter started. Its streams get a SECOND listener
+   * beside the adapter's own, which is safe (node fans out 'data'): the adapter
+   * owns the spawn, this service owns what the output MEANS.
+   */
+  private watch(
+    run: LoginRun,
+    child: ChildProcess,
+    spawnInfo: AgentSpawnInfo,
+  ): void {
+    run.child = child;
+    this.processes.register(
+      `auth:login:${run.session.id}`,
+      childProcessHandle(child, spawnInfo),
+    );
+    for (const stream of ['stdout', 'stderr'] as const) {
+      child[stream]?.on('data', (chunk: Buffer | string) =>
+        this.absorb(run, String(chunk), stream),
+      );
+    }
   }
 
   /** Hands the CLI what the browser on the other computer was sent back with. */

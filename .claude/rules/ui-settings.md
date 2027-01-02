@@ -13,6 +13,7 @@ paths:
   - "apps/ui/src/renderer/components/action-notice*"
   - "apps/ui/src/renderer/components/use-debounced-persist*"
   - "apps/ui/src/renderer/chats/memory-tool-row*"
+  - "apps/ui/src/renderer/chats/own-tool-call*"
   - "apps/ui/src/renderer/components/on-your-mac-value*"
   - "apps/ui/src/renderer/chats/plugin-schedule*"
   - "apps/ui/src/shared/commit-identity*"

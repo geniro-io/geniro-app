@@ -18,6 +18,7 @@ import {
 } from '../__tests__/dialog-exits';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
+import { settleEightRounds as flush } from '../__tests__/settle';
 import type {
   AgentApprovalCapability,
   ChatsApi,
@@ -164,16 +165,6 @@ function optionWith(text: string, exact: boolean): HTMLElement {
     throw new Error(`no option "${text}"`);
   }
   return found;
-}
-
-async function flush(): Promise<void> {
-  for (let tick = 0; tick < 8; tick += 1) {
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-  }
 }
 
 function pasteInto(field: HTMLElement, files: File[]): Event {

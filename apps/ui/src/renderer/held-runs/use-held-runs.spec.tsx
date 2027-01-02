@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { deferred } from '../__tests__/deferred';
 import { stubReconnects } from '../__tests__/reconnects';
 import type {
   HeldRun,
@@ -91,14 +92,6 @@ function fakeDaemon(list: () => Promise<HeldRunsDto>) {
 
 function listing(runs: HeldRun[]): () => Promise<HeldRunsDto> {
   return () => Promise.resolve({ runs });
-}
-
-function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
 }
 
 async function mount(apis: DaemonApis | null): Promise<void> {

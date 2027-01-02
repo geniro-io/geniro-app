@@ -697,6 +697,24 @@ async function readGithubCommits(
   }, githubCommit);
 }
 
+/** The first ref is read alone, so a signed-out gh is asked once. */
+async function readFirstAlone<Answer extends { access?: PullRequestAccess }>(
+  refs: readonly PullRequestRef[],
+  read: (ref: PullRequestRef) => Promise<Answer>,
+): Promise<Answer[]> {
+  const [first, ...rest] = refs;
+  if (first === undefined) {
+    return [];
+  }
+  const answer = await read(first);
+  return [
+    answer,
+    ...(answer.access?.reason === 'signed-out'
+      ? rest.map(() => answer)
+      : await readSideBySide(rest, read)),
+  ];
+}
+
 export const GITHUB_PROVIDER: PullRequestProvider = {
   kind: 'github',
   missing: () => ({
@@ -814,31 +832,8 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
     });
   },
   readFollowed: readGithubFollowed,
-  async readCommits(refs, { run }) {
-    const [first, ...rest] = refs;
-    if (first === undefined) {
-      return [];
-    }
-    const answer = await readGithubCommits(first, run);
-    return [
-      answer,
-      ...(answer.access?.reason === 'signed-out'
-        ? rest.map(() => answer)
-        : await readSideBySide(rest, (ref) => readGithubCommits(ref, run))),
-    ];
-  },
-  async readChanges(refs, { run }) {
-    const [first, ...rest] = refs;
-    if (first === undefined) {
-      return [];
-    }
-    // Alone, so a signed-out gh is asked once.
-    const answer = await readGithubFiles(first, run);
-    return [
-      answer,
-      ...(answer.access?.reason === 'signed-out'
-        ? rest.map(() => answer)
-        : await readSideBySide(rest, (ref) => readGithubFiles(ref, run))),
-    ];
-  },
+  readCommits: (refs, { run }) =>
+    readFirstAlone(refs, (ref) => readGithubCommits(ref, run)),
+  readChanges: (refs, { run }) =>
+    readFirstAlone(refs, (ref) => readGithubFiles(ref, run)),
 };

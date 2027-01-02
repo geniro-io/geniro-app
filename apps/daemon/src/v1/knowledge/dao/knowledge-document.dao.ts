@@ -3,12 +3,13 @@ import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
 import {
-  CREATE_KNOWLEDGE_TEXT_TABLE,
-  DROP_KNOWLEDGE_TEXT_TABLE,
-  DROP_RETIRED_KNOWLEDGE_TEXT_TRIGGERS,
+  KNOWLEDGE_TEXT_INDEX,
   KNOWLEDGE_TEXT_RANK,
-  KNOWLEDGE_TEXT_TRIGGERS,
 } from '../../../db/knowledge-text-index.ddl';
+import {
+  presentTextIndexTriggers,
+  rebuildTextIndex,
+} from '../../../db/text-index';
 import { KnowledgeDocument } from '../entity/knowledge-document.entity';
 import type {
   KnowledgeHead,
@@ -441,25 +442,15 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
   }
 
   /** Which of the index's triggers exist. */
-  async presentTriggers(): Promise<Set<string>> {
-    const rows = await this.database()
-      .selectFrom('sqlite_master')
-      .select('name')
-      .where('type', '=', 'trigger')
-      .where(
-        'name',
-        'in',
-        KNOWLEDGE_TEXT_TRIGGERS.map((trigger) => trigger.name),
-      )
-      .execute();
-    return new Set(rows.map((row) => row.name));
+  presentTriggers(): Promise<Set<string>> {
+    return presentTextIndexTriggers(this.em, KNOWLEDGE_TEXT_INDEX);
   }
 
   /** Create the FTS table when it does not exist yet. */
   async createTable(): Promise<void> {
     await this.em
       .getConnection()
-      .execute(CREATE_KNOWLEDGE_TEXT_TABLE, [], 'run');
+      .execute(KNOWLEDGE_TEXT_INDEX.createTable, [], 'run');
   }
 
   /** Stored in the table's own config, and lost with it. */
@@ -467,21 +458,10 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
     await this.em.getConnection().execute(KNOWLEDGE_TEXT_RANK, [], 'run');
   }
 
-  /**
-   * Recreate the index from `knowledge_documents` and install its triggers in
-   * one transaction, as `ChatSearchIndexDao.rebuild` does and for its reasons.
-   */
-  async rebuild(): Promise<void> {
-    await this.em.fork().transactional(async (em) => {
-      const connection = em.getConnection();
-      const ddl = (sql: string) =>
-        connection.execute(sql, [], 'run', em.getTransactionContext());
-      for (const statement of DROP_RETIRED_KNOWLEDGE_TEXT_TRIGGERS) {
-        await ddl(statement);
-      }
-      await ddl(DROP_KNOWLEDGE_TEXT_TABLE);
-      await ddl(CREATE_KNOWLEDGE_TEXT_TABLE);
-      await this.database(em)
+  /** Recreate the index from `knowledge_documents`. */
+  rebuild(): Promise<void> {
+    return rebuildTextIndex(this.em, KNOWLEDGE_TEXT_INDEX, (em) =>
+      this.database(em)
         .insertInto('knowledge_fts')
         .columns(['rowid', 'document_id', 'title', 'when_to_read', 'body'])
         .expression((eb) =>
@@ -489,11 +469,8 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
             .selectFrom('knowledge_documents')
             .select(['rowid', 'id', 'title', 'when_to_read', 'body']),
         )
-        .execute();
-      for (const trigger of KNOWLEDGE_TEXT_TRIGGERS) {
-        await ddl(trigger.sql);
-      }
-    });
+        .execute(),
+    );
   }
 
   private database(em = this.em) {

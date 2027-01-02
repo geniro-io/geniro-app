@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { settleMicrotask as flush } from '../__tests__/settle';
 import { AvatarImageLoaderContext } from './avatar-images';
 import { AvatarStack, initialsOf, MemberAvatar } from './member-avatar';
 
@@ -26,12 +27,6 @@ afterEach(() => {
 
 const avatar = (): HTMLElement =>
   container.querySelector<HTMLElement>('[data-slot="avatar"]')!;
-
-async function flush(): Promise<void> {
-  await act(async () => {
-    await Promise.resolve();
-  });
-}
 
 describe('initialsOf', () => {
   it('takes the first letters of up to two words', () => {

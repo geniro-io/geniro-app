@@ -2,11 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-  type Client,
-  SdkErrorCode,
-  SdkHttpError,
-} from '@modelcontextprotocol/client';
+import { type Client } from '@modelcontextprotocol/client';
 import {
   McpServer,
   ProtocolError,
@@ -33,6 +29,7 @@ import {
   type RegistryServerDouble,
   trackerServer,
 } from '../__tests__/fake-mcp-gateway';
+import { refused } from '../__tests__/refused';
 import type { McpToolResult } from '../mcp.types';
 import { BaseMcpTool } from '../tools/base-mcp-tool';
 import { listedToolName } from '../utils/gateway-tool-names';
@@ -593,12 +590,6 @@ describe('execute — a script that fails after calling a registry server', () =
   });
 
   it('tells the server’s 403 to one prompt or resource read from a server that cannot be reached', async () => {
-    const refused = () =>
-      Promise.reject(
-        new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, 'refused', {
-          status: 403,
-        }),
-      );
     const seen: unknown[] = [];
     const gateway = {
       offeredNames: () => ['linear'],

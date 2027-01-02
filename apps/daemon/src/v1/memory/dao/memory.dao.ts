@@ -4,12 +4,13 @@ import { BaseDao } from '@packages/mikroorm';
 import type { ExpressionBuilder, ExpressionWrapper, SqlBool } from 'kysely';
 
 import {
-  CREATE_MEMORY_TEXT_TABLE,
-  DROP_MEMORY_TEXT_TABLE,
-  DROP_RETIRED_MEMORY_TEXT_TRIGGERS,
+  MEMORY_TEXT_INDEX,
   MEMORY_TEXT_RANK,
-  MEMORY_TEXT_TRIGGERS,
 } from '../../../db/memory-text-index.ddl';
+import {
+  presentTextIndexTriggers,
+  rebuildTextIndex,
+} from '../../../db/text-index';
 import { idBatches } from '../../agents/utils/id-batches';
 import type { RunPlace } from '../../projects/projects.types';
 import { Memory } from '../entity/memory.entity';
@@ -1366,23 +1367,15 @@ export class MemoryDao extends BaseDao<Memory> {
   }
 
   /** Which of the index's triggers exist. */
-  async presentTriggers(): Promise<Set<string>> {
-    const rows = await this.database()
-      .selectFrom('sqlite_master')
-      .select('name')
-      .where('type', '=', 'trigger')
-      .where(
-        'name',
-        'in',
-        MEMORY_TEXT_TRIGGERS.map((trigger) => trigger.name),
-      )
-      .execute();
-    return new Set(rows.map((row) => row.name));
+  presentTriggers(): Promise<Set<string>> {
+    return presentTextIndexTriggers(this.em, MEMORY_TEXT_INDEX);
   }
 
   /** Create the FTS table when it does not exist yet. */
   async createTable(): Promise<void> {
-    await this.em.getConnection().execute(CREATE_MEMORY_TEXT_TABLE, [], 'run');
+    await this.em
+      .getConnection()
+      .execute(MEMORY_TEXT_INDEX.createTable, [], 'run');
   }
 
   /** Stored in the table's own config, and lost with it. */
@@ -1390,31 +1383,17 @@ export class MemoryDao extends BaseDao<Memory> {
     await this.em.getConnection().execute(MEMORY_TEXT_RANK, [], 'run');
   }
 
-  /**
-   * Recreate the index from `memories` and install its triggers in one
-   * transaction, as `ChatSearchIndexDao.rebuild` does and for its reasons.
-   */
-  async rebuild(): Promise<void> {
-    await this.em.fork().transactional(async (em) => {
-      const connection = em.getConnection();
-      const ddl = (sql: string) =>
-        connection.execute(sql, [], 'run', em.getTransactionContext());
-      for (const statement of DROP_RETIRED_MEMORY_TEXT_TRIGGERS) {
-        await ddl(statement);
-      }
-      await ddl(DROP_MEMORY_TEXT_TABLE);
-      await ddl(CREATE_MEMORY_TEXT_TABLE);
-      await this.database(em)
+  /** Recreate the index from `memories`. */
+  rebuild(): Promise<void> {
+    return rebuildTextIndex(this.em, MEMORY_TEXT_INDEX, (em) =>
+      this.database(em)
         .insertInto('memories_fts')
         .columns(['rowid', 'memory_id', 'title', 'body'])
         .expression((eb) =>
           eb.selectFrom('memories').select(['rowid', 'id', 'title', 'body']),
         )
-        .execute();
-      for (const trigger of MEMORY_TEXT_TRIGGERS) {
-        await ddl(trigger.sql);
-      }
-    });
+        .execute(),
+    );
   }
 
   private database(em = this.em) {

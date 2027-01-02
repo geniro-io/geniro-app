@@ -43,10 +43,11 @@ import {
   type McpListKind,
   McpServerListsStore,
 } from './mcp-server-lists.store';
-import { mcpServerPlaceOf, mcpServerScopeOf } from './mcp-server-store.service';
 import {
   isForEveryProject,
   mcpServerId,
+  mcpServerPlaceOf,
+  mcpServerScopeOf,
   McpServerStoreService,
   type StoredMcpServer,
 } from './mcp-server-store.service';

@@ -35,7 +35,7 @@ paths:
 - Local files on a paired device (user decision, `LocalFileService`): the viewer's routes may read a file a chat or card link names. One outside the run's or card's folders, a hard link, or one whose name says it holds a secret (`utils/sensitive-path.ts`) answers a question and a one-time token.
   - Geniro's own data folder is refused outright (`utils/geniro-own-data.ts`): `daemon.json`, settings, database, logs and plugins never leave the Mac.
   - Pictures open through the image routes with no question (user decision); one that route refuses is never read as text.
-- A paired device may refresh plugins, press their buttons, approve, edit, re-folder and delete them (user decisions), so it can make an approved command run on the Mac. An unapproved plugin's page it gets as a picture. Only Show file in Finder stays on the Mac.
+- A paired device may refresh plugins, press their buttons, approve, edit, re-folder and delete them (user decisions), so it can make an approved command run on the Mac. An unapproved plugin's page it gets as a picture. On the Mac alone stay Show in Finder and the saved values (`/v1/plugin-data`).
 
 ## Public tunnel
 

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FastAction } from '../../shared/contracts';
 import { MAX_FAST_ACTION_NAME, MAX_FAST_ACTIONS } from '../../shared/contracts';
+import { dispatchClick as click } from '../__tests__/clicks';
 import { FastActionsPane } from './fast-actions';
 
 let container: HTMLDivElement;
@@ -70,12 +71,6 @@ function button(name: string, within: Element = container): HTMLButtonElement {
 
 const dialog = (): HTMLElement | null =>
   document.body.querySelector<HTMLElement>('[role="dialog"]');
-
-function click(el: HTMLElement): void {
-  act(() => {
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
-}
 
 function field(label: string): HTMLInputElement | HTMLTextAreaElement {
   const found = container.querySelector<HTMLInputElement | HTMLTextAreaElement>(

@@ -21,6 +21,7 @@ import { pullRequestKey } from '../../shared/pull-request-ref';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settleMicrotask as settle } from '../__tests__/settle';
 import { createLiveValue } from '../components/live-value';
 import { overlaysTypedWords } from '../components/overlay-closers';
 import type * as buttonModule from '../components/ui/button';
@@ -2731,11 +2732,7 @@ describe('ChangesReviewDialog — QA round five', () => {
     vi.unstubAllGlobals();
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
-  const settle = async (): Promise<void> => {
-    await act(async () => {
-      await Promise.resolve();
-    });
-  };
+
   const frameOf = (tail: string): HTMLElement | undefined =>
     [
       ...document.querySelectorAll<HTMLElement>('[data-slot="review-group"]'),

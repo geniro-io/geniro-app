@@ -22,9 +22,10 @@ import { readRunPullRequests } from '../utils/pull-request-capture';
 import { chatFixOf, type FixChoice } from '../utils/pull-request-fix';
 import {
   checkName,
+  greenIsNews,
+  type PullRequestFindings,
   type PullRequestNews,
   pullRequestNewsDelivery,
-  type PullRequestTrouble,
 } from '../utils/pull-request-news-text';
 import {
   parsePullRequestUrl,
@@ -42,14 +43,20 @@ const WRITES = 'follows';
 
 export interface PendingNews {
   key: string;
-  trouble: PullRequestTrouble;
+  found: PullRequestFindings;
 }
 
 /** What one turn carries: the words for its prompt, the row that records them, and whose news it is. */
 export interface TakenPullRequestNews {
   prompt: string;
   row: HostRowWire;
-  told: { followId: string; key: string; sha: string; names: string[] }[];
+  told: {
+    followId: string;
+    key: string;
+    sha: string;
+    names: string[];
+    green: boolean;
+  }[];
 }
 
 type FixedRun = Pick<
@@ -219,21 +226,40 @@ export class PullRequestNewsService {
           continue;
         }
         const delivery = follow.delivery ?? randomUUID();
-        await this.follows.patch(follow.id, { phase: 'owed', delivery }, em);
+        const { key, found } = pending;
+        const green = found.green !== null;
+        await this.follows.patch(
+          follow.id,
+          {
+            phase: 'owed',
+            delivery,
+            ...(found.green === null || follow.greenSha === found.sha
+              ? {}
+              : {
+                  greenPassed:
+                    found.green.skipped > 0 ? found.green.passed : null,
+                }),
+          },
+          em,
+        );
         news.push({
-          ...pending.trouble,
-          key: pending.key,
+          ...found,
+          key,
           delivery,
           label: pullRequestLabel(ref),
           url: follow.url,
-          try: follow.tries + 1,
-          maxTries: this.fixOf(follow, run).on ? PULL_REQUEST_MAX_TRIES : null,
+          try: green ? 0 : follow.tries + 1,
+          maxTries:
+            !green && this.fixOf(follow, run).on
+              ? PULL_REQUEST_MAX_TRIES
+              : null,
         });
         told.push({
           followId: follow.id,
-          key: pending.key,
-          sha: pending.trouble.sha,
-          names: pending.trouble.failed.map((check) => checkName(check.name)),
+          key,
+          sha: found.sha,
+          names: found.failed.map((check) => checkName(check.name)),
+          green,
         });
       }
       return news.length === 0
@@ -247,8 +273,11 @@ export class PullRequestNewsService {
     run: FixedRun,
     pending: PendingNews,
   ): boolean {
-    if (pending.trouble.sha !== follow.headSha) {
+    if (pending.found.sha !== follow.headSha) {
       return false;
+    }
+    if (pending.found.green !== null) {
+      return this.fixOf(follow, run).on && greenIsNews(follow, pending.found);
     }
     if (follow.sendNow) {
       return follow.phase === 'owed' || follow.phase === 'waiting';
@@ -262,7 +291,7 @@ export class PullRequestNewsService {
     );
   }
 
-  /** The agent has it: this is a try, whatever comes of it. Called once its row is written. */
+  /** The agent has it: trouble is a try, whatever comes of it. Called once its row is written. */
   async markTold(runId: string, taken: TakenPullRequestNews): Promise<void> {
     await this.write(async () => {
       const em = this.em.fork();
@@ -275,7 +304,7 @@ export class PullRequestNewsService {
           )
         ).map((follow) => [follow.id, follow]),
       );
-      for (const { followId, key, sha, names } of taken.told) {
+      for (const { followId, key, sha, names, green } of taken.told) {
         const follow = records.get(followId);
         if (follow === undefined) {
           continue;
@@ -283,7 +312,9 @@ export class PullRequestNewsService {
         this.pending.delete(followId);
         await this.follows.patch(
           followId,
-          toldPatch(follow.tries, { key, sha, names, at: now }),
+          green
+            ? greenPatch(follow, sha)
+            : toldPatch(follow.tries, { key, sha, names, at: now }),
           em,
         );
       }
@@ -454,7 +485,22 @@ export function prKeysOf(run: Pick<Run, 'pullRequests'>): string[] {
   return readRunPullRequests(run.pullRequests).map(pullRequestOutcomeKey);
 }
 
-/** What the record says once the agent has the news. */
+/** What the record says once the agent was told that a commit's checks passed. */
+export function greenPatch(
+  before: Pick<PullRequestFollow, 'greenSha'>,
+  sha: string,
+): Partial<PullRequestFollow> {
+  return {
+    phase: 'watching',
+    delivery: null,
+    sendNow: false,
+    startFailures: 0,
+    greenSha: sha,
+    ...(before.greenSha === sha ? { greenPassed: null } : {}),
+  };
+}
+
+/** What the record says once the agent was told of trouble. */
 export function toldPatch(
   tries: number,
   told: { key: string; sha: string; names: readonly string[]; at: string },

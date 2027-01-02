@@ -3,6 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pressFoundAndSettle as press } from '../__tests__/clicks';
+import { settle } from '../__tests__/settle';
 import type {
   LessonHistoryCounts,
   LessonHistoryPageDto,
@@ -151,14 +153,6 @@ function lessonsClient() {
   };
 }
 
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
-}
-
 async function render(
   api: DaemonApis['lessons'],
   client: LessonsChangeClient | null = null,
@@ -175,16 +169,6 @@ function button(label: string): HTMLButtonElement | undefined {
   return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
     (node) => node.textContent?.trim() === label,
   );
-}
-
-async function press(target: HTMLElement | undefined): Promise<void> {
-  if (target === undefined) {
-    throw new Error('nothing to press');
-  }
-  await act(async () => {
-    target.click();
-  });
-  await settle();
 }
 
 function items(): HTMLElement[] {

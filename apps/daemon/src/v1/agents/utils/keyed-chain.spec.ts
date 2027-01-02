@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { deferred } from '../../../__tests__/deferred';
 import { KeyedChain } from './keyed-chain';
-
-function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve: () => void = () => undefined;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 
 describe('KeyedChain', () => {
   it('runs one key’s work in order, each after the previous settles, a failure included', async () => {

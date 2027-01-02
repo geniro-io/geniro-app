@@ -15,6 +15,7 @@ import {
   REMOTE_ROUTE_BRIDGE,
   REMOTE_SESSION_COOKIE,
 } from '../../shared/remote';
+import { settlesWithin } from '../__tests__/settles-within';
 import { ALLOW_REMOTELY, IpcRegistry } from '../ipc-registry';
 import { afterRemoteAnswer } from './after-answer';
 import { DeviceRegistry } from './device-registry';
@@ -1291,19 +1292,6 @@ describe('RemoteGateway: a proxied /ws that stays open', () => {
         reject(new Error('closed before the upgrade completed')),
       );
     });
-  }
-
-  /** Whether `promise` settles within `ms` — the observable for "this did not hang". */
-  function settlesWithin(
-    promise: Promise<unknown>,
-    ms: number,
-  ): Promise<boolean> {
-    return Promise.race([
-      promise.then(() => true),
-      new Promise<boolean>((resolve) => {
-        setTimeout(() => resolve(false), ms);
-      }),
-    ]);
   }
 
   async function gatewayFor(

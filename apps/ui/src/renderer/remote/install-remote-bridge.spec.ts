@@ -9,6 +9,7 @@ import {
   REMOTE_ROUTE_BRIDGE,
   REMOTE_ROUTE_EVENTS,
 } from '../../shared/remote';
+import { jsonResponse } from '../__tests__/json-response';
 import { SEND_UNREACHABLE, sendFailureOf } from '../chats/send-failure';
 import { daemonBaseUrl } from '../daemon-api';
 import {
@@ -51,13 +52,6 @@ describe('gatewayHandle', () => {
     expect(daemonBaseUrl(handle)).toBe('http://192.168.1.20:47616');
   });
 });
-
-function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 describe('installRemoteBridge', () => {
   afterEach(() => {

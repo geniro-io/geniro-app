@@ -9,6 +9,7 @@ import {
 import { CommandCenterBroker } from '../../../agents/services/command-center.broker';
 import { CommandCenterOpsBroker } from '../../../agents/services/command-center-ops.broker';
 import type { McpCallContext, McpListContext } from '../../mcp.types';
+import { textOf } from '../__tests__/text-of';
 import { noteThreadResultText, readNoteThreadArgs } from './note-thread.reader';
 import { NoteThreadTool } from './note-thread.tool';
 
@@ -64,10 +65,6 @@ function tool(
   commandOps: CommandCenterOpsBroker,
 ): NoteThreadTool {
   return new NoteThreadTool(managers, commandOps);
-}
-
-function textOf(result: { content: { text: string }[] }): string {
-  return result.content[0]!.text;
 }
 
 describe('readNoteThreadArgs', () => {

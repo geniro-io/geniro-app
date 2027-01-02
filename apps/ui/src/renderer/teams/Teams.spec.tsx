@@ -27,6 +27,7 @@ import { DEV_TEAM_VERSIONS } from '../__fixtures__/team-versions';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
+import { advanceAsync as wait } from '../__tests__/fake-clock';
 import { withHistoryPages } from '../__tests__/history-page';
 import { InTheShell } from '../__tests__/in-the-shell';
 import {
@@ -759,13 +760,6 @@ async function paint(
         </NoticeHostProvider>
       </InTheShell>,
     );
-  });
-}
-
-/** Let fake time pass — the autosave debounce is 700ms. */
-async function wait(ms: number): Promise<void> {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms);
   });
 }
 

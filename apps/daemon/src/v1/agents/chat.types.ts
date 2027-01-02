@@ -6842,7 +6842,7 @@ export interface PullRequestChecksRow {
   /** The names of the failed checks, cleaned and cut as the agent read them. */
   failed: string[];
   conflict: boolean;
-  /** Every check finished and none failed; it is no try, so `maxTries` is null. */
+  /** Every check finished, one or more passed and none failed; it is no try, so `maxTries` is null. */
   passed?: true;
   try: number;
   /** Null when the user sent it with fixing off, which counts no tries on screen. */

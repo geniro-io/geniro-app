@@ -30,7 +30,7 @@ export type ReadingVerdict =
   | { kind: 'ended' }
   /** The host is not done, or the reading is too young to act on. */
   | { kind: 'wait'; track: ReadingTrack; checksOver: boolean }
-  /** Nothing to fix, for certain. `passed` are the checks that did; `green` is null where none was listed or one waits for a person. */
+  /** Nothing to fix, for certain. `passed` are the checks that did; `green` is null where none did or one waits for a person. */
   | {
       kind: 'healthy';
       track: ReadingTrack;
@@ -158,7 +158,7 @@ export function readingVerdict(
     passed: passed.map((check) => checkName(check.name)),
     key: digest([headSha, 'green']),
     green:
-      listed && !checks.waitsForPress
+      passed.length > 0 && !checks.waitsForPress
         ? {
             host: reading.host,
             sha: headSha,

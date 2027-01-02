@@ -584,7 +584,7 @@ export class PullRequestFollowService implements OnModuleInit {
             namesPullRequest(`${description}\n${command}`, ref),
           ),
       checksOverAt:
-        verdict.kind === 'news'
+        verdict.kind === 'news' || verdict.kind === 'healthy'
           ? Date.parse(verdict.track.settledAt ?? '')
           : Date.now(),
       folderGone: run.cwd !== null && !existsSync(run.cwd),

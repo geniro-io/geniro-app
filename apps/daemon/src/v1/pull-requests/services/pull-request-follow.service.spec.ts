@@ -59,6 +59,8 @@ describe('PullRequestFollowService', () => {
   let lowered: number[];
   let wakeLead: ReturnType<typeof vi.fn>;
   let awaitsChecks: () => boolean;
+  /** The monitors the thread's own agent keeps running. */
+  let watchers: { command: string; description: string }[];
 
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: START });
@@ -96,6 +98,7 @@ describe('PullRequestFollowService', () => {
     approvals = new ApprovalRegistry();
     published = [];
     lowered = [];
+    watchers = [];
     wakeLead = vi.fn(async () => 'woken');
     const notify = {
       clear: async (_runId: string, seq: number) => {
@@ -121,7 +124,7 @@ describe('PullRequestFollowService', () => {
       bus,
       notify,
       profileOwning('own'),
-      { stillRunning: () => [] } as unknown as MonitorRegistry,
+      { stillRunning: () => watchers } as unknown as MonitorRegistry,
       { has: () => false } as unknown as ProcessRegistry,
       { worksBetweenTurns: () => false } as unknown as AgentSessionRegistry,
       {} as AgentAdapterRegistry,
@@ -273,6 +276,29 @@ describe('PullRequestFollowService', () => {
     });
     expect(wakeLead).toHaveBeenCalledTimes(3);
   });
+
+  it.each([
+    ['failed', red()],
+    ['passed', reading([check('unit', 'passed')])],
+  ])(
+    'lets the thread’s own monitor speak first for three minutes, then sends its %s checks though it still runs',
+    async (_state, answer) => {
+      await thread('chat', [1]);
+      watchers = [
+        {
+          command: 'gh pr view 1 --json reviewDecision',
+          description: 'approval of PR #1',
+        },
+      ];
+      await settle([1, answer]);
+      minutesPass(1);
+      await report([[1, answer]]);
+      expect(published).toEqual([]);
+      minutesPass(1);
+      await report([[1, answer]]);
+      await vi.waitFor(() => expect(published).toHaveLength(1));
+    },
+  );
 
   it('opens one turn for news of two pull requests that came one after the other', async () => {
     await thread('chat', [1, 2]);

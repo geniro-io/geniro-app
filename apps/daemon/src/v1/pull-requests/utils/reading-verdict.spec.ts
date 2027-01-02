@@ -137,7 +137,7 @@ describe('readingVerdict', () => {
     ).toBe('news');
   });
 
-  it('has passed checks to tell of only where some were listed and none waits for a person', () => {
+  it('has passed checks to tell of only where one did pass and none waits for a person', () => {
     const counted = (answer: PullRequestReading) => {
       const verdict = settled(answer, HOUR);
       return verdict.kind === 'healthy' ? verdict.green?.green : verdict.kind;
@@ -157,6 +157,13 @@ describe('readingVerdict', () => {
       ),
     ).toEqual({ passed: 1, skipped: 1, allowedToFail: 1, notStarted: 1 });
     expect(counted(reading([]))).toBeUndefined();
+    expect(
+      counted(
+        reading([check('unit', 'skipped'), check('flaky', 'optional-failed')], {
+          host: 'gitlab',
+        }),
+      ),
+    ).toBeUndefined();
     expect(
       counted(reading([passed], { checks: { waitsForPress: true } })),
     ).toBeUndefined();
@@ -485,6 +492,18 @@ describe('followStep', () => {
     expect(pr.did).toEqual(['green', 'send']);
     pr.settle(green('b'));
     expect(pr.did).toEqual(['green', 'send', 'green']);
+  });
+
+  it('says nothing of a draft whose checks were all skipped, and tells once they pass on the same commit', () => {
+    const skipped = reading([check('unit', 'skipped')], {
+      headSha: 'a',
+      draft: true,
+    });
+    const pr = new Followed().settle(skipped);
+    pr.later(HOUR).read(skipped);
+    expect(pr.did).toEqual([]);
+    pr.settle(green('a')).later(HOUR).read(green('a'));
+    expect(pr.did).toEqual(['green']);
   });
 
   it('tells of passed checks where the failure told before was only run again', () => {

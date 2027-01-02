@@ -246,6 +246,39 @@ describe('answering the plan of an epic', () => {
     expect(button(el, /^Approve/)).toBeUndefined();
   });
 
+  it('names the card a first plan cancels, and the tasks it adds and keeps, before the approval', async () => {
+    const [added] = aPlan().items;
+    epics.readEpic.mockResolvedValue(
+      anEpicDto({
+        proposal: aPlan({
+          items: [
+            added!,
+            {
+              ...added!,
+              key: 't1',
+              taskId: 't1',
+              number: 1,
+              title: 'Already here',
+            },
+          ],
+          cancels: [{ id: 't2', number: 2, title: 'Left out of the plan' }],
+        }),
+      }),
+    );
+    const { el } = await show(
+      anEpicCard(EpicPhase.Working, { needs: EpicNeed.Approve, total: 2 }),
+      [
+        aTask({ id: 't1', status: TaskStatus.Backlog }),
+        aTask({ id: 't2', status: TaskStatus.Backlog }),
+      ],
+    );
+
+    const asked = el.querySelector('[data-slot="epic-ask"]')?.textContent;
+    expect(asked).toContain('Cancel: Left out of the plan');
+    expect(asked).toContain('Add: Guest checkout');
+    expect(asked).toContain('Keep: 1 task');
+  });
+
   it('starts the tasks only by an action of its own, and says where they wait without it', async () => {
     epics.readEpic.mockResolvedValue(anEpicDto({ proposal: aPlan() }));
     epics.approveEpicPlan.mockResolvedValue(anEpicDto({ revision: 3 }));

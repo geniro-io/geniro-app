@@ -62,6 +62,7 @@ import { openConditions } from '../utils/epic-phase';
 import {
   type EpicTaskFacts,
   NO_WORKER,
+  type PlanReading,
   type PlanWorker,
   readEpicPlan,
 } from '../utils/epic-plan';
@@ -476,13 +477,11 @@ export class EpicsService
       }
     }
     const name = nameOf(epic, project);
-    const counted = (count: number) =>
-      `${count} ${count === 1 ? 'task' : 'tasks'}`;
     await this.raise(
       runId,
       approved === null
-        ? `The plan of ${name} “${epic.title}” is ready: ${counted(reading.adds)}. Approve it or ask for changes.`
-        : `A change to the plan of ${name} “${epic.title}”: ${args.note ?? `${counted(reading.adds)} to add`}`,
+        ? `The plan of ${name} “${epic.title}” is ready: ${taskCount(reading.items.length)}. Approve it or ask for changes.`
+        : `A change to the plan of ${name} “${epic.title}”: ${args.note ?? changeWords(reading)}`,
       'approve',
       (flagSeq) =>
         this.planDao.updateById(plan.id, { flagSeq }, this.em.fork()),
@@ -1029,6 +1028,33 @@ function planChanged(): ConflictException {
     'PLAN_CHANGED',
     'this plan was answered or replaced meanwhile; nothing was changed',
   );
+}
+
+/** What a change with no reason of its own does, in the user's words. */
+function changeWords({
+  items,
+  adds,
+  cancels,
+}: Pick<
+  Extract<PlanReading, { ok: true }>,
+  'items' | 'adds' | 'cancels'
+>): string {
+  const parts = [
+    { count: adds, does: 'to add' },
+    { count: items.filter((item) => item.changed).length, does: 'to change' },
+    { count: cancels.length, does: 'to cancel' },
+  ].filter(({ count }) => count > 0);
+  return parts.length === 0
+    ? 'no task changes'
+    : parts
+        .map(({ count, does }, at) =>
+          at === 0 ? `${taskCount(count)} ${does}` : `${count} ${does}`,
+        )
+        .join(', ');
+}
+
+function taskCount(count: number): string {
+  return count === 1 ? '1 task' : `${count} tasks`;
 }
 
 /** A plan is read against the cards the epic held: one taken out since is no longer the plan's to change. */

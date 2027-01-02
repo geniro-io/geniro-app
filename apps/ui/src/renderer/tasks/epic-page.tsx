@@ -622,6 +622,9 @@ export function EpicAsk({
             </Button>
           </>
         }>
+        {touchesHeldTasks(proposal) ? (
+          <PlanChanges plan={proposal} countsKept />
+        ) : null}
         <PlanLanding
           plan={proposal}
           autopilot={autopilot}
@@ -953,14 +956,40 @@ function Working({
   );
 }
 
-/** What approving a change adds, changes and cancels. */
-export function PlanChanges({ plan }: { plan: EpicPlan }): React.JSX.Element {
+/** Whether the epic held tasks before the plan: approving it then keeps, changes or cancels them. */
+function touchesHeldTasks(plan: EpicPlan): boolean {
+  return (
+    plan.cancels.length > 0 || plan.items.some((item) => item.taskId !== null)
+  );
+}
+
+/** What approving a plan does to the epic's tasks. */
+export function PlanChanges({
+  plan,
+  countsKept = false,
+}: {
+  plan: EpicPlan;
+  /** Also say how many tasks stay as they are, for a plan whose title counts them. */
+  countsKept?: boolean;
+}): React.JSX.Element {
   const added = plan.items.filter((item) => item.taskId === null);
   const changed = plan.items.filter(
     (item) => item.taskId !== null && item.changed,
   );
+  const kept = plan.items.length - added.length - changed.length;
   return (
     <ul className="flex flex-col gap-[4px]">
+      {countsKept && kept > 0 ? (
+        <li className="flex items-start gap-[8px]">
+          <span className="flex h-[19px] items-center text-muted-foreground">
+            <CircleCheck className="size-[15px]" aria-hidden />
+          </span>
+          <span className="min-w-0 wrap-anywhere">
+            Keep: <b className="font-semibold">{taskCount(kept)}</b> already
+            here
+          </span>
+        </li>
+      ) : null}
       {added.map((item) => (
         <PlanChange key={item.key} item={item} verb="Add" />
       ))}

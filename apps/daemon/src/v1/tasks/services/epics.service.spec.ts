@@ -74,6 +74,7 @@ describe('EpicsService (in-memory sqlite)', () => {
   let startProjectRun: (input: ProjectRunStart) => Promise<{ runId: string }>;
   let said: [string, string][];
   let flags: { runId: string; action: string }[];
+  let told: string[];
   let lowered: number[];
   let queue: {
     enabled: boolean;
@@ -123,6 +124,7 @@ describe('EpicsService (in-memory sqlite)', () => {
     started = [];
     said = [];
     flags = [];
+    told = [];
     lowered = [];
     queue = { enabled: true, breakerOpen: false, cap: 2, running: 1 };
     broker = new EpicToolsBroker();
@@ -167,9 +169,12 @@ describe('EpicsService (in-memory sqlite)', () => {
       {
         raiseByGeniro: async (
           runId: string,
-          _message: string,
+          message: string,
           { action }: { action: string },
-        ) => flags.push({ runId, action }),
+        ) => {
+          told.push(message);
+          return flags.push({ runId, action });
+        },
         clear: async (_runId: string, seq: number) => {
           lowered.push(seq);
         },
@@ -309,6 +314,33 @@ describe('EpicsService (in-memory sqlite)', () => {
       ]);
     },
   );
+
+  it('tells the user how many tasks a plan has, those the epic held already counted', async () => {
+    const epic = await anEpic();
+    const held = await tasks.create({
+      projectId: project.id,
+      parentId: epic.id,
+      title: 'Held',
+    });
+    await tasks.create({
+      projectId: project.id,
+      parentId: epic.id,
+      title: 'Left out',
+    });
+
+    await broker.propose(PLANNER, plan(epic, { tasks: [{ task: held.id }] }));
+    expect(told.at(-1)).toContain('is ready: 1 task.');
+
+    await epics.approve(epic.id, 1);
+    await broker.propose(
+      PLANNER,
+      plan(epic, {
+        base_revision: 1,
+        tasks: [{ type: 'bug', title: 'Instead' }],
+      }),
+    );
+    expect(told.at(-1)).toContain('1 task to add, 1 to cancel');
+  });
 
   it('two approvals pressed at once make one set of cards', async () => {
     const epic = await anEpic();

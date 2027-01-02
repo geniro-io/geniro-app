@@ -549,6 +549,82 @@ describe('CommandCenterNotifyService', () => {
     );
   });
 
+  it('tells of a thread that finished again so fast that it was never read working', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    const outcome = { summary: 'Artifact restored', seq: 3 };
+    setThread({
+      id: THREAD,
+      outcome,
+      attentionAt: new Date().toISOString(),
+    });
+    await tick();
+    await service.review(THREAD);
+    await tick();
+    await db.seedItem(
+      THREAD,
+      7,
+      new Date(),
+      'message',
+      { text: 'Add a comment for Sagar' },
+      { role: 'user' },
+    );
+    await service.review(THREAD);
+    expect(await managerRows()).toHaveLength(1);
+
+    await db.seedItem(
+      THREAD,
+      8,
+      new Date(),
+      'message',
+      { text: 'The comment is added.' },
+      { role: 'assistant' },
+    );
+    setThread({
+      id: THREAD,
+      outcome,
+      attentionAt: new Date().toISOString(),
+    });
+    await service.review(THREAD);
+    await service.review(THREAD);
+
+    expect(await managerRows()).toMatchObject([
+      { threadDone: [{ summary: 'Artifact restored' }] },
+      {
+        threadDone: [
+          {
+            summary: 'The comment is added.',
+            previous: { answered: { text: 'Add a comment for Sagar' } },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('tells of a fast second finish on the next review when its row could not be written', async () => {
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({ id: THREAD, outcome: { summary: 'First', seq: 3 } });
+    await service.review(THREAD);
+    await tick();
+    setThread({
+      id: THREAD,
+      outcome: { summary: 'Second', seq: 9 },
+      attentionAt: new Date().toISOString(),
+    });
+    const read = vi
+      .spyOn(ThreadAnswerService.prototype, 'answersOf')
+      .mockRejectedValueOnce(new Error('database is locked'));
+    await service.review(THREAD);
+    read.mockRestore();
+    expect(await managerRows()).toHaveLength(1);
+
+    await service.review(THREAD);
+
+    expect(await managerRows()).toMatchObject([
+      { threadDone: [{ summary: 'First' }] },
+      { threadDone: [{ summary: 'Second' }] },
+    ]);
+  });
+
   it("records on each row what the user did with the thread's previous event, for every pair of reply, dismiss, archive-then-unarchive and nothing", async () => {
     const actions = [
       'reply',
@@ -1222,6 +1298,21 @@ describe('CommandCenterNotifyService', () => {
       expect(await managerRows()).toHaveLength(1);
     });
 
+    it('writes no second row when the time of the finish is stored after it was told', async () => {
+      await roster.join(MANAGER, [THREAD], 'auto', new Date());
+      setThread({ id: THREAD, status: 'running' });
+      await service.review(THREAD);
+      const finish = { id: THREAD, outcome: goalsDone, goals: achieved };
+      const attentionAt = new Date().toISOString();
+      await tick();
+      setThread(finish);
+      await service.review(THREAD);
+      setThread({ ...finish, attentionAt });
+      await service.review(THREAD);
+
+      expect(await managerRows()).toHaveLength(1);
+    });
+
     it('records the finish told in the old form at a first reading, with no row and no wake', async () => {
       await watched(THREAD);
       const [joined] = await roster.listOf(MANAGER);
@@ -1817,6 +1908,26 @@ describe('CommandCenterNotifyService', () => {
       expect(await answersShown()).toMatchObject([
         { text: 'Pathing.', inReplyTo: { text: 'Which check is open?' } },
         { text: 'The release.', inReplyTo: { text: 'And then?' } },
+      ]);
+    });
+
+    it('comes from a team the manager did not hold yet, while its monitor still runs', async () => {
+      await roster.deleteOf(MANAGER);
+      boardThreads.add(THREAD);
+      setThread({ ...LEADING, rootsWorking: 1 });
+      await reply('Which check is open?');
+      await service.review(THREAD);
+      await answers('Pathing.', 'Which check is open?');
+      setThread({ ...LEADING, status: 'completed', monitorsOpen: 1 });
+      await service.review(THREAD);
+
+      expect(await managerRows()).toMatchObject([
+        {
+          threadReplied: {
+            text: 'Pathing.',
+            inReplyTo: { text: 'Which check is open?' },
+          },
+        },
       ]);
     });
 

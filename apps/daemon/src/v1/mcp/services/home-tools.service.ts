@@ -41,7 +41,7 @@ export class HomeToolsService implements OnModuleInit {
       requestId: 0,
       remote: false,
       offeredThere: true,
-      late,
+      late: late === undefined ? undefined : new Date(Date.now() - late),
       once,
       whileCancellable: (call) => call(new AbortController().signal),
     });

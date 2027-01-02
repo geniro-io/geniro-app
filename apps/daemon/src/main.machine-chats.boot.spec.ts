@@ -323,6 +323,15 @@ afterEach(async () => {
 });
 
 describe('a chat of this Mac on the user’s server', () => {
+  // First: taking a server out brings every chat there in step, those of the other tests too.
+  it('ends a permission on the server before the server is taken out of this Mac', async () => {
+    const runId = await allowed('The first may merge');
+    const look = await ask(mac, 'POST', '/v1/machines/dev-server/look');
+    expect(look.status).toBe(204);
+    expect(allowedThere(runId)).toEqual([]);
+    expect(await standingFor(runId)).toEqual([]);
+  });
+
   it('lets a paired phone sign in the agent of a chat there, and nothing else of that server’s setup', async () => {
     const phone = { 'x-geniro-via': 'remote' };
     const setup = async () =>
@@ -2322,14 +2331,6 @@ describe('a chat of this Mac on the user’s server', () => {
     return runId;
   };
 
-  it('ends a permission on the server before the server is taken out of this Mac', async () => {
-    const runId = await allowed('The first may merge');
-    const look = await ask(mac, 'POST', '/v1/machines/dev-server/look');
-    expect(look.status).toBe(204);
-    expect(allowedThere(runId)).toEqual([]);
-    expect(await standingFor(runId)).toEqual([]);
-  });
-
   it('ends a permission on the server when this Mac is taken out of it', async () => {
     const runId = await allowed('The second may merge');
     const erased = await ask(
@@ -2709,36 +2710,59 @@ describe('a chat of this Mac on the user’s server', () => {
     it('has what it says of its card kept while this Mac is away, and written once it is back', async () => {
       const grace = await agentNamed('Keeper', { location: LOCATION });
       const projectId = await projectAt('kept');
-      const [moved, waiting] = await Promise.all(
-        ['Moved by hand', 'Left to its agent'].map(async (title) => {
-          const card = await ask(mac, 'POST', '/v1/tasks', {
-            projectId,
-            title,
-            agentId: grace,
-            status: 'todo',
-          });
-          const id = String(card.body.id);
-          const run = await ask(mac, 'POST', `/v1/tasks/${id}/runs`, {
-            from: 'todo',
-          });
-          expect(run.status, JSON.stringify(run.body)).toBe(201);
-          const runId = String(run.body.runId);
-          await settled(runId);
-          return { id, runId };
-        }),
-      );
+      const initiative = async (title: string): Promise<string> => {
+        const made = await ask(mac, 'POST', '/v1/tasks', {
+          projectId,
+          title,
+          type: 'epic',
+        });
+        return String(made.body.id);
+      };
+      const named = await initiative('Named by the agent');
+      const picked = await initiative('Picked by the user');
+      const started: { id: string; runId: string }[] = [];
+      for (const title of [
+        'Moved by hand',
+        'Left to its agent',
+        'Filed by hand',
+      ]) {
+        const card = await ask(mac, 'POST', '/v1/tasks', {
+          projectId,
+          title,
+          agentId: grace,
+          status: 'todo',
+        });
+        const id = String(card.body.id);
+        const run = await ask(mac, 'POST', `/v1/tasks/${id}/runs`, {
+          from: 'todo',
+        });
+        expect(run.status, JSON.stringify(run.body)).toBe(201);
+        const runId = String(run.body.runId);
+        await settled(runId);
+        started.push({ id, runId });
+      }
+      const [moved, waiting, filed] = started;
       gateway.cut();
       await push('no-answer');
-      for (const { runId } of [moved!, waiting!]) {
-        const said = await call(
-          runId,
+      const theirs = { status: 'in_review', report: 'Weighed.' };
+      const said = await Promise.all([
+        call(moved!.runId, 'update_task', theirs, grace),
+        call(waiting!.runId, 'update_task', theirs, grace),
+        call(
+          filed!.runId,
           'update_task',
-          { status: 'in_review', report: 'Weighed.' },
+          { epic: named, priority: 'high', report: 'Weighed.' },
           grace,
-        );
-        expect(said.isError, said.text).toBe(false);
-        expect(said.text).toContain('do not send it again');
+        ),
+      ]);
+      for (const { isError, text } of said) {
+        expect(isError, text).toBe(false);
+        expect(text).toContain('do not send it again');
       }
+      const refiled = await ask(mac, 'PATCH', `/v1/tasks/${filed!.id}`, {
+        parentId: picked,
+      });
+      expect(refiled.status, JSON.stringify(refiled.body)).toBe(200);
       const status = await ask(mac, 'PATCH', `/v1/tasks/${moved!.id}/status`, {
         from: 'in_progress',
         to: 'done',
@@ -2755,6 +2779,11 @@ describe('a chat of this Mac on the user’s server', () => {
         });
         expect(await card(moved!.id)).toMatchObject({
           status: 'done',
+          report: 'Weighed.',
+        });
+        expect(await card(filed!.id)).toMatchObject({
+          parent: { id: picked },
+          priority: 'high',
           report: 'Weighed.',
         });
         expect(rowsOf('server', 'kept_reports', moved!.runId)).toEqual([]);

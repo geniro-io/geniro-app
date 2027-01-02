@@ -6,9 +6,18 @@ import { BoardReceiptDao } from '../dao/board-receipt.dao';
 import type { Task } from '../entity/task.entity';
 import {
   type CardFields,
+  cardFieldsAt,
   cardFieldsOf,
   readCardFields,
 } from '../utils/standing-fields';
+
+/** A change of a card as it is asked: under which id, by which chat. */
+interface ReceiptedAsk {
+  id: string;
+  runId: string;
+  /** When it was said, where it is told late. */
+  said?: Date;
+}
 
 /** The card a change is of, and its fields as they stood when it was first asked. */
 export interface ReceiptedCard {
@@ -41,13 +50,13 @@ export class BoardReceiptsService implements OnModuleInit {
   }
 
   once(
-    { id, runId }: { id: string; runId: string },
+    { id, runId, said }: ReceiptedAsk,
     cardNow: () => Promise<Task | null>,
     write: (card: ReceiptedCard | null) => Promise<TaskBoardToolAnswer>,
   ): Promise<TaskBoardToolAnswer> {
     const running =
       this.running.get(id) ??
-      this.make({ id, runId }, cardNow, write).finally(() => {
+      this.make({ id, runId, said }, cardNow, write).finally(() => {
         this.running.delete(id);
       });
     this.running.set(id, running);
@@ -55,7 +64,7 @@ export class BoardReceiptsService implements OnModuleInit {
   }
 
   private async make(
-    { id, runId }: { id: string; runId: string },
+    { id, runId, said }: ReceiptedAsk,
     cardNow: () => Promise<Task | null>,
     write: (card: ReceiptedCard | null) => Promise<TaskBoardToolAnswer>,
   ): Promise<TaskBoardToolAnswer> {
@@ -66,7 +75,13 @@ export class BoardReceiptsService implements OnModuleInit {
         id,
         runId,
         taskId: card?.id ?? null,
-        before: JSON.stringify(card === null ? {} : cardFieldsOf(card)),
+        before: JSON.stringify(
+          card === null
+            ? {}
+            : said === undefined
+              ? cardFieldsOf(card)
+              : cardFieldsAt(card, said),
+        ),
       });
     }
     if (receipt.answer !== null) {

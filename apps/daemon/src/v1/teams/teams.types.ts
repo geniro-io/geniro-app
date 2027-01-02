@@ -3750,8 +3750,8 @@ export interface BoardCaller {
   runId: string;
   memberId: string;
   conversationId: string | null;
-  /** Said of its card while the board was out of reach. */
-  late?: true;
+  /** When it was said of its card, where the board was out of reach then. */
+  late?: Date;
   /** A change asked again under the same id is not made twice. */
   once?: string;
 }

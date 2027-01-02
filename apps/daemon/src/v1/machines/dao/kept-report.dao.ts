@@ -10,7 +10,10 @@ export class KeptReportDao extends BaseDao<KeptReport> {
     super(em, KeptReport);
   }
 
-  async keep(row: Pick<KeptReport, 'id' | 'runId' | 'ask'>): Promise<void> {
+  /** `createdAt` is when it was said. */
+  async keep(
+    row: Pick<KeptReport, 'id' | 'runId' | 'ask' | 'createdAt'>,
+  ): Promise<void> {
     await this.create(row, this.em.fork());
   }
 

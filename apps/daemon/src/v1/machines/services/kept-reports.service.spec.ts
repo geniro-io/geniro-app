@@ -1,5 +1,5 @@
 import { ConflictException } from '@packages/common';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { McpToolResult } from '../../mcp/mcp.types';
 import type { KeptReportDao } from '../dao/kept-report.dao';
@@ -17,13 +17,18 @@ const said = (text: string): HomeAskOf<'tool'> => ({
 });
 const written: McpToolResult = { content: [], isError: false };
 
-let rows: { id: string; runId: string; ask: string }[];
+let rows: { id: string; runId: string; ask: string; createdAt: Date }[];
 let asked: HomeAskOf<'tool'>[];
 let fails: string | null;
 let arrive: (home: string) => void;
 let reports: KeptReports;
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
   rows = [];
   asked = [];
   fails = null;
@@ -43,6 +48,7 @@ beforeEach(() => {
     },
     ask: vi.fn(async (_runId: string, ask: HomeAskOf<'tool'>) => {
       if (fails === MAC_AWAY_CODE) {
+        vi.setSystemTime(Date.now() + 10_000);
         throw new ConflictException(fails, 'away');
       }
       asked.push(ask);
@@ -65,15 +71,15 @@ it('keeps nothing of what the Mac wrote', async () => {
   expect(asked[0]).not.toHaveProperty('late');
 });
 
-it('writes what was kept in the order it was said, before anything new', async () => {
+it('writes what was kept in the order it was said and how long ago, the wait for the Mac included, before anything new', async () => {
   fails = MAC_AWAY_CODE;
   await reports.send('run', said('one'));
   await reports.send('run', said('two'));
   fails = null;
   await reports.send('run', said('three'));
   expect(asked.map(({ args, late }) => [args.report, late])).toEqual([
-    ['one', true],
-    ['two', true],
+    ['one', 20_000],
+    ['two', 10_000],
     ['three', undefined],
   ]);
   expect(rows).toEqual([]);

@@ -19,7 +19,7 @@ const KEPT: McpToolResult = {
       type: 'text',
       text:
         'The Mac this chat was started from is not connected now. Geniro keeps this and puts it on the card this conversation works once the Mac is back: do not send it again. ' +
-        'The card is not moved if somebody moved it meanwhile. A change of any OTHER card is not kept: make it when the Mac is back.',
+        'What somebody changed on the card meanwhile stays as they left it. A change of any OTHER card is not kept: make it when the Mac is back.',
     },
   ],
   isError: false,
@@ -54,6 +54,8 @@ export class KeptReports implements OnModuleInit, OnModuleDestroy {
   }
 
   send(runId: string, ask: HomeAskOf<'tool'>): Promise<McpToolResult> {
+    // Before the wait for the Mac, in which somebody may change the card.
+    const createdAt = new Date();
     return this.inTurn(runId, async () => {
       const once = randomUUID();
       if (await this.deliver(runId)) {
@@ -65,7 +67,12 @@ export class KeptReports implements OnModuleInit, OnModuleDestroy {
           }
         }
       }
-      await this.dao.keep({ id: once, runId, ask: JSON.stringify(ask) });
+      await this.dao.keep({
+        id: once,
+        runId,
+        ask: JSON.stringify(ask),
+        createdAt,
+      });
       return KEPT;
     });
   }
@@ -80,12 +87,12 @@ export class KeptReports implements OnModuleInit, OnModuleDestroy {
 
   /** False while something of this chat still waits for its Mac. */
   private async deliver(runId: string): Promise<boolean> {
-    for (const { id, ask } of await this.dao.of(runId)) {
+    for (const { id, ask, createdAt } of await this.dao.of(runId)) {
       try {
         const said = await this.home.ask(runId, {
           ...(JSON.parse(ask) as HomeAskOf<'tool'>),
           once: id,
-          late: true,
+          late: Math.max(0, Date.now() - createdAt.getTime()),
         });
         if (said.isError) {
           this.logger.warn(

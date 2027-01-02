@@ -23,6 +23,25 @@ export function cardFieldsOf(card: Task): CardFields {
   );
 }
 
+/** Equal to nothing a card holds: the field changed since. */
+const CHANGED_SINCE = { changedSince: true };
+
+/**
+ * The card's fields as they stood at `said`, for a change told late. Files
+ * are only ever added beside those that are there, so none of them is lost.
+ */
+export function cardFieldsAt(card: Task, said: Date): CardFields {
+  const changedAt = asRecord(parseJsonColumn(card.fieldsChangedAt)) ?? {};
+  return Object.fromEntries(
+    Object.entries(cardFieldsOf(card)).map(([field, value]) => [
+      field,
+      field !== 'files' && Number(changedAt[field] ?? 0) > said.getTime()
+        ? CHANGED_SINCE
+        : value,
+    ]),
+  );
+}
+
 export function readCardFields(stored: string): CardFields {
   return asRecord(parseJsonColumn(stored)) ?? {};
 }

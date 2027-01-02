@@ -242,6 +242,10 @@ export class Task extends TimestampsEntity {
   @Property({ type: 'text', nullable: true })
   handoff: string | null = null;
 
+  /** When each of its `CardFields` last changed, as JSON `{field: ms}`. */
+  @Property({ type: 'text', nullable: true })
+  fieldsChangedAt: string | null = null;
+
   /** When {@link report} was last written — null while there is none. */
   @Property({ type: DateTimeType, nullable: true })
   reportedAt: Date | null = null;

@@ -194,10 +194,12 @@ export const HomeAskSchema = z.discriminatedUnion('kind', [
       .optional()
       .describe('Asked again under the same one, it is not done twice'),
     late: z
-      .literal(true)
+      .number()
+      .int()
+      .min(0)
       .optional()
       .describe(
-        'Said while this Mac was away: what was done here since stands',
+        'Said while this Mac was away, this many ms ago: what was done here since stands. An age, since the two clocks may differ',
       ),
   }),
   z.object({

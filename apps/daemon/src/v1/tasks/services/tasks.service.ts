@@ -59,6 +59,7 @@ import { releaseTaskRuns } from '../utils/release-task-runs';
 import { isRunAttached } from '../utils/run-attached';
 import {
   type CardFields,
+  cardFieldsOf,
   changedSince,
   without,
 } from '../utils/standing-fields';
@@ -1042,6 +1043,7 @@ export class TasksService implements OnModuleInit {
     const project = await this.requireProject(task.projectId, tx);
     await this.refuseBadBlockers(task.id, project, blockerIds, tx);
     task.blockedBy = JSON.stringify([...new Set(blockerIds)]);
+    await this.taskDao.stampFields(task.id, ['blockedBy'], new Date(), tx);
     await tx.flush();
   }
 
@@ -1147,6 +1149,8 @@ export class TasksService implements OnModuleInit {
     taskId: string,
     patch: Omit<TaskUpdatePatch, 'expectedDescription'>,
     before: CardFields,
+    /** When it was said, where it is told late. */
+    said?: Date,
   ): Promise<string[]> {
     return this.inBlockerOrder(taskId, patch, async () => {
       const { task, left, kept } = await this.em
@@ -1155,7 +1159,7 @@ export class TasksService implements OnModuleInit {
           const held = await this.require(taskId, tx);
           const changed = changedSince(Object.keys(patch), before, held);
           const epic = held.parentId;
-          await this.applyUpdate(held, without(patch, changed), tx);
+          await this.applyUpdate(held, without(patch, changed), tx, said);
           return { task: held, left: epic, kept: changed };
         });
       this.announceUpdate(task, left);
@@ -1187,8 +1191,10 @@ export class TasksService implements OnModuleInit {
     task: Task,
     patch: TaskUpdatePatch,
     em: EntityManager,
+    at = new Date(),
   ): Promise<void> {
     refuseTrackerText(task, patch);
+    const before = cardFieldsOf(task);
     // Checked before anything is set on the managed row: the board query below
     // may flush, and a refusal must leave the card exactly as it was.
     const blockedBy =
@@ -1336,6 +1342,10 @@ export class TasksService implements OnModuleInit {
     if (patch.report !== undefined) {
       task.report = patch.report;
       task.reportedAt = patch.report === null ? null : new Date();
+    }
+    const changed = changedSince(Object.keys(before), before, task);
+    if (changed.length > 0) {
+      await this.taskDao.stampFields(task.id, changed, at, em);
     }
 
     if (

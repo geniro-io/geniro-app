@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -92,7 +93,7 @@ import { TaskEventBus } from './task-events.bus';
 import { TaskFilesService } from './task-files.service';
 import { TaskRunsService } from './task-runs.service';
 import type { TaskWorkplaceService } from './task-workplace.service';
-import { TasksService } from './tasks.service';
+import { TasksService, type TaskUpdatePatch } from './tasks.service';
 
 /**
  * The temp roots a copy may come from, switched off by a case that must show
@@ -335,7 +336,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   describe('a report its server asks again, the answer lost', () => {
     const once = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
     const SAID = { status: 'in_review', report: 'Weighed by the agent' };
-    const say = (late?: true, given: Record<string, unknown> = SAID) =>
+    const say = (late?: Date, given: Record<string, unknown> = SAID) =>
       service.call(
         { runId: 'worker', memberId: 'chat', conversationId: null, once, late },
         'update_task',
@@ -375,7 +376,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       await tasks.update(card, { report: 'Corrected by hand' });
       await tasks.moveStatus(card, { from: 'in_review', to: 'in_progress' });
 
-      expect((await say(true)).isError).toBe(false);
+      expect((await say(new Date())).isError).toBe(false);
 
       expect(await tasks.get(card)).toMatchObject({
         status: 'in_progress',
@@ -393,7 +394,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       restart();
       await tasks.update(card, { report: 'Corrected by hand' });
 
-      await say(true, { ...SAID, title: 'Weigh it twice' });
+      await say(new Date(), { ...SAID, title: 'Weigh it twice' });
 
       expect(await tasks.get(card)).toMatchObject({
         title: 'Weigh it twice',
@@ -402,7 +403,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       });
       restart();
       await tasks.update(card, { title: 'Named by hand' });
-      await say(true, { ...SAID, title: 'Weigh it twice' });
+      await say(new Date(), { ...SAID, title: 'Weigh it twice' });
       expect((await tasks.get(card)).title).toBe('Named by hand');
     });
 
@@ -431,7 +432,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         await tasks.update(card, { report: 'Corrected by hand' });
       });
 
-      const said = await say(true, SHOWN);
+      const said = await say(new Date(), SHOWN);
 
       expect(fetched).toHaveBeenCalledOnce();
       expect((await tasks.get(card)).report).toBe('Corrected by hand');
@@ -440,6 +441,135 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         text: expect.stringMatching(
           /^Nothing was changed on GEN-1\..*Left as somebody changed it on the board meanwhile: report\./s,
         ),
+      });
+    });
+
+    describe('that was said while this Mac was away, and is heard of first now', () => {
+      let named: string;
+      let picked: string;
+      beforeEach(async () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+        const anEpic = async (title: string) =>
+          (await tasks.create({ projectId: project.id, type: 'epic', title }))
+            .id;
+        named = await anEpic('Named by the agent');
+        picked = await anEpic('Picked by the user');
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+      /** The moment the clock stands at; it goes on a second later. */
+      const now = (): Date => {
+        const at = new Date();
+        vi.setSystemTime(at.getTime() + 1_000);
+        return at;
+      };
+      const tell = (said: Date, given: Record<string, unknown>) =>
+        service.call(
+          {
+            runId: 'worker',
+            memberId: 'chat',
+            conversationId: null,
+            once: randomUUID(),
+            late: said,
+          },
+          'update_task',
+          given,
+        );
+
+      it.each<[string, () => TaskUpdatePatch, () => Record<string, unknown>]>([
+        [
+          'its initiative',
+          () => ({ parentId: picked }),
+          () => ({ epic: named }),
+        ],
+        ['its title', () => ({ title: 'Mine' }), () => ({ title: 'Its' })],
+        [
+          'its description',
+          () => ({ description: 'Mine', expectedDescription: null }),
+          () => ({ description: 'Its' }),
+        ],
+        ['its labels', () => ({ labels: ['mine'] }), () => ({ labels: [] })],
+        [
+          'its priority',
+          () => ({ priority: 'high' }),
+          () => ({ priority: 'low' }),
+        ],
+        [
+          'its due date',
+          () => ({ dueDate: '2027-01-02' }),
+          () => ({ dueDate: null }),
+        ],
+        [
+          'what it waits for',
+          () => ({ blockedBy: [] }),
+          () => ({ blockedBy: ['GEN-4'] }),
+        ],
+      ])(
+        'is written, and %s stays as the user changed it since',
+        async (_what, mine, its) => {
+          const other = await tasks.create({
+            projectId: project.id,
+            title: 'Buy the scales',
+          });
+          await tasks.update(card, { blockedBy: [other.id] });
+          const said = now();
+          const left = await tasks.update(card, mine());
+
+          const answer = await tell(said, { ...its(), report: 'Weighed' });
+
+          expect(answer.isError, answer.text).toBe(false);
+          expect(await tasks.get(card)).toEqual({
+            ...left,
+            report: 'Weighed',
+            reportedAt: expect.any(String),
+            updatedAt: expect.any(String),
+          });
+        },
+      );
+
+      it('changes what the user changed before it was said, and what they left alone since', async () => {
+        await tasks.update(card, { parentId: picked });
+        now();
+        const said = now();
+        await tasks.update(card, { title: 'Mine' });
+
+        await tell(said, { epic: named, title: 'Its', priority: 'low' });
+
+        expect(await tasks.get(card)).toMatchObject({
+          parent: { id: named },
+          title: 'Mine',
+          priority: 'low',
+        });
+      });
+
+      it('takes the newer word of the same agent, told after the older one', async () => {
+        const [first, second] = [now(), now()];
+
+        await tell(first, { report: 'Half weighed', epic: picked });
+        await tell(second, { report: 'Weighed', epic: named });
+
+        expect(await tasks.get(card)).toMatchObject({
+          report: 'Weighed',
+          parent: { id: named },
+        });
+      });
+
+      it('is written though the initiative it names was closed since', async () => {
+        const said = now();
+        await tasks.moveStatus(named, { from: 'backlog', to: 'canceled' });
+
+        const answer = await tell(said, {
+          status: 'in_review',
+          report: 'Weighed',
+          epic: named,
+        });
+
+        expect(answer.isError, answer.text).toBe(false);
+        expect(await tasks.get(card)).toMatchObject({
+          report: 'Weighed',
+          parent: null,
+        });
       });
     });
 
@@ -462,7 +592,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         restart();
         await tasks.update(card, { parentId: picked });
 
-        expect((await say(true, given)).isError).toBe(false);
+        expect((await say(new Date(), given)).isError).toBe(false);
 
         expect(await epicNow()).toBe(picked);
         expect((await tasks.get(card)).report).toBe('Weighed');
@@ -477,7 +607,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         await expect(say(undefined, given)).rejects.toThrow('the disk is full');
         restart();
 
-        const said = await say(true, given);
+        const said = await say(new Date(), given);
 
         expect(await epicNow()).toBe(named);
         expect(said.text).toMatch(/^Updated GEN-1: changed report\./);
@@ -535,7 +665,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         });
         restart();
 
-        expect(await say(true, given)).toEqual(refused);
+        expect(await say(new Date(), given)).toEqual(refused);
         expect(await tasks.get(card)).toMatchObject({
           status: 'in_progress',
           report: null,
@@ -563,7 +693,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
         expect(await say(undefined, given)).toEqual(here);
         restart();
-        expect(await say(true, given)).toEqual(here);
+        expect(await say(new Date(), given)).toEqual(here);
 
         expect(await tasks.get(card)).toMatchObject({
           status: 'in_progress',
@@ -574,7 +704,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
     it('is made once while the first is still being made', async () => {
       const move = vi.spyOn(tasks, 'moveStatus');
-      const [first, second] = await Promise.all([say(), say(true)]);
+      const [first, second] = await Promise.all([say(), say(new Date())]);
       expect(second).toBe(first);
       expect(move).toHaveBeenCalledOnce();
     });

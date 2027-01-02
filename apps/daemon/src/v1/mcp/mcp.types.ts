@@ -102,8 +102,8 @@ export interface McpCallContext extends McpListContext {
   remote: boolean;
   /** A chat this Geniro started asks from the machine it works on, which offered the tool there. */
   offeredThere?: true;
-  /** It was said while this Mac was away. */
-  late?: true;
+  /** When it was said, where this Mac was away then. */
+  late?: Date;
   /** A change of a card asked again under the same id is not made twice. */
   once?: string;
   /**

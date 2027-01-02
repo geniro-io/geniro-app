@@ -2,6 +2,7 @@ import {
   EntityManager,
   type FilterQuery,
   type QueryOrderMap,
+  raw,
 } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
@@ -20,6 +21,14 @@ const BOARD_ORDER: QueryOrderMap<Task> = {
   position: 'asc',
   createdAt: 'asc',
 };
+
+/** In the statement that writes it, so two changes at once both keep theirs. */
+function stamped(fields: readonly string[], at: Date): string {
+  return raw<string>(
+    `json_set(coalesce(fields_changed_at, '{}')${', ?, ?'.repeat(fields.length)})`,
+    fields.flatMap((field) => [`$.${field}`, at.getTime()]),
+  ) as unknown as string;
+}
 
 @Injectable()
 export class TaskDao extends BaseDao<Task> {
@@ -132,6 +141,19 @@ export class TaskDao extends BaseDao<Task> {
     return affected === 1;
   }
 
+  /** Note when these of a card's fields changed (`Task.fieldsChangedAt`). */
+  async stampFields(
+    taskId: string,
+    fields: readonly string[],
+    at: Date,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: taskId },
+      { fieldsChangedAt: stamped(fields, at) },
+    );
+  }
+
   /**
    * Write a card's description, but only while it still is `expected` — or
    * already is `description`, which a request sent again finds. An empty text
@@ -154,7 +176,11 @@ export class TaskDao extends BaseDao<Task> {
         deletedAt: null,
         $or: [...same(expected), ...same(description)],
       },
-      { description, updatedAt: at },
+      {
+        description,
+        updatedAt: at,
+        fieldsChangedAt: stamped(['description'], at),
+      },
     );
     return affected === 1;
   }

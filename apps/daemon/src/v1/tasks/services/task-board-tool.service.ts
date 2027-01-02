@@ -165,6 +165,13 @@ interface Asking extends BoardCaller {
   standing?: CardFields;
 }
 
+/** What an agent says of its work, which no other field of the same call may take down with it. */
+const SAID_OF_WORK: ReadonlySet<string> = new Set([
+  'report',
+  'handoff',
+  'files',
+]);
+
 const INVALID_PREFIX = 'INVALID_ARGS: ';
 
 /** A `files` entry naming a picture a person sent into the conversation. */
@@ -239,7 +246,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       return this.answered(caller, name, args);
     }
     const write = (asking: Asking, given: Record<string, unknown>) =>
-      asking.late === true
+      asking.late !== undefined
         ? this.lateReport(asking, given)
         : this.answered(asking, name, given);
     if (caller.once === undefined || this.receipts === undefined) {
@@ -248,7 +255,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     const renamed = applyArgSynonyms(args, BOARD_TOOL_SYNONYMS[name] ?? {});
     const named = renamed.ok ? renamed.args : args;
     return this.receipts.once(
-      { id: caller.once, runId: caller.runId },
+      { id: caller.once, runId: caller.runId, said: caller.late },
       () => this.cardOf(caller.runId, named.task),
       (card) =>
         card === null || !renamed.ok
@@ -278,20 +285,32 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** What was done with the card since stands: a move counts only from the column its work left it in, and the rest is written without one. */
+  /**
+   * What was done with the card since stands: a move counts only from the
+   * column its work left it in. What is refused with the rest is written
+   * without it, down to what the agent says of its work alone.
+   */
   private async lateReport(
     caller: Asking,
     args: Record<string, unknown>,
   ): Promise<TaskBoardToolAnswer> {
     const held = await this.heldCard(caller.runId, this.em.fork());
     const { status: _status, fromStatus: _from, ...rest } = args;
-    if (held?.status === 'in_progress') {
-      const moved = await this.answered(caller, 'update_task', args);
-      if (!moved.isError) {
-        return moved;
-      }
+    const words = Object.fromEntries(
+      Object.entries(rest).filter(([field]) => SAID_OF_WORK.has(field)),
+    );
+    const tell = (given: Record<string, unknown>) =>
+      this.answered(caller, 'update_task', given);
+    let answer = await tell(held?.status === 'in_progress' ? args : rest);
+    if (answer.isError && held?.status === 'in_progress') {
+      answer = await tell(rest);
     }
-    return this.answered(caller, 'update_task', rest);
+    if (answer.isError && Object.keys(words).length > 0) {
+      const { task } = rest;
+      const told = await tell(task === undefined ? words : { ...words, task });
+      return told.isError ? answer : told;
+    }
+    return answer;
   }
 
   private async answered(
@@ -739,7 +758,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       standing === undefined ? asked : stillToChange(asked, standing, task);
     const project = await this.requireProjectOf(task, em);
     const label = keyOf(task, project) ?? `card ${task.id}`;
-    if (late === true && !own) {
+    if (late !== undefined && !own) {
       throw new BoardAnswer(
         `Refused: ${label} is not the card this conversation works. Nothing was changed.`,
         true,
@@ -875,7 +894,12 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       if (standing === undefined) {
         await this.tasks.update(task.id, change);
       } else {
-        const kept = await this.tasks.updateStanding(task.id, change, standing);
+        const kept = await this.tasks.updateStanding(
+          task.id,
+          change,
+          standing,
+          late,
+        );
         leftAlone.push(
           ...kept.map((field) => (field === 'parentId' ? 'epic' : field)),
         );

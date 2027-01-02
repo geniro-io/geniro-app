@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { CallContext } from '../../runs/entity/call-context.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
+import { lostWhenClearedMidWrite } from '../__tests__/clear-while-writing';
 import {
   CALL_CONTEXT_SNAPSHOT_LIMIT,
   CallContextDao,
@@ -77,6 +78,36 @@ describe('CallContextDao (in-memory sqlite)', () => {
       memberId: 'node-a',
       contextTokens: 4200,
       contextWindowTokens: 200000,
+    });
+  });
+
+  it("keeps a call's first reading and session while another row of the run is written beside them", async () => {
+    const lostReadings = await lostWhenClearedMidWrite(
+      () => orm.em.fork(),
+      (em, turn) =>
+        dao.rememberContext(
+          'run-1',
+          `call-${turn}`,
+          'node-a',
+          { contextTokens: 4200, contextWindowTokens: null },
+          em,
+        ),
+      async (turn) =>
+        (await orm.em.fork().count(CallContext, {
+          runId: 'run-1',
+          callId: `call-${turn}`,
+        })) === 1,
+    );
+    const lostSessions = await lostWhenClearedMidWrite(
+      () => orm.em.fork(),
+      (em, turn) =>
+        dao.rememberSession('run-2', `call-${turn}`, 'node-a', 'session', em),
+      async (turn) => (await dao.sessionsByCall('run-2')).has(`call-${turn}`),
+    );
+
+    expect({ lostReadings, lostSessions }).toEqual({
+      lostReadings: [],
+      lostSessions: [],
     });
   });
 

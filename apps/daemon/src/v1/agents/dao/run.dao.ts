@@ -6,7 +6,7 @@ import { sql } from 'kysely';
 import { readOffThread } from '../../../db/off-thread-read';
 import { MACHINE_LOCATION_PREFIX } from '../../machines/machines.types';
 import { Run } from '../../runs/entity/run.entity';
-import type { AgentKind, TaskRunPlace } from '../../runs/runs.types';
+import type { AgentKind, RunStatus, TaskRunPlace } from '../../runs/runs.types';
 import { baseTeamSnapshotOf } from '../../teams/utils/team-snapshot';
 import type {
   ActivityWindow,
@@ -1337,10 +1337,8 @@ export class RunDao extends BaseDao<Run> {
     const em = txEm ?? this.em;
     const data: Partial<Run> = { cwd: to, ...start };
     const written = await em.nativeUpdate(Run, { id: runId, cwd: from }, data);
-    const managed = em.getUnitOfWork().getById<Run>(Run, runId);
-    if (written > 0 && managed) {
-      Object.assign(managed, data);
-      em.getUnitOfWork().merge(managed);
+    if (written > 0) {
+      this.patchManaged(em, runId, data);
     }
     return written > 0;
   }
@@ -2454,11 +2452,7 @@ export class RunDao extends BaseDao<Run> {
     if (changed === 0) {
       return false;
     }
-    const managed = em.getUnitOfWork().getById<Run>(Run, runId);
-    if (managed) {
-      Object.assign(managed, data);
-      em.getUnitOfWork().merge(managed);
-    }
+    this.patchManaged(em, runId, data);
     return true;
   }
 
@@ -2501,6 +2495,31 @@ export class RunDao extends BaseDao<Run> {
   ): Promise<void> {
     const em = txEm ?? this.em;
     await em.nativeUpdate(Run, { id: runId }, data);
+    this.patchManaged(em, runId, data);
+  }
+
+  /** One statement, never a flush: a row written beside it clears `em` and silently drops an unflushed change. */
+  async setStatus(
+    runId: string,
+    status: RunStatus,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    const em = txEm ?? this.em;
+    const data = { status, updatedAt: new Date() };
+    const written = await em.nativeUpdate(
+      Run,
+      { id: runId, status: { $ne: status } },
+      data,
+    );
+    this.patchManaged(em, runId, written > 0 ? data : { status });
+  }
+
+  /** Brings `em`'s copy of a row written past it in line, so its next flush writes nothing back. */
+  private patchManaged(
+    em: EntityManager,
+    runId: string,
+    data: Partial<Run>,
+  ): void {
     const managed = em.getUnitOfWork().getById<Run>(Run, runId);
     if (managed) {
       Object.assign(managed, data);
@@ -2582,11 +2601,7 @@ export class RunDao extends BaseDao<Run> {
       { id: runId, userFlag: { $ne: null } },
       { userFlag: null },
     );
-    const managed = em.getUnitOfWork().getById<Run>(Run, runId);
-    if (managed) {
-      managed.userFlag = null;
-      em.getUnitOfWork().merge(managed);
-    }
+    this.patchManaged(em, runId, { userFlag: null });
     return cleared > 0;
   }
 

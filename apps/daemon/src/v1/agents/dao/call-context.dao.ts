@@ -115,8 +115,7 @@ export class CallContextDao extends BaseDao<CallContext> {
     if ((await em.count(NodeState, { runId, memberId })) === 0) {
       return;
     }
-    repo.create({ runId, callId, memberId, ...data }, { partial: true });
-    await em.flush();
+    await this.createRow({ runId, callId, memberId, ...data }, em);
   }
 
   /**
@@ -166,8 +165,15 @@ export class CallContextDao extends BaseDao<CallContext> {
     if ((await em.count(NodeState, { runId, memberId })) === 0) {
       return;
     }
-    repo.create({ runId, callId, memberId, sessionIds }, { partial: true });
-    await em.flush();
+    await this.createRow({ runId, callId, memberId, sessionIds }, em);
+  }
+
+  /** In a manager of its own: a row written beside it clears the caller's and silently drops an unflushed insert. */
+  private async createRow(
+    data: Partial<CallContext>,
+    em: EntityManager,
+  ): Promise<void> {
+    await this.create(data, em.fork());
   }
 
   /**

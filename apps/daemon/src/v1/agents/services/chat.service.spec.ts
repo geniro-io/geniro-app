@@ -437,6 +437,9 @@ class FakeRunDao {
     Object.assign(run, data, { updatedAt: new Date() });
     return 1;
   }
+  async setStatus(id: string, status: Run['status']): Promise<void> {
+    await this.updateById(id, { status });
+  }
   /** Leaves `updatedAt` alone, unlike `updateById` above. */
   async updateWithoutActivity(id: string, data: Partial<Run>): Promise<void> {
     await this.beforeUpdate?.(data);

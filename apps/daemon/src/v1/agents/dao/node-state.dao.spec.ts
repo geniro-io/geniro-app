@@ -22,6 +22,7 @@ import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { AgentKind } from '../../runs/runs.types';
 import { UsageEvent } from '../../stats/entity/usage-event.entity';
+import { lostWhenClearedMidWrite } from '../__tests__/clear-while-writing';
 import { readNodeSessions } from '../utils/node-sessions';
 import { NodeStateDao } from './node-state.dao';
 
@@ -57,6 +58,31 @@ describe('NodeStateDao (in-memory sqlite)', () => {
   beforeEach(async () => {
     await orm.schema.clear();
     dao = new NodeStateDao(orm.em.fork());
+  });
+
+  it("keeps a member's status and the session it resumes by while another row of the run is written beside them", async () => {
+    await dao.createPending('run-1', 'lead');
+    const stored = () =>
+      new NodeStateDao(orm.em.fork()).getByRunNode('run-1', 'lead');
+    const statusAt = (turn: number): 'running' | 'completed' =>
+      turn % 2 === 0 ? 'running' : 'completed';
+
+    const lostStatuses = await lostWhenClearedMidWrite(
+      () => orm.em.fork(),
+      (em, turn) =>
+        dao.setStatus('run-1', 'lead', { status: statusAt(turn) }, em),
+      async (turn) => (await stored())?.status === statusAt(turn),
+    );
+    const lostSessions = await lostWhenClearedMidWrite(
+      () => orm.em.fork(),
+      (em, turn) => dao.saveSessionId('run-1', 'lead', `session-${turn}`, em),
+      async (turn) => (await stored())?.agentSessionId === `session-${turn}`,
+    );
+
+    expect({ lostStatuses, lostSessions }).toEqual({
+      lostStatuses: [],
+      lostSessions: [],
+    });
   });
 
   it('names only the runs whose given member holds a CLI session', async () => {

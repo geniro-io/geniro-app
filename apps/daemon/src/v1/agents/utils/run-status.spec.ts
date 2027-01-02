@@ -10,6 +10,7 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
+import { lostWhenClearedMidWrite } from '../__tests__/clear-while-writing';
 import type { RunAwaiting } from '../chat.types';
 import { RunDao } from '../dao/run.dao';
 import type { WallTurnDao } from '../dao/wall-turn.dao';
@@ -21,7 +22,7 @@ describe('writeRunStatus', () => {
     const announced: Record<string, unknown>[] = [];
     const deps = {
       runDao: {
-        updateById: async () => undefined,
+        setStatus: async () => undefined,
         getById: async () => null,
         readWork: async () => ({
           workedMs: 600_000,
@@ -71,7 +72,7 @@ describe('writeRunStatus', () => {
       await writeRunStatus(
         {
           runDao: {
-            updateById: async () => undefined,
+            setStatus: async () => undefined,
             getById: async () => null,
             readWork: async () => null,
           } as unknown as RunDao,
@@ -177,6 +178,40 @@ describe('writeRunStatus time (in-memory sqlite)', () => {
     const { at, stored } = await announcedAt('changed', 'running', 'completed');
 
     expect(at).toBe(stored);
+  });
+
+  it('stores the status it announces while another row of the run is written beside it, so a working thread never reads Done', async () => {
+    await new RunDao(orm.em.fork()).create({
+      id: 'woken',
+      status: 'completed',
+    });
+    const statusAt = (turn: number): 'running' | 'completed' =>
+      turn % 2 === 0 ? 'running' : 'completed';
+
+    const lost = await lostWhenClearedMidWrite(
+      () => orm.em.fork(),
+      (em, turn) =>
+        writeRunStatus(
+          {
+            runDao: new RunDao(em),
+            bus: {
+              publishRunStatus: () => undefined,
+            } as unknown as AgentEventBus,
+            wallTurns: {
+              chatSums: async () => new Map(),
+            } as unknown as WallTurnDao,
+            awaitingOf: () => null,
+          },
+          em,
+          'woken',
+          statusAt(turn),
+        ),
+      async (turn) =>
+        (await new RunDao(orm.em.fork()).getById('woken'))?.status ===
+        statusAt(turn),
+    );
+
+    expect(lost).toEqual([]);
   });
 
   it('announces the time on the row when the write changed nothing', async () => {

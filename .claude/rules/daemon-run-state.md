@@ -22,6 +22,7 @@ paths:
 ---
 # Runs and runtime columns
 
+- `persistItemAndEmit` clears the entity manager its caller shares, and a change still waiting there for a flush is dropped without an error. So a run's status is one statement (`RunDao.setStatus`), and a member's or a call's row is written through a fork.
 - `Run.notes` is the user's alone: never compose it into a turn's instructions.
 
 ## Worked time and tools

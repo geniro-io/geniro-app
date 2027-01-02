@@ -135,6 +135,11 @@ const AUTOPILOT_HAZARD =
   ') — file in a quiet column and tell the user what to change instead. ' +
   'The answer says when a card landed in an armed intake.';
 
+/** What both writers say of the initiative a card belongs to. */
+const EPIC_ARG_HINT =
+  'Use it when the USER asked for that card to be in that initiative; on your own judgement propose the change with ' +
+  `\`${HOST_PLAN_EPIC_TOOL}\` instead. It starts nothing and moves no card to another column.`;
+
 /**
  * Said by both writers: their names sit beside the CLIs' own checklist tools
  * (claude's TaskCreate/TaskUpdate, a todo tool), and the two are easy to swap.
@@ -521,8 +526,8 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       'or card — never by editing files or calling the daemon’s HTTP API. Every field below is optional except ' +
       '`project`, `type` and `title`; an omitted run-configuration field (' +
       TASK_RUN_CONFIG_FIELDS.join(', ') +
-      ') INHERITS the project’s, and the answer names what was inherited. New cards go to ' +
-      '`backlog` unless you pass `status`. ' +
+      ') INHERITS the project’s (for a task of an initiative, the initiative’s first), and the answer names what was inherited. A new card goes to ' +
+      '`backlog`, or to `todo` where `backlog` is an armed intake, unless you pass `status`. Pass `todo` only when the user asks for the work to be queued. ' +
       AUTOPILOT_HAZARD +
       ' ' +
       NOT_A_CHECKLIST +
@@ -537,7 +542,11 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
         files: filesArg(false),
         status: {
           ...STATUS_ARG,
-          description: `${STATUS_ARG.description} Default \`backlog\`. Mind the autopilot: an armed project's intake column starts an agent.`,
+          description: `${STATUS_ARG.description} Default \`backlog\` (\`todo\` where \`backlog\` is an armed intake). Mind the autopilot: an armed project's intake column starts an agent.`,
+        },
+        epic: {
+          type: 'string',
+          description: `The open initiative of the same project to put the card in — its key (e.g. "GEN-40") or id. ${EPIC_ARG_HINT} Optional.`,
         },
         sourceRef: {
           type: 'string',
@@ -562,7 +571,6 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       AUTOPILOT_HAZARD +
       ' ' +
       NOT_A_CHECKLIST +
-      ` What an initiative holds is changed only through \`${HOST_PLAN_EPIC_TOOL}\`, never here.` +
       ' Do NOT use it to narrate progress while you work — a report is the final account — and do not use it to ' +
       'create a card (create_task) or delete one (delete_task).',
     inputSchema: withSynonymProperties(
@@ -578,6 +586,10 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
           status: {
             ...STATUS_ARG,
             description: `Move the card to this column. ${enumList(TASK_STATUS_MEANINGS)}. Omit to leave it where it is.`,
+          },
+          epic: {
+            type: ['string', 'null'],
+            description: `The open initiative of the same project to put the card in, or to move it to — its key (e.g. "GEN-40") or id; null takes the card out of its initiative. ${EPIC_ARG_HINT} Omit to leave it as it is.`,
           },
           fromStatus: {
             type: 'string',

@@ -3388,6 +3388,19 @@ export type ApprovalMode = typeof ApprovalMode[keyof typeof ApprovalMode];
 /**
  * 
  * @export
+ * @interface ApproveEpicPlanDto
+ */
+export interface ApproveEpicPlanDto {
+    /**
+     * Queue the new tasks, and those the plan keeps that wait, where the autopilot takes work; absent or false, the new ones wait in a column nothing starts from
+     * @type {boolean}
+     * @memberof ApproveEpicPlanDto
+     */
+    start?: boolean;
+}
+/**
+ * 
+ * @export
  * @interface ApproveKnowledgeRevisionDto
  */
 export interface ApproveKnowledgeRevisionDto {
@@ -3630,6 +3643,12 @@ export interface AskedOfChatDtoAskOneOf11 {
      * @memberof AskedOfChatDtoAskOneOf11
      */
     action: AskedOfChatDtoAskOneOf11ActionEnum;
+    /**
+     * Whether it takes the place of a flag that stands already
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf11
+     */
+    replaces: boolean;
 }
 
 
@@ -11793,6 +11812,12 @@ export interface EpicPlan {
      */
     items: Array<EpicPlanItem>;
     /**
+     * 
+     * @type {EpicPlanWaiting}
+     * @memberof EpicPlan
+     */
+    waiting: EpicPlanWaiting;
+    /**
      * The open tasks the approval cancels
      * @type {Array<EpicPlanCancel>}
      * @memberof EpicPlan
@@ -11944,6 +11969,25 @@ export const EpicPlanTaskType = {
 } as const;
 export type EpicPlanTaskType = typeof EpicPlanTaskType[keyof typeof EpicPlanTaskType];
 
+/**
+ * How many of the tasks the plan keeps stand now in each column a task waits in; a start queues those nothing starts
+ * @export
+ * @interface EpicPlanWaiting
+ */
+export interface EpicPlanWaiting {
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicPlanWaiting
+     */
+    backlog: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicPlanWaiting
+     */
+    todo: number;
+}
 /**
  * 
  * @export

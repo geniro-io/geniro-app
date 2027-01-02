@@ -692,6 +692,17 @@ describe('CommandCenterStartsService', () => {
       expect(task.status).toBe('backlog');
     });
 
+    it('files the card where no autopilot takes it before the user agreed to the start', async () => {
+      Object.assign(project, {
+        autopilotEnabled: true,
+        autopilotIntakeStatus: 'backlog',
+      });
+
+      const answer = await service.start(MANAGER, input());
+
+      expect((await taskOf(taskIdOf(answer))).status).toBe('todo');
+    });
+
     it('leaves a card that names nobody to its project’s own worker', async () => {
       findWorker.mockResolvedValueOnce({
         status: 'found',

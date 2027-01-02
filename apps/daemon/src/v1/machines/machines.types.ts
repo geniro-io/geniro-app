@@ -86,6 +86,9 @@ export const ChatAskSchema = z.discriminatedUnion('kind', [
     kind: z.literal('raiseFlag'),
     message: z.string().min(1).max(10_000),
     action: z.enum(['approve', 'check']),
+    replaces: z
+      .boolean()
+      .describe('Whether it takes the place of a flag that stands already'),
   }),
   z.object({
     kind: z.literal('wake'),

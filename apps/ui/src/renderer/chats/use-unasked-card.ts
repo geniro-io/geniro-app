@@ -27,6 +27,54 @@ const leftAt = new WeakMap<
   { thread: string | null; at: number }
 >();
 
+export interface PressGuard {
+  onPointerDownCapture: (event: React.PointerEvent) => void;
+  onMouseDownCapture: (event: React.MouseEvent) => void;
+  onClickCapture: (event: React.MouseEvent) => void;
+  onKeyDownCapture: (event: React.KeyboardEvent) => void;
+}
+
+/** Drops each press and key on a card that came too soon for it, and a held Enter or Space on it at any time. */
+export function usePressGuard(
+  tooSoon: (event: React.SyntheticEvent) => boolean,
+  onCard: (event: React.SyntheticEvent) => boolean,
+): PressGuard {
+  const pressedTooSoon = useRef(false);
+  const drop = (event: React.SyntheticEvent): void => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  return {
+    onPointerDownCapture: (event) => {
+      pressedTooSoon.current = tooSoon(event);
+    },
+    // Or the control pressed takes the focus, and the next Enter answers.
+    onMouseDownCapture: (event) => {
+      if (pressedTooSoon.current || tooSoon(event)) {
+        drop(event);
+      }
+    },
+    onClickCapture: (event) => {
+      const early = pressedTooSoon.current || tooSoon(event);
+      pressedTooSoon.current = false;
+      if (early) {
+        drop(event);
+      }
+    },
+    onKeyDownCapture: (event) => {
+      pressedTooSoon.current = false;
+      const types = takesTyping(event.target as Element);
+      const enters = event.key === 'Enter' || event.key === ' ';
+      if (
+        (tooSoon(event) && (!types || event.key === 'Enter')) ||
+        (event.repeat && enters && !types && onCard(event))
+      ) {
+        drop(event);
+      }
+    },
+  };
+}
+
 /**
  * Keeps what was pressed for one card from answering the next. A card takes no
  * press and no key for its first moment, whoever put the one before away: when
@@ -59,11 +107,7 @@ export function useUnaskedCard(
   /** The line was pressed under a phone's keyboard: its card comes once that is away. */
   bringAfterKeyboard: () => void;
   answered: () => () => void;
-  onPointerDownCapture: (event: React.PointerEvent) => void;
-  onMouseDownCapture: (event: React.MouseEvent) => void;
-  onClickCapture: (event: React.MouseEvent) => void;
-  onKeyDownCapture: (event: React.KeyboardEvent) => void;
-} {
+} & PressGuard {
   const thread = useContext(ThreadUiMemoryContext);
   const was = useRef(onScreen);
   const cause = useRef<'brought' | 'answered' | null>(null);
@@ -71,7 +115,6 @@ export function useUnaskedCard(
   const afterKeyboard = useRef(false);
   const answeredCards = useRef(new Set<string>());
   const cameAt = useRef(Number.NEGATIVE_INFINITY);
-  const pressedTooSoon = useRef(false);
 
   useLayoutEffect(() => {
     const column = cards.current?.closest<HTMLElement>(
@@ -122,10 +165,6 @@ export function useUnaskedCard(
     cards.current?.contains(event.target) === true;
   const tooSoon = (event: React.SyntheticEvent): boolean =>
     Date.now() - cameAt.current < PRESS_ON_ITS_WAY_MS && onCard(event);
-  const drop = (event: React.SyntheticEvent): void => {
-    event.preventDefault();
-    event.stopPropagation();
-  };
 
   return {
     asked: useLatestCallback(() => cause.current !== null, []),
@@ -147,33 +186,7 @@ export function useUnaskedCard(
         answeredCards.current.delete(card);
       };
     }, []),
-    onPointerDownCapture: (event) => {
-      pressedTooSoon.current = tooSoon(event);
-    },
-    // Or the control pressed takes the focus, and the next Enter answers.
-    onMouseDownCapture: (event) => {
-      if (pressedTooSoon.current || tooSoon(event)) {
-        drop(event);
-      }
-    },
-    onClickCapture: (event) => {
-      const early = pressedTooSoon.current || tooSoon(event);
-      pressedTooSoon.current = false;
-      if (early) {
-        drop(event);
-      }
-    },
-    onKeyDownCapture: (event) => {
-      pressedTooSoon.current = false;
-      const types = takesTyping(event.target as Element);
-      const enters = event.key === 'Enter' || event.key === ' ';
-      if (
-        (tooSoon(event) && (!types || event.key === 'Enter')) ||
-        (event.repeat && enters && !types && onCard(event))
-      ) {
-        drop(event);
-      }
-    },
+    ...usePressGuard(tooSoon, onCard),
   };
 }
 

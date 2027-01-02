@@ -1,4 +1,5 @@
 import { dirname, extname } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
@@ -51,7 +52,7 @@ import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
 import { createTaskSchema, updateTaskSchema } from '../dto/task.dto';
 import type { Task } from '../entity/task.entity';
-import type { EpicWire } from '../epics.types';
+import { EPIC_OPEN_TASKS_MAX, type EpicWire } from '../epics.types';
 import {
   AUTOPILOT_PICKUP_SECONDS,
   BOARD_LIST_TASKS_DEFAULT_LIMIT,
@@ -332,9 +333,6 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       throw invalidCall(renamed.error);
     }
     const args = renamed.args;
-    if (name === 'create_task' || name === 'update_task') {
-      refuseIntoEpic(args);
-    }
     rejectUnknownArgs(args, boardToolArgs(name));
     switch (name) {
       case 'list_projects':
@@ -649,9 +647,16 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     const files = readFiles(args.files);
     const fields = Object.fromEntries(
       Object.entries(args).filter(
-        ([key]) => key !== 'project' && key !== 'files',
+        ([key]) => key !== 'project' && key !== 'files' && key !== 'epic',
       ),
     );
+    const epic =
+      args.epic === undefined
+        ? null
+        : await this.epicNamed(args.epic, project.id, em);
+    if (epic !== null) {
+      fields.parentId = epic.id;
+    }
     if (fields.blockedBy !== undefined) {
       fields.blockedBy = await this.blockerIds(
         fields.blockedBy,
@@ -663,6 +668,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     const labelNotes = await this.settleLabels(fields, project.id, em);
     refuseLongBrief(fields.description);
     const parsed = createTaskSchema.safeParse({
+      status: quietColumn(project),
       ...fields,
       projectId: project.id,
     });
@@ -673,10 +679,11 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     await this.requireAgent(parsed.data.agentId);
     await this.refuseUnattended(runId, em, {
       project,
-      landing: parsed.data.status ?? 'backlog',
+      landing: parsed.data.status ?? null,
       changesCard: false,
       approval: parsed.data.approval ?? null,
       changesRunConfig: false,
+      changesWorker: false,
     });
     const { sourceRef } = parsed.data;
     const created =
@@ -710,7 +717,13 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         `It is an initiative: a goal with no tasks yet. Propose them with \`${HOST_PLAN_EPIC_TOOL}\`; the user approves the plan.`,
       );
     } else {
-      notes.push(runTargetNote(created, project));
+      if (epic !== null) {
+        notes.push(
+          `It is a task of the initiative ${nameOf(epic, project)}.`,
+          ...(await this.epicSizeNotes(epic, project, em)),
+        );
+      }
+      notes.push(runTargetNote(created, epic, project));
       notes.push(...startNotes(project, created.status));
     }
     return withJson(notes.join(' '), view);
@@ -738,6 +751,17 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         (field) => [field, args[field]],
       ),
     );
+    const left =
+      task.parentId === null
+        ? null
+        : await this.taskDao.getById(task.parentId, em);
+    const epic =
+      args.epic === undefined
+        ? left
+        : args.epic === null
+          ? null
+          : await this.epicNamed(args.epic, task.projectId, em);
+    const regroups = (epic?.id ?? null) !== task.parentId;
     if (fields.blockedBy !== undefined) {
       fields.blockedBy = await this.blockerIds(
         fields.blockedBy,
@@ -752,7 +776,10 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     let patch: z.infer<typeof updateTaskSchema> | null = null;
     if (Object.keys(fields).length > 0) {
       refuseLongBrief(fields.description);
-      const parsed = updateTaskSchema.safeParse(fields);
+      const { epic: named, ...rest } = fields;
+      const parsed = updateTaskSchema.safeParse(
+        named === undefined ? rest : { ...rest, parentId: epic?.id ?? null },
+      );
       if (!parsed.success) {
         throw invalid(zodReason(parsed.error));
       }
@@ -799,7 +826,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     const moves = status !== null && status !== task.status;
     if (moves) {
       refuseEpicMove(task, label);
-      refuseWithoutNote(task, label, status, handoff);
+      refuseWithoutNote(task, epic, label, status, handoff);
     }
     // Keyed on where the card ENDS UP, not on whether it moves: a card already
     // waiting in an armed intake is handed to the autopilot as it stands, so
@@ -822,6 +849,12 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         changesRunConfig: TASK_RUN_CONFIG_FIELDS.some(
           (field) => patch?.[field] !== undefined,
         ),
+        changesWorker:
+          regroups &&
+          !isDeepStrictEqual(
+            workerOf(task, left, project),
+            workerOf(task, epic, project),
+          ),
       });
     }
 
@@ -842,8 +875,9 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       if (standing === undefined) {
         await this.tasks.update(task.id, change);
       } else {
+        const kept = await this.tasks.updateStanding(task.id, change, standing);
         leftAlone.push(
-          ...(await this.tasks.updateStanding(task.id, change, standing)),
+          ...kept.map((field) => (field === 'parentId' ? 'epic' : field)),
         );
       }
     };
@@ -948,6 +982,9 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         ? `Nothing was changed on ${label}`
         : `Updated ${label}: ${done.join('; ')}`;
     notes.push(...labelNotes);
+    if (regroups && !leftAlone.includes('epic')) {
+      notes.push(...(await this.epicNotes(task, left, epic, project)));
+    }
     notes.push(...startNotes(project, moved?.status ?? task.status));
     const view = await this.cardView(task.id, em, own);
     return withJson([`${lead}.`, ...notes].join(' '), view);
@@ -1006,7 +1043,8 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
    * - setting a card's approval to `auto`;
    * - changing an EXISTING card's run configuration at all — which agent,
    *   team, approval and profile a person's next Run press uses is decided
-   *   as much by inheritance as by the value sent.
+   *   as much by inheritance as by the value sent, so moving a card into or
+   *   out of an epic counts when it changes who works the card.
    *
    * The board tools are auto-approved in chats, so nothing else stands between
    * an agent in an `ask` or `plan` chat and that start. A chat already in
@@ -1026,6 +1064,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       changesCard: boolean;
       approval: ChatApprovalMode | null;
       changesRunConfig: boolean;
+      changesWorker: boolean;
     },
   ): Promise<void> {
     const armed =
@@ -1037,7 +1076,8 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     if (
       !armed &&
       !isUnattendedApproval(write.approval) &&
-      !write.changesRunConfig
+      !write.changesRunConfig &&
+      !write.changesWorker
     ) {
       return;
     }
@@ -1064,7 +1104,11 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         ? `Refused: this conversation ${mode}, so it may not set a card's approval to \`auto\` — a person's next Run ` +
             'press would then start it unattended. Nothing was changed. Leave approval out (it inherits the ' +
             "project's) and tell the user if it should be `auto`."
-        : `Refused: this conversation ${mode}, so it may not change an existing card's run configuration ` +
+        : !write.changesRunConfig
+          ? `Refused: this conversation ${mode}, and this change of the initiative would change who works the card, ` +
+            'since a card that names nobody takes its initiative’s agent, model, approval and account. Nothing was ' +
+            'changed. Tell the user to change the initiative on the card’s page themselves.'
+          : `Refused: this conversation ${mode}, so it may not change an existing card's run configuration ` +
             `(${TASK_RUN_CONFIG_FIELDS.join(', ')}) — those decide whether a person's next Run press starts it ` +
             'unattended. Nothing was changed. Tell the user what to set, or change the other fields on their own.',
       true,
@@ -1288,6 +1332,85 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       }
     }
     return ids;
+  }
+
+  /** The card an `epic` argument names; whether it may hold the card is `TasksService`'s to judge. */
+  private async epicNamed(
+    ref: unknown,
+    projectId: string,
+    em: EntityManager,
+  ): Promise<Task> {
+    if (typeof ref !== 'string' || ref.trim() === '') {
+      throw invalid(
+        "'epic' must be an initiative's key like GEN-40, or its id",
+      );
+    }
+    return this.resolveTask(ref, em, projectId);
+  }
+
+  /** What a card's move between epics did, and what follows from it by itself. */
+  private async epicNotes(
+    task: Task,
+    left: Task | null,
+    epic: Task | null,
+    project: Project,
+  ): Promise<string[]> {
+    const em = this.em.fork();
+    return [
+      epic === null
+        ? `It is no longer a task of the initiative ${nameOf(left!, project)}.`
+        : `It is a task of the initiative ${nameOf(epic, project)} now.`,
+      ...(epic === null ? [] : await this.epicSizeNotes(epic, project, em)),
+      ...(left === null || isClosedStatus(task.status)
+        ? []
+        : await this.dueCheckNotes(left, project, em)),
+    ];
+  }
+
+  private async epicSizeNotes(
+    epic: Task,
+    project: Project,
+    em: EntityManager,
+  ): Promise<string[]> {
+    const open = (await this.taskDao.listOfEpics([epic.id], em)).filter(
+      (held) => !isClosedStatus(held.status),
+    ).length;
+    return open <= EPIC_OPEN_TASKS_MAX
+      ? []
+      : [
+          `${nameOf(epic, project)} holds ${open} open tasks now, and a plan may hold ${EPIC_OPEN_TASKS_MAX}: a change of its plan is refused until fewer are open.`,
+        ];
+  }
+
+  /** Taking out an epic's last open task leaves only closed ones, and the whole is then checked. */
+  private async dueCheckNotes(
+    left: Task,
+    project: Project,
+    em: EntityManager,
+  ): Promise<string[]> {
+    const held = await this.taskDao.listOfEpics([left.id], em);
+    if (
+      isClosedStatus(left.status) ||
+      held.length === 0 ||
+      held.some((other) => !isClosedStatus(other.status))
+    ) {
+      return [];
+    }
+    const plan = await this.epics?.read(left.id);
+    if (
+      plan === undefined ||
+      plan.revision === 0 ||
+      plan.doneWhen.length === 0
+    ) {
+      return [];
+    }
+    return [
+      `Every task left in ${nameOf(left, project)} is closed, so its check as a whole is due: ${
+        project.autopilotEnabled
+          ? 'AUTOPILOT starts an agent on that check by itself'
+          : 'the user starts it on the initiative’s page'
+      }.`,
+    ];
   }
 
   private async requireProjectOf(
@@ -1534,16 +1657,11 @@ function withRightCall(name: string, answer: BoardAnswer): string {
     : answer.text;
 }
 
-const EPIC_ARGS = [
-  'epic',
-  'epicId',
-  'epic_id',
-  'parent',
-  'parentId',
-  'parent_id',
-];
+/** Who would work the card as a task of `epic`. */
+function workerOf(task: Task, epic: Task | null, project: Project) {
+  return resolveRunTarget([task, ...epicLevel(epic), projectLevel(project)]);
+}
 
-/** What an epic holds is its plan, which a person approves: no agent files a card into one or takes one out. */
 /** What of a change asked again is still to be made, on the card as it is now. */
 function stillToChange(
   args: Record<string, unknown>,
@@ -1570,14 +1688,8 @@ function stillToChange(
   };
 }
 
-function refuseIntoEpic(args: Record<string, unknown>): void {
-  if (!EPIC_ARGS.some((name) => args[name] !== undefined)) {
-    return;
-  }
-  throw new BoardAnswer(
-    `EPIC_NEEDS_PLAN: an agent does not put a card into an initiative or take one out. Nothing was saved. Propose the change with \`${HOST_PLAN_EPIC_TOOL}\`, naming every task the initiative should hold; the cards change once the user approves it. get_task on the initiative gives its tasks and \`base_revision\`.`,
-    true,
-  );
+function nameOf(epic: Task, project: Project): string {
+  return `${keyOf(epic, project) ?? epic.id} "${epic.title}"`;
 }
 
 function refuseEpicMove(task: Task, label: string): void {
@@ -1592,12 +1704,14 @@ function refuseEpicMove(task: Task, label: string): void {
 
 function refuseWithoutNote(
   task: Task,
+  /** The initiative the card is in once the call is done. */
+  epic: Task | null,
   label: string,
   to: TaskStatus,
   handoff: TaskHandoff | null,
 ): void {
   if (
-    task.parentId === null ||
+    epic === null ||
     (to !== 'in_review' && to !== 'done') ||
     handoff !== null ||
     task.handoff !== null
@@ -1937,22 +2051,32 @@ function listProjectsExtrasOf(value: unknown): ListProjectsExtra[] {
  * through `resolveRunTarget`, the same resolution a start uses, so the answer
  * cannot name a model or team the card will never run with.
  */
-function runTargetNote(card: TaskWire, project: Project): string {
+function runTargetNote(
+  card: TaskWire,
+  epic: Task | null,
+  project: Project,
+): string {
   const folder =
     card.folder === null ? `${project.folder} (from the project)` : card.folder;
   const target = resolveRunTarget([
     { ...card, modelParameters: writeModelParameters(card.modelParameters) },
+    ...epicLevel(epic),
     projectLevel(project),
   ]);
   if (target.kind === 'problem') {
     return (
-      `Folder: ${folder}. Neither this card nor its project names an agent or a team, so it cannot be ` +
+      `Folder: ${folder}. Neither this card${epic === null ? '' : ', its initiative'} nor its project names an agent or a team, so it cannot be ` +
       'started until one is set (agentId, teamSlug or agentKind).'
     );
   }
   const from = (
     field: Exclude<(typeof TASK_RUN_CONFIG_FIELDS)[number], 'folder'>,
-  ) => (card[field] === null ? ' (from the project)' : '');
+  ) =>
+    card[field] !== null
+      ? ''
+      : epic !== null && field in epic && epic[field] !== null
+        ? ' (from the initiative)'
+        : ' (from the project)';
   if (target.kind === 'team') {
     return `It runs through team \`${target.teamSlug}\`${from('teamSlug')}, every member in \`auto\` approval, in folder ${folder}.`;
   }

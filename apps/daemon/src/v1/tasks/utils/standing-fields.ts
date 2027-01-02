@@ -8,15 +8,18 @@ export type CardFields = Readonly<Record<string, unknown>>;
 /** What of an `update_task` call names its card and is no change of it. */
 const NAMES_CARD: ReadonlySet<string> = new Set(['task', 'fromStatus']);
 
+/** What the call names otherwise than the card does. */
+const HELD_AS: Readonly<Record<string, keyof Task>> = {
+  files: 'attachments',
+  epic: 'parentId',
+};
+
 export function cardFieldsOf(card: Task): CardFields {
-  const { attachments, ...rest } = card as unknown as Record<string, unknown>;
+  const held = card as unknown as Record<string, unknown>;
   return Object.fromEntries(
-    boardToolArgs('update_task')
+    [...boardToolArgs('update_task'), 'parentId']
       .filter((field) => !NAMES_CARD.has(field))
-      .map((field) => [
-        field,
-        (field === 'files' ? attachments : rest[field]) ?? null,
-      ]),
+      .map((field) => [field, held[HELD_AS[field] ?? field] ?? null]),
   );
 }
 

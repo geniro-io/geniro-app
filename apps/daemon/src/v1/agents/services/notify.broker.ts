@@ -130,12 +130,12 @@ export class NotifyBroker
       await this.clear(runId, seq);
       return { lowered: true };
     });
-    this.acts?.answers('raiseFlag', async (runId, { message, action }) => ({
-      seq: await this.raiseByGeniro(runId, message, {
-        action,
-        replaces: true,
+    this.acts?.answers(
+      'raiseFlag',
+      async (runId, { message, action, replaces }) => ({
+        seq: await this.raiseByGeniro(runId, message, { action, replaces }),
       }),
-    }));
+    );
     this.subscription = this.bus.all().subscribe(({ runId, item }) => {
       if (isUserMessageToThread(item)) {
         void this.lower(runId, null, 'message');

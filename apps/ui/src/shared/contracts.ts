@@ -2131,6 +2131,8 @@ export const COMMITS_MAX = 500;
 export interface CommitList {
   commits: CommitEntry[];
   truncated: boolean;
+  /** How many there are in all, when the list is cut and the host says. */
+  total?: number;
   unavailableReason: string | null;
 }
 

@@ -1,20 +1,23 @@
-import type {
-  GitChange,
-  GitChangeStatus,
-  PullRequestAccess,
-  PullRequestChecks,
-  PullRequestInfo,
-  PullRequestLanding,
-  PullRequestState,
-  PullRequestUnread,
+import {
+  COMMITS_MAX,
+  type GitChange,
+  type GitChangeStatus,
+  type PullRequestAccess,
+  type PullRequestChecks,
+  type PullRequestInfo,
+  type PullRequestLanding,
+  type PullRequestState,
+  type PullRequestUnread,
 } from '../shared/contracts';
 import { GITHUB_HOST, type PullRequestRef } from '../shared/pull-request-ref';
 import { boundedDiff } from './git-patch';
 import {
   collectCommits,
+  type CommitPage,
   COMMITS_PER_PAGE,
   COMMITS_UNREAD,
   githubCommit,
+  newestCommits,
   type ProviderCommits,
 } from './pull-request-commits';
 import {
@@ -661,6 +664,15 @@ async function readGithubFiles(
   }, githubFile);
 }
 
+/** GitHub ends `pulls/N/commits` here, however many commits there are. */
+const GITHUB_LIST_MAX = 250;
+
+interface CommitSpan {
+  total: number;
+  base: string;
+  head: string;
+}
+
 async function readGithubCommits(
   ref: PullRequestRef,
   run: ProviderContext['run'],
@@ -672,9 +684,9 @@ async function readGithubCommits(
       unavailableReason: `${COMMITS_UNREAD}`,
     };
   }
-  const endpoint = `repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/pulls/${ref.number}/commits?per_page=${COMMITS_PER_PAGE}`;
-  return collectCommits(async (page) => {
-    const result = await run(['api', `${endpoint}&page=${page}`]);
+  const repository = `repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}`;
+  const readPage = async (args: readonly string[]): Promise<CommitPage> => {
+    const result = await run(args);
     if (githubSignedOut(result)) {
       return {
         failure: { unavailableReason: COMMITS_UNREAD, access: signedOutAccess },
@@ -693,7 +705,97 @@ async function readGithubCommits(
         ),
       },
     };
-  }, githubCommit);
+  };
+  const listPage = (page: number): Promise<CommitPage> =>
+    readPage([
+      'api',
+      `${repository}/pulls/${ref.number}/commits?per_page=${COMMITS_PER_PAGE}&page=${page}`,
+    ]);
+  const [first, span] = await Promise.all([
+    listPage(1),
+    readCommitSpan(`${repository}/pulls/${ref.number}`, run),
+  ]);
+  if (span !== null && span.total > GITHUB_LIST_MAX) {
+    const compared = await readComparedCommits(
+      `${repository}/compare/${span.base}...${span.head}`,
+      span.total,
+      readPage,
+    );
+    if (compared !== null) {
+      return compared;
+    }
+  }
+  const listed = await collectCommits(
+    (page) => (page === 1 ? Promise.resolve(first) : listPage(page)),
+    githubCommit,
+  );
+  if (listed.unavailableReason !== null) {
+    return listed;
+  }
+  if (span === null) {
+    return listed.commits.length < GITHUB_LIST_MAX
+      ? listed
+      : { ...listed, truncated: true };
+  }
+  return span.total > listed.commits.length
+    ? { ...listed, truncated: true, total: span.total }
+    : listed;
+}
+
+async function readCommitSpan(
+  endpoint: string,
+  run: ProviderContext['run'],
+): Promise<CommitSpan | null> {
+  const { stdout } = await run([
+    'api',
+    endpoint,
+    '--jq',
+    '{commits, base: .base.sha, head: .head.sha}',
+  ]);
+  const span = objectOf(parseJson(stdout));
+  const sha = /^[0-9a-f]{40,64}$/;
+  return typeof span?.commits === 'number' &&
+    typeof span.base === 'string' &&
+    sha.test(span.base) &&
+    typeof span.head === 'string' &&
+    sha.test(span.head)
+    ? { total: span.commits, base: span.base, head: span.head }
+    : null;
+}
+
+/** The newest commits through the compare listing, oldest first there and without a cap. */
+async function readComparedCommits(
+  compare: string,
+  total: number,
+  readPage: (args: readonly string[]) => Promise<CommitPage>,
+): Promise<ProviderCommits | null> {
+  const first = Math.max(
+    1,
+    Math.ceil((total - COMMITS_MAX + 1) / COMMITS_PER_PAGE),
+  );
+  const last = Math.ceil(total / COMMITS_PER_PAGE);
+  const pages = await Promise.all(
+    Array.from({ length: last - first + 1 }, (_, at) =>
+      readPage([
+        'api',
+        `${compare}?per_page=${COMMITS_PER_PAGE}&page=${first + at}`,
+        // The first page also carries every changed file's patch.
+        '--jq',
+        '.commits',
+      ]),
+    ),
+  );
+  const rows = pages.flatMap((page) => ('rows' in page ? page.rows : []));
+  if (pages.some((page) => !('rows' in page)) || rows.length === 0) {
+    return null;
+  }
+  return {
+    commits: newestCommits(rows.flatMap((row) => githubCommit(row) ?? [])),
+    unavailableReason: null,
+    ...(total > COMMITS_MAX
+      ? { truncated: true, total }
+      : { truncated: false }),
+  };
 }
 
 /** The first ref is read alone, so a signed-out gh is asked once. */

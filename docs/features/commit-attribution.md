@@ -41,7 +41,7 @@ A team run takes the settings in force when it starts; a change applies to team 
 
 ## Avatars
 
-Inside Geniro, a member's commits show its own face: the picture or emoji you gave it, else its initials. The changes screen lists each group's commits with a filter by member, a pull request card shows the faces of the members who committed to it, and a team's Results count each agent's commits (the By agent table and each agent's own Results).
+Inside Geniro, a member's commits show its own face: the picture or emoji you gave it, else its initials. The changes screen lists each group's commits with a filter by member (a pull request's list holds every commit up to the newest 500, and a cut list says how many there are), a pull request card shows the faces of the members who committed to it, and a team's Results count each agent's commits (the By agent table and each agent's own Results).
 
 Outside Geniro, a commit holds only a name and an address, and each site or git client looks the picture up by that address. Geniro cannot put a picture into a commit, and the default `@agents.geniro.io` address shows a member's picture there only if the owner of `geniro.io` registers one for it.
 

@@ -345,16 +345,30 @@ describe('CommitsFold — states', () => {
     expect(rows()).toHaveLength(3);
   });
 
-  it('says the list is cut at the most commits one read returns', async () => {
-    listCommits.mockResolvedValue(list([BY_ENGINEER], { truncated: true }));
+  it('says a cut list is not the whole of it, and of how many when the host says', async () => {
+    listCommits.mockResolvedValue(
+      list([BY_ENGINEER, BY_SOMEONE], { truncated: true }),
+    );
     await mount();
 
-    expect(toggle().textContent).toBe('Commits (1+)');
+    expect(toggle().textContent).toBe('Commits (2+)');
     await open();
+    const note = () =>
+      document.querySelector('[data-slot="commits-truncated"]')?.textContent;
+    expect(note()).toBe('Showing the newest 2 commits.');
 
-    expect(
-      document.querySelector('[data-slot="commits-truncated"]')?.textContent,
-    ).toBe('Showing the newest 500 commits.');
+    getPullRequestCommits.mockResolvedValue([
+      {
+        ref: PULL_REQUEST,
+        ...list([BY_ENGINEER], { truncated: true, total: 487 }),
+      },
+    ]);
+    await render(
+      { source: { kind: 'pull-request', ref: PULL_REQUEST } },
+      CONTEXT,
+    );
+
+    expect(note()).toBe('Showing the newest 1 of 487 commits.');
   });
 
   it('keeps the rows drawn through a re-read that fails, and says so', async () => {

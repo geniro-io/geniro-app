@@ -18,6 +18,7 @@ import {
   installChildKillGuard,
   KILL_GUARD_USER_ZDOTDIR_ENV,
 } from '../utils/child-kill-guard';
+import type * as managedStream from '../utils/managed-stream';
 import {
   type ManagedStream,
   type ManagedStreamEnd,
@@ -27,8 +28,7 @@ import { MonitorRegistry } from './monitor.registry';
 import { ProcessRegistry } from './process-registry';
 
 vi.mock('../utils/managed-stream', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('../utils/managed-stream')>();
+  const actual = await importOriginal<typeof managedStream>();
   return { ...actual, startManagedStream: vi.fn(actual.startManagedStream) };
 });
 
@@ -158,7 +158,7 @@ describe('MonitorRegistry', () => {
   });
 
   describe('limits, over monitors with no process behind them', () => {
-    let endings: (() => void)[] = [];
+    const endings: (() => void)[] = [];
 
     function heldStream(): ManagedStream & { end: () => void } {
       let end = (): void => {};

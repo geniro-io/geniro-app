@@ -108,9 +108,9 @@ export class PullRequestFollow extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   greenSha: string | null = null;
 
-  /** JSON: the checks of `greenSha` skipped at that message, told of once more when one passes. */
-  @Property({ type: 'text', nullable: true })
-  greenSkipped: string | null = null;
+  /** How many of its checks had passed by the first message: once more have, it is told again. Null where none was skipped, and after the second. */
+  @Property({ type: 'integer', nullable: true })
+  greenPassed: number | null = null;
 
   /** The user pressed Send to agent or Try again, and it was not sent yet. */
   @Property({ type: 'boolean' })

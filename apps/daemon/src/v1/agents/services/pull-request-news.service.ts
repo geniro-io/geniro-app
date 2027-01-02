@@ -26,7 +26,6 @@ import {
   type PullRequestFindings,
   type PullRequestNews,
   pullRequestNewsDelivery,
-  skippedToTell,
 } from '../utils/pull-request-news-text';
 import {
   parsePullRequestUrl,
@@ -55,7 +54,6 @@ export interface TakenPullRequestNews {
     followId: string;
     key: string;
     sha: string;
-    /** The checks that failed; of a green commit, the skipped ones still to tell of. */
     names: string[];
     green: boolean;
   }[];
@@ -79,13 +77,6 @@ export function toldNamesOf(
   follow: Pick<PullRequestFollow, 'toldNames'>,
 ): string[] {
   return readStringList(follow.toldNames);
-}
-
-export function greenToldOf({
-  greenSha,
-  greenSkipped,
-}: Pick<PullRequestFollow, 'greenSha' | 'greenSkipped'>) {
-  return { greenSha, greenSkipped: readStringList(greenSkipped) };
 }
 
 /** What a person's act puts back: the count, and every call geniro held back or already made. */
@@ -202,9 +193,22 @@ export class PullRequestNewsService {
           continue;
         }
         const delivery = follow.delivery ?? randomUUID();
-        await this.follows.patch(follow.id, { phase: 'owed', delivery }, em);
         const { key, found } = pending;
         const green = found.green !== null;
+        await this.follows.patch(
+          follow.id,
+          {
+            phase: 'owed',
+            delivery,
+            ...(found.green === null || follow.greenSha === found.sha
+              ? {}
+              : {
+                  greenPassed:
+                    found.green.skipped > 0 ? found.green.passed : null,
+                }),
+          },
+          em,
+        );
         news.push({
           ...found,
           key,
@@ -221,9 +225,7 @@ export class PullRequestNewsService {
           followId: follow.id,
           key,
           sha: found.sha,
-          names: green
-            ? skippedToTell(greenToldOf(follow), found)
-            : found.failed.map((check) => checkName(check.name)),
+          names: found.failed.map((check) => checkName(check.name)),
           green,
         });
       }
@@ -242,10 +244,7 @@ export class PullRequestNewsService {
       return false;
     }
     if (pending.found.green !== null) {
-      return (
-        this.fixOf(follow, run).on &&
-        greenIsNews(greenToldOf(follow), pending.found)
-      );
+      return this.fixOf(follow, run).on && greenIsNews(follow, pending.found);
     }
     if (follow.sendNow) {
       return follow.phase === 'owed' || follow.phase === 'waiting';
@@ -281,7 +280,7 @@ export class PullRequestNewsService {
         await this.follows.patch(
           followId,
           green
-            ? greenPatch(sha, names)
+            ? greenPatch(follow, sha)
             : toldPatch(follow.tries, { key, sha, names, at: now }),
           em,
         );
@@ -455,8 +454,8 @@ export function prKeysOf(run: Pick<Run, 'pullRequests'>): string[] {
 
 /** What the record says once the agent was told that a commit's checks passed. */
 export function greenPatch(
+  before: Pick<PullRequestFollow, 'greenSha'>,
   sha: string,
-  skipped: readonly string[],
 ): Partial<PullRequestFollow> {
   return {
     phase: 'watching',
@@ -464,7 +463,7 @@ export function greenPatch(
     sendNow: false,
     startFailures: 0,
     greenSha: sha,
-    greenSkipped: JSON.stringify(skipped),
+    ...(before.greenSha === sha ? { greenPassed: null } : {}),
   };
 }
 

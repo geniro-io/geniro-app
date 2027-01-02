@@ -149,15 +149,13 @@ export function readingVerdict(
   if (conflict === null || checks.cancelled || !checks.complete) {
     return { kind: 'neutral', track, conflictFree: conflict === false };
   }
-  const namesOf = (state: (typeof checks.list)[number]['state']): string[] =>
-    checks.list
-      .filter((check) => check.state === state)
-      .map((check) => checkName(check.name));
-  const passed = namesOf('passed');
+  const passed = checks.list.filter((check) => check.state === 'passed');
+  const count = (state: (typeof checks.list)[number]['state']): number =>
+    checks.list.filter((check) => check.state === state).length;
   return {
     kind: 'healthy',
     track,
-    passed,
+    passed: passed.map((check) => checkName(check.name)),
     key: digest([headSha, 'green']),
     green:
       passed.length > 0 && !checks.waitsForPress
@@ -169,10 +167,10 @@ export function readingVerdict(
             conflict: false,
             stuck: [],
             green: {
-              passed,
-              skipped: namesOf('skipped'),
-              allowedToFail: namesOf('optional-failed').length,
-              notStarted: namesOf('waits').length,
+              passed: passed.length,
+              skipped: count('skipped'),
+              allowedToFail: count('optional-failed'),
+              notStarted: count('waits'),
             },
           }
         : null,

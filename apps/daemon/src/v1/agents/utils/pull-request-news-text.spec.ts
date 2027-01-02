@@ -72,12 +72,7 @@ describe('pullRequestNewsText', () => {
     const text = pullRequestNewsText(
       news({
         failed: [],
-        green: {
-          passed: Array.from({ length: 12 }, (_, at) => `unit ${at}`),
-          skipped: ['docs', 'e2e', 'deploy'],
-          allowedToFail: 0,
-          notStarted: 0,
-        },
+        green: { passed: 12, skipped: 3, allowedToFail: 0, notStarted: 0 },
         maxTries: null,
       }),
     );

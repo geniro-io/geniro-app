@@ -32,7 +32,7 @@ export interface FollowState extends ReadingTrack {
   toldNames: readonly string[];
   toldSha: string | null;
   greenSha: string | null;
-  greenSkipped: readonly string[];
+  greenPassed: number | null;
   sendNow: boolean;
   startFailures: number;
   openedAt: string;
@@ -50,7 +50,7 @@ export interface StepFacts {
 }
 
 export interface FollowStep {
-  patch: Partial<Omit<FollowState, 'toldNames' | 'greenSkipped'>> & {
+  patch: Partial<Omit<FollowState, 'toldNames'>> & {
     toldNames?: readonly string[];
   };
   /** `send`: open the thread a turn. `call`: the user is needed. */

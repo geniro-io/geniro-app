@@ -43,7 +43,6 @@ import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import {
   greenPatch,
-  greenToldOf,
   PERSON_ACTED,
   prKeysOf,
   PullRequestNewsService,
@@ -528,7 +527,7 @@ export class PullRequestFollowService implements OnModuleInit {
     }
     const patch =
       row.passed === true
-        ? greenPatch(follow.headSha, [])
+        ? greenPatch(follow, follow.headSha)
         : toldPatch(follow.tries, {
             key: row.key,
             sha: follow.headSha,
@@ -1229,11 +1228,7 @@ function isFollowed(
 }
 
 function stateOf(follow: PullRequestFollow): FollowState {
-  return {
-    ...follow,
-    ...greenToldOf(follow),
-    toldNames: toldNamesOf(follow),
-  };
+  return { ...follow, toldNames: toldNamesOf(follow) };
 }
 
 /** A pull request as Electron main asks its host about it. */

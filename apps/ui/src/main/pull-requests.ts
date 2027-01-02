@@ -413,57 +413,44 @@ async function sweepPullRequests(
   });
 }
 
-export async function readPullRequestChanges(
+/** One list per ref through its CLI, or `unread` with why that CLI was not asked. */
+async function readLists<Answer extends { access?: PullRequestAccess }>(
   refs: readonly PullRequestRef[],
-): Promise<PullRequestChanges[]> {
-  const outcomes = await askProviders(
-    refs,
-    FILES_MAX_BUFFER,
-    (provider, live, context) => provider.readChanges(live, context),
-  );
-  return refs.map((ref, at): PullRequestChanges => {
+  ask: (
+    provider: PullRequestProvider,
+    refs: readonly ParsedPullRequestRef[],
+    context: ProviderContext,
+  ) => Promise<Answer[]>,
+  unread: Answer,
+): Promise<(Answer & { ref: PullRequestRef })[]> {
+  const outcomes = await askProviders(refs, FILES_MAX_BUFFER, ask);
+  return refs.map((ref, at) => {
     const outcome = outcomes[at];
-    if (
-      typeof outcome === 'object' &&
+    return typeof outcome === 'object' &&
       outcome !== null &&
       'answer' in outcome
-    ) {
-      return { ref, ...outcome.answer };
-    }
-    return {
-      ref,
-      changes: [],
-      truncated: false,
-      unavailableReason: FILES_UNREAD,
-      ...missingOf(outcome),
-    };
+      ? { ref, ...outcome.answer }
+      : { ref, ...unread, ...missingOf(outcome) };
   });
 }
 
+export function readPullRequestChanges(
+  refs: readonly PullRequestRef[],
+): Promise<PullRequestChanges[]> {
+  return readLists<ProviderChanges>(
+    refs,
+    (provider, live, context) => provider.readChanges(live, context),
+    { changes: [], truncated: false, unavailableReason: FILES_UNREAD },
+  );
+}
+
 /** A hosted pull request's commits, through the same CLIs and checks as its files. */
-export async function readPullRequestCommits(
+export function readPullRequestCommits(
   refs: readonly PullRequestRef[],
 ): Promise<PullRequestCommits[]> {
-  const outcomes = await askProviders(
+  return readLists<ProviderCommits>(
     refs,
-    FILES_MAX_BUFFER,
     (provider, live, context) => provider.readCommits(live, context),
+    { commits: [], truncated: false, unavailableReason: COMMITS_UNREAD },
   );
-  return refs.map((ref, at): PullRequestCommits => {
-    const outcome = outcomes[at];
-    if (
-      typeof outcome === 'object' &&
-      outcome !== null &&
-      'answer' in outcome
-    ) {
-      return { ref, ...outcome.answer };
-    }
-    return {
-      ref,
-      commits: [],
-      truncated: false,
-      unavailableReason: COMMITS_UNREAD,
-      ...missingOf(outcome),
-    };
-  });
 }

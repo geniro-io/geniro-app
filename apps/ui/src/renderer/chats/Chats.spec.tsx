@@ -734,6 +734,7 @@ function makeClient(): {
   fireProjectsChanged: (textsOnly?: boolean) => void;
   fireLessonsChanged: (runId: string | null) => void;
   fireSignInsChanged: () => void;
+  fireTerminalClosed: () => void;
   joinRun: ReturnType<typeof vi.fn<(runId: string) => Promise<void>>>;
 } {
   const projectsChangedListeners = new Set<
@@ -752,6 +753,7 @@ function makeClient(): {
   >();
   const groupsChangedListeners = new Set<() => void>();
   const signInsChangedListeners = new Set<() => void>();
+  const terminalClosedListeners = new Set<() => void>();
   const liveTextListeners = new Set<(event: LiveTextEvent) => void>();
   /**
    * Every listener is a SET: the real client fans each event out to every
@@ -784,6 +786,12 @@ function makeClient(): {
     onPullRequestStandingsChanged: () => () => undefined,
     onSuggestedRepliesChanged: () => () => undefined,
     onSuggestedReplyClosed: () => () => undefined,
+    onTerminalClosed: (l: () => void) => {
+      terminalClosedListeners.add(l);
+      return () => {
+        terminalClosedListeners.delete(l);
+      };
+    },
     onSignInsChanged: (l: () => void) => {
       signInsChangedListeners.add(l);
       return () => {
@@ -858,6 +866,11 @@ function makeClient(): {
     client,
     fireSignInsChanged: () => {
       for (const listener of [...signInsChangedListeners]) {
+        listener();
+      }
+    },
+    fireTerminalClosed: () => {
+      for (const listener of [...terminalClosedListeners]) {
         listener();
       }
     },
@@ -13764,6 +13777,7 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
     expect(teamApi.sendTeamRunMessage).toHaveBeenCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         text: 'and the tests too',
@@ -14164,6 +14178,40 @@ describe('Chats — handing a conversation to the user', () => {
     expect(container.textContent).toContain('claude --resume sess-1');
     // Hovering must not RUN it — the whole point is to show the line first.
     expect(window.geniro.openInTerminal).not.toHaveBeenCalled();
+  });
+
+  it('takes the pasteable line back once the agent works again', async () => {
+    handoffApi.resolveHandoff.mockResolvedValue(command);
+    const { client } = makeClient();
+    asOnTheMac(client);
+    const container = await mount(client);
+    openAgentPage('r1');
+    await clickRun(container, 'My chat');
+    const hover = (): Promise<void> =>
+      act(async () => {
+        container
+          .querySelector('button[aria-label="Open terminal for claude"]')
+          ?.parentElement?.dispatchEvent(
+            new MouseEvent('mouseover', { bubbles: true }),
+          );
+      });
+    await hover();
+    expect(container.textContent).toContain('claude --resume sess-1');
+
+    handoffApi.resolveHandoff.mockResolvedValue({
+      ...command,
+      kind: 'unavailable',
+      command: null,
+      args: [],
+      display: null,
+      unavailableReason: 'the agent is working in this conversation',
+    });
+    await hover();
+
+    expect(container.textContent).not.toContain('claude --resume sess-1');
+    expect(container.textContent).toContain(
+      'the agent is working in this conversation',
+    );
   });
 });
 
@@ -18206,6 +18254,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         waitForAnswer: true,
@@ -18275,6 +18324,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         text: '',
@@ -18896,6 +18946,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: {
           pressedAt: expect.any(String),
@@ -19007,6 +19058,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         text: 'create pr',
@@ -19055,6 +19107,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         text: 'change the plan',
@@ -19169,6 +19222,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         waitForAnswer: true,
@@ -19469,6 +19523,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenNthCalledWith(1, {
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         waitForAnswer: true,
@@ -19487,6 +19542,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenNthCalledWith(2, {
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         waitForAnswer: true,
@@ -19686,6 +19742,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         waitForAnswer: true,
@@ -19736,6 +19793,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenLastCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         waitForAnswer: true,
@@ -19754,6 +19812,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenLastCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         waitForAnswer: true,
@@ -20027,6 +20086,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenLastCalledWith({
       runId: 'r2',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         waitForAnswer: true,
@@ -20242,6 +20302,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         waitForAnswer: true,
@@ -20499,6 +20560,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         text: 'urgent',
@@ -20664,6 +20726,7 @@ describe('Chats queued messages', () => {
       expect(api.sendChatMessage).toHaveBeenLastCalledWith({
         runId: 'r1',
         sendMessageDto: {
+          keptBySender: true,
           clientMessageId: expect.any(String),
           pressTrace: expect.any(Object),
           waitForAnswer: true,
@@ -20876,6 +20939,44 @@ describe('Chats queued messages', () => {
       fireSignInsChanged();
     });
     expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+    expect(
+      container.querySelector('[aria-label="Queued messages"]'),
+    ).toBeNull();
+  });
+
+  it('keeps a message sent while its conversation is open in a terminal, says what to do, and sends it once when that is closed', async () => {
+    const reason =
+      'this conversation is open in a terminal on your Mac — close it there and your message goes out';
+    api.sendChatMessage.mockRejectedValue(
+      new Error(
+        'daemon POST /v1/chats/r1/messages failed (409): ' +
+          JSON.stringify({ code: 'RUN_OPEN_IN_TERMINAL', message: reason }),
+      ),
+    );
+    const { client, emitItem, fireTerminalClosed } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      emitItem(terminal(5));
+    });
+    await type(container, 'from the phone');
+    await clickButton(container, 'Send');
+
+    expect(
+      container.querySelector('[data-slot="queued-refusal"]')?.textContent,
+    ).toBe(reason);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    api.sendChatMessage.mockReset();
+    api.sendChatMessage.mockResolvedValue(msg(11, 'user', 'from the phone'));
+    await act(async () => {
+      fireTerminalClosed();
+    });
+    expect(api.sendChatMessage).toHaveBeenCalledOnce();
+    expect(api.sendChatMessage.mock.calls[0]![0].sendMessageDto).toMatchObject({
+      text: 'from the phone',
+      keptBySender: true,
+    });
     expect(
       container.querySelector('[aria-label="Queued messages"]'),
     ).toBeNull();
@@ -21354,6 +21455,7 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         waitForAnswer: true,
@@ -21862,6 +21964,7 @@ describe('Chats run composer chips', () => {
     expect(teamApi.sendTeamRunMessage).toHaveBeenCalledWith({
       runId: 'w1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         text: 'and the tests too',
@@ -22245,6 +22348,7 @@ describe('Chats queued messages — a team run', () => {
     expect(teamApi.sendTeamRunMessage).toHaveBeenCalledWith({
       runId: 'w1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         backgroundWork: 'ask',
@@ -33758,6 +33862,7 @@ describe('Chats — a queue in a thread you are not watching', () => {
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         waitForAnswer: true,
@@ -33881,6 +33986,7 @@ describe('Chats — a queue in a thread you are not watching', () => {
     expect(api.sendChatMessage).toHaveBeenLastCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         waitForAnswer: true,
@@ -37303,6 +37409,7 @@ describe('Chats — a send and a paste that outlive a thread switch', () => {
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r1',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         text: 'what is wrong here',
@@ -37333,6 +37440,7 @@ describe('Chats — a send and a paste that outlive a thread switch', () => {
     expect(api.sendChatMessage).toHaveBeenCalledWith({
       runId: 'r-new',
       sendMessageDto: {
+        keptBySender: true,
         clientMessageId: expect.any(String),
         pressTrace: expect.any(Object),
         text: 'first message',

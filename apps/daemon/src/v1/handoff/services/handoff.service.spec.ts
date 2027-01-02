@@ -28,6 +28,12 @@ function build(
     sessionId?: string | null;
     /** Registry keys holding a live process. */
     live?: string[];
+    /** The key whose process is in a turn. */
+    working?: string;
+    /** The key whose process left a command running. */
+    runsCommand?: string;
+    /** The key whose process spoke outside a turn lately. */
+    spokeLately?: string;
     /** The agent kind stamped on a team member's state row. */
     nodeAgentKind?: AgentKind;
     /** The run's `call_started` / `call_result` rows. */
@@ -38,16 +44,7 @@ function build(
   } = {},
 ) {
   const live = new Set(overrides.live ?? []);
-  const run =
-    overrides.run === undefined
-      ? {
-          id: 'run-1',
-          teamId: null,
-          agentKind: AgentKind.Claude,
-          model: null,
-          cwd: process.cwd(),
-        }
-      : overrides.run;
+  const run = overrides.run === undefined ? CHAT_RUN : overrides.run;
   const handoffTarget = vi.fn(
     (): HandoffResult =>
       overrides.target ?? {
@@ -75,6 +72,9 @@ function build(
     // through the method the service calls.
     handoffUnavailableReason: () =>
       handoffConfig.kind === 'unavailable' ? handoffConfig.reason : null,
+    handsOverOnlyAtRest: () =>
+      handoffConfig.kind === 'resume-command' &&
+      handoffConfig.heldFlag === null,
   };
   const adapterFor = vi.fn(() => overrides.adapter ?? adapter);
   const service = new HandoffService(
@@ -105,7 +105,15 @@ function build(
     } as never,
     { for: adapterFor } as never,
     {
-      peek: (key: string) => (live.has(key) ? {} : null),
+      peek: (key: string) =>
+        live.has(key) || key === overrides.working
+          ? {
+              idle: key !== overrides.working,
+              parked: false,
+              shellsRunning: key === overrides.runsCommand ? 1 : 0,
+            }
+          : null,
+      holdsWorkFor: (key: string) => key === overrides.spokeLately,
       holdsAnyUnder: (prefix: string) =>
         [...live].some((key) => key.startsWith(prefix)),
     } as never,
@@ -117,6 +125,14 @@ function build(
   );
   return { service, handoffTarget, adapterFor };
 }
+
+const CHAT_RUN = {
+  id: 'run-1',
+  teamId: null,
+  agentKind: AgentKind.Claude,
+  model: null,
+  cwd: process.cwd(),
+};
 
 const TEAM_RUN = {
   id: 'run-1',
@@ -380,6 +396,65 @@ describe('HandoffService', () => {
     await expect(
       service.resolve({ runId: 'run-1', memberId: 'worker' }),
     ).rejects.toThrow(/HANDOFF_NODE_UNEXPECTED|does not accept a memberId/);
+  });
+
+  it('hands a Claude conversation over only while its agent rests', async () => {
+    const answerOf = async (
+      overrides: Parameters<typeof build>[0],
+      ask: { memberId?: string; sessionId?: string } = {},
+    ) =>
+      (await build(overrides).service.resolve({ runId: 'run-1', ...ask })).kind;
+
+    expect(await answerOf({ live: ['run-1'] })).toBe('command');
+    expect(await answerOf({ working: 'run-1' })).toBe('unavailable');
+    expect(await answerOf({ live: ['run-1'], runsCommand: 'run-1' })).toBe(
+      'unavailable',
+    );
+    const spoke = { live: ['run-1'], spokeLately: 'run-1' };
+    expect(await answerOf(spoke)).toBe('command');
+    expect(
+      await answerOf({ ...spoke, run: { ...CHAT_RUN, status: 'running' } }),
+    ).toBe('unavailable');
+
+    const call = (callId: string, sessionId: string) => [
+      {
+        kind: 'call_result',
+        payload: {
+          callId,
+          callerNodeId: 'lead',
+          calleeNodeId: 'engineer',
+          sessionId,
+        },
+      },
+    ];
+    const callRows = [...call('call-1', 'sess-1'), ...call('call-2', 'sess-2')];
+    const team = {
+      run: TEAM_RUN,
+      nodeAgentKind: AgentKind.Claude,
+      callRows,
+      working: 'run-1::call:call-2',
+    };
+    const engineer = { memberId: 'engineer' };
+    expect(await answerOf(team, { ...engineer, sessionId: 'sess-2' })).toBe(
+      'unavailable',
+    );
+    expect(await answerOf(team, { ...engineer, sessionId: 'sess-1' })).toBe(
+      'command',
+    );
+  });
+
+  it('still hands a copy over while a CLI that gives one out works', async () => {
+    const { service } = build({
+      working: 'run-1',
+      handoffConfig: {
+        kind: 'resume-command',
+        resumeFlag: 'resume',
+        heldFlag: 'fork',
+        modelFlag: '-m',
+        sessionIdPattern: /^.+$/,
+      },
+    });
+    expect((await service.resolve({ runId: 'run-1' })).kind).toBe('command');
   });
 
   it('tells the adapter the conversation is held while the chat keeps its process', async () => {

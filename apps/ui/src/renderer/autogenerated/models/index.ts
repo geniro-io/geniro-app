@@ -4419,7 +4419,7 @@ export interface CallStartReading {
  */
 export interface CallWait {
     /**
-     * what kind of thing it is; question: an answer of its caller, user-question and approval: a card of the user
+     * what kind of thing it is; question: an answer of its caller, user-question and approval: a card of the user, terminal: the user has its conversation open in a terminal
      * @type {string}
      * @memberof CallWait
      */
@@ -4462,7 +4462,8 @@ export const CallWaitKindEnum = {
     Approval: 'approval',
     SubAgents: 'sub-agents',
     Commands: 'commands',
-    UsageLimit: 'usage-limit'
+    UsageLimit: 'usage-limit',
+    Terminal: 'terminal'
 } as const;
 export type CallWaitKindEnum = typeof CallWaitKindEnum[keyof typeof CallWaitKindEnum];
 
@@ -25681,7 +25682,8 @@ export type RunAgentRowStatusEnum = typeof RunAgentRowStatusEnum[keyof typeof Ru
  */
 export const RunAgentRowAwaitingEnum = {
     Answer: 'answer',
-    Approval: 'approval'
+    Approval: 'approval',
+    Terminal: 'terminal'
 } as const;
 export type RunAgentRowAwaitingEnum = typeof RunAgentRowAwaitingEnum[keyof typeof RunAgentRowAwaitingEnum];
 
@@ -25807,7 +25809,8 @@ export interface RunArtifactsDto {
  */
 export const RunAwaiting = {
     Question: 'question',
-    Approval: 'approval'
+    Approval: 'approval',
+    Terminal: 'terminal'
 } as const;
 export type RunAwaiting = typeof RunAwaiting[keyof typeof RunAwaiting];
 
@@ -30129,6 +30132,12 @@ export interface SendMessageDto {
      * @memberof SendMessageDto
      */
     waitForAnswer?: boolean;
+    /**
+     * The client keeps the message in its queue: refused RUN_OPEN_IN_TERMINAL while the user has the conversation open in a terminal, and sent again on terminal_closed. Absent, the message is taken and its turn waits for the terminal to be closed
+     * @type {boolean}
+     * @memberof SendMessageDto
+     */
+    keptBySender?: boolean;
     /**
      * When the composer pressed Send and what it decided then; stored on the user row for diagnostics only
      * @type {SendMessageDtoPressTrace}

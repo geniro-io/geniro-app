@@ -815,6 +815,7 @@ export class ChatController {
       waitForAnswer: dto.waitForAnswer,
       pressTrace: dto.pressTrace,
       byPerson: true,
+      keptBySender: dto.keptBySender,
       typedAt: typedAtOf(dto.pressTrace),
     });
   }

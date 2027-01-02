@@ -230,6 +230,7 @@ import type { SessionTranscriptsService } from './session-transcripts.service';
 import type { SkillHarvestStore } from './skill-harvest.store';
 import { TeamBuilderBroker } from './team-builder.broker';
 import { TeamProposalBroker } from './team-proposal.broker';
+import { TerminalConversations } from './terminal-conversations.service';
 import type {
   ThreadAnswerService,
   ThreadEnding,
@@ -1548,6 +1549,8 @@ function setup(
     /** Which runs are this profile's, when a test copies one in. */
     profiles?: ProfileIdentityService;
     signIns?: AccountSignIns;
+    /** Whether the user has the Claude conversation open in a terminal. */
+    terminal?: { open: boolean };
     /** Where a wake the chat raises outside its turn is published. */
     hostWakes?: HostWakeBus;
     /** Where the chat reports the rows it could not write, when a test watches. */
@@ -1793,6 +1796,18 @@ function setup(
     ),
     attachments,
   );
+  Object.assign(claude.adapter, {
+    isOpenInTerminal: async () => opts.terminal?.open ?? false,
+    conversationSize: async () => 0,
+    grewElsewhere: async () => false,
+  });
+  const terminals =
+    opts.terminal === undefined
+      ? undefined
+      : new TerminalConversations(sessions, approvals);
+  if (terminals !== undefined) {
+    terminals.lookMs = 5;
+  }
   const service = new ChatService(
     em,
     runDao as unknown as RunDao,
@@ -1943,6 +1958,7 @@ function setup(
     undefined,
     undefined,
     opts.codeAccounts,
+    terminals,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -9960,6 +9976,104 @@ describe('ChatService', () => {
       });
       cursor.finish();
       await drain();
+    });
+  });
+
+  describe('a conversation the user has open in a terminal', () => {
+    const open = async () => {
+      const terminal = { open: true };
+      const made = setup({ terminal });
+      const run = await made.service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+      });
+      made.nodeDao.preset('sess-1');
+      const rows = (kind: string) =>
+        made.itemDao.items.filter(
+          (item) => item.runId === run.id && item.kind === kind,
+        );
+      return { ...made, run, terminal, rows };
+    };
+
+    it('leaves a message with the queue that keeps it, and takes it with its pictures once the terminal is closed', async () => {
+      const { service, claude, run, terminal, rows } = await open();
+      const image = {
+        mediaType: 'image/png' as const,
+        data: Buffer.from('picture').toString('base64'),
+      };
+      const queued = () =>
+        service.sendMessage(run.id, 'from the phone', [image], {
+          keptBySender: true,
+          clientMessageId: 'm-1',
+        });
+
+      await expect(queued()).rejects.toMatchObject({
+        errorCode: 'RUN_OPEN_IN_TERMINAL',
+        statusCode: 409,
+      });
+      expect(rows('message')).toEqual([]);
+      expect(claude.start).not.toHaveBeenCalled();
+
+      terminal.open = false;
+      await queued();
+      await queued();
+      await drain();
+      expect(rows('message')).toHaveLength(1);
+      expect(claude.start).toHaveBeenCalledOnce();
+      const input = claude.start.mock.calls[0]![0] as AgentTurnInput;
+      expect(input.images).toHaveLength(1);
+    });
+
+    it('holds a monitor’s turn without losing it, reads as waiting for the user, and starts it once', async () => {
+      const { service, claude, run, terminal, statuses } = await open();
+      await service.sendMessage(run.id, 'CI is green', [], {
+        ownTurn: true,
+        hostRow: { severity: 'info', message: 'CI reported', woke: true },
+      });
+      await vi.waitFor(() =>
+        expect(
+          statuses.filter(({ runId }) => runId === run.id).at(-1),
+        ).toMatchObject({ awaiting: 'terminal' }),
+      );
+      expect(claude.start).not.toHaveBeenCalled();
+
+      terminal.open = false;
+      await vi.waitFor(() => expect(claude.start).toHaveBeenCalledOnce());
+      expect(
+        (claude.start.mock.calls[0]![0] as AgentTurnInput).prompt,
+      ).toContain('CI is green');
+      expect(
+        statuses.findLast(({ awaiting }) => awaiting !== undefined)?.awaiting,
+      ).toBeNull();
+    });
+
+    it('says in the thread that a held turn could not start, its sender long answered', async () => {
+      const { service, claude, run, terminal, rows } = await open();
+      await service.sendMessage(run.id, 'answer from a card');
+      claude.start.mockImplementationOnce(() => {
+        throw new Error('the agent is gone');
+      });
+      terminal.open = false;
+      await vi.waitFor(() => expect(rows('error')).toHaveLength(1));
+      expect(rows('error')[0]!.payload).toContain('the agent is gone');
+    });
+
+    it('starts nothing after a Stop, though the terminal is closed later', async () => {
+      const { service, claude, run, terminal, approvals } = await open();
+      await service.sendMessage(run.id, 'CI is green', [], {
+        ownTurn: true,
+        hostRow: { severity: 'info', message: 'CI reported', woke: true },
+      });
+      await vi.waitFor(() =>
+        expect(approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      await service.cancel(run.id);
+      await vi.waitFor(() => expect(approvals.awaitingFor(run.id)).toBeNull());
+      terminal.open = false;
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 30);
+      });
+      expect(claude.start).not.toHaveBeenCalled();
     });
   });
 

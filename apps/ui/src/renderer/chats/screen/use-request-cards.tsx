@@ -474,8 +474,20 @@ export function useRequestCards({
       }
       keys.add(liveTextKey(item.memberId));
     }
+    // A call in that wait says so on its own row, so without one it is the
+    // chat's own agent, or the lead.
+    if (
+      activeRun?.awaiting === 'terminal' &&
+      !runState.calls.some(({ activity }) =>
+        activity?.waitsFor.some(({ kind }) => kind === 'terminal'),
+      )
+    ) {
+      keys.add(
+        liveTextKey(activeRun.teamId === null ? null : activeRun.leadMemberId),
+      );
+    }
     return keys;
-  }, [requestRows, openRequestId, streaming, items]);
+  }, [requestRows, openRequestId, streaming, items, activeRun, runState.calls]);
   /**
    * EVERY open request, oldest first — lifted OUT of the transcript so none of
    * them can scroll away.
@@ -516,7 +528,9 @@ export function useRequestCards({
   // Until this opening's state read lands, the chat's row says whether one waits.
   const cardWaits = runStateFresh
     ? holdingCards.length > 0
-    : !managerChat && (activeRun?.awaiting ?? null) !== null;
+    : !managerChat &&
+      (activeRun?.awaiting ?? null) !== null &&
+      activeRun?.awaiting !== 'terminal';
   const chatAgentName =
     activeRun?.agentKind === null || activeRun === null
       ? null

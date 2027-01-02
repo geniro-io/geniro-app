@@ -32,6 +32,7 @@ import { PartialStreamService } from '../../agents/services/partial-stream.servi
 import { PullRequestStandings } from '../../agents/services/pull-request-standings';
 import { ResourceAlertEventBus } from '../../agents/services/resource-alert-events.bus';
 import { SubagentRecoveryService } from '../../agents/services/subagent-recovery.service';
+import { TerminalConversations } from '../../agents/services/terminal-conversations.service';
 import {
   extractBooleanField,
   extractStringField,
@@ -220,6 +221,7 @@ export class NotificationsGateway
   private agentLibrarySubscription?: Subscription;
   private resourceAlertSubscription?: Subscription;
   private stopSignInsChanged?: () => void;
+  private stopTerminalClosed?: () => void;
   private stopStandingsChanged?: () => void;
   private stopAppSettingsChanged?: () => void;
   private stopSuggestedRepliesChanged?: () => void;
@@ -266,6 +268,7 @@ export class NotificationsGateway
     @Optional() private readonly suggestedReplies?: SuggestedReplyWriterService,
     @Optional() private readonly triggers?: TriggerEventBus,
     @Optional() private readonly teamAnalyses?: TeamAnalysisEventBus,
+    @Optional() private readonly terminals?: TerminalConversations,
   ) {}
 
   afterInit(server: Server): void {
@@ -778,6 +781,20 @@ export class NotificationsGateway
         );
       }
     });
+    // No payload: a client sends again the messages it was refused
+    // `RUN_OPEN_IN_TERMINAL`.
+    //
+    // TWIN PARSER: `onTerminalClosed` in apps/ui/src/renderer/daemon-client.ts
+    // listens for this event name.
+    this.stopTerminalClosed = this.terminals?.onClosed(() => {
+      try {
+        server.emit('terminal_closed', {});
+      } catch (err) {
+        this.logger.error(
+          `failed to broadcast terminal_closed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    });
     // No payload: a paired device re-reads the settings it draws, the theme
     // first, since no Electron push reaches it.
     //
@@ -892,6 +909,7 @@ export class NotificationsGateway
     this.changedSubscription?.unsubscribe();
     this.groupsSubscription?.unsubscribe();
     this.stopSignInsChanged?.();
+    this.stopTerminalClosed?.();
     this.stopStandingsChanged?.();
     this.stopAppSettingsChanged?.();
     this.stopSuggestedRepliesChanged?.();

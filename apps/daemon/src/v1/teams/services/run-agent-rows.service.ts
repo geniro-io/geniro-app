@@ -275,7 +275,9 @@ export class RunAgentRowsService implements OnModuleInit {
         ? 'answer'
         : waits.includes('approval')
           ? 'approval'
-          : null,
+          : waits.includes('terminal')
+            ? 'terminal'
+            : null,
       hold: null,
       line: call.line,
       startedAt: call.startedAt,

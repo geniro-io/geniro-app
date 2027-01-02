@@ -56,6 +56,7 @@ import type {
   CarrySessionInput,
   CarrySessionResult,
   ConfigDirPin,
+  ConversationPlace,
   DelegateFigures,
   InstalledApprovalSupport,
   LiveStreamSupport,
@@ -177,6 +178,7 @@ import type {
 } from '../../agents/services/surface.service';
 import type { TeamNoteBroker } from '../../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
+import { TerminalConversations } from '../../agents/services/terminal-conversations.service';
 import type { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import type { TurnFolderService } from '../../agents/services/turn-folder.service';
@@ -1253,6 +1255,16 @@ class FakeAdapter {
       ? 'prompt-missing'
       : 'resumable';
   }
+  inTerminal: ReadonlySet<string> = new Set();
+  async isOpenInTerminal({ sessionId }: ConversationPlace): Promise<boolean> {
+    return this.inTerminal.has(sessionId);
+  }
+  async conversationSize(): Promise<number> {
+    return 0;
+  }
+  async grewElsewhere(): Promise<boolean> {
+    return false;
+  }
   /** Session ids nothing proves hold a message: `sessionHoldsMessage` answers false. */
   readonly messageLessSessions = new Set<string>();
   async sessionHoldsMessage(input: SessionHoldsMessageInput): Promise<boolean> {
@@ -1754,6 +1766,8 @@ function setup(
     /** Which runs are this profile's, when a test copies one in. */
     profiles?: ProfileIdentityService;
     signIns?: AccountSignIns;
+    /** The Claude conversations the user has open in a terminal. */
+    inTerminal?: Set<string>;
     /** `flag_issue` and the daemon's own flags, when a test reads them. */
     flags?: Pick<FlagBroker, 'raiseAutomatic'>;
     /** The lead's `read_teams` / `propose_team` gate, when a test reads it. */
@@ -1879,6 +1893,7 @@ function setup(
     wireCapability: () => claudeModes,
   };
   const claude = new FakeAdapter('claude', claudeProbe, opts.prices);
+  claude.inTerminal = opts.inTerminal ?? new Set();
   claude.resolutions = opts.resolutions ?? {};
   const cursor = new FakeAdapter('cursor-agent');
   const runDao = new FakeRunDao();
@@ -2218,6 +2233,8 @@ function setup(
     ),
   );
   const codeModeSinks = new CodeModeBroker();
+  const terminals = new TerminalConversations(sessions, approvals);
+  terminals.lookMs = 5;
   const service = new TeamExecutorService(
     em,
     runDao as unknown as RunDao,
@@ -2392,6 +2409,7 @@ function setup(
     undefined,
     opts.appSettings,
     opts.codeAccounts,
+    terminals,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -12042,6 +12060,59 @@ describe('TeamExecutorService — agent calls', () => {
       conversationId: 'call-1',
       callId: 'call-1',
     });
+  });
+
+  it('holds a call in the conversation the user has open in a terminal, and no other', async () => {
+    const inTerminal = new Set<string>();
+    const { service, claude, callBroker, approvals } = setup(4870, {
+      inTerminal,
+    });
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const lead = claude.starts[0]!;
+    lead.emit({ type: 'session', sessionId: 's-lead' });
+    const call = (message: string, thread?: string) =>
+      callBroker.callAgent(run.id, 'orch', {
+        title: message,
+        agent: 'helper',
+        message,
+        mode: 'async',
+        ...(thread === undefined ? {} : { thread }),
+      });
+    await call('plan A');
+    await drain();
+    const first = claude.starts.at(-1)!;
+    first.emit({ type: 'session', sessionId: 's-helper' });
+    completeTurn(first, 'A done');
+    await drain();
+    await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' });
+
+    inTerminal.add('s-helper');
+    await call('and plan B', 'call-1');
+    await vi.waitFor(() =>
+      expect(approvals.awaitingFor(run.id)).toBe('terminal'),
+    );
+    expect(claude.starts).toHaveLength(2);
+    await call('something else');
+    await vi.waitFor(() => expect(claude.starts).toHaveLength(3));
+
+    inTerminal.clear();
+    await vi.waitFor(() => expect(claude.starts).toHaveLength(4));
+    expect(claude.starts.at(-1)!.input).toMatchObject({
+      resumeSessionId: 's-helper',
+    });
+    expect(approvals.awaitingFor(run.id)).toBeNull();
+    for (const turn of claude.starts.slice(2)) {
+      completeTurn(turn, 'done');
+    }
+    await drain();
+    completeTurn(lead, 'done');
+    await drain();
   });
 
   it('files a note from a continued conversation in the call it answers NOW, not the one that opened it', async () => {

@@ -147,6 +147,7 @@ function acceptanceDaemon() {
     onGroupsChanged: unsubscribe,
     onSharesChanged: unsubscribe,
     onSignInsChanged: unsubscribe,
+    onTerminalClosed: unsubscribe,
     onCommandCenterChanged: (
       listener: (event: { runIds: string[] }) => void,
     ) => {

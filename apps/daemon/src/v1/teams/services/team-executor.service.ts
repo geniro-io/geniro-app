@@ -179,6 +179,10 @@ import { SurfaceService } from '../../agents/services/surface.service';
 import { TaskListCaptureService } from '../../agents/services/task-list-capture.service';
 import { TeamNoteBroker } from '../../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
+import {
+  TerminalConversations,
+  WAITS_FOR_TERMINAL,
+} from '../../agents/services/terminal-conversations.service';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
@@ -1508,6 +1512,8 @@ export class TeamExecutorService
     @Optional() private readonly appSettings?: AppSettingsSnapshotService,
     /** The GitHub account the run's project acts as. Optional for the positional specs. */
     @Optional() private readonly codeAccounts?: CodeAccountService,
+    /** Whether the user has a conversation of it open in a terminal. Optional for the positional specs. */
+    @Optional() private readonly terminals?: TerminalConversations,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
     this.appSettings?.onValues(() => {
@@ -3653,6 +3659,8 @@ export class TeamExecutorService
     ownTurn?: boolean,
     /** {@link SendExtras.typedAt}. */
     typedAt?: string,
+    /** {@link SendExtras.keptBySender}. */
+    keptBySender = false,
   ): Promise<ItemWire> {
     const sentEm = this.em.fork();
     const sentRun = await this.assertRunTakesMessage(
@@ -3674,6 +3682,9 @@ export class TeamExecutorService
       : {};
     if (waitForAnswer) {
       await this.assertLeadCanSignIn(sentRun, sentEm);
+    }
+    if (keptBySender) {
+      await this.refuseWhileLeadInTerminal(sentRun, sentEm);
     }
     this.commandEndWakes?.userSpoke(runId);
     return this.messageSends.send(
@@ -3962,6 +3973,38 @@ export class TeamExecutorService
     return refused
       ? this.adapterFor(member.agent).getConfig().identity.displayName
       : null;
+  }
+
+  /** Refuses a message that would start a lead turn while the user has the lead's conversation open in a terminal. */
+  private async refuseWhileLeadInTerminal(
+    run: TeamRun,
+    em: EntityManager,
+  ): Promise<void> {
+    const { terminals } = this;
+    if (terminals === undefined) {
+      return;
+    }
+    const team = await this.runTeams.teamOf(run, em);
+    const lead = team.members.find(({ id }) => id === triggerMemberId(team));
+    if (
+      lead === undefined ||
+      this.sessions.peek(nodeSessionKey(run.id, lead.id))?.idle === false
+    ) {
+      return;
+    }
+    const sessionId = (
+      await this.nodeStateDao.getByRunNode(run.id, lead.id, em)
+    )?.agentSessionId;
+    if (!sessionId) {
+      return;
+    }
+    for (const { agent, configDir } of poolMembersOf(lead)) {
+      await terminals.refuseWhileOpen(this.adapterFor(agent), {
+        sessionId,
+        configDir: configDir ?? null,
+        cwd: run.cwd,
+      });
+    }
   }
 
   /** Refuses a message that would start a lead turn none of its accounts is known able to run. */
@@ -9814,6 +9857,51 @@ export class TeamExecutorService
               severity: 'warning',
               ...(callContext ? { callId: callContext.callId } : {}),
             }),
+        );
+      }
+      if (this.terminals !== undefined) {
+        await preparing(
+          this.terminals.beforeTurn({
+            runId,
+            key: sessionKey,
+            adapter,
+            place:
+              resumeSessionId === null
+                ? null
+                : {
+                    sessionId: resumeSessionId,
+                    configDir: node.configDir ?? null,
+                    cwd: turnCwd,
+                  },
+            signal: startSignal,
+            onWait: (waiting) => {
+              const blockerId = `${sessionKey}#terminal`;
+              if (waiting) {
+                if (callContext) {
+                  this.callBroker.noteCalleeBlocked(
+                    runId,
+                    callContext.callId,
+                    'terminal',
+                  );
+                }
+                this.callBroker.noteCallerBlocked(runId, caller, blockerId);
+                void this.noteOnRun(runId, node.id, {
+                  message: WAITS_FOR_TERMINAL,
+                  severity: 'info',
+                  ...(callContext ? { callId: callContext.callId } : {}),
+                });
+              } else {
+                if (callContext) {
+                  this.callBroker.noteCalleeUnblocked(
+                    runId,
+                    callContext.callId,
+                  );
+                }
+                this.callBroker.noteCallerUnblocked(runId, caller, blockerId);
+              }
+              this.announceAwaiting(runId);
+            },
+          }),
         );
       }
       const codeAccount =

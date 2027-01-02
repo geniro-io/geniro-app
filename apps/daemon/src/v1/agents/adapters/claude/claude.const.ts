@@ -224,6 +224,19 @@ export const CLAUDE_DEFAULT_PROFILE_DIR = '.claude';
 export const CLAUDE_MEMORY_DIR_NAME = 'memory';
 export const CLAUDE_MEMORY_INDEX_FILE = 'MEMORY.md';
 
+/**
+ * Where every running claude process of a profile keeps a record of itself,
+ * `<configDir>/sessions/<pid>.json`, naming the conversation it is in. Measured
+ * on 2.1.354: written at the start, rewritten when `/clear` or `/resume` moves
+ * it to another conversation, removed on exit and when its window is closed,
+ * left behind by a SIGKILL.
+ */
+export const CLAUDE_LIVE_SESSIONS_DIR_NAME = 'sessions';
+/** `entrypoint` of a record, and of a transcript line, written by the terminal UI. */
+export const CLAUDE_TERMINAL_ENTRYPOINT = 'cli';
+/** `entrypoint` of a `claude -p` process, which is every one Geniro starts. */
+export const CLAUDE_HEADLESS_ENTRYPOINT = 'sdk-cli';
+
 /** One session is one file, and the id is the file name without this. */
 export const CLAUDE_SESSION_FILE_SUFFIX = '.jsonl';
 /**

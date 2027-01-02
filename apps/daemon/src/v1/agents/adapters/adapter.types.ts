@@ -4759,6 +4759,9 @@ export interface SessionResumableInput {
   readonly cwd: string | null;
 }
 
+/** One conversation in a CLI's own store, wherever it may be open. */
+export type ConversationPlace = Omit<SessionResumableInput, 'prompts'>;
+
 /**
  * What {@link AgentAdapter.sessionResumable} found in the CLI's own store:
  * `resumable` — it holds the asked prompt, or any prompt when none was asked;

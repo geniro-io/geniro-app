@@ -463,6 +463,10 @@ import { SurfaceBroker, type SurfaceDrawer } from './surface.broker';
 import { SurfaceService } from './surface.service';
 import { TeamBuilderBroker } from './team-builder.broker';
 import { TeamProposalBroker } from './team-proposal.broker';
+import {
+  TerminalConversations,
+  WAITS_FOR_TERMINAL,
+} from './terminal-conversations.service';
 import { ThreadAnswerService } from './thread-answer.service';
 import { ThreadInboxService } from './thread-inbox.service';
 import { TurnFolderService } from './turn-folder.service';
@@ -1271,6 +1275,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
     /** The GitHub account its project acts as. Optional for the positional specs. */
     @Optional() private readonly codeAccounts?: CodeAccountService,
+    /** Whether the user has its conversation open in a terminal. Optional for the positional specs. */
+    @Optional() private readonly terminals?: TerminalConversations,
   ) {
     // Here, not in `onModuleInit`: `main.ts` puts a last launch's cards up before the hooks run.
     this.goalCards?.useHost('chat', this);
@@ -7778,9 +7784,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       runId,
       { text, storedText: options.storedText },
       options.clientMessageId,
-      ({ said }) =>
-        this.sendMessageOnce(em, run, said.text, images, {
+      ({ said }) => {
+        const held = Promise.withResolvers<ItemWire>();
+        let answered = false;
+        const sent = this.sendMessageOnce(em, run, said.text, images, {
           ...options,
+          onHeld: (opening) => {
+            answered = true;
+            held.resolve(opening);
+          },
           storedText: said.storedText,
           ...(options.byPerson === true
             ? {
@@ -7790,7 +7802,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 },
               }
             : {}),
-        }),
+        });
+        // Its sender has its answer by then, so only the thread can say this.
+        sent.catch((err: unknown) =>
+          answered ? this.noteHeldTurnFailed(runId, err) : undefined,
+        );
+        return Promise.race([sent, held.promise]);
+      },
       options.pressTrace,
       options.resends,
     );
@@ -7822,6 +7840,51 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
   }
 
+  /** A turn that waited for a terminal to be closed, and then could not start. */
+  private async noteHeldTurnFailed(runId: string, err: unknown): Promise<void> {
+    const message = err instanceof Error ? err.message : String(err);
+    try {
+      if ((await this.goneWhileStarting(runId)) !== null) {
+        return;
+      }
+      const em = this.em.fork();
+      await this.persist(
+        em,
+        runId,
+        await this.seqs.reserve(runId),
+        'error',
+        null,
+        { message },
+      );
+      await this.setRunStatus(em, runId, 'failed');
+    } catch (writeErr) {
+      this.logger.error(
+        `run ${runId} could not say its held turn failed (${message}): ${writeErr instanceof Error ? writeErr.message : String(writeErr)}`,
+      );
+    }
+  }
+
+  private async refuseWhileInTerminal(
+    run: Run,
+    em: EntityManager,
+  ): Promise<void> {
+    if (this.terminals === undefined || run.agentKind === null) {
+      return;
+    }
+    const node = await this.nodeStateDao.getByRunNode(
+      run.id,
+      SINGLE_AGENT_NODE,
+      em,
+    );
+    if (node?.agentSessionId) {
+      await this.terminals.refuseWhileOpen(this.adapterFor(run.agentKind), {
+        sessionId: node.agentSessionId,
+        configDir: run.configDir ?? null,
+        cwd: run.cwd,
+      });
+    }
+  }
+
   private async sendMessageOnce(
     em: EntityManager,
     run: Run,
@@ -7848,6 +7911,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       trustedFolder?: string;
       retryOf?: number;
       retriedOpener?: number;
+      /** Called with the opening row once the turn waits for a terminal: its sender is answered now, not when that is closed. */
+      onHeld: (opening: ItemWire) => void;
     } & SendExtras,
   ): Promise<ItemWire> {
     const runId = run.id;
@@ -7858,6 +7923,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ? await this.signIns?.holdOf(run.agentKind, run.configDir ?? null)
         : null;
     await this.lastEndingWritten(runId);
+    if (options.keptBySender === true && !this.registry.has(runId)) {
+      await this.refuseWhileInTerminal(run, em);
+    }
     if (
       options.waitForAnswer === true &&
       (this.awaitsCardAnswer(runId) ||
@@ -9683,6 +9751,38 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // them owns, up to a browser they are logged into.
       let owningSession: AgentSession | null = null;
       this.turnFolders?.oweMoveNote(runId, runId);
+      await this.terminals?.beforeTurn({
+        runId,
+        key: runId,
+        adapter,
+        place:
+          resumeSessionId === null
+            ? null
+            : {
+                sessionId: resumeSessionId,
+                configDir: configDir ?? null,
+                cwd,
+              },
+        signal: startStop.signal,
+        onWait: (waiting) => {
+          this.announceAwaiting(runId);
+          if (waiting) {
+            if (openingWire !== null) {
+              options.onHeld(openingWire);
+            }
+            enqueue(async () => {
+              await this.persist(
+                this.em.fork(),
+                runId,
+                await this.seqs.reserve(runId),
+                'system',
+                null,
+                { message: WAITS_FOR_TERMINAL, severity: 'info' },
+              );
+            });
+          }
+        },
+      });
       if (startStop.signal.aborted) {
         throw new WaitAbortedError(STOPPED_BEFORE_LAUNCH);
       }

@@ -13,6 +13,7 @@ import {
   daemonAnswerLost,
   daemonErrorCode,
   daemonErrorDetail,
+  isOpenInTerminalError,
   isRunBusyError,
 } from '../daemon-api';
 import { randomId } from '../random-id';
@@ -572,10 +573,10 @@ export function useMessageQueue({
     },
     [owedAfterStop],
   );
-  /** Runs whose head the daemon holds back until their agent can sign in. */
-  const awaitingSignInRef = useRef<Set<string>>(new Set());
-  /** How many sign-in changes were heard, so a refusal older than one asks again. */
-  const signInChangesRef = useRef(0);
+  /** Runs whose head the daemon holds back until the user signs its agent in or closes its terminal. */
+  const awaitingUserRef = useRef<Set<string>>(new Set());
+  /** How many changes that may end such a hold were heard, so a refusal older than one asks again. */
+  const userChangesRef = useRef(0);
   // One drain at a time PER RUN. A history REPLAY of a multi-turn transcript
   // fires the terminal-item trigger once per past turn in one synchronous sweep;
   // without this gate those calls all read the same stale head and double-send
@@ -763,8 +764,8 @@ export function useMessageQueue({
       endedMidSendRef.current.delete(runId);
       owedAfterStopRef.current.delete(runId);
       refusedByTurnRef.current.delete(runId);
-      awaitingSignInRef.current.delete(runId);
-      let signInReason: string | null = null;
+      awaitingUserRef.current.delete(runId);
+      let holdReason: string | null = null;
       let sent = false;
       let repeated = false;
       // The head STAYS in the queue until the send resolves, so it stays visible
@@ -796,7 +797,7 @@ export function useMessageQueue({
             holdForEditor(runId, true);
             return;
           }
-          const signInChanges = signInChangesRef.current;
+          const userChanges = userChangesRef.current;
           try {
             sendingRef.current = { ...sendingRef.current, [runId]: current.id };
             store();
@@ -850,12 +851,15 @@ export function useMessageQueue({
               handlersRef.current.onHeldForAnswer(runId);
               return;
             }
-            if (daemonErrorCode(err) === 'RUN_AWAITS_SIGN_IN') {
-              if (signInChangesRef.current !== signInChanges) {
+            if (
+              daemonErrorCode(err) === 'RUN_AWAITS_SIGN_IN' ||
+              isOpenInTerminalError(err)
+            ) {
+              if (userChangesRef.current !== userChanges) {
                 continue;
               }
-              awaitingSignInRef.current.add(runId);
-              signInReason = daemonErrorDetail(err);
+              awaitingUserRef.current.add(runId);
+              holdReason = daemonErrorDetail(err);
               handlersRef.current.onHeldForAnswer(runId);
               return;
             }
@@ -919,8 +923,8 @@ export function useMessageQueue({
         // `sending` with no POST of its own; this drain is the only thing that
         // knows how it ended.
         clearSteerOutcome(next.id);
-        if (signInReason !== null) {
-          setSteerOutcome(next.id, { state: 'held', reason: signInReason });
+        if (holdReason !== null) {
+          setSteerOutcome(next.id, { state: 'held', reason: holdReason });
         }
         const ended = endedMidSendRef.current.delete(runId);
         if (drainsOn) {
@@ -960,10 +964,10 @@ export function useMessageQueue({
     [goOnIfSettled],
   );
 
-  /** A sign-in changed: try again what was held for one. */
-  const drainAwaitingSignIn = useLatestCallback((): void => {
-    signInChangesRef.current += 1;
-    for (const runId of [...awaitingSignInRef.current]) {
+  /** A sign-in changed or a terminal was closed: try again what was held for either. */
+  const drainAwaitingUser = useLatestCallback((): void => {
+    userChangesRef.current += 1;
+    for (const runId of [...awaitingUserRef.current]) {
       void drain(runId);
     }
   }, [drain]);
@@ -1143,6 +1147,7 @@ export function useMessageQueue({
       setSteerOutcome(id, { state: 'sending' });
       const wasWorking = handlersRef.current.isWorking();
       const settlesAtPress = settlesRef.current.get(runId) ?? 0;
+      const userChanges = userChangesRef.current;
       let end: SteerEnd = 'failed';
       let repeated = false;
       try {
@@ -1191,6 +1196,20 @@ export function useMessageQueue({
           handlersRef.current.onHeldForAnswer(runId);
           end = 'sent';
           repeated = true;
+          return;
+        }
+        if (isOpenInTerminalError(err)) {
+          moveToFront(runId, id);
+          setSteerOutcome(id, {
+            state: 'held',
+            reason: daemonErrorDetail(err),
+          });
+          handlersRef.current.onHeldForAnswer(runId);
+          end = 'held';
+          awaitingUserRef.current.add(runId);
+          if (userChangesRef.current !== userChanges) {
+            void drain(runId);
+          }
           return;
         }
         if (daemonAnswerLost(err)) {
@@ -1335,7 +1354,7 @@ export function useMessageQueue({
     stopFailed,
     owedAfterStop,
     releasedBy,
-    drainAwaitingSignIn,
+    drainAwaitingUser,
     resetSteerStatus,
   };
 }

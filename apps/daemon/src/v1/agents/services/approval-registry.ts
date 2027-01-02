@@ -116,6 +116,8 @@ export class ApprovalRegistry {
   >();
   /** The user's words behind each verdict a manager passed on, until its row is written. */
   private readonly passedOn = new Map<string, SpokenFor>();
+  /** How many turns of each run wait for a terminal to be closed. */
+  private readonly inTerminal = new Map<string, number>();
 
   private key(runId: string, requestId: string): string {
     return `${runId}::${requestId}`;
@@ -382,7 +384,24 @@ export class ApprovalRegistry {
       }
       found = 'approval';
     }
-    return found;
+    return found ?? (this.inTerminal.has(runId) ? 'terminal' : null);
+  }
+
+  /**
+   * A turn of this run waits for the user to close the terminal its
+   * conversation is open in. No card stands for it: there is nothing to answer
+   * here. Returns what ends the wait.
+   */
+  waitOnTerminal(runId: string): () => void {
+    this.inTerminal.set(runId, (this.inTerminal.get(runId) ?? 0) + 1);
+    return () => {
+      const left = (this.inTerminal.get(runId) ?? 1) - 1;
+      if (left > 0) {
+        this.inTerminal.set(runId, left);
+      } else {
+        this.inTerminal.delete(runId);
+      }
+    };
   }
 
   /**

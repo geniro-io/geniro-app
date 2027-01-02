@@ -6396,7 +6396,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       waits.push(
         call.asksUser === 'question'
           ? waitFor('user-question', 'a question')
-          : waitFor('approval', 'an approval'),
+          : call.asksUser === 'terminal'
+            ? waitFor('terminal', 'the user to close its terminal')
+            : waitFor('approval', 'an approval'),
       );
     }
     if (call.hold !== null || (state.waitingOwners.get(key) ?? 0) > 0) {

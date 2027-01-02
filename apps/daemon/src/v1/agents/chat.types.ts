@@ -4811,6 +4811,12 @@ export interface SendExtras {
   /** Refused while the team works rather than joined to what it does. */
   ownTurn?: boolean;
   /**
+   * The sender keeps the message and sends it again once it may go (the
+   * composer's queue), so it is refused `RUN_OPEN_IN_TERMINAL` rather than
+   * taken into a turn that waits for the terminal.
+   */
+  keptBySender?: boolean;
+  /**
    * When a person pressed Send on these words in this chat's composer, kept on
    * the row: only a row that has it proves what the user asked for.
    */
@@ -6271,9 +6277,10 @@ export const CallWaitSchema = z
         'sub-agents',
         'commands',
         'usage-limit',
+        'terminal',
       ])
       .describe(
-        'what kind of thing it is; question: an answer of its caller, user-question and approval: a card of the user',
+        'what kind of thing it is; question: an answer of its caller, user-question and approval: a card of the user, terminal: the user has its conversation open in a terminal',
       ),
     what: z
       .string()
@@ -6439,7 +6446,7 @@ export const RunAgentRowSchema = z
       state: true,
       waitsFor: true,
     }).nullable(),
-    awaiting: z.enum(['answer', 'approval']).nullable(),
+    awaiting: z.enum(['answer', 'approval', 'terminal']).nullable(),
     hold: AgentStartHoldSchema.nullable(),
     line: z
       .string()
@@ -11550,7 +11557,9 @@ export interface RunDeltaEvent {
  * Two kinds rather than a boolean because they are different asks and the
  * badge says so: a QUESTION is the agent wanting a decision only the user can
  * make, an APPROVAL is a tool call held at the permission gate. Both stop the
- * turn dead; only one of them means the agent has something to ask.
+ * turn dead; only one of them means the agent has something to ask. TERMINAL is
+ * a turn that waits for the user to close the terminal the same conversation is
+ * open in (`TerminalConversations`).
  *
  * Deliberately NOT a `RunStatus` value. The run genuinely is still running —
  * its process is alive, its turn is open, and every settle path still has to
@@ -11559,7 +11568,7 @@ export interface RunDeltaEvent {
  * a live fact about an in-memory registry entry, and it is served like one.
  */
 export const RunAwaitingSchema = z
-  .enum(['question', 'approval'])
+  .enum(['question', 'approval', 'terminal'])
   .meta({ id: 'RunAwaiting' });
 export type RunAwaiting = z.infer<typeof RunAwaitingSchema>;
 

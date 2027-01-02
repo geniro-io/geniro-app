@@ -245,6 +245,7 @@ import { TeamBuilderBroker } from './services/team-builder.broker';
 import { TeamNoteBroker } from './services/team-note.broker';
 import { TeamNoteEmbeddingSource } from './services/team-note-embedding-source.service';
 import { TeamProposalBroker } from './services/team-proposal.broker';
+import { TerminalConversations } from './services/terminal-conversations.service';
 import { ThreadAnalysisService } from './services/thread-analysis.service';
 import { ThreadAnswerService } from './services/thread-answer.service';
 import { ThreadExcerptService } from './services/thread-excerpt.service';
@@ -415,6 +416,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     MonitorStopNotes,
     MonitorAnnouncer,
     ScriptWaits,
+    TerminalConversations,
     RunScripts,
     MonitorChatDelivery,
     MonitorOutcomeSweep,
@@ -881,6 +883,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     CodeAccountService,
     CommitAttributionService,
     ScriptWaits,
+    TerminalConversations,
     RunScripts,
     // For code mode's `fs`, which reads the worktrees a run's own calls name.
     RunNamedPathsService,

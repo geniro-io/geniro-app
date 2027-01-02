@@ -92,7 +92,7 @@ export function useUnsentMessages({
     stopFailed,
     owedAfterStop: queueOwedAfterStop,
     releasedBy: queueReleasedBy,
-    drainAwaitingSignIn,
+    drainAwaitingUser,
     resetSteerStatus,
   } = messageQueue;
   // Ref indirection: the stable addItem callback fires the drain on a turn's
@@ -630,7 +630,7 @@ export function useUnsentMessages({
     moveDraft,
     newChatNotMade,
     giveBackRefused,
-    drainAwaitingSignIn,
+    drainAwaitingUser,
     enqueueMessage,
     restoredUnsentRef,
     stopPressed,

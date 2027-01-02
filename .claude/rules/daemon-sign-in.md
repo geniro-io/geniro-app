@@ -1,8 +1,10 @@
 ---
-description: Handing a conversation to the terminal, a CLI's sign-in, each account's login, importing CLI conversations
+description: Handing a conversation to the terminal and waiting for it back, a CLI's sign-in, each account's login, importing CLI conversations
 paths:
   - "apps/daemon/src/v1/auth/**"
   - "apps/daemon/src/v1/handoff/**"
+  - "apps/daemon/src/v1/agents/**/terminal-conversations*"
+  - "apps/daemon/src/v1/agents/**/claude-terminal*"
   - "apps/daemon/src/v1/agents/**/account-sign-ins*"
   - "apps/daemon/src/v1/agents/**/saved-login*"
   - "apps/daemon/src/v1/agents/**/imported-*"
@@ -14,6 +16,10 @@ paths:
 # Sign-in, handoff and imported conversations
 
 - `v1/handoff` resolves and never runs; never reintroduce a PTY mirror. `shell-line.ts` and the UI's `open-terminal.ts` are twins.
+- One Claude conversation is worked on in one place at a time (user decision): two processes on one session each write their own branch of it, and the next resume keeps only one. Every path that starts a turn on a session goes through `TerminalConversations.beforeTurn`: it waits while the user has the conversation open in a terminal, then replaces a kept process when the conversation grew outside Geniro. Nobody's terminal is closed and no press skips the wait (user decision).
+- That a terminal is open is read from Claude's own live-session record, and only while its process lives with the recorded start time: a terminal that was killed never holds a chat.
+- A message from the app's queue is refused (`RUN_OPEN_IN_TERMINAL`) and stays the user's to edit or remove; a turn nobody can send again (an agent's return, a monitor, a wake) is held in the daemon.
+- `v1/handoff` gives out the command for a CLI with no `heldFlag` only while the agent is at rest.
 - Reaping a sign-in re-confirms each child before killing its group.
 - claude answers "not logged in" both for a missing Keychain item and for one macOS refuses, so a refused turn asks `SavedLoginService`: `security find-generic-password` with its stdout thrown away, never polled, reading only its exit status.
 - An error with `recovery: 'cli-login'` names the account its own turn ran on.

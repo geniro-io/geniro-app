@@ -1936,6 +1936,7 @@ export class DaemonClient {
   private readonly groupsChangedListeners = new Set<() => void>();
   private readonly teamAnalysesChangedListeners = new Set<() => void>();
   private readonly signInsChangedListeners = new Set<() => void>();
+  private readonly terminalClosedListeners = new Set<() => void>();
   private readonly appSettingsChangedListeners = new Set<() => void>();
   private readonly suggestedRepliesChangedListeners = new Set<() => void>();
   private readonly standingsChangedListeners = new Set<() => void>();
@@ -2198,6 +2199,13 @@ export class DaemonClient {
         // TWIN PARSER of `notifications.gateway.ts`'s `sign_ins_changed`
         // emit: no payload — the listener re-reads the sign-ins it needs.
         for (const listener of this.signInsChangedListeners) {
+          listener();
+        }
+      }
+      if (event === 'terminal_closed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s `terminal_closed`
+        // emit: no payload — the listener sends again what was refused.
+        for (const listener of this.terminalClosedListeners) {
           listener();
         }
       }
@@ -2527,6 +2535,14 @@ export class DaemonClient {
     this.signInsChangedListeners.add(listener);
     return () => {
       this.signInsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to the close of a terminal a message refused `RUN_OPEN_IN_TERMINAL` waited for. */
+  onTerminalClosed(listener: () => void): () => void {
+    this.terminalClosedListeners.add(listener);
+    return () => {
+      this.terminalClosedListeners.delete(listener);
     };
   }
 

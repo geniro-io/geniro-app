@@ -86,6 +86,8 @@ export class FakeSlack {
   readonly refusals = new Map<string, string>();
   /** What goes wrong once with a method: `lost` does what was asked and never answers, `busy` is a 429 of the proxy in front. */
   readonly mishaps = new Map<string, 'lost' | 'busy'>();
+  /** Methods whose answer waits for its promise: what was asked is done at once. */
+  private readonly held = new Map<string, Promise<void>>();
   /** How often each method was called. */
   readonly asked = new Map<string, number>();
   /** Connections of the same app from elsewhere. */
@@ -109,8 +111,9 @@ export class FakeSlack {
       this.company.page(request, response);
       return;
     }
-    void this.answer(request).then(({ status, headers, body }) => {
+    void this.answer(request).then(async ({ status, headers, body }) => {
       const method = methodOf(request);
+      await this.held.get(method);
       const mishap = this.mishaps.get(method);
       this.mishaps.delete(method);
       if (mishap === 'lost') {
@@ -169,6 +172,21 @@ export class FakeSlack {
     await new Promise((resolve) => {
       this.http.close(resolve);
     });
+  }
+
+  /** Do what the method asks and keep its answer back until the returned call. */
+  hold(method: string): () => void {
+    let release = (): void => undefined;
+    this.held.set(
+      method,
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    return () => {
+      this.held.delete(method);
+      release();
+    };
   }
 
   dropConnections(): void {

@@ -46,6 +46,8 @@ interface Shown {
   /** The progress message as it was last written. */
   drawn: string;
   drawnAt: number;
+  /** The progress message this process posted, known here before the database has it. */
+  posted: string | null;
 }
 
 /**
@@ -103,20 +105,24 @@ export class TriggerPresenceService implements OnModuleDestroy {
   leave(thread: TriggerThread, messages: readonly TriggerMessage[]): void {
     clearTimeout(this.timers.get(thread.id));
     void this.work.run(thread.id, async () => {
+      // A look under way when the conversation was read may have put more there since.
+      const shown = this.shown.get(thread.id);
       this.shown.delete(thread.id);
       const port = this.ports.of(thread.source);
       if (port === null) {
         return;
       }
-      const { progressMessageId } = thread;
+      const state = shown?.state ?? thread.state;
+      const progressMessageId =
+        thread.progressMessageId ?? shown?.posted ?? null;
       await Promise.allSettled([
-        ...(thread.state === 'idle' ? [] : [port.setState(thread, 'idle')]),
+        ...(state === 'idle' ? [] : [port.setState(thread, 'idle')]),
         ...(progressMessageId === null
           ? []
           : [port.remove(thread, progressMessageId)]),
-        ...messages
-          .filter(({ mark }) => mark === 'seen')
-          .map(({ messageId }) => port.mark(thread, messageId, 'seen', false)),
+        ...messages.map(({ messageId }) =>
+          port.mark(thread, messageId, 'seen', false),
+        ),
       ]);
     });
   }
@@ -205,6 +211,7 @@ export class TriggerPresenceService implements OnModuleDestroy {
           native: true,
           drawn: '',
           drawnAt: 0,
+          posted: null,
         })
       : {
           port,
@@ -213,6 +220,7 @@ export class TriggerPresenceService implements OnModuleDestroy {
           native: await this.takesState(thread, port, state),
           drawn: before?.drawn ?? '',
           drawnAt: before?.drawnAt ?? 0,
+          posted: before?.posted ?? null,
         };
     this.shown.set(thread.id, shown);
     if (thread.state !== state) {
@@ -252,9 +260,8 @@ export class TriggerPresenceService implements OnModuleDestroy {
       progressMessageId !== null &&
       (state === 'idle' || thread.progressFrom !== thread.repliedSeq)
     ) {
-      await this.closeProgress(thread, port, progressMessageId);
+      await this.closeProgress(thread, port, shown, progressMessageId);
       progressMessageId = null;
-      shown.drawn = '';
     }
     if (state === 'idle') {
       return;
@@ -262,8 +269,7 @@ export class TriggerPresenceService implements OnModuleDestroy {
     const steps = await this.shownSteps(thread, thread.repliedSeq, Infinity);
     if (steps.length === 0 && shown.native) {
       if (progressMessageId !== null) {
-        await this.closeProgress(thread, port, progressMessageId);
-        shown.drawn = '';
+        await this.closeProgress(thread, port, shown, progressMessageId);
       }
       return;
     }
@@ -286,6 +292,7 @@ export class TriggerPresenceService implements OnModuleDestroy {
       const { messageId } = await this.send(thread, () =>
         port.post(thread, view),
       );
+      shown.posted = messageId;
       await this.dao.change(thread.id, {
         progressMessageId: messageId,
         progressFrom: thread.repliedSeq,
@@ -302,6 +309,7 @@ export class TriggerPresenceService implements OnModuleDestroy {
   private async closeProgress(
     thread: TriggerThread,
     port: TriggerPort,
+    shown: Shown,
     messageId: string,
   ): Promise<void> {
     const { progressFrom, repliedSeq } = thread;
@@ -329,6 +337,8 @@ export class TriggerPresenceService implements OnModuleDestroy {
       }
       this.warn(error);
     }
+    shown.drawn = '';
+    shown.posted = null;
     await this.dao.change(thread.id, { progressMessageId: null });
   }
 

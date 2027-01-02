@@ -28,6 +28,7 @@ import { holdsWords } from '../components/overlay-closers';
 import {
   CardCaptionProvider,
   GALLERY_ACTION_CLASS,
+  receiptOutcome,
   ReceiptRow,
   TranscriptCard,
   TranscriptCardBody,
@@ -470,6 +471,25 @@ function answerEntryOf(
     lineStart = newline === -1 ? null : newline + 1;
   }
   return current === index ? answer.slice(valueStart) : null;
+}
+
+/** Whether the options picked say the whole answer, with no words of the user's own. */
+function spelledByOptions(
+  questions: ParsedQuestion[],
+  answer: string | null,
+): boolean {
+  return questions.every((_, index) => {
+    const picked = pickedLabelsOf(questions, answer, index);
+    const text =
+      answer === null || questions.length === 1
+        ? answer
+        : answerEntryOf(questions, answer, index);
+    return (
+      picked.length > 0 &&
+      // Every picked label is spelled in the text, in the order it was picked.
+      text?.trim().length === joinParts(picked).length
+    );
+  });
 }
 
 function labelsSpelledIn(options: readonly string[], text: string): string[] {
@@ -1293,6 +1313,8 @@ function QuestionCard({
     />
   );
   const settledLine = collapsed && settled;
+  /** Open under another chat's event, whose text edge and size it takes. */
+  const relayedBody = fold !== undefined && settled && layout === 'chat';
   const toggleFold = (): void => {
     keepFocus();
     setCollapsed(!collapsed);
@@ -1353,7 +1375,7 @@ function QuestionCard({
       {fold === undefined || !settled || !foldable ? null : (
         <RelayedReceipt
           relayed={fold}
-          outcome={outcome}
+          outcome={askedInstead ? 'asked' : receiptOutcome(outcome)}
           verb={
             returned || askedInstead
               ? settledVerb
@@ -1377,7 +1399,7 @@ function QuestionCard({
       )}
       {settledLine && fold !== undefined ? (
         attachmentCards === null ? null : (
-          <div className="pr-[12px] pb-[10px] pl-[34px]">{attachmentCards}</div>
+          <div className="pr-[12px] pb-[12px] pl-[36px]">{attachmentCards}</div>
         )
       ) : settledLine ? (
         <div
@@ -1623,10 +1645,15 @@ function QuestionCard({
                   <div
                     key={`${qi}-${q.question}`}
                     className="flex flex-col gap-1.5">
-                    <MarkdownContent content={q.question} barePictures />
+                    <MarkdownContent
+                      content={q.question}
+                      className={relayedBody ? 'text-[13px]' : undefined}
+                      barePictures
+                    />
                     <OptionPreviews previews={q.previews} />
                     {settled && q.options.length > 0 ? (
                       <OptionList
+                        className={relayedBody ? '-ml-[8px]' : undefined}
                         options={q.options}
                         details={q.details}
                         selected={pickedLabelsOf(questions, answer, qi)}
@@ -1732,7 +1759,12 @@ function QuestionCard({
                           : null
                   }
                   time={verdictTime}
-                  note={verdict ? answer : null}
+                  note={
+                    verdict &&
+                    !(fold !== undefined && spelledByOptions(questions, answer))
+                      ? answer
+                      : null
+                  }
                 />
               )}
             </>
@@ -2508,6 +2540,7 @@ function ApprovalCardBody({
   requester = null,
   folder = null,
   verdictTime = null,
+  askedAt = null,
   questions: card,
   options,
   verdict,
@@ -2548,6 +2581,8 @@ function ApprovalCardBody({
   folder?: string | null;
   /** The verdict row's time, drawn on an answered card's verdict. */
   verdictTime?: string | null;
+  /** The request row's own time, which a relayed card that closed with no answer is dated by. */
+  askedAt?: string | null;
   /**
    * The title of the thread a `message_thread` call would write to, and the
    * text it would send. Both present, the card is the whole message under that
@@ -2670,6 +2705,8 @@ function ApprovalCardBody({
         returned={returned}
         askedInstead={askedInstead}
         outcome={outcome}
+        verdictTime={verdictTime}
+        askedAt={askedAt}
         expired={expired}
         onRespond={onRespond}
         onSendAsMessage={onSendAsMessage}
@@ -2974,6 +3011,8 @@ function RelayedRequestCard({
   returned,
   askedInstead,
   outcome,
+  verdictTime,
+  askedAt,
   expired,
   onRespond,
   onSendAsMessage,
@@ -2986,6 +3025,8 @@ function RelayedRequestCard({
   returned: boolean;
   askedInstead: boolean;
   outcome: unknown;
+  verdictTime: string | null;
+  askedAt: string | null;
   expired: boolean;
   onRespond: React.ComponentProps<typeof ApprovalCard>['onRespond'];
   onSendAsMessage: SendClosedAnswer | undefined;
@@ -3014,6 +3055,7 @@ function RelayedRequestCard({
     askedBy: known?.title ?? relay.threadTitle,
     onOpenChat,
     note: relayedAnswerNote(verdict, outcome),
+    at: verdictTime ?? askedAt,
     actions:
       context === null ? null : <QuestionContextToggle context={context} />,
     context:
@@ -3038,15 +3080,12 @@ function RelayedRequestCard({
       fold={fold}
       asked={askOfRelay(relay, parsed)}
       questionCount={parsed.length}
-      closed={(note) => (
-        <ClosedAnswer
-          questions={parsed}
-          runId={relay.threadRunId}
-          requestId={relay.threadRequestId ?? requestId}
-          onSend={onSendAsMessage}
-          note={note}
-        />
-      )}>
+      closed={{
+        questions: parsed,
+        runId: relay.threadRunId,
+        requestId: relay.threadRequestId ?? requestId,
+        onSend: onSendAsMessage,
+      }}>
       <ThreadNamesAround runId={relay.threadRunId}>
         <ApprovalCard
           toolName={relay.toolName}

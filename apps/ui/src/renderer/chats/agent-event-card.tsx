@@ -62,7 +62,6 @@ export type ThreadEventKind =
   | 'received'
   | 'woken'
   | 'done'
-  | 'replied'
   | 'resumed'
   | 'resumed-waiting'
   | 'resumed-failed';
@@ -112,7 +111,6 @@ const KIND_META: Record<
     tone: 'muted',
   },
   done: { icon: CircleCheck, label: 'Done', tone: 'success' },
-  replied: { icon: Reply, label: 'Answer from', tone: 'muted' },
   resumed: { icon: CirclePlay, label: 'Working again', tone: 'info' },
   'resumed-waiting': {
     icon: MessageCircleQuestion,
@@ -276,8 +274,6 @@ export interface AgentEventCardProps {
   fullHead?: boolean;
   /** Makes the head's pull request label open it — see `ThreadHead`. */
   linkPullRequest?: (url: string, label: React.ReactNode) => React.ReactNode;
-  /** Drawn between the head and the text. */
-  lead?: React.ReactNode;
   text?: string | null;
   /** Where the text's Show more is remembered within the thread. */
   memoryKey?: string;
@@ -311,7 +307,6 @@ export function AgentEventCard({
   headAside,
   fullHead = false,
   linkPullRequest,
-  lead,
   text = null,
   memoryKey,
   options = [],
@@ -378,7 +373,6 @@ export function AgentEventCard({
           compact={!fullHead}
         />
       ) : null}
-      {lead}
       {text === null || text === '' ? null : (
         <div className="border-l-2 border-border py-px pl-[10px]">
           <ClampedMarkdown

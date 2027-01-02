@@ -228,6 +228,9 @@ function slotText(scope: ParentNode, name: string): string | null {
   return scope.querySelector(`[data-slot="${name}"]`)?.textContent ?? null;
 }
 
+const lineOf = (scope: ParentNode): string | null =>
+  scope.querySelector('[data-receipt="detail"]')?.textContent ?? null;
+
 const rowOf = (scope: ParentNode): HTMLElement | null =>
   scope.querySelector<HTMLElement>('[data-slot="manager-chat"]');
 
@@ -340,9 +343,7 @@ describe('the manager chat lists each waiting thread, and Needs you draws its ca
         ({ dataset }) => dataset.run,
       ),
     ).toEqual(['r-a', 'r-done']);
-    expect(slotText(chat, 'thread-event-earlier-label')).toBe(
-      'Finished earlier',
-    );
+    expect(slotText(chat, 'receipt-verb')).toBe('Finished earlier');
   });
 
   it('resolves the answered thread once it finishes again: the chat line and the Inbox card carry the newest report, the Inbox card the reply and no open decision', () => {
@@ -381,10 +382,8 @@ describe('the manager chat lists each waiting thread, and Needs you draws its ca
     const inbox = galleryCard(board, 'r-restore');
 
     expect(rowOf(older)).toBeNull();
-    expect(slotText(older, 'thread-event-earlier-label')).toBe('You replied:');
-    expect(slotText(older, 'thread-event-earlier-detail')).toBe(
-      'Add the comment for Sagar',
-    );
+    expect(slotText(older, 'receipt-verb')).toBe('You replied');
+    expect(lineOf(older)).toBe('Add the comment for Sagar');
     expect(rowOf(newer)?.dataset.kind).toBe('finished');
     expect(slotText(newer, 'manager-chat-line')).toContain('mentions @sagar');
     expect(
@@ -487,12 +486,10 @@ describe('a manager-chat row the board no longer stands behind', () => {
       { seq: 9, row: doneRow('r-restore', { finishKey: 'fk-2' }) },
     ];
 
-    expect(
-      slotText(chatRow(board, rows, 5), 'thread-event-earlier-label'),
-    ).toBe('Finished earlier');
-    expect(
-      slotText(chatRow(board, rows, 9), 'thread-event-earlier-detail'),
-    ).toBe('Go on');
+    expect(slotText(chatRow(board, rows, 5), 'receipt-verb')).toBe(
+      'Finished earlier',
+    );
+    expect(lineOf(chatRow(board, rows, 9))).toBe('Go on');
   });
 
   it('sends a reply from the chat card through the thread reply, as the Inbox card does', async () => {
@@ -624,7 +621,7 @@ describe('every manager-chat row keeps what the user did with its own event', ()
   function folded(act: Act, event: number): string {
     switch (act) {
       case 'reply':
-        return `You replied: Reply ${event}`;
+        return `You replied · Reply ${event}`;
       case 'dismiss':
         return 'Hidden';
       case 'archive':
@@ -639,12 +636,8 @@ describe('every manager-chat row keeps what the user did with its own event', ()
     if (waiting !== null) {
       return `card:${waiting.dataset.kind}`;
     }
-    if (el.querySelector('[data-slot="thread-event-archived"]') !== null) {
-      return 'archived now';
-    }
-    const label = slotText(el, 'thread-event-earlier-label') ?? '(none)';
-    const detail = slotText(el, 'thread-event-earlier-detail');
-    return detail === null ? label : `${label} ${detail}`;
+    const label = slotText(el, 'receipt-verb') ?? '(none)';
+    return label === 'You replied' ? `${label} · ${lineOf(el)}` : label;
   }
 
   it('through a chain of events covering every pair of reply, dismiss, archive-then-unarchive and nothing, after each step and after a reload', () => {
@@ -737,7 +730,7 @@ describe('every manager-chat row keeps what the user did with its own event', ()
             finishKey: null,
             reply: { text: replyText, at: replyAt },
           };
-          check(`event ${event} replied`, `You replied: ${replyText}`);
+          check(`event ${event} replied`, `You replied · ${replyText}`);
           break;
         case 'dismiss':
           stored = { finishKey: `fk-${event}`, dismissedAt: now() };
@@ -749,7 +742,7 @@ describe('every manager-chat row keeps what the user did with its own event', ()
             [RUN, { archivedAt: now(), title: 'Restore artifact' }],
           ]);
           card = null;
-          check(`event ${event} archived`, 'archived now');
+          check(`event ${event} archived`, 'Archived');
           archivedNow = new Map([[RUN, null]]);
           card = restoredCard;
           check(`event ${event} unarchived`, 'card:finished');

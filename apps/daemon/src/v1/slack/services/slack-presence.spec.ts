@@ -14,6 +14,7 @@ import {
   ask,
   chatFromSlack,
   type Daemon,
+  dueStart,
   finish,
   freshWorld,
   heardOut,
@@ -209,6 +210,56 @@ describe('while the chat works', () => {
     await vi.waitFor(async () => {
       expect(reactionsTo(ts)).toEqual([]);
       expect(await orm.em.fork().count(TriggerThread, {})).toBe(0);
+    });
+  });
+
+  describe('on a thread whose chat was deleted before Slack answered', () => {
+    async function deleted(built: Daemon, runId: string): Promise<void> {
+      built.bus.publishRunDeleted(runId);
+      await vi.waitFor(async () => {
+        expect(await orm.em.fork().count(TriggerThread, {})).toBe(0);
+      });
+    }
+
+    it('leaves no state of work', async () => {
+      const built = await ready();
+      const release = slack.hold('agents.sessions.setStatus');
+      const { runId, ts } = await chatFromSlack(built);
+      await deleted(built, runId);
+      release();
+      await status(ts, 'active');
+    });
+
+    it('leaves no mark on the message', async () => {
+      const built = await ready();
+      const release = slack.hold('reactions.add');
+      const { ts } = slack.write(OWNER, 'fix the login');
+      const { startId } = await dueStart(built);
+      const { runId } = await built.chats.start(startId, {
+        branch: 'geniro/x',
+      });
+      await vi.waitFor(() => {
+        expect(reactionsTo(ts)).toEqual(['eyes']);
+      });
+      await deleted(built, runId);
+      release();
+      await vi.waitFor(() => {
+        expect(reactionsTo(ts)).toEqual([]);
+      });
+    });
+
+    it('leaves no list of steps', async () => {
+      const built = await ready();
+      const { runId, ts } = await chatFromSlack(built);
+      await quiet();
+      const release = slack.hold('chat.postMessage');
+      await steps(built, runId, { 'Read the code': 'in_progress' });
+      await said('Read the code');
+      await deleted(built, runId);
+      release();
+      await vi.waitFor(() => {
+        expect(progressIn(ts)).toEqual([]);
+      });
     });
   });
 

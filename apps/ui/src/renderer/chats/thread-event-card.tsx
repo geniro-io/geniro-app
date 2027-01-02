@@ -1,4 +1,4 @@
-import { Mail, Reply } from 'lucide-react';
+import { Mail } from 'lucide-react';
 import { Fragment, memo, useContext } from 'react';
 
 import { boardAttentionOf } from '../command-center/board-attention';
@@ -8,7 +8,6 @@ import {
   ManagerChatList,
 } from '../command-center/manager-chat-list';
 import {
-  ArchivedThreadBadge,
   archiveThreadAction,
   ArchiveThreadIcon,
   unarchiveThreadAction,
@@ -19,25 +18,29 @@ import {
   dismissCardAction,
   ThreadCardActions,
   type ThreadCardSecondaryAction,
+  ThreadCardSecondaryButton,
 } from '../components/thread-card-actions';
 import {
   bareThreadIdentity,
   ThreadFoot,
   type ThreadIdentity,
 } from '../components/thread-head';
-import type { ThreadPullRequest } from '../components/thread-labels';
-import { EventRow } from '../components/transcript-card';
-import { FoldChevron } from '../components/ui/fold-chevron';
 import {
-  AgentEventCard,
-  AgentEventStack,
-  type ThreadEventKind,
-} from './agent-event-card';
+  PullRequestLabel,
+  ThreadLabelsRow,
+  type ThreadPullRequest,
+} from '../components/thread-labels';
+import { EventRow } from '../components/transcript-card';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { AgentEventCard, type ThreadEventKind } from './agent-event-card';
 import { plainPreview } from './brief-text';
 import { ChatLink } from './browser/chat-link';
 import { ClaimedFinishesContext, isClaimed } from './claimed-finishes';
+import { ClampedMarkdown } from './clamped-markdown';
 import { ThreadPermissionRow } from './permission-rows';
-import { formatClockTime, formatRelativeTime } from './relative-time';
+import { formatClockTime } from './relative-time';
 import {
   drawsDoneCard,
   isDoneDismissed,
@@ -57,9 +60,16 @@ import {
   sentOutcomeWords,
   type ThreadDone,
   type ThreadMessageRow,
+  type ThreadReplied,
 } from './thread-message-payload';
+import { ThreadReceipt } from './thread-receipt';
 import { useThreadReplyParts } from './thread-reply';
-import { rowFateOf, rowFateWords } from './thread-row-fate';
+import {
+  archivedRowWords,
+  rowFateOf,
+  type RowFateWords,
+  rowFateWords,
+} from './thread-row-fate';
 import {
   ThreadOpenContext,
   useGoToThread,
@@ -78,20 +88,16 @@ export interface ThreadEventCardProps {
   text?: string | null;
   /** The member of a team thread who sent the message. */
   member?: string | null;
-  /** The message of this thread the received one answers. */
-  inReplyTo?: string | null;
   /** What became of a sent message, in words. */
   outcome?: string | null;
   /** The manager's short name for the thread (`t22`). */
   handle?: string | null;
   /** Its pull request: a bare number, or the pull request itself when known, whose URL tells a merge request (`!N`) apart. */
   pullRequest?: number | ThreadPullRequest | null;
-  /** When the row was written, which the foot of a Done card or an answer dates it by. */
+  /** When the row was written, which the foot of a Done card dates it by. */
   at?: string | null;
   /** The row's seq, by which a Done card is dismissed. */
   seq?: number | null;
-  /** Where the text's Show more is remembered within the thread. */
-  memoryKey?: string;
 }
 
 function identityOf(
@@ -117,7 +123,10 @@ function linkPullRequest(url: string, label: React.ReactNode): React.ReactNode {
     <ChatLink
       href={url}
       data-slot="thread-event-pull-request-link"
-      className="inline-flex shrink-0 rounded-sm outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
+      className={cn(
+        'inline-flex shrink-0 rounded-sm outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring',
+        PHONE_TOUCH_REACH_CLASS,
+      )}>
       {label}
     </ChatLink>
   );
@@ -156,13 +165,11 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   title,
   text = null,
   member = null,
-  inReplyTo = null,
   outcome = null,
   handle = null,
   pullRequest = null,
   at = null,
   seq = null,
-  memoryKey,
 }: ThreadEventCardProps): React.JSX.Element {
   const known = useThreadIdentity(runId);
   const open = useContext(ThreadOpenContext);
@@ -183,41 +190,19 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   const reopened = kind === 'done' ? reopenedKindOf(known) : null;
   const resumed = reopened !== null;
   const finished = kind === 'done' && !resumed;
-  const answerable = kind === 'done' || kind === 'replied';
+  const answerable = kind === 'done';
   const identity = finished ? { ...heading, status: null } : heading;
-  const reply = inReplyTo === null ? '' : plainPreview(inReplyTo);
   if (archived) {
-    const name = known?.title ?? archivedRun.title ?? identity.title;
     return (
-      <div data-slot="thread-event-archived" className="opacity-70">
-        <AgentEventCard
-          kind="done"
-          slot="thread-event"
-          line={
-            <p className="flex min-w-0 items-center gap-1.5 text-xs leading-5">
-              <span className="min-w-0 truncate font-medium text-foreground">
-                {name}
-              </span>
-              <ArchivedThreadBadge />
-            </p>
-          }
-          actions={
-            goTo !== null || unarchive !== null ? (
-              <ThreadCardActions
-                slot="thread-event"
-                title={name}
-                onGoTo={goTo}
-                secondary={
-                  unarchive === null
-                    ? []
-                    : [unarchiveThreadAction(name, unarchive)]
-                }
-              />
-            ) : undefined
-          }
-          data={{ 'data-run': runId }}
-        />
-      </div>
+      <SettledFinishRow
+        runId={runId}
+        title={title}
+        words={archivedRowWords(archivedRun.archivedAt)}
+        summary={text}
+        at={at}
+        seq={seq ?? 0}
+        unarchive={unarchive}
+      />
     );
   }
   const secondary: ThreadCardSecondaryAction[] = [];
@@ -260,20 +245,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       fullHead={answerable}
       linkPullRequest={linkPullRequest}
       headAside={archiveIcon ?? undefined}
-      lead={
-        reply === '' ? null : (
-          <p
-            data-slot="thread-event-reply-to"
-            title={reply}
-            className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <Reply aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="shrink-0">In reply to your message</span>
-            <span className="min-w-0 truncate italic">{reply}</span>
-          </p>
-        )
-      }
       text={shownText}
-      memoryKey={memoryKey}
       body={
         answerable ? (
           <>
@@ -362,79 +334,168 @@ function useThreadName(runId: string, recorded: string): string {
 }
 
 /**
- * A thread's earlier Done card once a newer one stands below it: one line —
- * the thread and that it finished earlier — that opens onto what it reported
- * then.
+ * A chat's finish or failure that no longer waits, as one event: what became
+ * of it, over the first words of what the chat reported then. It opens onto
+ * the report.
  */
-function EarlierFinishCard({
+function SettledFinishRow({
   runId,
   title,
+  words,
   summary,
   at,
   seq,
-  label = 'Finished earlier',
-  detail = null,
-  hint = 'finished earlier; a newer finish is below',
+  unarchive = null,
 }: {
   runId: string;
   title: string;
+  words: RowFateWords;
   summary: string | null;
+  /** When the row was written. */
   at: string | null;
   seq: number;
-  /** What became of this finish, in a few words. */
-  label?: string;
-  /** What follows the label, cut before the label or the title is. */
-  detail?: string | null;
-  /** The rest of the line's tooltip, after the thread's name. */
-  hint?: string;
+  /** Puts an archived chat back. */
+  unarchive?: (() => void) | null;
 }): React.JSX.Element {
   const name = useThreadName(runId, title);
+  const goTo = useGoToThread(runId);
+  const phone = useNarrowViewport();
   const [open, setOpen] = useThreadFlag(
     `thread-done-earlier:${runId}:${seq}`,
     false,
   );
+  const report = summary ?? '';
+  const restore =
+    unarchive === null ? null : (
+      <ThreadCardSecondaryButton
+        slot="thread-event-unarchive"
+        action={unarchiveThreadAction(name, unarchive)}
+      />
+    );
+  const foldable = report !== '' || (phone && restore !== null);
   return (
-    <AgentEventCard
-      kind="done"
-      slot="thread-event-earlier"
-      line={
-        <button
-          type="button"
-          data-slot="thread-event-earlier-line"
-          aria-expanded={open}
-          title={`${name} ${hint}`}
-          onClick={() => setOpen((current) => !current)}
-          className="-mx-1 flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs leading-5 transition-colors duration-fast hover:bg-muted/60 focus-outline max-sm:min-h-11">
-          <FoldChevron open={open} className="size-3.5 text-muted-foreground" />
-          <span
-            data-slot="thread-event-earlier-title"
-            className="min-w-0 truncate font-medium text-foreground">
-            {name}
-          </span>
-          <span
-            data-slot="thread-event-earlier-label"
-            className="shrink-0 text-muted-foreground">
-            {label}
-          </span>
-          {detail === null ? null : (
-            <span
-              data-slot="thread-event-earlier-detail"
-              className="min-w-0 shrink-[4] truncate text-muted-foreground">
-              {detail}
-            </span>
-          )}
-          {at === null ? null : (
-            <time
-              dateTime={at}
-              className="ml-auto shrink-0 pl-1 text-muted-foreground tabular-nums">
-              {formatRelativeTime(at)}
-            </time>
-          )}
-        </button>
-      }
-      text={open ? summary : null}
-      data={{ 'data-run': runId }}
-    />
+    <article
+      data-slot="thread-event-settled"
+      data-outcome={words.outcome}
+      data-run={runId}
+      className="w-full min-w-0">
+      <ThreadReceipt
+        outcome={words.outcome}
+        verb={words.label}
+        verbTitle={words.hint}
+        name={name}
+        line={words.detail ?? plainPreview(report)}
+        at={words.at ?? at}
+        actions={phone ? null : restore}
+        onOpenChat={goTo}
+        fold={
+          foldable
+            ? {
+                open,
+                onToggle: () => setOpen((current) => !current),
+                slot: 'thread-event-settled-toggle',
+              }
+            : undefined
+        }>
+        {report === '' ? null : (
+          <ClampedMarkdown
+            text={report}
+            lines={8}
+            slot="thread-event-settled-text"
+            className="text-[13px] text-foreground"
+            toggleClassName="text-[12px]"
+          />
+        )}
+        {phone && restore !== null ? (
+          <span className="-ml-[8px] flex">{restore}</span>
+        ) : null}
+      </ThreadReceipt>
+    </article>
+  );
+}
+
+/** What a chat answered the user's reply, whole, with the presses that go on from it. */
+function ThreadAnsweredCard({
+  replied,
+  at,
+  memoryKey,
+}: {
+  replied: ThreadReplied;
+  at: string | null;
+  /** Where the text's Show more is remembered within the thread. */
+  memoryKey: string | undefined;
+}): React.JSX.Element {
+  const { runId, text, inReplyTo } = replied;
+  const name = useThreadName(runId, replied.title);
+  const known = useThreadIdentity(runId);
+  const pullRequest = known?.pullRequest ?? null;
+  const goTo = useGoToThread(runId);
+  const archive = useThreadArchive(runId);
+  const replyParts = useThreadReplyParts({
+    runId,
+    title: name,
+    slot: 'thread-event',
+  });
+  const label =
+    pullRequest === null ? null : (
+      <PullRequestLabel
+        pullRequest={pullRequest}
+        slot="thread-event-pull-request"
+      />
+    );
+  return (
+    <article
+      data-slot="thread-event-card"
+      data-kind="replied"
+      data-run={runId}
+      className="w-full min-w-0">
+      <ThreadReceipt
+        outcome="answer"
+        verb="Answered you"
+        name={name}
+        line={inReplyTo === null ? '' : plainPreview(inReplyTo.text)}
+        lineTitle={inReplyTo?.text}
+        at={at}
+        onOpenChat={goTo}
+        under={
+          <>
+            <ClampedMarkdown
+              text={text}
+              lines={8}
+              slot="thread-event-text"
+              className="text-[13px] text-foreground"
+              toggleClassName="text-[12px]"
+              memoryKey={memoryKey}
+            />
+            {/* With no room beside the presses, the labels stand over them. */}
+            <div className="flex min-w-0 flex-wrap-reverse items-center justify-between gap-x-[12px] gap-y-[8px]">
+              <span className="-ml-[8px] flex items-center gap-[4px] empty:hidden max-sm:gap-[12px]">
+                {replyParts.button}
+                {archive === null ? null : (
+                  <ThreadCardSecondaryButton
+                    slot="thread-event-archive"
+                    action={archiveThreadAction(name, archive)}
+                  />
+                )}
+              </span>
+              <span className="flex min-w-0 flex-wrap items-center gap-[4px] empty:hidden">
+                {known === null ? null : (
+                  <ThreadLabelsRow
+                    view={{ ...known, agentLabel: null, project: null }}
+                    slot="thread-event"
+                    className="contents"
+                  />
+                )}
+                {label === null || (pullRequest?.url ?? null) === null
+                  ? label
+                  : linkPullRequest(pullRequest!.url!, label)}
+              </span>
+            </div>
+            {replyParts.box}
+          </>
+        }
+      />
+    </article>
   );
 }
 
@@ -492,27 +553,24 @@ function SettledThreadEntry({
         kind="done"
         runId={done.runId}
         title={done.title}
-        handle={done.handle}
+        text={done.summary}
         at={at}
         seq={seq}
       />
     );
   }
-  const words = rowFateWords(
-    rowFateOf(done, seq, isNewest, fates, card, board),
-    done,
-    card,
-  );
   return (
-    <EarlierFinishCard
+    <SettledFinishRow
       runId={done.runId}
       title={done.title}
+      words={rowFateWords(
+        rowFateOf(done, seq, isNewest, fates, card, board),
+        done,
+        card,
+      )}
       summary={done.summary ?? card?.report ?? null}
       at={at}
       seq={seq}
-      label={words.label}
-      detail={words.detail ?? null}
-      hint={words.hint}
     />
   );
 }
@@ -631,10 +689,11 @@ export function ThreadEventRow({
       return (
         <ThreadEventStack>
           {earlier.map((done) => (
-            <EarlierFinishCard
+            <SettledFinishRow
               key={`earlier:${done.runId}`}
               runId={done.runId}
               title={done.title}
+              words={rowFateWords({ kind: 'untouched' }, done, null)}
               summary={done.summary}
               at={at}
               seq={seq ?? 0}
@@ -667,13 +726,8 @@ export function ThreadEventRow({
     }
     case 'replied':
       return (
-        <ThreadEventCard
-          kind="replied"
-          runId={row.replied.runId}
-          title={row.replied.title}
-          handle={row.replied.handle}
-          text={row.replied.text}
-          inReplyTo={row.replied.inReplyTo?.text ?? null}
+        <ThreadAnsweredCard
+          replied={row.replied}
           at={at}
           memoryKey={
             seq === undefined
@@ -693,6 +747,10 @@ function ThreadEventStack({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <AgentEventStack slot="thread-event-stack">{children}</AgentEventStack>
+    <div
+      data-slot="thread-event-stack"
+      className="flex w-full min-w-0 flex-col gap-2.5">
+      {children}
+    </div>
   );
 }

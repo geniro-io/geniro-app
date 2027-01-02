@@ -106,7 +106,6 @@ export const Received: Story = {
     runId: 'r-elves',
     title: 'Stage 5',
     member: 'Senior Engineer',
-    inReplyTo: 'Are the stalls approved?',
     text: 'Stalls approved and your answer recorded. Three stalls are being finished: form, textures, the market sign.',
   },
 };
@@ -116,7 +115,6 @@ export const LongMarkdownReply: Story = {
     kind: 'received',
     runId: 'r-elves',
     title: 'Stage 5',
-    inReplyTo: 'Hold the Elves batch until the stage 4 review lands.',
     text: [
       '## Stage 5 — review of the Elves batch',
       '',
@@ -197,15 +195,24 @@ export const DoneArchived: Story = {
 
 /** What a chat still at work answered a Reply sent from the manager's chat. */
 export const AnswerToAReply: Story = {
-  args: {
-    kind: 'replied',
-    runId: 'r-elves',
-    title: 'Stage 5',
-    handle: 't7',
-    inReplyTo: 'Which of the two checks is still open?',
-    text: 'Pathing. Two NPCs clip the fountain; an agent is on it and I answer again when it reports.',
-    at: '2026-11-06T15:52:00.000Z',
-  },
+  render: () => (
+    <ThreadEventRow
+      at="2026-11-06T15:52:00.000Z"
+      row={{
+        kind: 'replied',
+        replied: {
+          runId: 'r-ncdex',
+          title: 'NCDEX_IND',
+          handle: 't7',
+          text: 'Pathing. Two NPCs clip the fountain; an agent is on it and I answer again when it reports.',
+          inReplyTo: {
+            text: 'Which of the two checks is still open?',
+            at: '2026-11-06T15:50:00.000Z',
+          },
+        },
+      }}
+    />
+  ),
 };
 
 export const UnknownThread: Story = {

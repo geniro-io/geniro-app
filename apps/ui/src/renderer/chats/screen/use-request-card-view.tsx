@@ -115,6 +115,7 @@ export function useRequestCardView({
             verdict={settled?.allow ?? null}
             verdictOption={settled?.optionLabel ?? null}
             verdictTime={settled?.at ?? null}
+            askedAt={item.createdAt}
             requester={requesterOf(item)}
             // The user's own words, read back from the SAME item that settled the
             // card — so a card can never show an answer the transcript does not

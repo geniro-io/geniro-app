@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
@@ -22,6 +22,7 @@ import {
 } from './thread-done-context';
 import { ThreadEventCard, ThreadEventRow } from './thread-event-card';
 import type { ThreadMessageRow } from './thread-message-payload';
+import { ThreadReplyContext } from './thread-reply';
 import { ThreadIdentityContext, ThreadOpenContext } from './thread-title';
 
 (
@@ -467,8 +468,7 @@ describe('ThreadEventCard — archive', () => {
       );
       expect(old.querySelector('[data-slot="thread-event-card"]')).toBeNull();
       expect(
-        old.querySelector('[data-slot="thread-event-earlier-line"]')
-          ?.textContent,
+        old.querySelector('[data-slot="thread-event-settled"]')?.textContent,
       ).toContain('Finished earlier');
 
       const latest = render(
@@ -492,20 +492,20 @@ describe('ThreadEventCard — archive', () => {
         </ThreadReportsContext.Provider>,
       );
       expect(
-        el.querySelector('[data-slot="thread-event-earlier-text"]'),
+        el.querySelector('[data-slot="thread-event-settled-text"]'),
       ).toBeNull();
 
-      press(el, 'thread-event-earlier-line');
+      press(el, 'thread-event-settled-toggle');
 
       const text = el.querySelector(
-        '[data-slot="thread-event-earlier-text"]',
+        '[data-slot="thread-event-settled-text"]',
       )?.textContent;
       expect(text).toContain('First cut ready');
       expect(text).not.toContain('Live report');
 
-      press(el, 'thread-event-earlier-line');
+      press(el, 'thread-event-settled-toggle');
       expect(
-        el.querySelector('[data-slot="thread-event-earlier-text"]'),
+        el.querySelector('[data-slot="thread-event-settled-text"]'),
       ).toBeNull();
     });
 
@@ -524,7 +524,7 @@ describe('ThreadEventCard — archive', () => {
         </ThreadDoneDismissalsContext.Provider>,
       );
       expect(
-        dismissed.querySelector('[data-slot="thread-event-earlier-line"]'),
+        dismissed.querySelector('[data-slot="thread-event-settled"]'),
       ).toBeNull();
       expect(
         dismissed.querySelector('[data-slot="thread-event-stack"]'),
@@ -546,7 +546,7 @@ describe('ThreadEventCard — archive', () => {
         </ThreadArchivedContext.Provider>,
       );
       expect(
-        archived.querySelector('[data-slot="thread-event-earlier-line"]'),
+        archived.querySelector('[data-slot="thread-event-settled"]'),
       ).toBeNull();
       expect(
         archived.querySelector('[data-slot="thread-event-stack"]'),
@@ -724,6 +724,93 @@ describe('ThreadEventCard — archive', () => {
   });
 });
 
+describe('ThreadEventRow — a chat’s answer to a Reply', () => {
+  const REPLIED: ThreadMessageRow = {
+    kind: 'replied',
+    replied: {
+      runId: 'r-pelican',
+      title: 'Pelican',
+      handle: 't7',
+      text: 'The redirect is fixed',
+      inReplyTo: { text: 'How is it going?', at: '2026-11-06T10:00:00.000Z' },
+    },
+  };
+
+  function drawReplied(identity: ThreadIdentity | null) {
+    const open = vi.fn();
+    const archive = vi.fn();
+    const send = vi.fn(() => Promise.resolve());
+    const el = render(
+      <ThreadIdentityContext.Provider
+        value={new Map(identity === null ? [] : [['r-pelican', identity]])}>
+        <OpensThreads open={open}>
+          <ThreadArchiveContext.Provider value={() => archive}>
+            <ThreadReplyContext.Provider
+              value={{ send, upload: () => Promise.resolve('/tmp/upload') }}>
+              <ThreadEventRow row={REPLIED} seq={5} />
+            </ThreadReplyContext.Provider>
+          </ThreadArchiveContext.Provider>
+        </OpensThreads>
+      </ThreadIdentityContext.Provider>,
+    );
+    const slot = (name: string) =>
+      el.querySelector<HTMLElement>(`[data-slot="${name}"]`);
+    return {
+      el,
+      open,
+      archive,
+      slot,
+      press: (name: string) => act(() => slot(name)!.click()),
+    };
+  }
+
+  it('says what the chat answered, to which words of the user, and opens the chat', () => {
+    const { el, open, slot, press } = drawReplied(PELICAN);
+    expect(slot('receipt-verb')?.textContent).toBe('Answered you');
+    expect(slot('receipt-name')?.textContent).toBe(PELICAN.title);
+    expect(el.querySelector('[data-receipt="detail"]')?.textContent).toBe(
+      'How is it going?',
+    );
+    expect(slot('thread-event-text')?.textContent).toContain(
+      'The redirect is fixed',
+    );
+    press('thread-question-go');
+    expect(open).toHaveBeenCalledExactlyOnceWith('r-pelican');
+  });
+
+  it('archives the chat with one press, and opens a reply under the answer', () => {
+    const { el, archive, slot, press } = drawReplied(PELICAN);
+    expect(el.querySelector('textarea')).toBeNull();
+    press('thread-event-reply');
+    expect(el.querySelector('textarea')).not.toBeNull();
+    expect(slot('thread-event-text')).not.toBeNull();
+    press('thread-event-archive');
+    expect(archive).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the chat’s status, its flag, its board card and its pull request in sight, and no agent or project', () => {
+    const { slot } = drawReplied({
+      ...PELICAN,
+      status: { attention: 'working', text: 'Working', flag: 'beside' },
+    });
+    expect(slot('thread-event-status')?.textContent).toBe('Working');
+    expect(slot('thread-event-flag')).not.toBeNull();
+    expect(slot('thread-event-board-card')?.textContent).toBe('WEB-7');
+    expect(slot('thread-event-pull-request-link')?.getAttribute('href')).toBe(
+      'https://github.com/acme/app/pull/88',
+    );
+    expect(slot('thread-event-agent')).toBeNull();
+    expect(slot('thread-event-project')).toBeNull();
+  });
+
+  it('draws no labels of a chat the view does not know', () => {
+    const { slot } = drawReplied(null);
+    expect(slot('receipt-name')?.textContent).toBe('Pelican');
+    expect(slot('thread-event-labels')).toBeNull();
+    expect(slot('thread-event-pull-request')).toBeNull();
+  });
+});
+
 describe('ThreadEventCard — archived Done card', () => {
   const slot = (el: HTMLElement, name: string) =>
     el.querySelector<HTMLButtonElement>(`[data-slot="${name}"]`);
@@ -731,6 +818,7 @@ describe('ThreadEventCard — archived Done card', () => {
   function drawDone(
     archived: ThreadArchived | null,
     unarchive: () => void,
+    report: string | null = 'Frozen summary',
   ): React.ReactElement {
     return (
       <ThreadArchivedContext.Provider value={archived}>
@@ -741,7 +829,7 @@ describe('ThreadEventCard — archived Done card', () => {
                 kind="done"
                 runId="r-otter"
                 title="Otter"
-                text="Frozen summary"
+                text={report}
               />
             </OpensThreads>
           </ThreadUnarchiveContext.Provider>
@@ -750,20 +838,16 @@ describe('ThreadEventCard — archived Done card', () => {
     );
   }
 
-  it('shows the Archived badge and Unarchive, no Archive and no summary, and unarchives through the provided action', () => {
-    const unarchive = vi.fn();
-    const el = render(
-      drawDone(
-        new Map([
-          ['r-otter', { archivedAt: '2026-11-20T10:00:00Z', title: 'Otter' }],
-        ]),
-        unarchive,
-      ),
-    );
+  const archivedRun = (): ThreadArchived =>
+    new Map([
+      ['r-otter', { archivedAt: '2026-11-20T10:00:00Z', title: 'Otter' }],
+    ]);
 
-    expect(
-      el.querySelector('[data-slot="thread-archived-badge"]')?.textContent,
-    ).toBe('Archived');
+  it('says a chat is archived, offers Unarchive and no Archive, and opens onto what the chat reported', () => {
+    const unarchive = vi.fn();
+    const el = render(drawDone(archivedRun(), unarchive));
+
+    expect(slot(el, 'receipt-verb')?.textContent).toBe('Archived');
     expect(
       [
         ...el.querySelectorAll<HTMLElement>(
@@ -771,12 +855,27 @@ describe('ThreadEventCard — archived Done card', () => {
         ),
       ].map((control) => control.dataset.slot),
     ).toEqual(['thread-event-unarchive']);
-    expect(slot(el, 'thread-event-go')).not.toBeNull();
-    expect(el.querySelector('[data-slot="thread-event-text"]')).toBeNull();
-    expect(
-      el.querySelector('[data-slot="thread-event-archived"]')?.className,
-    ).toContain('opacity-70');
+    expect(slot(el, 'thread-question-go')).not.toBeNull();
 
+    act(() => slot(el, 'thread-event-unarchive')!.click());
+    expect(unarchive).toHaveBeenCalledTimes(1);
+
+    act(() => slot(el, 'thread-event-settled-toggle')!.click());
+    expect(slot(el, 'thread-event-settled-text')?.textContent).toContain(
+      'Frozen summary',
+    );
+  });
+
+  it('on a phone keeps Unarchive inside the open row, a chat with no report included', () => {
+    stubPhoneViewport();
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const unarchive = vi.fn();
+    const el = render(drawDone(archivedRun(), unarchive, null));
+    expect(slot(el, 'thread-event-unarchive')).toBeNull();
+
+    act(() => slot(el, 'thread-event-settled-toggle')!.click());
     act(() => slot(el, 'thread-event-unarchive')!.click());
     expect(unarchive).toHaveBeenCalledTimes(1);
   });

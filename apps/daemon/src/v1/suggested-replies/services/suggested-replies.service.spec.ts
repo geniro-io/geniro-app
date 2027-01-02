@@ -435,6 +435,25 @@ describe('suggested replies (in-memory sqlite)', () => {
     expect(asked[1]!.prompt).not.toContain('Merge');
   });
 
+  it('still offers a reply once another chat’s question the user asked back about stands again', async () => {
+    const relayed = (id: string, input: Record<string, unknown>) =>
+      row('approval_request', { id, toolName: 'thread_question', input });
+    await relayed('c1', { threadRequestId: 'q1' });
+    await row('approval_verdict', {
+      id: 'c1',
+      allow: true,
+      answer: 'What is it?',
+    });
+    await expect(reason()).resolves.toBe('no_answer_yet');
+
+    await relayed('c2', {
+      threadRequestId: 'q2',
+      askedBack: { reply: 'A check.', requestId: 'q1' },
+    });
+    await expect(reason()).resolves.toBeNull();
+    expect(asked.at(-1)!.prompt).not.toContain(ANSWERED_ANOTHER_CHAT);
+  });
+
   it.each<[string, string, Record<string, unknown>]>([
     ['this chat’s own card', 'AskUserQuestion', {}],
     [

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { literalMark } from './literal-answer';
+import { managerReplyKey } from './manager-reply';
 import { resendContent } from './message-to-resend';
 
 const attachments = {
@@ -39,7 +40,27 @@ describe('resendContent', () => {
     expect(literalMark(content)).toEqual({ literal: true });
   });
 
+  it('tells the agent again how to name its answer to a message from the Manager, and keeps the user’s words apart', () => {
+    const content = resendContent(
+      attachments,
+      'run-a',
+      rows(
+        { text: 'what is that?', clientMessageId: 'm-1', fromManager: true },
+        { text: 'and this?', clientMessageId: 'own-1' },
+      ),
+    )!;
+
+    expect(content.storedText).toBe('what is that?\n\nand this?');
+    expect(content.text).toContain(`reply_to: "${managerReplyKey('m-1')}"`);
+    expect(content.text).not.toContain(managerReplyKey('own-1'));
+  });
+
   it.each([
+    [
+      'a command sent from the Manager',
+      rows({ text: '/compact', clientMessageId: 'm-1', fromManager: true }),
+      '/compact',
+    ],
     ['a typed command', rows({ text: '/compact' }), '/compact'],
     [
       'an answer behind words of the user’s',

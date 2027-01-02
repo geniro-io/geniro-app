@@ -10,7 +10,8 @@ import type {
 } from '../chat.types';
 import { AnswerMessageSchema } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
-import { asRecord, parseJsonColumn } from '../utils/json-util';
+import { asRecord, asString, parseJsonColumn } from '../utils/json-util';
+import { managerReplyKeyOf } from '../utils/manager-reply';
 import { messageText } from '../utils/message-preview';
 import { isOwnTurnEnd } from '../utils/own-turn-end';
 import {
@@ -37,6 +38,10 @@ const DEEP_READ: ReadDepth = { messages: 300, calls: 1200 };
 const TURN_ENDS_READ = 24;
 /** How many marks made since the user last wrote are looked at for one that names a message. */
 const MARKS_READ = 4;
+/** How many of a thread's newest marks are looked at for one that answers a message from the manager's chat. */
+const REPLY_MARKS_READ = 24;
+/** How many of the user's newest messages are looked at for the ones those marks name. */
+const REPLIES_READ = 50;
 /** How many rows of one kind between a mark and its turn's end are read for the message it names. */
 const MARKED_TURN_ROWS = 8;
 /** A notification shows a line of it; the rest would only weigh on every announce. */
@@ -74,6 +79,12 @@ interface Head {
   /** In seq order. */
   marks: Mark[];
   messages: AgentMessage[];
+}
+
+/** A message named as the answer to one the user wrote from the manager's chat. */
+export interface NamedReply extends AgentMessage {
+  markedAt: number;
+  asked: { text: string; at: Date };
 }
 
 /** A mark whose message is written, and that message. */
@@ -189,6 +200,119 @@ export class ThreadAnswerService {
       }
     }
     return answers;
+  }
+
+  /**
+   * The messages a thread's agent named as the answer to what the user wrote
+   * from the manager's chat, oldest first. Nothing but that name makes one, and
+   * a name that could mean two messages makes none ({@link namedByFinal}).
+   */
+  async namedRepliesOf(
+    runId: string,
+    txEm?: EntityManager,
+  ): Promise<NamedReply[]> {
+    const said = (
+      await this.itemDao.newestUserMessages(runId, REPLIES_READ, txEm)
+    ).map(({ seq, payload, createdAt }) => {
+      const row = asRecord(parseJsonColumn(payload));
+      return {
+        seq,
+        key: managerReplyKeyOf(row),
+        text: asString(row?.text) ?? '',
+        at: createdAt,
+      };
+    });
+    if (said.every(({ key }) => key === null)) {
+      return [];
+    }
+    const marks = await this.itemDao.ownFlowRows(
+      [{ runId, kind: 'answer_mark', newest: REPLY_MARKS_READ }],
+      txEm,
+    );
+    const named: NamedReply[] = [];
+    for (const row of marks) {
+      const replyTo = asString(asRecord(parseJsonColumn(row.payload))?.replyTo);
+      const asked = said.find(({ key }) => key !== null && key === replyTo);
+      const [mark] = markOf(row);
+      if (asked === undefined || mark === undefined) {
+        continue;
+      }
+      const message =
+        mark.message === 'final'
+          ? await this.namedByFinal(
+              runId,
+              mark.seq,
+              said.findLast(({ seq }) => seq > mark.seq)?.seq,
+              txEm,
+            )
+          : (
+              await this.itemDao.ownFlowRows(
+                [
+                  {
+                    runId,
+                    kind: 'message',
+                    role: 'assistant',
+                    after: asked.seq,
+                    before: mark.seq,
+                    newest: 1,
+                  },
+                ],
+                txEm,
+              )
+            ).flatMap(spoken)[0];
+      if (message !== undefined) {
+        named.push({
+          ...message,
+          markedAt: row.createdAt,
+          asked: { text: asked.text, at: asked.at },
+        });
+      }
+    }
+    return named;
+  }
+
+  /**
+   * The one message said after a `final` mark and before its turn ended or the
+   * user wrote again. A thread that waits on its own sub-agents writes no end
+   * of turn, so there it is the one nothing was called after. Two messages
+   * leave open which of them answers.
+   */
+  private async namedByFinal(
+    runId: string,
+    after: number,
+    writtenOver: number | undefined,
+    txEm?: EntityManager,
+  ): Promise<AgentMessage | undefined> {
+    const end = (
+      await this.itemDao.ownFlowRows(
+        TURN_END_KINDS.map((kind) => ({ runId, kind, after, oldest: 2 })),
+        txEm,
+      )
+    ).find(endsTurn);
+    if (end !== undefined && end.kind !== 'turn_complete') {
+      return undefined;
+    }
+    const before = Math.min(end?.seq ?? Infinity, writtenOver ?? Infinity);
+    const range = {
+      runId,
+      after,
+      ...(before === Infinity ? {} : { before }),
+    };
+    const rows = await this.itemDao.ownFlowRows(
+      [
+        { ...range, kind: 'message', role: 'assistant', oldest: 2 },
+        { ...range, kind: 'tool_call', newest: 1 },
+      ],
+      txEm,
+    );
+    const words = rows.filter(({ kind }) => kind === 'message').flatMap(spoken);
+    const calledAt = rows.find(({ kind }) => kind === 'tool_call')?.seq ?? -1;
+    const [message] = words;
+    return message === undefined ||
+      words.length > 1 ||
+      (end === undefined && calledAt > message.seq)
+      ? undefined
+      : message;
   }
 
   /**

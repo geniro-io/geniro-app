@@ -17,7 +17,7 @@ alwaysApply: false
 
 - An answer is shown from `SUGGESTED_REPLY_MIN_CHANCE` on (user decision, due for the user's review of the figures on 10 January 2027).
 - What a good suggestion says is the prompt's to ask for, never a list of words in the code (user decision).
-- An answer on a card relayed from another chat is the user's word: no suggestion until this chat's agent writes again. The excerpt says only that it happened, never the question or the answer, which could reach an account that thread never used.
+- An answer on a card relayed from another chat is the user's word: no suggestion until this chat's agent writes again. The excerpt says only that it happened, never the question or the answer, which could reach an account that thread never used. One the user answered with a question counts only until the question comes back.
 
 ## What is kept
 

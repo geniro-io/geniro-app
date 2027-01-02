@@ -59,6 +59,8 @@ export type HostQuestionAsker = (
   signal?: AbortSignal,
   artifacts?: readonly string[],
   origin?: RowOrigin,
+  /** What the agent says to a question the user answered this one with. */
+  reply?: string | null,
 ) => Promise<HostQuestionOutcome>;
 
 /** What a question of a stopped turn is answered with, in place of a card. */
@@ -163,6 +165,7 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
     origin?: RowOrigin,
     /** {@link turnOf} as the call arrived; absent for a call that waited on nothing. */
     calledIn?: HostQuestionAsker | null,
+    reply: string | null = null,
   ): Promise<HostQuestionOutcome> {
     const asker = this.sinkOf(runId, memberId);
     const askedBy = calledIn === undefined ? asker : calledIn;
@@ -177,7 +180,7 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
       asker && (calledIn === undefined || calledIn === asker)
         ? this.memories.get(asker)
         : undefined;
-    const key = repeatKey(title, questions, artifacts);
+    const key = repeatKey(title, questions, artifacts, reply);
     const forgot = memory?.forgot;
     const earlier = key === null ? undefined : memory?.answered.get(key);
     if (earlier !== undefined) {
@@ -193,7 +196,7 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
       memberId,
       NO_TURN_ASKING,
       'ask the user',
-      (sink) => sink(questions, title, signal, artifacts, origin),
+      (sink) => sink(questions, title, signal, artifacts, origin, reply),
     );
     if (
       memory &&
@@ -210,13 +213,18 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
   }
 }
 
-/** Null for a question with pages or a picture: they can change under the same words. */
+/**
+ * Null for a question with pages or a picture: they can change under the same
+ * words. One asked again with a `reply` is another question: the user left the
+ * first open.
+ */
 function repeatKey(
   title: string | null,
   questions: HostQuestion[],
   artifacts: readonly string[],
+  reply: string | null,
 ): string | null {
   return artifacts.length > 0 || questions.some((q) => PICTURE.test(q.question))
     ? null
-    : StandingQuestions.keyFor(title, questions);
+    : `${StandingQuestions.keyFor(title, questions)}${reply ?? ''}`;
 }

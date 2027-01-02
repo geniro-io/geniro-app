@@ -20,6 +20,7 @@ import {
   recordOutcomeResultText,
   takeAnswer,
   threadOutcomeResultText,
+  UNKNOWN_REPLY,
 } from './record-outcome.reader';
 import {
   recordOutcomeIndexHint,
@@ -58,18 +59,18 @@ export class RecordOutcomeTool extends BaseMcpTool {
     if ('error' in taken) {
       return this.invalidArgs(taken.error);
     }
-    const { answer, rest } = taken;
+    const { answer, replyTo, rest } = taken;
     if (answer === null) {
       return this.record(rest, context);
     }
     if (Object.keys(rest).length === 0) {
-      return this.markAnswer(answer, context);
+      return this.markAnswer(answer, replyTo, context);
     }
     const recorded = await this.record(rest, context);
     if (recorded.isError) {
       return recorded;
     }
-    const marked = await this.markAnswer(answer, context);
+    const marked = await this.markAnswer(answer, replyTo, context);
     const text = [...recorded.content, ...marked.content]
       .map((part) => part.text)
       .join('\n');
@@ -78,6 +79,7 @@ export class RecordOutcomeTool extends BaseMcpTool {
 
   private async markAnswer(
     answer: AnswerMessage,
+    replyTo: string | null,
     context: McpCallContext,
   ): Promise<McpToolResult> {
     const marked = await this.outcomes.markAnswer(
@@ -86,8 +88,11 @@ export class RecordOutcomeTool extends BaseMcpTool {
       context.caller,
       answer,
       rowOriginOf(context),
+      replyTo,
     );
-    return this.answerTo(marked, answerMarkResultText(answer, marked));
+    return marked.status === 'unknown-reply'
+      ? this.invalidArgs(UNKNOWN_REPLY)
+      : this.answerTo(marked, answerMarkResultText(answer, replyTo, marked));
   }
 
   private async record(

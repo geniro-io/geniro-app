@@ -45,6 +45,11 @@ export function recordOutcomeSchema(): Record<string, unknown> {
         description:
           'Which message of yours is the answer the user asked for: "final", the one you end this turn with, or "previous", the last one you wrote before this call. Send it alone, or with any other fields.',
       },
+      reply_to: {
+        type: 'string',
+        description:
+          'With `answer` only: the text a message of the user from the Manager gives for it, when the marked message is the answer to that one. Never for an acknowledgement or a progress report.',
+      },
       outcome: {
         type: 'string',
         enum: [...ThreadOutcomeKindSchema.options],

@@ -205,6 +205,7 @@ import {
   deliverApprovalAnswer,
   isUserQuestion,
 } from '../../agents/utils/approval-answer';
+import { askedBackFields } from '../../agents/utils/asked-back';
 import {
   AUTO_COMPACT_COMMAND,
   autoCompactDue,
@@ -1891,6 +1892,13 @@ export class TeamExecutorService
     } else if (roots.delete(memberId) && roots.size === 0) {
       this.heldRoots.delete(runId);
     }
+  }
+
+  /** Whether a lead out of its turn has work out that brings it back: calls, a result to be told, a monitor, held sub-agents. */
+  leadWaitsOnWork(runId: string, lead: string): boolean {
+    return (
+      this.isLeadHeld(runId) || this.callBroker.owedACallOrMonitor(runId, lead)
+    );
   }
 
   /** Whether a lead's turn is held open for its background sub-agents. */
@@ -3653,6 +3661,8 @@ export class TeamExecutorService
     ownTurn?: boolean,
     /** {@link SendExtras.typedAt}. */
     typedAt?: string,
+    /** Written from the manager's chat or the Inbox: its answer is shown there too. */
+    fromManager?: boolean,
   ): Promise<ItemWire> {
     const sentEm = this.em.fork();
     const sentRun = await this.assertRunTakesMessage(
@@ -3744,6 +3754,7 @@ export class TeamExecutorService
       },
       pressTrace,
       resends,
+      fromManager,
     );
   }
 
@@ -5772,6 +5783,7 @@ export class TeamExecutorService
       _signal,
       artifacts = [],
       origin,
+      reply = null,
     ) =>
       this.sessions.peek(nodeSessionKey(runId, memberId)) === null
         ? { status: 'unavailable', reason: 'this run was stopped' }
@@ -5783,6 +5795,7 @@ export class TeamExecutorService
             artifacts,
             origin,
             () => this.userQuestions?.stopped(asker) === true,
+            reply,
           );
     this.keptAskers.set(
       nodeSessionKey(runId, memberId),
@@ -5799,6 +5812,7 @@ export class TeamExecutorService
     artifacts: readonly string[],
     origin: RowOrigin | undefined,
     stopped: () => boolean,
+    reply: string | null,
   ): Promise<HostQuestionOutcome> {
     return (
       this.memberQuestionCards?.ask(
@@ -5810,6 +5824,7 @@ export class TeamExecutorService
         artifacts,
         origin,
         stopped,
+        reply,
       ) ??
       Promise.resolve({
         status: 'unavailable',
@@ -9368,6 +9383,9 @@ export class TeamExecutorService
                   ? send(allow, input)
                   : send(allow, input, option),
               optionId,
+              this.userQuestions?.canAsk(runId, caller) === true
+                ? 'geniro'
+                : 'cli',
             );
             if (delivered) {
               enqueue(async () => {
@@ -9450,8 +9468,12 @@ export class TeamExecutorService
         title: string | null,
         signal?: AbortSignal,
         artifacts: readonly string[] = [],
+        reply: string | null = null,
       ): Promise<HostQuestionOutcome> => {
-        const asked = adapterQuestionOf(hostCardQuestions(questions), title);
+        const asked = adapterQuestionOf(
+          hostCardQuestions(questions),
+          [reply, title].filter((part) => part !== null).join('\n\n') || null,
+        );
         const unparked: HostQuestionOutcome = {
           status: 'unavailable',
           reason:
@@ -9524,9 +9546,17 @@ export class TeamExecutorService
         signal,
         artifacts = [],
         origin,
+        reply = null,
       ) =>
         callContext !== undefined
-          ? askCaller(callContext.callId, questions, title, signal, artifacts)
+          ? askCaller(
+              callContext.callId,
+              questions,
+              title,
+              signal,
+              artifacts,
+              reply,
+            )
           : deferQuestions
             ? this.askMemberDeferred(
                 runId,
@@ -9536,8 +9566,9 @@ export class TeamExecutorService
                 artifacts,
                 origin,
                 askingStopped,
+                reply,
               )
-            : askUser(questions, title, signal, artifacts, origin);
+            : askUser(questions, title, signal, artifacts, origin, reply);
       const askingStopped = (): boolean =>
         this.userQuestions?.stopped(asker) === true;
       /** Turn off the buttons of a card that was drawn and will not be tracked. */
@@ -9562,6 +9593,7 @@ export class TeamExecutorService
         signal?: AbortSignal,
         artifacts: readonly string[] = [],
         origin?: RowOrigin,
+        reply: string | null = null,
       ): Promise<HostQuestionOutcome> => {
         const key = StandingQuestions.keyFor(title, questions);
         const input = hostQuestionCardInput(title, questions);
@@ -9585,6 +9617,15 @@ export class TeamExecutorService
                 hostCardQuestions(questions),
                 artifacts,
               );
+              const askedBack = await askedBackFields(
+                this.itemDao,
+                runId,
+                node.id,
+                questions,
+                reply,
+                node.name,
+                em,
+              );
               if (askingStopped()) {
                 return ASKED_AFTER_STOP;
               }
@@ -9594,6 +9635,7 @@ export class TeamExecutorService
                 input,
                 questions: hostCardQuestions(questions),
                 ...attached,
+                ...askedBack,
                 nodeId: node.id,
                 ...originFields(origin),
               });

@@ -14,6 +14,7 @@ import { AgentJoinedRow } from './agent-joined-row';
 import { AgentsStartedRow } from './agents-started-row';
 import { AnswerBlock } from './answer-block';
 import { approvalOptionWords } from './approval-option';
+import { askedBackCardIds } from './asked-back-payload';
 import { messageAttachments } from './attachment-payload';
 import { CallAnswerPairsContext } from './call-answers';
 import { callErrorOf, callStopReasonOf } from './call-error';
@@ -1277,6 +1278,8 @@ export interface RecordedVerdict {
   userWords: string | null;
   /** No answer: the question went back to its agent, which the user let go on without them. */
   returned: boolean;
+  /** The answer asked something back, so the question came up again on a later card. */
+  askedInstead: boolean;
   /** When the verdict row was written. */
   at: string;
 }
@@ -1298,6 +1301,7 @@ export function collectVerdicts(
   items: readonly ChatItem[],
 ): Map<string, RecordedVerdict> {
   const verdicts = new Map<string, RecordedVerdict>();
+  const askedBack = askedBackCardIds(items);
   for (const item of items) {
     if (item.kind === 'approval_verdict') {
       const id = payloadString(item.payload, 'id');
@@ -1315,6 +1319,7 @@ export function collectVerdicts(
           optionLabel: verdictOptionLabel(item.payload),
           userWords: payloadString(item.payload, 'userWords'),
           returned: returned === true,
+          askedInstead: askedBack.has(id),
           at: item.createdAt,
         });
       }

@@ -48,12 +48,45 @@ const DELETE_QUESTIONS = mergeQuestion(
   'Yes, merge and delete it (Recommended)',
 );
 
+const DUPLICATES_QUESTIONS = [
+  {
+    header: 'Repeats',
+    question: 'What should I do with the check for repeats?',
+    multiSelect: false,
+    options: [
+      {
+        label: 'Leave it as it is (Recommended)',
+        description:
+          'It compares texts, not a list of words, and the agent decides.',
+      },
+      {
+        label: 'Catch exact copies only',
+        description: 'Retellings of one thought pile up as separate entries.',
+      },
+    ],
+  },
+];
+
+const SHORT_REPLY =
+  'An agent saves “This repository uses pnpm only”, and “Use pnpm, not npm” is there already. Geniro compares the two texts and tells the agent a similar entry exists. The agent decides.';
+
+const LONG_REPLY = [
+  SHORT_REPLY,
+  'What each choice does:',
+  '- **Leave it as it is.** Two entries that say one thing in other words are caught, so the list stays short. Once in a while it names two that only look alike, and the agent keeps both.',
+  '- **Exact copies only.** Nothing is ever named by mistake, but “pnpm only” and “never npm” both stay, and each new chat reads both.',
+  'An example from this week: of 41 saved entries the check named 6, and 5 of them were the same thought told again.',
+].join('\n\n');
+
 /**
  * Behaviours of the stub claude for a manager chat, spliced into
  * `WORKING_CLAUDE_STUB`: it asks for threads with `start_thread`, as many as the
  * message names, on every such message; it passes the user's permission on with
  * `tell_threads` to the handles it names; and a
- * thread asks permission to run a command, or whether to merge.
+ * thread asks permission to run a command, whether to merge, or a question it
+ * puts again with its reply when the user asks something back. A message from
+ * the manager's chat is acknowledged, then a report of other work is marked as
+ * an answer, and only the turn after names its words as the answer to it.
  */
 export const STAND_STUB_MANAGER = `const START_CHATS = ${JSON.stringify(START_CHATS)};
 const askedChats = (message) => Object.keys(START_CHATS)
@@ -110,6 +143,36 @@ const askToMergeTurn = (first) => {
   const turn = holdingMessages(['AskUserQuestion']);
   send(initLine(['AskUserQuestion']));
   void askToMerge(first).then(turn.release);
+  return turn;
+};
+const replyKeyOf = (message) => (/reply_to: "([0-9a-f]+)"/.exec(textOf(message)) || [])[1];
+const answerLater = (message) => {
+  const server = geniroServer();
+  const turn = (after, text, mark) => setTimeout(async () => {
+    send(initLine([geniroToolName(server, 'record_outcome')]));
+    await useGeniroTools(server, null, [{ name: 'record_outcome', input: { answer: 'final', ...mark } }]);
+    say(text, { kind: 'task-notification', producer: 'session-task' });
+  }, after);
+  send(replayLine(message));
+  say('Got it, asking the tester.');
+  turn(5000, 'The draft of the release notes is pushed.', {});
+  turn(10000, 'It compares the two texts, not a list of words: “pnpm only” and “never npm” count as one.', { reply_to: replyKeyOf(message) });
+};
+const DUPLICATES_QUESTIONS = ${JSON.stringify(DUPLICATES_QUESTIONS)};
+const askAgainTurn = (first) => {
+  const server = geniroServer();
+  const tools = [geniroToolName(server, 'ask_user_question')];
+  const turn = holdingMessages(tools);
+  const reply = textOf(first).includes('--long') ? ${JSON.stringify(LONG_REPLY)} : ${JSON.stringify(SHORT_REPLY)};
+  const ask = async (extra, times = 0) => {
+    const [text] = await useGeniroTools(server, null, [{ name: 'ask_user_question', input: { questions: DUPLICATES_QUESTIONS, ...extra } }]);
+    const words = text.split('\\n')[0];
+    if (text.includes('\`reply\`') && /[?]|explain/i.test(words)) return ask({ reply: times === 0 ? reply : 'Reply ' + (times + 1) + '. ' + reply }, times + 1);
+    say('Decided. ' + words);
+    turn.release();
+  };
+  send(initLine(tools));
+  void ask({});
   return turn;
 };
 const permissionTurn = () => {

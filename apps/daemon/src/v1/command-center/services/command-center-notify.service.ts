@@ -63,7 +63,10 @@ import {
   lastAskedAt,
   outcomeClosedBy,
 } from '../utils/finish-key';
-import type { ManagerAnnounced } from '../utils/manager-announced';
+import {
+  type ManagerAnnounced,
+  replyShownKey,
+} from '../utils/manager-announced';
 import { managerWake } from '../utils/manager-wake';
 import {
   cardText,
@@ -230,7 +233,8 @@ function doneRowOf(
  * one Done row per finish when a thread reaches done — a wake instead for a
  * thread it watches, which ends that watch — and each open question or
  * approval of a thread relayed into its chat as a card whose answer goes to
- * that thread, with no wake, since the user answers it. A status change alone
+ * that thread, with no wake, since the user answers it; and the message a
+ * thread's agent named as the answer to one the user sent it from there. A status change alone
  * is never told. Driven by the board's own change stream, so it reads a thread
  * only when its card moved.
  *
@@ -501,7 +505,11 @@ export class CommandCenterNotifyService
       );
       return;
     }
-    if (column !== 'done' || previous === 'done') {
+    if (column !== 'done') {
+      await this.announceReplies(managerRunId, entry.handle, run, em);
+      return;
+    }
+    if (previous === 'done') {
       return;
     }
     let told = false;
@@ -561,9 +569,10 @@ export class CommandCenterNotifyService
       }
     }
     const message = `${entry.handle} is done`;
-    const { report } = threadReportOf(
+    const answer = (await this.answers.answersOf([runId], em)).get(runId);
+    const { report, answered } = threadReportOf(
       after === undefined ? run.outcome?.summary : null,
-      (await this.answers.answersOf([runId], em)).get(runId) ?? null,
+      answer ?? null,
     );
     const announced = await this.announcements.of(managerRunId);
     const shown = showsFinish(announced, runId, finish);
@@ -574,6 +583,13 @@ export class CommandCenterNotifyService
       before.hadRow &&
       (await this.dismissedSinceFinish(managerRunId, run, em));
     if (!quiet || (!shown && !putAway)) {
+      await this.announceReplies(
+        managerRunId,
+        entry.handle,
+        run,
+        em,
+        answered ? answer?.seq : null,
+      );
       const previousEvent = await this.previousEventOf(
         managerRunId,
         entry,
@@ -594,6 +610,7 @@ export class CommandCenterNotifyService
         this.columns.delete(runId);
         return;
       }
+      announced.finishedAt.set(runId, new Date().toISOString());
       onTold();
     }
     // The last thread of a request the manager reports on whole: that one turn
@@ -615,6 +632,76 @@ export class CommandCenterNotifyService
       finish,
       wake,
       em,
+    );
+  }
+
+  /**
+   * Each message the thread's agent named as the answer to what the user wrote
+   * from the manager's chat, told once. Nothing else is ever told as one: an
+   * acknowledgement or a progress report names no message of theirs. `inDone`
+   * is the message the thread's Done row is about to show.
+   */
+  private async announceReplies(
+    managerRunId: string,
+    handle: string,
+    run: RunWire,
+    em: EntityManager,
+    inDone: number | null = null,
+  ): Promise<void> {
+    if (!this.agentRests(run)) {
+      return;
+    }
+    const named = await this.answers.namedRepliesOf(run.id, em);
+    if (named.length === 0) {
+      return;
+    }
+    const announced = await this.announcements.of(managerRunId);
+    for (const answer of named) {
+      const key = replyShownKey(run.id, answer.seq);
+      const text = cardText(answer.text);
+      if (
+        text === null ||
+        answer.seq === inDone ||
+        announced.replies.has(key) ||
+        Date.parse(announced.finishedAt.get(run.id) ?? '') >= answer.markedAt
+      ) {
+        continue;
+      }
+      announced.replies.add(key);
+      const written = await this.notices.info(
+        managerRunId,
+        `${handle} answered your message`,
+        {
+          threadReplied: {
+            runId: run.id,
+            answerSeq: answer.seq,
+            title: clean(run.title ?? UNTITLED_THREAD),
+            handle,
+            text,
+            inReplyTo: {
+              text: capped(clean(answer.asked.text), ANSWER_MAX_CHARS),
+              at: answer.asked.at.toISOString(),
+            },
+          },
+        },
+      );
+      if (!written) {
+        announced.replies.delete(key);
+      }
+    }
+  }
+
+  /** Whether the agent the user writes to has said what it had to say: its turn is over, or stands still on what it started. */
+  private agentRests(run: RunWire): boolean {
+    if (run.status !== 'running') {
+      return run.status === 'completed';
+    }
+    return (
+      run.holdingFor > 0 ||
+      run.awaitingCalls > 0 ||
+      (run.leadMemberId !== null &&
+        run.rootsWorking === 0 &&
+        this.executor.leadWaitsOnWork(run.id, run.leadMemberId))
     );
   }
 
@@ -867,6 +954,9 @@ export class CommandCenterNotifyService
         ...(payload.attachments === undefined
           ? {}
           : { attachments: payload.attachments }),
+        ...(payload.askedBack === undefined
+          ? {}
+          : { askedBack: payload.askedBack }),
       };
       this.relays.set(relayKey(run.id, entry.requestId), relay);
       try {

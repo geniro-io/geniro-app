@@ -1,8 +1,4 @@
-import {
-  type Client,
-  SdkErrorCode,
-  SdkHttpError,
-} from '@modelcontextprotocol/client';
+import { type Client } from '@modelcontextprotocol/client';
 import { McpServer } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
 
@@ -25,6 +21,7 @@ import {
   trackerServer,
 } from '../__tests__/fake-mcp-gateway';
 import { postJsonRpc } from '../__tests__/json-rpc-post';
+import { refused } from '../__tests__/refused';
 import { McpGatewayEndpointService } from './mcp-gateway-endpoint.service';
 
 const RUN_ID = 'run-1';
@@ -363,12 +360,6 @@ describe('the gateway endpoint of one registry server', () => {
   });
 
   describe('a request the server refuses with a 403', () => {
-    const refused = () =>
-      Promise.reject(
-        new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, 'refused', {
-          status: 403,
-        }),
-      );
     const client = {
       callTool: refused,
       getPrompt: refused,

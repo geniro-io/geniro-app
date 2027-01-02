@@ -15,6 +15,7 @@ import {
 } from '../__tests__/model-chip';
 import { dayCell } from '../__tests__/picker-dom';
 import { runtime } from '../__tests__/remote-runtime';
+import { settleTwoMicrotasks as flush } from '../__tests__/settle';
 import type {
   AgentEffort,
   AgentModel,
@@ -68,14 +69,6 @@ afterEach(() => {
   vi.useRealTimers();
   runtime.remote = false;
 });
-
-/** Flush the microtask queue a resolved daemon-API promise settles on. */
-async function flush(): Promise<void> {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-}
 
 const noProject: TaskFieldsContext['project'] = {
   projectId: null,

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { advance } from '../__tests__/fake-clock';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import {
   ActionNotice,
@@ -41,12 +42,6 @@ function renderNotice(
 
 function noticeOf(): HTMLElement {
   return container.querySelector<HTMLElement>('[data-slot="action-notice"]')!;
-}
-
-function advance(ms: number): void {
-  act(() => {
-    vi.advanceTimersByTime(ms);
-  });
 }
 
 beforeEach(() => {

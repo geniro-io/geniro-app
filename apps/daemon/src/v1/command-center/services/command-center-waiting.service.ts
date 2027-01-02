@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { Subscription } from 'rxjs';
 
+import { messageOf } from '../../../utils/message-of';
 import {
   WAITING_ITEM_KINDS,
   WAITING_ITEMS_SUMMARY_OVER,
@@ -32,10 +33,6 @@ type WaitingItem = WaitingItemsRow['items'][number];
 
 function clean(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**

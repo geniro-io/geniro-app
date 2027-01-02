@@ -1,16 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { clickIn as click, FakePort } from '../__tests__/injected-page';
 import { ARTIFACT_FRAME_SOURCE, ARTIFACT_LINK_SCRIPT } from './artifact-page';
-
-/** Stands in for the channel, so what is sent on the kept end is read at once. */
-class FakePort {
-  sent: unknown[] = [];
-
-  postMessage(message: unknown): void {
-    this.sent.push(message);
-  }
-}
 
 let kept: FakePort;
 let given: FakePort;
@@ -78,15 +70,6 @@ afterEach(() => {
   document.body.innerHTML = '';
   vi.restoreAllMocks();
 });
-
-function click(markup: string, button = 0): void {
-  document.body.innerHTML = markup;
-  document
-    .getElementById('go')!
-    .dispatchEvent(
-      new MouseEvent('click', { bubbles: true, cancelable: true, button }),
-    );
-}
 
 describe('the link script — a link the reader clicks', () => {
   it.each([

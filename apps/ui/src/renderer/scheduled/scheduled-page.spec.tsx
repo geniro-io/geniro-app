@@ -16,6 +16,8 @@ import { aProject } from '../__fixtures__/projects';
 import { pastDoubleTap } from '../__tests__/changed-question';
 import { lostAnswer } from '../__tests__/lost-answer';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { aSchedule, DAILY } from '../__tests__/schedule-fixtures';
+import { typeText as typeInto } from '../__tests__/typing';
 import {
   type CreateScheduleDto,
   type Schedule,
@@ -35,47 +37,6 @@ import { useSchedules } from './use-schedules';
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-const DAILY = {
-  kind: ScheduleRepeatKind.Daily,
-  time: '09:00',
-  date: null,
-  weekday: null,
-  everyHours: null,
-};
-
-function aSchedule(over: Partial<Schedule> = {}): Schedule {
-  return {
-    id: 's1',
-    projectId: 'p1',
-    name: 'Dependency check',
-    prompt: 'Check for outdated dependencies',
-    target: {
-      agentKind: null,
-      teamSlug: null,
-      agentId: null,
-      model: null,
-      effort: null,
-      contextWindow: null,
-      modelParameters: {},
-      approval: 'auto',
-      configDir: null,
-    },
-    repeat: DAILY,
-    enabled: true,
-    pausedReason: null,
-    failureStreak: 0,
-    nextFireAt: '2099-01-01T09:00:00.000Z',
-    missed: null,
-    pausedNotifiedAt: null,
-    lastRun: null,
-    busy: null,
-    busyRun: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    ...over,
-  };
-}
 
 function aFire(over: Partial<ScheduleFire> = {}): ScheduleFire {
   return {
@@ -284,21 +245,6 @@ function pickTime(label: string, hour: string, minute: string): void {
     ].find((candidate) => candidate.textContent === value);
     press(option as HTMLElement);
   }
-}
-
-function typeInto(
-  input: HTMLInputElement | HTMLTextAreaElement,
-  value: string,
-): void {
-  const prototype =
-    input instanceof HTMLTextAreaElement
-      ? HTMLTextAreaElement.prototype
-      : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
-  act(() => {
-    setter?.call(input, value);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
 }
 
 function pick(trigger: string, option: string): void {

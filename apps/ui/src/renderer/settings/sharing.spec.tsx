@@ -9,6 +9,8 @@ import {
   type SharingSettings,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { documentButton as button } from '../__tests__/buttons';
+import { pressElement as press } from '../__tests__/clicks';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import {
   DIALOG_EXITS,
@@ -136,22 +138,6 @@ afterEach(() => {
 async function render(api: ReturnType<typeof fakeApi> | null): Promise<void> {
   await act(async () => {
     root.render(<Sharing api={api} />);
-  });
-}
-
-function button(text: string): HTMLButtonElement {
-  const found = [...document.querySelectorAll('button')].find(
-    (b) => b.textContent?.trim() === text,
-  );
-  if (!found) {
-    throw new Error(`no button "${text}"`);
-  }
-  return found;
-}
-
-async function press(element: HTMLElement): Promise<void> {
-  await act(async () => {
-    element.click();
   });
 }
 

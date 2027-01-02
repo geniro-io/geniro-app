@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
+import { aServer } from '../__tests__/mcp-server';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
   AgentIdentityCapability,
@@ -18,19 +19,6 @@ import { McpServerDetails } from './mcp-server-details';
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-function aServer(overrides: Partial<McpRegistryServer>): McpRegistryServer {
-  return aRegistryServer({
-    id: 'global/demo',
-    name: 'demo',
-    hash: 'h-demo',
-    text: 'name: demo\n',
-    definition: null,
-    approvedText: 'name: demo\n',
-    toolCount: 3,
-    ...overrides,
-  });
-}
 
 const KEYCHAIN_FAILED =
   'Geniro could not save the sign-in to the macOS Keychain.';

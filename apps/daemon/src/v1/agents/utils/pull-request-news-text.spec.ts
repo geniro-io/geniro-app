@@ -12,6 +12,7 @@ const news = (over: Partial<PullRequestNews> = {}): PullRequestNews => ({
   failed: [{ name: 'unit', url: 'https://ci.example/1', required: true }],
   conflict: false,
   stuck: [],
+  green: null,
   key: 'k',
   delivery: 'd',
   label: '#482',
@@ -65,6 +66,20 @@ describe('pullRequestNewsText', () => {
     expect(inside).toContain('job-19');
     expect(inside).not.toContain('job-20');
     expect(inside).toContain('5 more');
+  });
+
+  it('tells of passed checks without an order to fix or a promise that it can be merged', () => {
+    const text = pullRequestNewsText(
+      news({
+        failed: [],
+        green: { passed: 12, skipped: 3, allowedToFail: 0, notStarted: 0 },
+        maxTries: null,
+      }),
+    );
+    expect(text).toContain('None failed: 12 passed, 3 skipped.');
+    expect(text).toContain('conflicts, reviews');
+    expect(text).toContain('Do not merge because of this message.');
+    expect(text).not.toContain('fix it');
   });
 
   it('counts the try only while fixing is on', () => {

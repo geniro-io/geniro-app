@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
+import { switchNamed } from '../__tests__/buttons';
 import {
   DIALOG_EXITS,
   fieldValue,
@@ -85,16 +86,6 @@ async function press(element: HTMLElement | undefined): Promise<void> {
   await act(async () => {
     element.click();
   });
-}
-
-function switchNamed(label: string): HTMLElement {
-  const found = [
-    ...document.querySelectorAll<HTMLElement>('[role="switch"]'),
-  ].find((element) => element.getAttribute('aria-label') === label);
-  if (found === undefined) {
-    throw new Error(`no switch ${label}`);
-  }
-  return found;
 }
 
 beforeEach(() => {

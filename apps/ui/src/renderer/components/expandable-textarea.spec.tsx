@@ -21,6 +21,7 @@ vi.mock('./ui/md-editor', () => ({
   ),
 }));
 
+import { dispatchClick as click } from '../__tests__/clicks';
 import { ExpandableTextarea } from './expandable-textarea';
 
 (
@@ -85,12 +86,6 @@ function type(el: HTMLTextAreaElement, value: string): void {
       'value',
     )!.set!.call(el, value);
     el.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
-
-function click(el: HTMLElement): void {
-  act(() => {
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   });
 }
 

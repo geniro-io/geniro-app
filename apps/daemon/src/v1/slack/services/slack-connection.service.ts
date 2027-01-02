@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { BadRequestException, ConflictException } from '@packages/common';
 
+import { messageOf as wordsOf } from '../../../utils/message-of';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { TriggerChatsService } from '../../triggers/services/trigger-chats.service';
@@ -622,8 +623,4 @@ function listed(words: readonly string[], joint: 'and' | 'or'): string {
 
 function notConnected(): ConflictException {
   return new ConflictException('SLACK_NOT_CONNECTED', 'Slack is not connected');
-}
-
-function wordsOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

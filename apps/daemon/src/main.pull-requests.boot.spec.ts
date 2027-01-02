@@ -197,6 +197,19 @@ async function chatWith(name: string, urls: readonly string[]) {
   return id;
 }
 
+/** A finished run of the team `pair`, in a folder of its own, whose lead has just opened `url`. */
+async function teamWith(name: string, url: string) {
+  const { id } = await call<RunWire>('POST', '/v1/teams/pair/runs', {
+    prompt: `OPEN ${url}`,
+    cwd: folder(name),
+  });
+  await settled(id, 1, name);
+  await expect
+    .poll(async () => (await followOf(id, url).catch(() => null))?.id ?? null)
+    .not.toBeNull();
+  return id;
+}
+
 const reading = (
   url: string,
   headSha: string,
@@ -308,17 +321,64 @@ describe('a followed pull request', () => {
     SCENARIO_LIMIT_MS,
   );
 
-  it('says nothing for a green pull request, nor while a check still runs', async () => {
-    const url = github();
-    const runId = await chatWith('green', [url]);
-    await settle(runId, [[url, reading(url, 'a1', 'running')]]);
-    await settle(runId, [[url, reading(url, 'a1', 'passed')]]);
-    await settled(runId, 1, 'green');
-    expect(await followOf(runId, url)).toMatchObject({
-      phase: 'watching',
-      problem: null,
-      tries: 0,
+  it(
+    'tells a chat of passed checks once for a commit, over a restart too, and again after a push',
+    async () => {
+      const url = github();
+      const runId = await chatWith('green', [url]);
+      const green = (sha: string): [string, PullRequestReading][] => [
+        [url, reading(url, sha, 'passed')],
+      ];
+      await settle(runId, [[url, reading(url, 'a1', 'running')]]);
+      await settled(runId, 1, 'green');
+      await settle(runId, green('a1'));
+      await settled(runId, 2, 'green');
+      await report(runId, green('a1'));
+      const [row, ...more] = await deliveredRows(runId);
+      expect(more).toEqual([]);
+      expect(row?.text).toContain('None failed: 1 passed.');
+      expect(agent.prompts('green').at(-1)).toContain(row?.text);
+      expect(await followOf(runId, url)).toMatchObject({
+        phase: 'watching',
+        problem: null,
+        tries: 0,
+      });
+
+      await stopDaemon(child);
+      await writeFollow(url, {
+        phase: 'owed',
+        delivery: row?.delivery ?? '',
+        green_sha: null,
+      });
+      await boot();
+      await report(runId, green('a1'));
+      await report(runId, green('a1'));
+      await settled(runId, 2, 'green');
+
+      await settle(runId, green('b2'));
+      await settled(runId, 3, 'green');
+      expect(newsIn(agent.prompts('green')).at(-1)).toContain('commit b2');
+    },
+    SCENARIO_LIMIT_MS,
+  );
+
+  it('tells of no passed checks once the switch is off or the pull request is merged or closed', async () => {
+    const off = github();
+    const merged = github();
+    const closed = github();
+    const runId = await chatWith('green-off', [off, merged, closed]);
+    await call('PUT', '/v1/pull-requests/follows/fix', {
+      runId,
+      url: off,
+      on: false,
     });
+    await settle(runId, [
+      [off, reading(off, 'a1', 'passed')],
+      [merged, { ...reading(merged, 'a1', 'passed'), state: 'merged' }],
+      [closed, { ...reading(closed, 'a1', 'passed'), state: 'closed' }],
+    ]);
+    await settled(runId, 1, 'green-off');
+    expect(await deliveredRows(runId)).toEqual([]);
   });
 
   it(
@@ -509,17 +569,7 @@ describe('a followed pull request', () => {
     'wakes a finished team’s lead, a stopped team only on the user’s press, and both after a restart',
     async () => {
       const url = github();
-      const cwd = folder('team');
-      const { id } = await call<RunWire>('POST', '/v1/teams/pair/runs', {
-        prompt: `OPEN ${url}`,
-        cwd,
-      });
-      await settled(id, 1, 'team');
-      await expect
-        .poll(
-          async () => (await followOf(id, url).catch(() => null))?.id ?? null,
-        )
-        .not.toBeNull();
+      const id = await teamWith('team', url);
       await stopDaemon(child);
       await boot();
       await settle(id, [[url, reading(url, 'a1')]]);
@@ -532,6 +582,59 @@ describe('a followed pull request', () => {
       await call('POST', '/v1/pull-requests/follows/send', { runId: id, url });
       await report(id, [[url, reading(url, 'b2')]]);
       await expect.poll(() => newsIn(agent.prompts('team')).length).toBe(2);
+    },
+    SCENARIO_LIMIT_MS,
+  );
+
+  it(
+    'tells a team of passed checks once for a commit, over a restart too, after the turn at work, and a stopped one only with the user’s message',
+    async () => {
+      const url = github();
+      const id = await teamWith('green-crew', url);
+      const path = `/v1/teams/runs/${id}`;
+      const green = (sha: string): [string, PullRequestReading][] => [
+        [url, reading(url, sha, 'passed')],
+      ];
+      const told = () => newsIn(agent.prompts('green-crew'));
+
+      await settle(id, green('a1'));
+      await settled(id, 2, 'green-crew');
+      await report(id, green('a1'));
+      const [row, ...more] = await deliveredRows(id);
+      expect(more).toEqual([]);
+      expect(row?.text).toContain('None failed: 1 passed.');
+      expect(told()).toEqual([expect.stringContaining(row?.text ?? '')]);
+
+      await stopDaemon(child);
+      await writeFollow(url, {
+        phase: 'owed',
+        delivery: row?.delivery ?? '',
+        green_sha: null,
+      });
+      await boot();
+      await report(id, green('a1'));
+      await report(id, green('a1'));
+      await settled(id, 2, 'green-crew');
+
+      const release = join(userData, 'release-green-crew');
+      await call('POST', `${path}/messages`, { text: `WORK ${release}` });
+      await expect.poll(async () => (await runOf(id)).status).toBe('running');
+      await settle(id, green('b2'));
+      expect(told()).toHaveLength(1);
+      writeFileSync(release, '');
+      await settled(id, 3, 'green-crew');
+      await report(id, green('b2'));
+      await settled(id, 4, 'green-crew');
+      expect(told().at(-1)).toContain('commit b2');
+
+      await stopAtWork(id, path, 'green-crew');
+      await settle(id, green('c3'));
+      expect((await runOf(id)).status).toBe('cancelled');
+      expect(told()).toHaveLength(2);
+      await call('POST', `${path}/messages`, { text: 'Go on' });
+      await settled(id, 6, 'green-crew');
+      expect(told()).toHaveLength(3);
+      expect(told().at(-1)).toMatch(/Go on[\s\S]*commit c3/);
     },
     SCENARIO_LIMIT_MS,
   );

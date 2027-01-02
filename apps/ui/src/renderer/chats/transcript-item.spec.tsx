@@ -2969,6 +2969,42 @@ describe('TranscriptItem — what Geniro says about a pull request', () => {
     expect(container.querySelector('pre')?.textContent).toBe(told);
   });
 
+  it('calls passed checks passed, never a conflict, and counts no try', () => {
+    render(
+      <TranscriptItem
+        item={item(
+          'system',
+          {
+            severity: 'info',
+            message: 'Checks passed on #12',
+            woke: false,
+            pullRequestChecks: [
+              {
+                key: 'k',
+                delivery: 'd1',
+                label: '#12',
+                url: 'https://github.com/o/r/pull/12',
+                failed: [],
+                conflict: false,
+                passed: true,
+                try: 0,
+                maxTries: null,
+                text: 'None failed: 12 passed.',
+              },
+            ],
+          },
+          null,
+        )}
+      />,
+    );
+    const line = container.querySelector(
+      '[data-slot="pull-request-news"] button',
+    );
+    expect(line?.textContent).toMatch(
+      /^Checks passed on #12 — Sent to the agent/,
+    );
+  });
+
   it('names Geniro as the author of a flag no agent raised', () => {
     render(
       <TranscriptItem

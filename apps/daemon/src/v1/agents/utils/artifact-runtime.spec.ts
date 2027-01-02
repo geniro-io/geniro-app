@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { nextTimerTurn as flush } from '../../../__tests__/next-timer-turn';
 import {
   type ArtifactKind,
   MAX_ARTIFACT_ANSWER_NAME_LENGTH,
@@ -196,10 +197,7 @@ describe('the page runtime', () => {
   const run = (kind: ArtifactKind | null = null): void => {
     (new Function(artifactRuntimeScript(kind)) as () => void)();
   };
-  const flush = (): Promise<void> =>
-    new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
+
   const geniro = (): {
     token: (name: string) => string;
     palette: () => string[];
@@ -1827,10 +1825,7 @@ describe('the component pass', () => {
     EventListenerOrEventListenerObject,
     boolean,
   ][] = [];
-  const flush = (): Promise<void> =>
-    new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
+
   const run = async (
     body: string,
     format: 'legacy' | 'components' = 'components',

@@ -910,25 +910,24 @@ describe('what is told in Slack', () => {
     await finish(built, runId);
   }
 
-  it.each([
-    'I will check both, tool, The build is broken, tool, The tests pass, end',
-    'I will check both, tool, The build is broken, end, tool, The tests pass, end',
-    'The build is broken, The tests pass, end, end',
-    'The build is broken, tool, tool, The tests pass, tool, end',
-  ])(
-    'tells a turn by its last message alone, wherever in the work a second message came: %s',
-    async (work) => {
+  it.each(
+    [
+      'I will check both, tool, The build is broken, tool, The tests pass, end',
+      'I will check both, tool, The build is broken, end, tool, The tests pass, end',
+      'The build is broken, The tests pass, end, end',
+      'The build is broken, tool, tool, The tests pass, tool, end',
+    ].flatMap((work) =>
+      work.split(', ').map((_step, at) => [work, at] as const),
+    ),
+  )(
+    'tells a turn by its last message alone, wherever in the work a second message came: %s (written before step %i)',
+    async (work, at) => {
       const built = await ready();
-      const steps = work.split(', ');
-      for (let at = 0; at < steps.length; at += 1) {
-        const chat = await chatFromSlack(built);
-        await works(built, chat, steps.toSpliced(at, 0, 'write'));
-        await vi.waitFor(() => {
-          expect(shownIn(chat.ts), `written before step ${at}`).toEqual([
-            'The tests pass',
-          ]);
-        });
-      }
+      const chat = await chatFromSlack(built);
+      await works(built, chat, work.split(', ').toSpliced(at, 0, 'write'));
+      await vi.waitFor(() => {
+        expect(shownIn(chat.ts)).toEqual(['The tests pass']);
+      });
     },
   );
 

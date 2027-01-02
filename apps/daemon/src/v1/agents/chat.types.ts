@@ -6893,6 +6893,8 @@ export interface PullRequestChecksRow {
   /** The names of the failed checks, cleaned and cut as the agent read them. */
   failed: string[];
   conflict: boolean;
+  /** Every check finished, one or more passed and none failed; it is no try, so `maxTries` is null. */
+  passed?: true;
   try: number;
   /** Null when the user sent it with fixing off, which counts no tries on screen. */
   maxTries: number | null;
@@ -12527,7 +12529,7 @@ export const RunWireSchema = z.object({
     'The flag an agent raised with notify_user, or geniro about a pull request, standing until the user next writes to the thread or dismisses it; null when none stands',
   ),
   pullRequestFix: RunPullRequestFixSchema.describe(
-    "Whether geniro sends this thread its pull requests' failed checks and conflicts",
+    "Whether geniro sends this thread what its pull requests' checks came to, and their conflicts",
   ),
   /**
    * This chat's worked milliseconds and tool count, TOTALLED across its turns.

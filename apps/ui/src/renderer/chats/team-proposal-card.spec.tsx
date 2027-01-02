@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
+import { click } from '../__tests__/picker-dom';
 import { foldToggleOf, openFold, verdictOf } from '../__tests__/receipt';
+import { typeText as typeInto } from '../__tests__/typing';
 import {
   type AvatarCropUploader,
   AvatarPicturesProvider,
@@ -81,23 +83,6 @@ const buttonNamed = (
   text: string,
 ): HTMLButtonElement | undefined =>
   [...el.querySelectorAll('button')].find((b) => b.textContent === text);
-
-const click = (node: HTMLElement): void => {
-  act(() => {
-    node.click();
-  });
-};
-
-function typeInto(box: HTMLTextAreaElement, value: string): void {
-  act(() => {
-    const setter = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      'value',
-    )!.set!;
-    setter.call(box, value);
-    box.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
 
 const card = (
   props: Partial<React.ComponentProps<typeof ApprovalCard>> = {},

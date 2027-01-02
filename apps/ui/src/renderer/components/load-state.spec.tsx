@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settleMicrotask as settle } from '../__tests__/settle';
 import {
   DataState,
   LoadFailed,
@@ -129,12 +130,6 @@ describe('LoadFailed — focus after a successful Retry', () => {
     );
   }
 
-  const settle = async (): Promise<void> => {
-    await act(async () => {
-      await Promise.resolve();
-    });
-  };
-
   it('hands focus to the app’s content when the pressed Retry leaves with the failure', async () => {
     ({ root, container } = openRoot());
     act(() => {
@@ -226,11 +221,7 @@ describe('LoadFailed — focus after a Retry that fails again', () => {
       );
     });
   };
-  const settle = async (): Promise<void> => {
-    await act(async () => {
-      await Promise.resolve();
-    });
-  };
+
   const retryButton = (): HTMLButtonElement =>
     container!.querySelector<HTMLButtonElement>(
       '[data-slot="load-failed"] button',

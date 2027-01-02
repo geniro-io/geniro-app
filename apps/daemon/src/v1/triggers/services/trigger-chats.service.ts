@@ -16,6 +16,7 @@ import {
 } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { messageOf } from '../../../utils/message-of';
 import type { RunItemEvent } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -1204,10 +1205,6 @@ export class TriggerChatsService
       this.logger.warn(`could not ${what}: ${messageOf(error)}`);
     };
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** Whether a message waited too long since it was written, or since its sender said to run it. */

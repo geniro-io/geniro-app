@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Subscription } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { withHeartbeatLimit } from '../../../../../../vitest.test-limit';
 import { heldTimer } from '../../../__tests__/frozen-clock';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import {
@@ -11,6 +12,7 @@ import {
   readChildJournal,
   resetChildJournal,
 } from '../../agents/utils/child-journal';
+import type { WorkerRequest } from '../embeddings.types';
 import {
   type EmbeddingProcessEvent,
   EmbeddingProcessService,
@@ -24,7 +26,8 @@ const FAKE_WORKER = join(
   'fake-embedding-worker.js',
 );
 const RESTART_WAIT_MS = 1_100;
-const ANSWER_MS = 5_000;
+/** Never runs out: on a loaded Mac a real child outlasts the service's deadlines, and the test's own limit bounds the wait. */
+const ANSWER_MS = 2 ** 31 - 1;
 const MODEL_A = { id: 'model-a', revision: 'rev-a', dir: '/a', dim: 768 };
 const MODEL_B = { id: 'model-b', revision: 'rev-b', dir: '/b', dim: 768 };
 
@@ -66,8 +69,16 @@ function holdClock(): (ms: number) => void {
 
 async function crash(service: EmbeddingProcessService): Promise<void> {
   await service
-    .request({ op: 'getMeta', key: 'crash' }, 60_000)
+    .request({ op: 'getMeta', key: 'crash' }, ANSWER_MS)
     .catch(() => undefined);
+}
+
+class PatientService extends EmbeddingProcessService {
+  protected override handshake(
+    send: (request: WorkerRequest, timeoutMs: number) => Promise<unknown>,
+  ): Promise<void> {
+    return super.handshake((request) => send(request, ANSWER_MS));
+  }
 }
 
 describe('EmbeddingProcessService', () => {
@@ -100,7 +111,7 @@ describe('EmbeddingProcessService', () => {
   function start(
     options: { idleUnloadMs?: number } = {},
   ): EmbeddingProcessService {
-    const service = new EmbeddingProcessService({
+    const service = new PatientService({
       command: process.execPath,
       args: [FAKE_WORKER],
       dbPath: join(dir, 'embeddings.db'),
@@ -163,8 +174,8 @@ describe('EmbeddingProcessService', () => {
     const service = start();
     await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
 
-    const inFlight = service.request({ op: 'getMeta', key: 'slow' }, 60_000);
-    const crash = service.request({ op: 'getMeta', key: 'crash' }, 60_000);
+    const inFlight = service.request({ op: 'getMeta', key: 'slow' }, ANSWER_MS);
+    const crash = service.request({ op: 'getMeta', key: 'crash' }, ANSWER_MS);
     const [slow, crashed] = await Promise.allSettled([inFlight, crash]);
 
     expect(slow).toMatchObject({
@@ -188,7 +199,7 @@ describe('EmbeddingProcessService', () => {
     const crashedPid = String(service.pid);
     const passes = holdClock();
     await service
-      .request({ op: 'getMeta', key: 'crash' }, 60_000)
+      .request({ op: 'getMeta', key: 'crash' }, ANSWER_MS)
       .catch(() => undefined);
 
     await expect(
@@ -210,7 +221,7 @@ describe('EmbeddingProcessService', () => {
     await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
     holdClock();
     await service
-      .request({ op: 'getMeta', key: 'crash' }, 60_000)
+      .request({ op: 'getMeta', key: 'crash' }, ANSWER_MS)
       .catch(() => undefined);
     await expect(
       service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS),
@@ -230,7 +241,7 @@ describe('EmbeddingProcessService', () => {
       await service.request({ op: 'getMeta', key: 'pid' }, ANSWER_MS),
     );
 
-    const pending = service.request({ op: 'getMeta', key: 'slow' }, 60_000);
+    const pending = service.request({ op: 'getMeta', key: 'slow' }, ANSWER_MS);
     process.kill(pid, 'SIGKILL');
 
     await expect(pending).rejects.toThrow(
@@ -247,7 +258,7 @@ describe('EmbeddingProcessService', () => {
 
     process.kill(pid, 'SIGKILL');
     waitUntilZombie(pid);
-    const pending = service.request({ op: 'getMeta', key: 'slow' }, 60_000);
+    const pending = service.request({ op: 'getMeta', key: 'slow' }, ANSWER_MS);
 
     await expect(pending).rejects.toThrow(
       'the embedding process exited with SIGKILL',
@@ -295,7 +306,7 @@ describe('EmbeddingProcessService', () => {
     // machine still leaves by itself.
     heldTimer(2_000);
     const left = expect(
-      service.request({ op: 'getMeta', key: 'slow' }, 60_000),
+      service.request({ op: 'getMeta', key: 'slow' }, ANSWER_MS),
     ).rejects.toThrow('the embedding process exited with code 0');
     const replaced = (async () => {
       // The request is sent once its own awaits resolve: within this loop turn.
@@ -326,43 +337,57 @@ describe('EmbeddingProcessService', () => {
     ).rejects.toThrow('the daemon is shutting down');
   });
 
-  it('waits 5 s after a second crash of a child that did no work, where the first waited 1 s', async () => {
-    const service = start();
-    await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
-    const passes = holdClock();
-    await crash(service);
-    passes(RESTART_WAIT_MS);
-    await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
-    await crash(service);
+  it(
+    'waits 5 s after a second crash of a child that did no work, where the first waited 1 s',
+    withHeartbeatLimit(20_000, async () => {
+      const service = start();
+      await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
+      const passes = holdClock();
+      await crash(service);
+      passes(RESTART_WAIT_MS);
+      await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
+      await crash(service);
 
-    passes(RESTART_WAIT_MS);
-    await expect(
-      service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS),
-    ).rejects.toBeInstanceOf(EmbeddingUnavailableError);
+      passes(RESTART_WAIT_MS);
+      await expect(
+        service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS),
+      ).rejects.toBeInstanceOf(EmbeddingUnavailableError);
 
-    passes(5_000 - RESTART_WAIT_MS);
-    expect(
-      await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS),
-    ).toBe('echo');
-  }, 20_000);
+      passes(5_000 - RESTART_WAIT_MS);
+      expect(
+        await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS),
+      ).toBe('echo');
+    }),
+    Infinity,
+  );
 
-  it('clears the escalation when a work request is answered, so the next crash waits 1 s again', async () => {
-    const service = start();
-    await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
-    const passes = holdClock();
-    await crash(service);
-    passes(RESTART_WAIT_MS);
-    await service.request(
-      { op: 'score', source: 'memory', query: 'q', sourceIds: null, limit: 1 },
-      ANSWER_MS,
-    );
-    await crash(service);
+  it(
+    'clears the escalation when a work request is answered, so the next crash waits 1 s again',
+    withHeartbeatLimit(20_000, async () => {
+      const service = start();
+      await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
+      const passes = holdClock();
+      await crash(service);
+      passes(RESTART_WAIT_MS);
+      await service.request(
+        {
+          op: 'score',
+          source: 'memory',
+          query: 'q',
+          sourceIds: null,
+          limit: 1,
+        },
+        ANSWER_MS,
+      );
+      await crash(service);
 
-    passes(RESTART_WAIT_MS);
-    expect(
-      await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS),
-    ).toBe('echo');
-  }, 20_000);
+      passes(RESTART_WAIT_MS);
+      expect(
+        await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS),
+      ).toBe('echo');
+    }),
+    Infinity,
+  );
 
   it('journals the child while it runs and forgets it once it stops', async () => {
     const journalPath = join(dir, 'children.json');

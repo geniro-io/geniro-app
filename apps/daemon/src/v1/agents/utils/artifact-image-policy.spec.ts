@@ -10,9 +10,9 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import { BadRequestException, NotFoundException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { refusalOf } from '../__tests__/refusal-of';
 import {
   localPathOf,
   MAX_ARTIFACT_IMAGE_BYTES,
@@ -41,22 +41,6 @@ function refusalMessageOf(read: () => unknown): string {
     }
   }
   throw new Error('the read did not refuse');
-}
-
-/** The refusal code a read throws, or null when it does not refuse. */
-function refusalOf(read: () => unknown): string | null {
-  try {
-    read();
-    return null;
-  } catch (error) {
-    if (
-      error instanceof BadRequestException ||
-      error instanceof NotFoundException
-    ) {
-      return error.errorCode;
-    }
-    throw error;
-  }
 }
 
 let root: string;

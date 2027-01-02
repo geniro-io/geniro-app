@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
+import { messageOf } from '../../../utils/message-of';
 import type { ProcessRegistry } from '../services/process-registry';
 import { buildChildEnv } from './child-env';
 import { childProcessHandle } from './child-handle';
@@ -146,7 +147,7 @@ export function runManagedCommand(
         detached: true,
       });
     } catch (err) {
-      settle({ code: null, spawnError: errorText(err) });
+      settle({ code: null, spawnError: messageOf(err) });
       return;
     }
     options.signal?.addEventListener('abort', abort, { once: true });
@@ -185,7 +186,7 @@ export function runManagedCommand(
     });
     child.on('error', (err) => {
       createGroupTerminator(child, { isGone: () => settled }).terminate();
-      settle({ code: null, spawnError: errorText(err) });
+      settle({ code: null, spawnError: messageOf(err) });
     });
     child.on('close', (code) => settle({ code }));
     if (options.endGroupOnExit) {
@@ -247,8 +248,4 @@ function lineSplitter(
       }
     },
   };
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

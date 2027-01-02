@@ -7,6 +7,7 @@ import type {
   CliUpdateResult,
 } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { detectedAtVersionOne as det } from '../__tests__/cli-detection';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { AgentIdentityContext } from '../agent-identity';
 import { AgentConfigList } from '../components/agent-config-list';
@@ -19,25 +20,6 @@ import { countCliUpdatesWaiting } from './use-cli-attention';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const render = mountIntoDocument();
-
-function det(
-  kind: CliKind,
-  overrides: Partial<CliDetection> = {},
-): CliDetection {
-  return {
-    kind,
-    found: true,
-    path: `/bin/${kind}`,
-    version: '1.0.0',
-    loggedIn: null,
-    update: {
-      available: null,
-      latestVersion: null,
-      checkUnavailableReason: null,
-    },
-    ...overrides,
-  };
-}
 
 const waiting: CliDetection['update'] = {
   available: true,

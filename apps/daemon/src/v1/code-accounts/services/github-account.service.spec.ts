@@ -676,6 +676,24 @@ describe('whether an account may push', () => {
       vi.useRealTimers();
     }
   });
+
+  it('keeps an answer of GitHub for five minutes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const asked = (): number =>
+      calls.filter(({ line }) => line.startsWith('api repos/')).length;
+    const ask = () => service.pushAccess(['arivera-acme'], 'acme/storefront');
+    try {
+      await ask();
+      vi.setSystemTime(Date.now() + 4 * 60_000);
+      await ask();
+      expect(asked()).toBe(1);
+      vi.setSystemTime(Date.now() + 61_000);
+      await ask();
+      expect(asked()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 /**

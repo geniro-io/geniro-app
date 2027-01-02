@@ -5,7 +5,7 @@ import {
   asEmbeddingIndex,
   FakeEmbeddingIndex,
 } from '../../embeddings/__tests__/fake-embedding-index';
-import { teamNoteBrokerOver } from '../__tests__/team-note-broker';
+import { teamNoteBrokerOver, writerOf } from '../__tests__/team-note-broker';
 import {
   type ItemWire,
   TEAM_NOTE_MAX_CHARS,
@@ -20,7 +20,7 @@ import { TEAM_NOTE_SUBJECT_EXAMPLES } from '../utils/team-note-subject';
 import type { HostSinkUnavailable } from './host-sink.broker';
 import { PullRequestStandings } from './pull-request-standings';
 import type { TeamNoteBroker } from './team-note.broker';
-import { type TeamNoteSink, type TeamNoteWriter } from './team-note.broker';
+import { type TeamNoteSink } from './team-note.broker';
 
 interface Row {
   seq: number;
@@ -92,16 +92,6 @@ const NAMES: Record<string, string> = {
   engineer: 'Backend Engineer',
   reviewer: 'Code Reviewer',
 };
-
-/** Caller keys in this spec are `node` or `node/conversation`. */
-function writerOf(caller: string): TeamNoteWriter {
-  const [memberId, conversationId] = caller.split('/');
-  return {
-    memberId: memberId!,
-    conversationId: conversationId ?? null,
-    callId: conversationId === undefined ? null : `call-${conversationId}`,
-  };
-}
 
 function sinkFor(items: FakeItems, runId: string, delayMs = 0): TeamNoteSink {
   return {

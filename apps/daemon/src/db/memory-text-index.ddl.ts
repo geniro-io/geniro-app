@@ -1,3 +1,5 @@
+import { textIndexDdl } from './text-index';
+
 /**
  * The full-text index of the shared agent memory: one SQLite FTS5 table over
  * each entry's title and body, kept in step with `memories` by three triggers.
@@ -29,44 +31,20 @@ export const MEMORY_TEXT_VERSION = 2;
  */
 export const MEMORY_TEXT_TABLES = /^memories_fts(_|$)/;
 
-export const CREATE_MEMORY_TEXT_TABLE = `CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(memory_id UNINDEXED, title, body, tokenize = 'unicode61 remove_diacritics 2')`;
+export const MEMORY_TEXT_INDEX = textIndexDdl({
+  table: 'memories_fts',
+  version: MEMORY_TEXT_VERSION,
+  source: 'memories',
+  idColumn: 'memory_id',
+  columns: 'title, body',
+  values: 'new.title, new.body',
+  watched: 'title, body',
+});
 
-export const DROP_MEMORY_TEXT_TABLE = 'DROP TABLE IF EXISTS memories_fts';
+export const {
+  triggers: MEMORY_TEXT_TRIGGERS,
+  retiredTriggerDrops: retiredMemoryTriggerDrops,
+} = MEMORY_TEXT_INDEX;
 
 /** Weights are positional and count the UNINDEXED column. */
 export const MEMORY_TEXT_RANK = `INSERT INTO memories_fts(memories_fts, rank) VALUES('rank', 'bm25(0, 8.0, 1.0)')`;
-
-/** APPEND-ONLY, like the chat index's: earlier versions' drops derive from it. */
-const TRIGGER_EVENTS = ['insert', 'update', 'delete'] as const;
-type TriggerEvent = (typeof TRIGGER_EVENTS)[number];
-
-const triggerName = (version: number, event: TriggerEvent): string =>
-  `memories_fts_v${version}_after_${event}`;
-
-const TRIGGER_BODIES: Record<TriggerEvent, (name: string) => string> = {
-  insert: (name) =>
-    `CREATE TRIGGER IF NOT EXISTS ${name} AFTER INSERT ON memories BEGIN INSERT OR REPLACE INTO memories_fts (rowid, memory_id, title, body) VALUES (new.rowid, new.id, new.title, new.body); END`,
-  update: (name) =>
-    `CREATE TRIGGER IF NOT EXISTS ${name} AFTER UPDATE OF title, body ON memories BEGIN DELETE FROM memories_fts WHERE rowid = old.rowid; INSERT OR REPLACE INTO memories_fts (rowid, memory_id, title, body) VALUES (new.rowid, new.id, new.title, new.body); END`,
-  delete: (name) =>
-    `CREATE TRIGGER IF NOT EXISTS ${name} AFTER DELETE ON memories BEGIN DELETE FROM memories_fts WHERE rowid = old.rowid; END`,
-};
-
-export const MEMORY_TEXT_TRIGGERS: readonly { name: string; sql: string }[] =
-  TRIGGER_EVENTS.map((event) => {
-    const name = triggerName(MEMORY_TEXT_VERSION, event);
-    return { name, sql: TRIGGER_BODIES[event](name) };
-  });
-
-/** `DROP TRIGGER` for every trigger a version before `version` created. */
-export function retiredMemoryTriggerDrops(version: number): string[] {
-  return Array.from({ length: version - 1 }, (_, index) => index + 1).flatMap(
-    (old) =>
-      TRIGGER_EVENTS.map(
-        (event) => `DROP TRIGGER IF EXISTS ${triggerName(old, event)}`,
-      ),
-  );
-}
-
-export const DROP_RETIRED_MEMORY_TEXT_TRIGGERS: readonly string[] =
-  retiredMemoryTriggerDrops(MEMORY_TEXT_VERSION);

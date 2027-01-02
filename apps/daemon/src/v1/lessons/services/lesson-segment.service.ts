@@ -9,6 +9,7 @@ import {
 import { NotFoundException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { messageOf } from '../../../utils/message-of';
 import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -354,8 +355,4 @@ export class LessonSegmentService implements OnModuleInit, OnModuleDestroy {
     }
     return teamLessonsOverrideOf(run.teamSnapshot);
   }
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

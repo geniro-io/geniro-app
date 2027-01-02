@@ -1,12 +1,10 @@
 import { HOST_TELL_THREADS_TOOL } from '../../../agents/chat.types';
-import type { CommandCenterBroker } from '../../../agents/services/command-center.broker';
-import type { CommandCenterOpsBroker } from '../../../agents/services/command-center-ops.broker';
 import type {
   McpCallContext,
   McpListContext,
   McpToolResult,
 } from '../../mcp.types';
-import { BaseMcpTool } from '../base-mcp-tool';
+import { CommandCenterMcpTool } from '../command-center-mcp-tool';
 import { tellThreadsInstructions } from './tell-threads.instructions';
 import {
   readTellThreadsArgs,
@@ -14,19 +12,9 @@ import {
 } from './tell-threads.reader';
 import { tellThreadsSchema } from './tell-threads.schema';
 
-/**
- * `tell_threads` — offered only to the command center's manager and a project's own chat. `tools/call`
- * skips `isOffered`, so the command center refuses any other run from its row.
- */
-export class TellThreadsTool extends BaseMcpTool {
+/** `tell_threads` — offered only to the command center's manager and a project's own chat. */
+export class TellThreadsTool extends CommandCenterMcpTool {
   readonly name = HOST_TELL_THREADS_TOOL;
-
-  constructor(
-    private readonly managers: CommandCenterBroker,
-    private readonly ops: CommandCenterOpsBroker,
-  ) {
-    super();
-  }
 
   protected isOffered({ runId, memberId }: McpListContext): boolean {
     return this.managers.canReachThreads(runId, memberId);
@@ -43,17 +31,14 @@ export class TellThreadsTool extends BaseMcpTool {
     return tellThreadsSchema(this.managers.canManage(runId, memberId));
   }
 
-  protected async run(
+  protected run(
     args: Record<string, unknown>,
     { runId }: McpCallContext,
   ): Promise<McpToolResult> {
-    const read = readTellThreadsArgs(args);
-    if (!read.ok) {
-      return this.invalidArgs(read.error);
-    }
-    const answer = await this.ops.tell(runId, read.query);
-    return 'error' in answer
-      ? this.text(answer.error, true)
-      : this.text(tellThreadsResultText(answer));
+    return this.ask(
+      readTellThreadsArgs(args),
+      (input) => this.ops.tell(runId, input),
+      (answer) => this.text(tellThreadsResultText(answer)),
+    );
   }
 }

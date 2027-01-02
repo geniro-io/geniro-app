@@ -1,3 +1,4 @@
+import { messageOf } from '../../../utils/message-of';
 import {
   AGENT_SUFFIX,
   type AgentDefinition,
@@ -94,10 +95,6 @@ interface PlannedAgent {
   id: string;
   team: string;
   definition: OwnAgentDefinition;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function slugOf(text: string, fallback: string): string {

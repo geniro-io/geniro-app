@@ -31,11 +31,17 @@ describe('the news rows of a pull request', () => {
         url: row.url,
         failed: ['Unit tests'],
         conflict: false,
+        passed: false,
         try: 1,
         maxTries: 3,
         text: row.text,
       },
     ]);
+    expect(
+      readPullRequestNews({
+        pullRequestChecks: [{ ...row, failed: [], passed: true }],
+      }),
+    ).toMatchObject([{ passed: true }]);
     expect(readPullRequestNews({ message: 'x' })).toBeNull();
     expect(readPullRequestNews({ pullRequestChecks: [{}] })).toBeNull();
   });

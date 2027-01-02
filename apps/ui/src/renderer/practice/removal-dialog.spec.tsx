@@ -4,7 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_PRACTICE } from '../../shared/contracts';
+import { buttonNamed as button } from '../__tests__/buttons';
 import { expectAskedAnew, pastDoubleTap } from '../__tests__/changed-question';
+import { dispatchClickAsync as click } from '../__tests__/clicks';
 import { removalBlocks, useSampleRemoval } from './removal-dialog';
 import type { RemovalPlan } from './sample-items';
 import type {
@@ -117,22 +119,6 @@ async function open(
   });
   await click(button(container, 'Ask'));
   return container;
-}
-
-function button(scope: ParentNode, text: string): HTMLButtonElement {
-  const found = [...scope.querySelectorAll('button')].find(
-    (item) => item.textContent?.trim() === text,
-  );
-  if (!found) {
-    throw new Error(`button not found: ${text}`);
-  }
-  return found;
-}
-
-async function click(target: HTMLElement): Promise<void> {
-  await act(async () => {
-    target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
 }
 
 function block(id: string): HTMLElement {

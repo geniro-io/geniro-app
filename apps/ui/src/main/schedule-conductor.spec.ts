@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle, GitStamp } from '../shared/contracts';
+import { textReply as reply } from './__tests__/fetch-answers';
 import {
   ScheduleConductor,
   type ScheduleConductorDeps,
@@ -26,15 +27,6 @@ function dueFire(fireId: string) {
     dueAt: '2026-12-04T03:00:00.000Z',
     branch: 'geniro/sched-nightly-20261204-0300',
   };
-}
-
-function reply(status: number, body = ''): Response {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    text: async () => body,
-    json: async () => JSON.parse(body) as unknown,
-  } as Response;
 }
 
 /** A stand-in daemon for the due, start and failure routes. */

@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import mikroOrmConfig from '../../../../db/mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../../../db/sqlite.driver';
+import { seedItemInto, seedRunInto } from '../../../agents/__tests__/seed-rows';
 import { AgentFlagWireSchema } from '../../../agents/chat.types';
 import { AgentFlagDao } from '../../../agents/dao/agent-flag.dao';
 import { ItemDao } from '../../../agents/dao/item.dao';
@@ -79,27 +80,11 @@ describe('flag_issue', () => {
     await em.nativeDelete(Run, {});
   });
 
-  const seedRun = async (id: string, extra: Partial<Run> = {}) => {
-    const em = orm.em.fork();
-    em.persist(
-      Object.assign(new Run(), { id, status: 'running', ...extra } as Run),
-    );
-    await em.flush();
-  };
+  const seedRun = (id: string, extra: Partial<Run> = {}) =>
+    seedRunInto(orm, id, extra);
 
-  const seedItem = async (runId: string, seq: number) => {
-    const em = orm.em.fork();
-    em.persist(
-      Object.assign(new Item(), {
-        runId,
-        seq,
-        kind: 'message',
-        role: 'assistant',
-        payload: JSON.stringify({ text: 'hi' }),
-      } as Item),
-    );
-    await em.flush();
-  };
+  const seedItem = (runId: string, seq: number) =>
+    seedItemInto(orm, runId, seq);
 
   const install = (
     runId: string,

@@ -590,8 +590,8 @@ export class ClaudeSessionCostLedger {
    * Record the new high-water mark, evicting the oldest entry past the cap.
    *
    * The cap is the whole reason this is not a plain Map: a long-lived daemon
-   * sees a new session id per chat, and `forget` is best-effort — a SIGKILLed
-   * CLI never reports its own end. Losing the oldest entry costs one turn's
+   * sees a new session id per chat, and nothing says when one is over — a
+   * SIGKILLed CLI never reports its own end. Losing the oldest entry costs one turn's
    * delta on a session nobody has touched in hundreds of chats.
    */
   private remember(

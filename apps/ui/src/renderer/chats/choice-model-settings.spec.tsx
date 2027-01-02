@@ -11,6 +11,7 @@ import {
   valueRow,
 } from '../__tests__/model-chip';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settleTwoMicrotasks as flush } from '../__tests__/settle';
 import {
   type AgentModelParameter,
   AgentModelSourceEnum,
@@ -104,13 +105,6 @@ function mount({
         {...(inherited === undefined ? {} : { inherited })}
       />,
     );
-  });
-}
-
-async function flush(): Promise<void> {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
   });
 }
 

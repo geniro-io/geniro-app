@@ -1,10 +1,13 @@
 import type { DaemonHandle } from '../shared/contracts';
 import { detailOfFields } from '../shared/error-detail';
+import { messageOf } from '../shared/message-of';
 import {
   SERVICE_SLOW,
   SERVICE_SLOW_AFTER_WRITE,
   SERVICE_UNREACHABLE,
 } from '../shared/service-words';
+
+export { messageOf };
 
 /** How long any one daemon call may take before its caller gives up on it. */
 const DAEMON_CALL_TIMEOUT_MS = 10_000;
@@ -47,10 +50,6 @@ export class DaemonSilence extends Error {
     }
     return this.write ? SERVICE_SLOW_AFTER_WRITE : SERVICE_SLOW;
   }
-}
-
-export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export async function daemonRead<T>(

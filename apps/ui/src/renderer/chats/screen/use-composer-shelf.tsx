@@ -98,7 +98,7 @@ export function useComposerShelf({
   const { activeRun, callPopup, activeTeamId, setCallPopup, openChatChanges } =
     threadSearch;
   const { cancellingResetWakes, cancelResetWakes } = followUps;
-  const { runState, managerChat, cardWaits } = requestCards;
+  const { runState, managerChat, cardWaits, awaitsTerminal } = requestCards;
   const { durableEntries, callClocks } = threadOpen;
   const {
     openedByActiveThread,
@@ -302,7 +302,7 @@ export function useComposerShelf({
         advancing={queueAdvances}
         dueOnceEdited={dueOnceEdited}
         awaitsAnswer={cardWaits}
-        awaitsTerminal={activeRun?.awaiting === 'terminal'}
+        awaitsTerminal={awaitsTerminal}
         postingIds={
           landing.length === 0
             ? postingIds
@@ -324,7 +324,7 @@ export function useComposerShelf({
       advancing={queueAdvances}
       flowingNote={dueOnceEdited ? DUE_ONCE_EDITED_NOTE : undefined}
       awaitsAnswer={cardWaits}
-      awaitsTerminal={activeRun?.awaiting === 'terminal'}
+      awaitsTerminal={awaitsTerminal}
       onTogglePause={
         queueRows.some(goesByItself) ? messageQueue.togglePause : null
       }

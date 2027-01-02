@@ -1148,8 +1148,7 @@ const CallRow = memo(function CallRow({
   const nestedEntries = nestedWorkOf(block.entries);
   const standing = callStanding(block);
   const stall = standing.status === 'stalled' ? block.stalled : null;
-  const waits =
-    standing.waiting && (standing.what !== null || standing.since !== null);
+  const waits = standing.waiting && standing.what !== null;
   const stateTitle =
     stall !== null
       ? `${callee} has produced nothing for a while. The call is still open — nothing has been cancelled.`

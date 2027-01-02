@@ -456,6 +456,13 @@ export function useRequestCards({
     activeRunId,
     questionAnswers.unsent,
   ]);
+  // A call in that wait says so on its own row, so without one it is the
+  // chat's own agent, or the lead.
+  const awaitsTerminal =
+    activeRun?.awaiting === 'terminal' &&
+    !runState.calls.some(({ activity }) =>
+      activity?.waitsFor.some(({ kind }) => kind === 'terminal'),
+    );
   const awaitingAnswer = useMemo(() => {
     const keys = new Set<string>();
     for (const item of requestRows) {
@@ -474,20 +481,13 @@ export function useRequestCards({
       }
       keys.add(liveTextKey(item.memberId));
     }
-    // A call in that wait says so on its own row, so without one it is the
-    // chat's own agent, or the lead.
-    if (
-      activeRun?.awaiting === 'terminal' &&
-      !runState.calls.some(({ activity }) =>
-        activity?.waitsFor.some(({ kind }) => kind === 'terminal'),
-      )
-    ) {
+    if (awaitsTerminal && activeRun !== null) {
       keys.add(
         liveTextKey(activeRun.teamId === null ? null : activeRun.leadMemberId),
       );
     }
     return keys;
-  }, [requestRows, openRequestId, streaming, items, activeRun, runState.calls]);
+  }, [requestRows, openRequestId, streaming, items, activeRun, awaitsTerminal]);
   /**
    * EVERY open request, oldest first — lifted OUT of the transcript so none of
    * them can scroll away.
@@ -545,6 +545,7 @@ export function useRequestCards({
     openRequests,
     holdingCards,
     cardWaits,
+    awaitsTerminal,
     refusedAsClosed,
     managerChat,
     openRequestId,

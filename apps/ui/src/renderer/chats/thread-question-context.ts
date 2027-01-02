@@ -133,7 +133,11 @@ function endsTurn(row: ItemDto): boolean {
         payloadBoolean(row.payload, 'insideTurn') !== true;
 }
 
-/** `messages` with those of turns that ended before `beforeSeq` marked, told by `rows` of the same conversation. */
+/**
+ * `messages` with those of turns that ended before `beforeSeq` marked, told by
+ * `rows`, the newest page of the same conversation. What is older than a full
+ * page is marked too: a turn end past it would not be seen.
+ */
 function markEarlier(
   messages: readonly ThreadContextMessage[],
   rows: readonly ItemDto[],
@@ -143,7 +147,7 @@ function markEarlier(
     ...rows
       .filter((row) => row.seq < beforeSeq && endsTurn(row))
       .map((row) => row.seq),
-    -1,
+    rows.length < CONTEXT_PAGE ? -1 : Math.min(...rows.map((row) => row.seq)),
   );
   return messages.map((message) =>
     message.seq < ended ? { ...message, earlier: true } : message,
@@ -334,20 +338,26 @@ export function threadContextReaderOf(
       if (asked === undefined || callId === null) {
         return messagesBefore(root, threadRequestId);
       }
-      const { messages } = await slot(() =>
-        chats.listCallMessages({
-          runId: threadRunId,
-          callId,
-          limit: CALL_MESSAGES_PAGE,
-        }),
-      );
+      const [{ messages }, { items: callRows }] = await Promise.all([
+        slot(() =>
+          chats.listCallMessages({
+            runId: threadRunId,
+            callId,
+            limit: CALL_MESSAGES_PAGE,
+          }),
+        ),
+        slot(() =>
+          chats.listRunItems({
+            runId: threadRunId,
+            call: callId,
+            beforeSeq: asked.seq,
+            limit: CONTEXT_PAGE,
+          }),
+        ),
+      ]);
       return [
         ...briefOf([...root, ...elsewhere, ...anchors], callId, asked.seq),
-        ...markEarlier(
-          messagesUpTo(messages, asked.seq),
-          elsewhere.filter((row) => row.inCall === callId),
-          asked.seq,
-        ),
+        ...markEarlier(messagesUpTo(messages, asked.seq), callRows, asked.seq),
       ];
     },
     artifacts: listed,

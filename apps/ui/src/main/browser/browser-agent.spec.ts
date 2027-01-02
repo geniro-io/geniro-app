@@ -698,6 +698,40 @@ describe('runBrowserAgentRequest', () => {
       ]);
     });
 
+    it('clicks it only once it has the size the pane gave it, or another element gets the click', async () => {
+      const { host, debug, tab } = rig();
+      tab.viewport = { width: 1280, height: 800, scale: 0.25, phone: false };
+      tab.refs.set('e1', 41);
+      const order: string[] = [];
+      Object.assign(debug.handlers, {
+        'DOM.getBoxModel': () => ({
+          model: { content: [90, 40, 110, 40, 110, 60, 90, 60] },
+        }),
+        'Runtime.evaluate': () => ({ result: { value: true } }),
+        'Emulation.setDeviceMetricsOverride': async () => {
+          await new Promise((resolve) => {
+            setTimeout(resolve, 20);
+          });
+          order.push('sized');
+        },
+        'Input.dispatchMouseEvent': ({ type }: { type: string }) => {
+          order.push(type);
+        },
+      });
+
+      await runBrowserAgentRequest(
+        host,
+        request({ kind: 'click', tab: 't1', ref: 'e1' }),
+      );
+
+      expect(order).toEqual([
+        'sized',
+        'mouseMoved',
+        'mousePressed',
+        'mouseReleased',
+      ]);
+    });
+
     it('goes back to the held width after a screenshot at another size', async () => {
       const { host, debug, tab } = rig();
       tab.viewport = { width: 390, height: 800, scale: 1, phone: true };

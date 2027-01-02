@@ -41,7 +41,7 @@ import {
 import { proxyConnectFailure } from './egress-proxy';
 import type { Point } from './element-picker';
 import type { PageDocument, RemoteObject } from './page-documents';
-import { pageMetricsCommand } from './page-width';
+import { holdPageViewport, pageMetricsCommand } from './page-width';
 import { attachDebugger, debuggerOf, type TabDebugger } from './tab-debugger';
 import { isWebUrl, webHostOf } from './web-address';
 
@@ -569,9 +569,11 @@ function besidePicking<T>(
 function pressAt(ctx: Ctx, point: Point): Promise<void> {
   // Input is placed in the view, which a held width draws larger or smaller than the page is.
   const scale = ctx.tab.viewport?.scale ?? 1;
-  return besidePicking(ctx, (mark) =>
-    sendPress(ctx, mark({ x: point.x * scale, y: point.y * scale })),
-  );
+  return besidePicking(ctx, async (mark) => {
+    // A picture of a picked element may still hold up the size the page was given as the operation began.
+    await holdPageViewport(ctx.tab, ctx.tab.viewport);
+    await sendPress(ctx, mark({ x: point.x * scale, y: point.y * scale }));
+  });
 }
 
 async function sendPress(ctx: Ctx, at: Point): Promise<void> {

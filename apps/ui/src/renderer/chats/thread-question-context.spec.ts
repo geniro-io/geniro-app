@@ -450,33 +450,41 @@ describe('threadContextReaderOf over a member call', () => {
       },
       HANDLE,
     ).read('thread-1', 'thread-1::call:call-1#approval');
-    return messages.filter((message) => message.role === 'assistant');
+    return messages;
   };
+  const BRIEF = { seq: 4, role: 'user', text: 'Run your command' };
 
   it.each([
-    ['its turn completed', 'call-1', 'turn_complete', {}],
-    [
-      'its turn wrote only its status',
-      'call-1',
-      'status',
-      { status: 'completed' },
-    ],
-    ['the call this one continues ended', 'call-0', 'turn_complete', {}],
+    ['its turn completed', 'turn_complete', {}],
+    ['its turn wrote only its status', 'status', { status: 'completed' }],
   ])(
     'marks what the member said before %s as an earlier turn’s',
-    async (_, inCall, kind, payload) => {
+    async (_, kind, payload) => {
       const messages = await readOver([
-        callRow(5, 'message', 'assistant', { text: 'Stage closed' }, inCall),
-        callRow(6, kind, null, payload, inCall),
+        callRow(5, 'message', 'assistant', { text: 'Stage closed' }, 'call-1'),
+        callRow(6, kind, null, payload, 'call-1'),
         callRow(7, 'message', 'assistant', { text: 'Now the cache' }, 'call-1'),
       ]);
 
       expect(messages).toEqual([
+        BRIEF,
         { seq: 5, role: 'assistant', text: 'Stage closed', earlier: true },
         { seq: 7, role: 'assistant', text: 'Now the cache' },
       ]);
     },
   );
+
+  it('puts what the member said in the call this one continues before this call’s brief, as an earlier turn’s', async () => {
+    expect(
+      await readOver([
+        callRow(2, 'message', 'assistant', { text: 'Stage closed' }, 'call-0'),
+        callRow(3, 'turn_complete', null, {}, 'call-0'),
+      ]),
+    ).toEqual([
+      { seq: 2, role: 'assistant', text: 'Stage closed', earlier: true },
+      BRIEF,
+    ]);
+  });
 
   it('marks what the member said before everything the page of its call holds, since a turn end there is not seen', async () => {
     const steps = Array.from({ length: 200 }, (_, index) =>
@@ -489,7 +497,11 @@ describe('threadContextReaderOf over a member call', () => {
       callRow(8, 'message', 'assistant', { text: 'Now the cache' }, 'call-1'),
     ]);
 
-    expect(messages.map(({ earlier }) => earlier)).toEqual([true, undefined]);
+    expect(messages.map(({ earlier }) => earlier)).toEqual([
+      undefined,
+      true,
+      undefined,
+    ]);
   });
 
   it('keeps a call’s brief beside the member’s last three messages, never in place of one', async () => {

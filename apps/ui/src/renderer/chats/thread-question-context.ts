@@ -358,7 +358,7 @@ export function threadContextReaderOf(
       return [
         ...briefOf([...root, ...elsewhere, ...anchors], callId, asked.seq),
         ...markEarlier(messagesUpTo(messages, asked.seq), callRows, asked.seq),
-      ];
+      ].sort((a, b) => a.seq - b.seq);
     },
     artifacts: listed,
     artifactUrl: (threadRunId) => artifactUrlBuilder(handle, threadRunId),

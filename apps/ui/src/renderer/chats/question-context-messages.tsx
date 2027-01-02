@@ -385,18 +385,19 @@ export function QuestionContextMessages({
     return null;
   }
   const { state, open } = context;
+  const unquoted = onlyEarlier(state);
   const more =
     state.kind !== 'shown' ||
     state.messages.length > 1 ||
     open ||
-    onlyEarlier(state) ||
+    unquoted ||
     (state.messages[0]?.text.split('\n').length ?? 0) > 3 ||
     (state.messages[0]?.text.length ?? 0) > 240;
   return (
     <div
       ref={setRegion}
       data-slot={CONTEXT_REGION_SLOT}
-      className={REGION_CLASS}>
+      className={cn(REGION_CLASS, unquoted && '-ml-[11px] pl-[11px]')}>
       {/* In a card short of room its page cards and toggle share one row; a framed page shrinks and scrolls instead. */}
       <div
         className={cn(
@@ -412,7 +413,11 @@ export function QuestionContextMessages({
           />
         )}
         {more ? (
-          <div className="order-2 shrink-0 group-data-[pages-only]/region:hidden group-data-[tight]/region:order-none group-data-[tight]/region:ml-auto">
+          <div
+            className={cn(
+              'order-2 shrink-0 group-data-[pages-only]/region:hidden group-data-[tight]/region:order-none group-data-[tight]/region:ml-auto',
+              unquoted && '-ml-[8px]',
+            )}>
             <ThreadActionButton
               slot={TOGGLE_SLOT}
               label={toggleLabel(open)}
@@ -429,7 +434,7 @@ export function QuestionContextMessages({
           </div>
         ) : null}
       </div>
-      {state.kind === 'hidden' || (!open && onlyEarlier(state)) ? null : (
+      {state.kind === 'hidden' || (!open && unquoted) ? null : (
         <ThreadRunBindings reader={context.reader} threadRunId={threadRunId}>
           <ContextMessages
             state={state}

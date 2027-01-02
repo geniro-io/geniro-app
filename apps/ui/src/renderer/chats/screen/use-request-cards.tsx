@@ -222,10 +222,7 @@ export function useRequestCards({
   } = useRunState(chatApi, client, activeRunId, reconnectNonce);
   const atTerminal = useKeptUnchanged(
     useMemo(
-      () =>
-        activeRun?.awaiting === 'terminal'
-          ? callsAtTerminal(runState.calls)
-          : NO_CALLS,
+      () => (activeRun?.awaiting ? callsAtTerminal(runState.calls) : NO_CALLS),
       [activeRun?.awaiting, runState.calls],
     ),
   );

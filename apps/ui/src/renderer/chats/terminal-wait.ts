@@ -7,19 +7,20 @@ import { payloadString } from './transcript-payload';
 
 /**
  * Whether the chat's own agent, or the team's lead, waits for the user to close
- * its terminal. The run says only that somebody does; `callWaits` is whether a
- * call says it of its callee. With one, the lead waits too while nothing of its
- * own came after the row that says so.
+ * its terminal. The run says only that somebody does, and a card open anywhere
+ * in it takes that word; `callWaits` is whether a call says it of its callee.
+ * Beside either, the lead waits while nothing of its own came after the row that
+ * says so.
  */
 export function leadAwaitsTerminal(
   run: Pick<RunDto, 'awaiting' | 'leadMemberId'> | null,
   callWaits: boolean,
   items: readonly ChatItem[],
 ): boolean {
-  if (run?.awaiting !== 'terminal') {
+  if (!run?.awaiting) {
     return false;
   }
-  if (!callWaits) {
+  if (run.awaiting === 'terminal' && !callWaits) {
     return true;
   }
   const latest = items.findLast(

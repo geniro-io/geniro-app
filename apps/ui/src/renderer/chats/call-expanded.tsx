@@ -328,7 +328,9 @@ const CallStepLine = memo(function CallStepLine({
           data-slot="call-step-text"
           className={cn(
             'min-w-0 flex-1',
-            step.path ? 'flex items-center' : 'truncate',
+            step.path || step.kind === 'sent'
+              ? 'flex items-center'
+              : 'truncate',
           )}>
           {step.path ? (
             <>
@@ -362,12 +364,16 @@ const CallStepLine = memo(function CallStepLine({
             </>
           ) : step.kind === 'sent' ? (
             <>
-              <span className="text-muted-foreground">{SENT_STEP_LABEL}</span>
-              <span className="ml-[6px] text-foreground">{step.text}</span>
+              <span className="shrink-0 text-muted-foreground">
+                {SENT_STEP_LABEL}
+              </span>
+              <span className="ml-[6px] min-w-0 truncate text-foreground">
+                {step.text}
+              </span>
               {aside === null ? null : (
                 <span
                   data-slot="call-step-waits"
-                  className="ml-[6px] text-hint">
+                  className="ml-[6px] max-w-[60%] shrink-0 truncate text-hint">
                   · {aside}
                 </span>
               )}

@@ -46,6 +46,21 @@ describe('leadAwaitsTerminal', () => {
 describe('overTerminalWaits', () => {
   const none = new Set<string>();
 
+  it.each(['approval', 'question'] as const)(
+    'keeps asking to close the lead’s terminal while a member holds an open %s card',
+    (awaiting) => {
+      const run = { ...RUN, awaiting };
+      const rows = [
+        row(1, 'lead', 'system', HELD),
+        row(2, 'builder', 'tool_call', { callId: 'call-1' }),
+      ];
+      const over = (items: ChatItem[]) =>
+        overTerminalWaits(leadAwaitsTerminal(run, false, items), none, items);
+      expect(over(rows)).toEqual([]);
+      expect(over([...rows, row(3, 'lead', 'message')])).toEqual(['i-1']);
+    },
+  );
+
   it('asks to close the terminal only while a turn waits for it, and once after a restart', () => {
     const rows = [
       row(1, 'lead', 'system', HELD),

@@ -25,7 +25,10 @@ import type { ItemKind } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
-import type { CommandCenterChangedEvent } from '../command-center.types';
+import type {
+  CommandCenterChangedEvent,
+  RosterReason,
+} from '../command-center.types';
 import { CommandCenterDoneDismissalDao } from '../dao/command-center-done-dismissal.dao';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import type { CommandCenterService } from './command-center.service';
@@ -228,11 +231,22 @@ describe('CommandCenterNotifyService', () => {
       roster,
       {
         ownedManagerRunId: vi.fn(() => Promise.resolve(ownedManager)),
+        threadOrManager: (runId: string) =>
+          Promise.resolve(
+            boardThreads.has(runId) ? (runs.get(runId) ?? null) : null,
+          ),
       } as unknown as CommandCenterService,
       {
         allChanges: () => changes.asObservable(),
       } as unknown as CommandCenterEventBus,
-      { syncRoster } as unknown as CommandCenterChatService,
+      {
+        syncRoster,
+        addToRoster: (
+          managerRunId: string,
+          threadRunIds: readonly string[],
+          reason: RosterReason,
+        ) => roster.join(managerRunId, threadRunIds, reason, new Date()),
+      } as unknown as CommandCenterChatService,
       new ManagerAnnouncementsService(db.em, itemDao),
       dismissalDao,
       outbox,
@@ -1911,9 +1925,10 @@ describe('CommandCenterNotifyService', () => {
       ]);
     });
 
-    it('comes from a team the manager did not hold yet, while its monitor still runs', async () => {
+    it('comes from a team the manager did not hold yet, while its monitor still runs, and brings no other thread with it', async () => {
       await roster.deleteOf(MANAGER);
-      boardThreads.add(THREAD);
+      boardThreads.add(THREAD).add(OFF_ROSTER);
+      setThread({ id: OFF_ROSTER, status: 'running' });
       setThread({ ...LEADING, rootsWorking: 1 });
       await reply('Which check is open?');
       await service.review(THREAD);
@@ -1929,6 +1944,20 @@ describe('CommandCenterNotifyService', () => {
           },
         },
       ]);
+      expect(
+        (await roster.listOf(MANAGER)).map((entry) => entry.threadRunId),
+      ).toEqual([THREAD]);
+    });
+
+    it('does not bring an archived thread back', async () => {
+      await roster.leave(MANAGER, [THREAD], new Date());
+      await reply('Which check is open?');
+      await answers('Pathing.', 'Which check is open?');
+      setThread({ ...LEADING, status: 'completed', monitorsOpen: 1 });
+      await service.review(THREAD);
+
+      expect(await managerRows()).toEqual([]);
+      expect(await roster.activeEntry(MANAGER, THREAD)).toBeNull();
     });
 
     it('is left to the finish when that shows it, and is not repeated when the thread works again', async () => {

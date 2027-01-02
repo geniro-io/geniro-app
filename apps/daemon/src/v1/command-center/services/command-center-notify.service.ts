@@ -493,12 +493,15 @@ export class CommandCenterNotifyService
     const em = this.em.fork();
     let entry = await this.rosterEntryOf(managerRunId, runId, em);
     const run = await this.runOf(runId);
-    if (
-      entry === undefined &&
-      ((await this.waitsOnUser(run, runId, em)) ||
-        (await this.repliedFromManager(runId, em)))
-    ) {
-      await this.managerChat.syncRoster(managerRunId);
+    if (entry === undefined) {
+      if (await this.waitsOnUser(run, runId, em)) {
+        await this.managerChat.syncRoster(managerRunId);
+      } else if (
+        (await this.repliedFromManager(runId, em)) &&
+        (await this.board.threadOrManager(runId)) !== null
+      ) {
+        await this.managerChat.addToRoster(managerRunId, [runId], 'auto');
+      }
       entry = await this.rosterEntryOf(managerRunId, runId, em);
     }
     if (entry === undefined || run === null) {

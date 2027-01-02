@@ -12,3 +12,17 @@ export function stubPhoneViewport(): void {
     })),
   );
 }
+
+/** Makes every media query match: a phone, for `useNarrowViewport`. */
+export function stubPhoneViewportWithListeners(): void {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: true,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  }));
+}

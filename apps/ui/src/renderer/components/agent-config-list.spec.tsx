@@ -10,6 +10,7 @@ import {
   type CliUpdateState,
 } from '../../shared/contracts';
 import { isBusyButton } from '../__tests__/busy-button';
+import { detected as det } from '../__tests__/cli-detection';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
@@ -36,27 +37,6 @@ vi.mock('./field', async (importOriginal) => {
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-function det(
-  kind: CliKind,
-  overrides: Partial<CliDetection> = {},
-): CliDetection {
-  return {
-    kind,
-    found: true,
-    path: `/bin/${kind}`,
-    version: '1.2.3',
-    loggedIn: null,
-    // Nothing known about updates unless a case says so — the state a CLI with
-    // no check of its own reports, so the default exercises no new behaviour.
-    update: {
-      available: null,
-      latestVersion: null,
-      checkUnavailableReason: null,
-    },
-    ...overrides,
-  };
-}
 
 const bothFound: CliDetection[] = [det('claude'), det('cursor-agent')];
 

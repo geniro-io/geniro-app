@@ -9,6 +9,7 @@ import type {
   WorktreeRemoval,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { deferred } from '../__tests__/deferred';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { settleTwoMicrotasks as flush } from '../__tests__/settle';
 import {
@@ -225,17 +226,6 @@ async function remount(api: StorageClient): Promise<void> {
   act(() => root.unmount());
   root = openRoot(container).root;
   await act(async () => root.render(<Storage api={api} />));
-}
-
-function deferred<T>(): {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-} {
-  let resolve: (value: T) => void = () => undefined;
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
-  });
-  return { promise, resolve };
 }
 
 async function pressTwice(rowName: string, label = 'Delete'): Promise<void> {

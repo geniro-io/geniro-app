@@ -13,7 +13,6 @@ import {
 
 import type {
   CliDetection,
-  CliKind,
   NotificationPermissionState,
   Settings as SettingsShape,
   UpdateState,
@@ -22,6 +21,7 @@ import { DEFAULT_PRACTICE, DEFAULT_SETTINGS } from '../../shared/contracts';
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { createSettingsStore } from '../__fixtures__/settings-store';
+import { detected as det } from '../__tests__/cli-detection';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
 import { settle as flush, settle } from '../__tests__/settle';
@@ -265,25 +265,6 @@ function updateState(overrides: Partial<UpdateState> = {}): UpdateState {
       arch: 'arm64',
       installPath: '/Applications/Geniro.app',
       logPath: '/Users/test/Library/Logs/Geniro/update.log',
-    },
-    ...overrides,
-  };
-}
-
-function det(
-  kind: CliKind,
-  overrides: Partial<CliDetection> = {},
-): CliDetection {
-  return {
-    kind,
-    found: true,
-    path: `/bin/${kind}`,
-    version: '1.2.3',
-    loggedIn: null,
-    update: {
-      available: null,
-      latestVersion: null,
-      checkUnavailableReason: null,
     },
     ...overrides,
   };

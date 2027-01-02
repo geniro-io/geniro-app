@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { deferred } from '../__tests__/deferred';
 import { useCoalescedRead } from './use-coalesced-read';
 
 (
@@ -35,14 +36,6 @@ function renderHook(run: (live: () => boolean) => Promise<void>): {
       root = null;
     },
   };
-}
-
-function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve: () => void = () => undefined;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
 }
 
 describe('useCoalescedRead', () => {

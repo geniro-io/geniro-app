@@ -5,6 +5,7 @@ import {
 import {
   MAX_HOST_OPTION_DESCRIPTION_LENGTH,
   MAX_HOST_OPTION_LABEL_LENGTH,
+  MAX_HOST_QUESTION_REPLY_LENGTH,
   MAX_HOST_QUESTION_TEXT_LENGTH,
   MAX_HOST_QUESTION_TITLE_LENGTH,
 } from '../../../agents/utils/host-question';
@@ -61,6 +62,10 @@ export function askUserQuestionSchema(): Record<string, unknown> {
           },
           required: ['question', 'options'],
         },
+      },
+      reply: {
+        type: 'string',
+        description: `Only when the user answered this question by asking you something: your whole answer to them, as markdown, with the questions and options word for word as before. The card comes back with what they asked, this answer and the options. At most ${MAX_HOST_QUESTION_REPLY_LENGTH} characters; a longer one is refused.`,
       },
       artifacts: {
         type: 'array',

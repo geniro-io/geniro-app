@@ -210,6 +210,19 @@ describe('encodeCursorQuestionReply', () => {
     });
   });
 
+  it('tells the note on the user’s own words after them, and none with a pick', () => {
+    const reply = (answer: string): unknown =>
+      encodeCursorQuestionReply(
+        params,
+        true,
+        withCursorAnswer(params, answer, 'NOTE'),
+      );
+    expect(reply('What is that?')).toEqual({
+      outcome: { outcome: 'skipped', reason: 'What is that?\n\nNOTE' },
+    });
+    expect(JSON.stringify(reply('Blue'))).not.toContain('NOTE');
+  });
+
   it('does NOT split a single-select answer that happens to contain a comma', () => {
     // "Red, Blue" to a pick-one question is not a pick of Red. Reading it as
     // one would report a choice the user did not make.

@@ -6,6 +6,7 @@ import { asArray, asRecord, asString } from '../../../utils/json-util';
 import type { CardQuestion } from '../../adapter.types';
 import {
   CURSOR_ANSWER_KEY,
+  CURSOR_ANSWER_NOTE_KEY,
   CURSOR_QUESTION_OUTCOME_ANSWERED,
   CURSOR_QUESTION_OUTCOME_SKIPPED,
 } from '../cursor-acp.const';
@@ -111,8 +112,16 @@ function cardsOf(questions: readonly CursorQuestion[]): CardQuestion[] {
 }
 
 /** Stash the card's free-text answer for {@link encodeCursorQuestionReply}. */
-export function withCursorAnswer(params: unknown, answer: string): unknown {
-  return { ...(asRecord(params) ?? {}), [CURSOR_ANSWER_KEY]: answer };
+export function withCursorAnswer(
+  params: unknown,
+  answer: string,
+  note?: string,
+): unknown {
+  return {
+    ...(asRecord(params) ?? {}),
+    [CURSOR_ANSWER_KEY]: answer,
+    ...(note === undefined ? {} : { [CURSOR_ANSWER_NOTE_KEY]: note }),
+  };
 }
 
 /**
@@ -242,6 +251,7 @@ export function encodeCursorQuestionReply(
   if (answer === null || questions.length === 0) {
     return { outcome: { outcome: CURSOR_QUESTION_OUTCOME_SKIPPED } };
   }
+  const note = asString(source?.[CURSOR_ANSWER_NOTE_KEY]);
   const own = answersOf(answer, questions);
   const answers: { questionId: string; selectedOptionIds: string[] }[] = [];
   for (const [index, question] of questions.entries()) {
@@ -249,7 +259,10 @@ export function encodeCursorQuestionReply(
     const options = value === null ? null : matchOptions(question, value);
     if (options === null) {
       return {
-        outcome: { outcome: CURSOR_QUESTION_OUTCOME_SKIPPED, reason: answer },
+        outcome: {
+          outcome: CURSOR_QUESTION_OUTCOME_SKIPPED,
+          reason: note === null ? answer : `${answer}\n\n${note}`,
+        },
       };
     }
     answers.push({

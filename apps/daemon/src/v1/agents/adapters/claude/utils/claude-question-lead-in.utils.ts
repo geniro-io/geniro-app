@@ -6,6 +6,33 @@ import {
   CLAUDE_SUMMARIZED_LEAD_IN_NOTICE,
 } from '../claude.const';
 
+/**
+ * Where {@link withAnswerNote} leaves a note for {@link ClaudeQuestionLeadIn.withNotice},
+ * which takes it off again: only the turn knows where its model reads one.
+ */
+const ANSWER_NOTE_KEY = '__geniroAnswerNote';
+
+export function withAnswerNote(
+  input: unknown,
+  note: string | undefined,
+): unknown {
+  return note === undefined
+    ? input
+    : { ...asRecord(input), [ANSWER_NOTE_KEY]: note };
+}
+
+function takeAnswerNote(input: unknown): {
+  note: string | null;
+  input: unknown;
+} {
+  const note = asString(asRecord(input)?.[ANSWER_NOTE_KEY]);
+  if (note === null) {
+    return { note, input };
+  }
+  const { [ANSWER_NOTE_KEY]: _taken, ...rest } = asRecord(input)!;
+  return { note, input: rest };
+}
+
 /** Kept per turn: which question cards were preceded by a summarized lead-in. */
 export class ClaudeQuestionLeadIn {
   private collected: string[] = [];
@@ -59,17 +86,17 @@ export class ClaudeQuestionLeadIn {
 
   withNotice(id: string, allow: boolean, updatedInput: unknown): unknown {
     const summary = this.byRequest.get(id);
-    if (summary === undefined) {
-      return updatedInput;
-    }
     this.byRequest.delete(id);
-    if (!allow) {
-      return updatedInput;
+    const { note, input } = takeAnswerNote(updatedInput);
+    const notice = [note, summary === undefined ? null : leadInNotice(summary)]
+      .filter((part) => part !== null)
+      .join('\n\n');
+    if (!allow || notice === '') {
+      return input;
     }
-    const notice = leadInNotice(summary);
     return this.codeMode
-      ? noteOnFirstQuestion(updatedInput, notice)
-      : appendToAnswer(updatedInput, notice);
+      ? noteOnFirstQuestion(input, notice)
+      : appendToAnswer(input, notice);
   }
 
   private takeCollected(): string | null {

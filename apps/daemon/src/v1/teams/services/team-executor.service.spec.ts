@@ -201,6 +201,7 @@ import {
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { itemToWire } from '../../agents/utils/item-wire';
 import { lateResultNotice } from '../../agents/utils/late-script-result';
+import { managerReplyKey } from '../../agents/utils/manager-reply';
 import { unreachableConnectorsNotice } from '../../agents/utils/mcp-allow-list';
 import type { ModelPriceLookup } from '../../agents/utils/model-prices';
 import {
@@ -487,6 +488,7 @@ class FakeItemDao {
     itemId: string,
     clientMessageId: string,
     pressTrace?: unknown,
+    fromManager = false,
   ): Promise<Item> {
     const item = this.items.find(
       (row) => row.runId === runId && row.id === itemId,
@@ -498,6 +500,7 @@ class FakeItemDao {
       ...JSON.parse(item.payload),
       clientMessageId,
       ...(pressTrace === undefined ? {} : { pressTrace }),
+      ...(fromManager ? { fromManager } : {}),
     });
     return item;
   }
@@ -550,6 +553,16 @@ class FakeItemDao {
     );
   }
 
+  async newestRowsOfKinds(
+    runId: string,
+    kinds: readonly string[],
+    limit: number,
+  ): Promise<Item[]> {
+    return this.items
+      .filter((i) => i.runId === runId && kinds.includes(i.kind))
+      .sort((a, b) => a.seq - b.seq)
+      .slice(-limit);
+  }
   async rowsByPayloadId(
     runId: string,
     kinds: readonly ItemKind[],
@@ -1415,8 +1428,8 @@ class FakeAdapter {
   questionFrom(input: unknown): AdapterQuestion | null {
     return this.projectsNoQuestion ? null : this.real.questionFrom(input);
   }
-  withAnswer(input: unknown, answer: string): unknown {
-    return this.real.withAnswer(input, answer);
+  withAnswer(input: unknown, answer: string, note?: string): unknown {
+    return this.real.withAnswer(input, answer, note);
   }
   resolveApprovalMode(
     requested: AgentApprovalMode,
@@ -2787,6 +2800,53 @@ describe('TeamExecutorService', () => {
     );
     await drain();
     expect(walked.payload).toMatchObject({ pressTrace: fresh });
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
+  it('marks the user row of a message sent from the Manager, through live delivery and a new pass', async () => {
+    const { service, claude } = setup();
+    const run = await service.startRun({
+      slug: 'from-manager',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const send = (text: string, id: string, fromManager?: boolean) =>
+      service.sendMessage(
+        run.id,
+        text,
+        [],
+        id,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { fromManager },
+      );
+    const delivered = await send('more', 'manager-1', true);
+    const own = await send('and this', 'own-1');
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    const walked = await send('next', 'manager-2', true);
+    await drain();
+    expect(delivered.payload).toMatchObject({ fromManager: true });
+    expect(own.payload).not.toHaveProperty('fromManager');
+    expect(walked.payload).toMatchObject({ fromManager: true, text: 'next' });
+    expect(claude.starts[0]!.sendUserMessage.mock.calls[0]![0]).toMatchObject({
+      text: expect.stringContaining(
+        `reply_to: "${managerReplyKey('manager-1')}"`,
+      ),
+    });
+    expect(claude.starts[1]!.input.prompt).toContain(
+      `reply_to: "${managerReplyKey('manager-2')}"`,
+    );
     completeTurn(claude.starts[1]!, 'done');
     await drain();
   });
@@ -12225,7 +12285,7 @@ describe('TeamExecutorService — agent calls', () => {
         true,
         undefined,
         undefined,
-        true,
+        { keptBySender: true },
       );
 
     inTerminal.add('s-lead');
@@ -12235,6 +12295,7 @@ describe('TeamExecutorService — agent calls', () => {
     });
     expect(asked()).toBe(before);
     expect(claude.starts).toHaveLength(1);
+    inTerminal.clear();
   });
 
   it('files a note from a continued conversation in the call it answers NOW, not the one that opened it', async () => {
@@ -34001,6 +34062,62 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     requiresUserInteraction: true,
   };
 
+  it('tells a member how to answer a question the user put back on its CLI’s own card, and never a callee its caller answered', async () => {
+    const { service, claude, approvals, callBroker } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a'), member('callee')], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+      mode: 'async',
+    });
+    await drain();
+    const [lead, callee] = claude.starts;
+    const asked = {
+      ...LATE_QUESTION,
+      questions: [
+        {
+          question: 'Which color?',
+          header: null,
+          options: [{ label: 'Red', description: null, preview: null }],
+          multiSelect: false,
+        },
+      ],
+    };
+    lead!.emit({ ...asked, id: 'q-lead' });
+    callee!.emit({ ...asked, id: 'q-callee' });
+    await drain();
+
+    approvals.resolve(
+      run.id,
+      cardIdFor(approvals, run.id, 'q-lead'),
+      true,
+      'What is red?',
+    );
+    await callBroker.answerAgent(run.id, 'a', {
+      call_id: 'call-1',
+      answer: 'What is red?',
+    });
+    await drain();
+
+    const sent = (turn: typeof lead): unknown =>
+      turn!.respondApproval.mock.calls[0]![2];
+    expect(JSON.stringify(sent(lead))).toContain('ask_user_question');
+    expect(sent(callee)).toEqual({
+      ...LATE_QUESTION.input,
+      answers: { 'Which color?': 'What is red?' },
+      response: 'What is red?',
+    });
+    await service.cancel(run.id);
+    await drain();
+  });
+
   it('refuses a member’s own CLI question once Stop was pressed, without a card', async () => {
     const { service, claude, approvals, itemDao } = questionSetup();
     const run = await service.startRun({
@@ -34193,6 +34310,65 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     await drain();
     expect(cards()).toHaveLength(2);
     completeTurn(cursor.starts[1]!, 'done');
+    await drain();
+  });
+
+  it('brings a member’s question back with the user’s words and its reply, and hands a callee’s reply to its caller', async () => {
+    const { service, userQuestions, approvals, itemDao, callBroker } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf(
+        [member('a', { name: 'Nick Fury · Manager' }), member('callee')],
+        { name: 'q' },
+      ),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const askAgain = (caller: string) =>
+      userQuestions.ask(
+        run.id,
+        caller,
+        QUESTIONS,
+        null,
+        undefined,
+        [],
+        undefined,
+        undefined,
+        'It keeps the orders.',
+      );
+    void userQuestions.ask(run.id, 'a', QUESTIONS, null);
+    await drain();
+    const first = approvals.listByRun(run.id)[0]!.requestId;
+    approvals.resolve(run.id, first, true, 'What is it for?');
+    await drain();
+    void askAgain('a');
+    await drain();
+    const cards = itemDao.items
+      .filter((i) => i.kind === 'approval_request')
+      .map((i) => JSON.parse(i.payload) as Record<string, unknown>);
+    expect(cards.at(-1)).toMatchObject({
+      askedBack: {
+        by: 'Nick Fury · Manager',
+        reply: 'It keeps the orders.',
+        words: 'What is it for?',
+        requestId: first,
+      },
+    });
+
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+      mode: 'async',
+    });
+    await drain();
+    void askAgain(callerKey('callee', 'call-1'));
+    await drain();
+    const [parked] = itemDao.items.filter((i) => i.kind === 'call_question');
+    expect(parked?.payload).toContain('It keeps the orders.');
+    await service.cancel(run.id);
     await drain();
   });
 

@@ -429,6 +429,69 @@ describe('usePhoneBackEntry', () => {
     expect(onBack).toHaveBeenCalledTimes(2);
   });
 
+  describe('in a tab iOS restored, where `traverseTo` the entry it restored the tab on moves the browser and tells the page nothing', () => {
+    async function loadPage(type: 'back_forward' | 'reload'): Promise<void> {
+      vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
+        { type } as PerformanceNavigationTiming,
+      ]);
+      vi.resetModules();
+      const loaded = await import('./use-phone-back-entry');
+      function Window({ open, onBack }: { open: boolean; onBack: () => void }) {
+        back = loaded.usePhoneBackEntry('full-screen-dialog', open, onBack, {
+          overFrame: true,
+        });
+        return null;
+      }
+      openWindow = (onBack) =>
+        act(async () => {
+          root.render(<Window open onBack={onBack} />);
+        });
+    }
+    let openWindow: (onBack: () => void) => Promise<void>;
+    let traversed: string[];
+    let forgetListeners: () => void;
+
+    beforeEach(() => {
+      const listen = vi.spyOn(window, 'addEventListener');
+      forgetListeners = () => {
+        for (const [type, listener, options] of listen.mock.calls) {
+          window.removeEventListener(type, listener, options);
+        }
+      };
+      sessionStorage.clear();
+      trackNavigation();
+      const { navigation } = window as unknown as {
+        navigation: { traverseTo: (key: string) => unknown };
+      };
+      traversed = [];
+      navigation.traverseTo = (key) => {
+        traversed.push(key);
+        return {};
+      };
+    });
+
+    afterEach(() => {
+      forgetListeners();
+      sessionStorage.clear();
+    });
+
+    it.each([
+      ['as it was restored', []],
+      ['after a reload of it', ['reload'] as const],
+    ])('closes a window on its own press %s', async (_, reloads) => {
+      await loadPage('back_forward');
+      for (const type of reloads) {
+        await loadPage(type);
+      }
+      const onBack = vi.fn();
+      await openWindow(onBack);
+      await afterPopstate(() => back(), 'the window’s ✕');
+
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(traversed).toEqual([]);
+    });
+  });
+
   describe('the address a Back lands on once the app moved over the open page', () => {
     const read = async (go: () => Promise<void>): Promise<unknown[]> => {
       const kept: boolean[] = [];
@@ -1559,6 +1622,34 @@ describe('usePhoneBackEntry — a close over a frame in a history at the browser
     steps.mockRestore();
     await systemBack();
     expect(closeThread).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops on the first screen it reaches when that is not the one under the view, rather than walking the app through its history', async () => {
+    for (const screen of ['#/one', '#/two', '#/three', '#/four']) {
+      history.pushState(null, '', screen);
+    }
+    await openViewOverThread();
+    vi.spyOn(history, 'length', 'get').mockReturnValue(HISTORY_CAP);
+    const screens: string[] = [];
+    const seen = (): void => void screens.push(location.hash);
+    window.addEventListener('hashchange', seen);
+    const step = history.back.bind(history);
+    const steps = vi
+      .spyOn(history, 'back')
+      .mockImplementationOnce(() => history.go(-3))
+      .mockImplementation(step);
+    act(() => closeOver());
+    await landed();
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, FRAME_STEP_MS * 3);
+      });
+    });
+    window.removeEventListener('hashchange', seen);
+
+    expect(closeView).toHaveBeenCalledTimes(1);
+    expect(steps).toHaveBeenCalledTimes(1);
+    expect(screens).toEqual(['#/three']);
   });
 });
 

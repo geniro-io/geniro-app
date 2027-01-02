@@ -335,7 +335,7 @@ export class TeamsController {
       true,
       undefined,
       typedAtOf(dto.pressTrace),
-      dto.keptBySender,
+      { keptBySender: dto.keptBySender, fromManager: dto.fromManager },
     );
   }
 

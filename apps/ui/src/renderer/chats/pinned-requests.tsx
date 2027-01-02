@@ -35,7 +35,7 @@ import { focusChatComposer } from './row-focus';
 import { scheduleAskWords } from './schedule-proposal-payload';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { readThreadStartsCard, startsAskWords } from './thread-starts-payload';
-import { useThreadFlag } from './thread-ui-memory';
+import { useThreadFlag, useThreadFlags } from './thread-ui-memory';
 import { TRANSCRIPT_SCROLL_CLASS } from './transcript-row';
 import { useDockTyping } from './use-dock-typing';
 import { useDraftRoom } from './use-draft-room';
@@ -47,6 +47,7 @@ import {
   FOLDED,
   useUnaskedCard,
 } from './use-unasked-card';
+import { UnseenDot } from './wait-mark';
 
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
   `pinned-requests:folded:${pinnedId}`;
@@ -75,6 +76,42 @@ function questionsOf(item: { payload?: unknown }): RequestQuestion[] {
 /** Whether the Manager's dock folds a card: every request another chat raised, whatever it asks. */
 export function foldsInManager(item: { payload?: unknown }): boolean {
   return threadQuestionRelayOfRow(item.payload) !== null;
+}
+
+/** Whether another chat's card came back with what its agent says to the user's question. */
+function bringsReply(item: { payload?: unknown }): boolean {
+  return threadQuestionRelayOfRow(item.payload)?.cameBack !== undefined;
+}
+
+const replySeenKey = (cardId: string): string => `dock-reply-seen:${cardId}`;
+
+/** The docked cards that came back with a reply and have not been on screen since. */
+function useUnseenReplies(
+  cards: readonly DockCard[],
+  onScreen: string,
+): ReadonlySet<string> {
+  const seen = useThreadFlags();
+  const shown = cards.some(
+    (card) =>
+      card.id === onScreen &&
+      bringsReply(card) &&
+      seen.get(replySeenKey(card.id)) !== true,
+  );
+  useEffect(() => {
+    if (shown) {
+      seen.set(replySeenKey(onScreen), true);
+    }
+  }, [shown, onScreen]);
+  return new Set(
+    cards
+      .filter(
+        (card) =>
+          card.id !== onScreen &&
+          bringsReply(card) &&
+          seen.get(replySeenKey(card.id)) !== true,
+      )
+      .map(({ id }) => id),
+  );
 }
 
 /** Whether a pinned request asks the user a question, rather than for an approval. */
@@ -125,19 +162,31 @@ function onlySignIns(cards: readonly DockCard[]): boolean {
 
 const waits = (card: { notSent?: boolean }): boolean => card.notSent !== true;
 
-/** What waits on the user, then the answers that were not sent, which wait on nothing. */
-export function waitingOnYouLabel(cards: readonly DockCard[]): string {
+/**
+ * What waits on the user, then the answers that were not sent, which wait on
+ * nothing, then the cards that came back with a reply. Three counts go without
+ * their lead: a phone has no room for it.
+ */
+export function waitingOnYouLabel(
+  cards: readonly DockCard[],
+  replied = 0,
+): string {
   const waiting = cards.filter(waits);
   const notSent = cards.length - waiting.length;
-  if (waiting.length === 0) {
-    return `Not sent · ${notSent} ${notSent === 1 ? 'answer' : 'answers'}`;
-  }
-  const label = waitingLabel(waiting);
-  return notSent === 0 ? label : `${label} · ${notSent} not sent`;
+  const counts =
+    waiting.length === 0
+      ? [`Not sent · ${notSent} ${notSent === 1 ? 'answer' : 'answers'}`]
+      : [
+          waitingLabel(waiting, notSent === 0 || replied === 0),
+          ...(notSent === 0 ? [] : [`${notSent} not sent`]),
+        ];
+  return [...counts, ...(replied === 0 ? [] : [`${replied} replied`])].join(
+    ' · ',
+  );
 }
 
 /** Counts the questions when every waiting card asks some, the sign-ins when only sign-ins wait, else the cards. */
-function waitingLabel(cards: readonly DockCard[]): string {
+function waitingLabel(cards: readonly DockCard[], lead: boolean): string {
   if (onlySignIns(cards)) {
     const count = cards.reduce((total, card) => total + (card.count ?? 0), 0);
     return `Sign-in needed · ${count}`;
@@ -147,7 +196,7 @@ function waitingLabel(cards: readonly DockCard[]): string {
     ? cards.reduce((total, card) => total + questionsOf(card).length, 0)
     : cards.length;
   const noun = questions ? 'question' : 'request';
-  return `Waiting on you · ${count} ${noun}${count === 1 ? '' : 's'}`;
+  return `${lead ? 'Waiting on you · ' : ''}${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
 /** Whether the page has lost focus: it sits on the body or nowhere. */
@@ -288,9 +337,12 @@ export function dockNamesOf<T extends DockCard>(
         title: `Your answer was not sent. ${asker} asked: ${asked}`,
       };
     }
+    const asks = questions.length === 0 ? toolAsksOf(card) : `asks: ${asked}`;
     return {
       id: card.id,
-      title: `${asker} ${questions.length === 0 ? toolAsksOf(card) : `asks: ${asked}`}`,
+      title: bringsReply(card)
+        ? `${asker} replied to you and ${asks}`
+        : `${asker} ${asks}`,
     };
   });
 }
@@ -333,51 +385,70 @@ const DOCK_CONTROL_REACH_CLASS = 'max-sm:after:h-[36px]';
 /** Which of several cards is on screen, with a step to each side. */
 function DockSteps({
   names,
+  replies,
   shownId,
   onShow,
 }: {
   names: readonly { id: string; title: string }[];
+  /** The cards with a reply not seen yet: the arrow on their side carries the unread dot. */
+  replies: ReadonlySet<string>;
   shownId: string;
   onShow: (id: string) => void;
 }): React.JSX.Element {
   const at = names.findIndex(({ id }) => id === shownId);
   const step = (
+    towards: readonly { id: string; title: string }[],
     to: { id: string; title: string } | undefined,
-    label: string,
+    name: string,
     glyph: 'back' | 'on',
-  ): React.JSX.Element => (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      className={cn(
-        'size-[24px] rounded-md text-muted-foreground max-sm:w-[36px]',
-        glyph === 'on' && 'max-sm:mr-[4px]',
-        PHONE_TOUCH_REACH_UP_CLASS,
-        DOCK_CONTROL_REACH_CLASS,
-        'max-sm:after:min-w-touch',
-      )}
-      disabled={to === undefined}
-      aria-label={label}
-      title={to === undefined ? label : `${label}: ${to.title}`}
-      onClick={() => to !== undefined && onShow(to.id)}>
-      {glyph === 'back' ? (
-        <ChevronLeft aria-hidden="true" className="size-[14px]" />
-      ) : (
-        <ChevronRight aria-hidden="true" className="size-[14px]" />
-      )}
-    </Button>
-  );
+  ): React.JSX.Element => {
+    const replied = towards.some(({ id }) => replies.has(id));
+    const label = replied ? `${name}, a chat replied to you` : name;
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className={cn(
+          'relative size-[24px] rounded-md text-muted-foreground max-sm:w-[36px]',
+          glyph === 'on' && 'max-sm:mr-[4px]',
+          PHONE_TOUCH_REACH_UP_CLASS,
+          DOCK_CONTROL_REACH_CLASS,
+          'max-sm:after:min-w-touch',
+        )}
+        disabled={to === undefined}
+        aria-label={label}
+        title={to === undefined ? label : `${label}: ${to.title}`}
+        onClick={() => to !== undefined && onShow(to.id)}>
+        {glyph === 'back' ? (
+          <ChevronLeft aria-hidden="true" className="size-[14px]" />
+        ) : (
+          <ChevronRight aria-hidden="true" className="size-[14px]" />
+        )}
+        {replied ? (
+          <UnseenDot
+            title="A chat replied to you"
+            className={cn(
+              'absolute top-[3px]',
+              glyph === 'back'
+                ? 'left-[3px] max-sm:left-[9px]'
+                : 'right-[3px] max-sm:right-[9px]',
+            )}
+          />
+        ) : null}
+      </Button>
+    );
+  };
   return (
     <>
-      {step(names[at - 1], 'Previous request', 'back')}
+      {step(names.slice(0, at), names[at - 1], 'Previous request', 'back')}
       <span
         data-slot="pinned-request-position"
         aria-live="polite"
         className="text-[12px] whitespace-nowrap text-muted-foreground tabular-nums max-sm:text-[13px]">
         {at + 1} of {names.length}
       </span>
-      {step(names[at + 1], 'Next request', 'on')}
+      {step(names.slice(at + 1), names[at + 1], 'Next request', 'on')}
     </>
   );
 }
@@ -385,7 +456,8 @@ function DockSteps({
 /** One part of the dock folded to a line, pressed to open it. */
 function DockLine({
   cards,
-  label = waitingOnYouLabel(cards),
+  label,
+  replies,
   part,
   onOpen,
   onPointerDown,
@@ -394,6 +466,7 @@ function DockLine({
 }: {
   cards: readonly DockCard[];
   label?: string;
+  replies: ReadonlySet<string>;
   part: DockPart;
   onOpen: () => void;
   onPointerDown?: () => void;
@@ -401,6 +474,7 @@ function DockLine({
   slot?: string;
 }): React.JSX.Element {
   const waiting = cards.filter(waits);
+  const replied = cards.filter(({ id }) => replies.has(id)).length;
   const nothingWaits = waiting.length === 0;
   const signIns = onlySignIns(waiting);
   const Glyph = nothingWaits
@@ -432,7 +506,12 @@ function DockLine({
         PHONE_TOUCH_ROW_CLASS,
       )}>
       <Glyph aria-hidden="true" className="size-[14px] shrink-0" />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="min-w-0 flex-1 truncate">
+        {label ?? waitingOnYouLabel(cards, replied)}
+      </span>
+      {replied === 0 ? null : (
+        <UnseenDot title="A chat replied to you" className="-ml-[4px]" />
+      )}
       <FoldChevron
         open={false}
         slot="pinned-request-chevron"
@@ -606,6 +685,7 @@ export function PinnedRequests<T extends DockCard>({
   const lentRoom = useRef(false);
   const cardsRef = useRef<HTMLDivElement>(null);
   const onScreen = asLine ? FOLDED : (shownId ?? FOLDED);
+  const replies = useUnseenReplies(relayed, onScreen);
   const unasked = useUnaskedCard(cardsRef, {
     onScreen,
     waiting: [...requests, ...relayed].map(({ id }) => id),
@@ -691,6 +771,7 @@ export function PinnedRequests<T extends DockCard>({
         <DockLine
           cards={asideLine === 'own' ? requests : relayed}
           label={asideLine === 'own' ? ownLabel : undefined}
+          replies={replies}
           part={asideLine}
           onOpen={() => unasked.bring(() => openPart(asideLine))}
         />
@@ -752,6 +833,7 @@ export function PinnedRequests<T extends DockCard>({
                 : relayed
           }
           label={part === 'own' && typing !== 'message' ? ownLabel : undefined}
+          replies={replies}
           part={part}
           onPointerDown={() => {
             lentRoom.current = typing === 'message';
@@ -775,6 +857,7 @@ export function PinnedRequests<T extends DockCard>({
             {shownCards.length > 1 ? (
               <DockSteps
                 names={names}
+                replies={replies}
                 shownId={shownId}
                 onShow={(id) => unasked.bring(() => show(id))}
               />

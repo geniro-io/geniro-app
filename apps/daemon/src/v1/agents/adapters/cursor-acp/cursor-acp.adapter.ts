@@ -3881,8 +3881,8 @@ export class CursorAcpAdapter extends AgentAdapter {
    * a tool input the way claude's is — the request is a JSON-RPC call, not a
    * tool call — so it rides a key both ends of this adapter own.
    */
-  override withAnswer(input: unknown, answer: string): unknown {
-    return withCursorAnswer(input, answer);
+  override withAnswer(input: unknown, answer: string, note?: string): unknown {
+    return withCursorAnswer(input, answer, note);
   }
 }
 

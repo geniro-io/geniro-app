@@ -814,6 +814,7 @@ export class ChatController {
       backgroundWork: dto.backgroundWork,
       waitForAnswer: dto.waitForAnswer,
       pressTrace: dto.pressTrace,
+      fromManager: dto.fromManager,
       byPerson: true,
       keptBySender: dto.keptBySender,
       typedAt: typedAtOf(dto.pressTrace),

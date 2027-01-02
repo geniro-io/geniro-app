@@ -227,7 +227,7 @@ describe('team avatar routes', () => {
 });
 
 describe('POST /v1/teams/runs/:runId/messages', () => {
-  it('hands the press trace and what the queue waits for to the executor, behind no stored text or review', async () => {
+  it('hands the press trace, what the queue waits for and where it was written to the executor, behind no stored text or review', async () => {
     const executor = { sendMessage: vi.fn(async () => ({ id: 'item-1' })) };
     const controller = Object.create(
       TeamsController.prototype,
@@ -247,6 +247,7 @@ describe('POST /v1/teams/runs/:runId/messages', () => {
       waitForAnswer: true,
       keptBySender: true,
       resends: ['d-1'],
+      fromManager: false,
     });
 
     expect(executor.sendMessage).toHaveBeenCalledWith(
@@ -263,7 +264,7 @@ describe('POST /v1/teams/runs/:runId/messages', () => {
       true,
       undefined,
       '2026-12-12T10:00:00.000Z',
-      true,
+      { keptBySender: true, fromManager: false },
     );
   });
 

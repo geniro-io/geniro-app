@@ -61,6 +61,9 @@ function tab(overrides: Partial<BrowserTabState> = {}): BrowserTabState {
     authRequest: null,
     name: null,
     color: null,
+    pageWidth: null,
+    picked: null,
+    find: null,
     ...overrides,
   };
 }
@@ -1046,6 +1049,239 @@ describe('BrowserPane — closing a tab', () => {
     await act(async () => button('Close Second').click());
 
     expect(close).toHaveBeenCalledExactlyOnceWith(RUN, 't2');
+  });
+});
+
+describe('BrowserPane — the page on show', () => {
+  const pane = (props: Partial<Parameters<typeof BrowserPane>[0]> = {}) => (
+    <BrowserPane runId={RUN} visible onClose={() => undefined} {...props} />
+  );
+  const choose = async (label: string): Promise<void> => {
+    await openBrowserMenu();
+    await act(async () => button(label).click());
+  };
+
+  it('asks before it clears cookies', async () => {
+    const act_ = vi.fn<GeniroApi['browserTabAction']>(() => Promise.resolve());
+    overrides.browserTabAction = act_;
+    showState(run([tab()]));
+    await render(pane());
+
+    await choose('Clear cookies…');
+    expect(act_).not.toHaveBeenCalled();
+    await act(async () => button('Cancel').click());
+    expect(act_).not.toHaveBeenCalled();
+
+    await choose('Clear cookies…');
+    await act(async () => button('Clear cookies').click());
+    expect(act_).toHaveBeenCalledExactlyOnceWith(RUN, 't1', 'clearCookies');
+  });
+
+  it("gives a phone's page its width in the middle of the pane, and the whole pane back", async () => {
+    showState(run([tab({ pageWidth: 390 })]));
+    const setWidth = vi.fn<GeniroApi['browserSetPageWidth']>(() =>
+      Promise.resolve(),
+    );
+    overrides.browserSetPageWidth = setWidth;
+    window.geniro = createPreloadStub(overrides);
+    PLACEHOLDER.width = 500;
+    try {
+      await render(pane());
+      await until(() =>
+        expect(setBounds).toHaveBeenLastCalledWith(RUN, {
+          x: 65,
+          y: 34,
+          width: 390,
+          height: 172,
+          room: { width: 500, height: 200 },
+        }),
+      );
+
+      await act(async () =>
+        container
+          .querySelector<HTMLElement>('[data-slot="browser-width-chip"]')
+          ?.click(),
+      );
+      expect(setWidth).toHaveBeenLastCalledWith(RUN, 't1', null);
+    } finally {
+      PLACEHOLDER.width = 300;
+    }
+  });
+
+  it('picks elements until Escape, which then reaches nothing else', async () => {
+    const pick = vi.fn<GeniroApi['browserPick']>(() => Promise.resolve());
+    overrides.browserPick = pick;
+    showState(run([tab()]));
+    await render(pane());
+
+    await act(async () => button('Select an element on the page').click());
+    expect(pick).toHaveBeenLastCalledWith(RUN, 't1', true);
+    emit({
+      state: run([tab({ picked: 0 })]),
+      agentOpenedTabId: null,
+      dockedBack: false,
+    });
+    const heard = vi.fn();
+    document.body.addEventListener('keydown', heard);
+    await act(async () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      ),
+    );
+    document.body.removeEventListener('keydown', heard);
+
+    expect(pick).toHaveBeenLastCalledWith(RUN, 't1', false);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it('lets the user stop an agent that works in the page they pick from', async () => {
+    const stop = vi.fn(() => Promise.resolve());
+    overrides.browserStopAgent = stop;
+    showState(run([tab({ picked: 0, drivenBy: 'Engineer' })]));
+    await render(pane());
+
+    await act(async () =>
+      container
+        .querySelector<HTMLElement>(
+          '[data-slot="browser-bar-note"] [data-slot="browser-driving-banner"] button',
+        )
+        ?.click(),
+    );
+
+    expect(stop).toHaveBeenCalledExactlyOnceWith(RUN, 't1');
+  });
+
+  it('goes on picking through a page that did not load, and can be ended there', async () => {
+    const pick = vi.fn<GeniroApi['browserPick']>(() => Promise.resolve());
+    overrides.browserPick = pick;
+    showState(run([tab({ picked: 0 })]));
+    await render(pane());
+
+    emit({
+      state: run([
+        tab({
+          picked: 0,
+          error: {
+            code: -102,
+            description: 'refused',
+            url: 'https://example.com/',
+            certificate: false,
+          },
+        }),
+      ]),
+      agentOpenedTabId: null,
+      dockedBack: false,
+    });
+    expect(pick).not.toHaveBeenCalled();
+
+    await act(async () => button('Select an element on the page').click());
+    expect(pick).toHaveBeenCalledExactlyOnceWith(RUN, 't1', false);
+  });
+
+  it('stops picking once its page is out of sight', async () => {
+    const pick = vi.fn<GeniroApi['browserPick']>(() => Promise.resolve());
+    overrides.browserPick = pick;
+    showState(run([tab({ picked: 1 })]));
+    await render(pane());
+    pick.mockClear();
+
+    await render(pane({ visible: false }));
+
+    expect(pick).toHaveBeenCalledExactlyOnceWith(RUN, 't1', false);
+  });
+
+  it('searches the page for ⌘F pressed in the browser, and leaves the chat search alone', async () => {
+    const find = vi.fn<GeniroApi['browserFind']>(() => Promise.resolve());
+    overrides.browserFind = find;
+    showState(run([tab()]));
+    await render(pane());
+    const chatSearch = vi.fn();
+    window.addEventListener('keydown', chatSearch);
+
+    await act(async () =>
+      container.querySelector('input[aria-label="Address"]')?.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'f',
+          code: 'KeyF',
+          metaKey: true,
+          bubbles: true,
+        }),
+      ),
+    );
+    window.removeEventListener('keydown', chatSearch);
+    expect(chatSearch).not.toHaveBeenCalled();
+
+    const field = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Find on page"]',
+    );
+    await act(async () => setValue(field, 'needle'));
+    expect(find).toHaveBeenLastCalledWith(RUN, 't1', {
+      text: 'needle',
+      forward: true,
+      next: false,
+    });
+    await act(async () => press(field, 'Enter'));
+    expect(find).toHaveBeenLastCalledWith(RUN, 't1', {
+      text: 'needle',
+      forward: true,
+      next: true,
+    });
+    await act(async () => press(field, 'Escape'));
+    expect(find).toHaveBeenLastCalledWith(RUN, 't1', null);
+  });
+
+  it('offers no picture and no search of a page that did not load', async () => {
+    showState(
+      run([
+        tab({
+          error: {
+            code: -102,
+            description: 'ERR_CONNECTION_REFUSED',
+            url: 'https://a.test/',
+            certificate: false,
+          },
+        }),
+      ]),
+    );
+    await render(pane());
+
+    await openBrowserMenu();
+
+    expect(option('Add screenshot to message')).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(option('Find on page⌘F')).toHaveProperty('disabled', true);
+  });
+
+  it('says why a picture did not reach the message, without Electron’s own words', async () => {
+    overrides.browserShotToMessage = () =>
+      Promise.reject(
+        new Error(
+          "Error invoking remote method 'geniro:browserShotToMessage': Error: The chat’s message already holds 8 images",
+        ),
+      );
+    showState(run([tab()]));
+    await render(pane());
+
+    await openBrowserMenu();
+    await act(async () => option('Add screenshot to message')!.click());
+
+    expect(container.textContent).toContain('already holds 8 images');
+    expect(container.textContent).not.toContain('invoking remote method');
+  });
+
+  it('says what went wrong with a click that picked', async () => {
+    await render(pane());
+
+    emit({
+      state: run([tab()]),
+      agentOpenedTabId: null,
+      dockedBack: false,
+      problem: 'That element could not be read.',
+    });
+
+    expect(container.textContent).toContain('That element could not be read.');
   });
 });
 

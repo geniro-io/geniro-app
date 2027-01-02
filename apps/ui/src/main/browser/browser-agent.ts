@@ -1,9 +1,17 @@
 import type { Session, WebContents } from 'electron';
 
-import type { BrowserTabLabel } from '../../shared/contracts';
+import {
+  type BrowserPageWidth,
+  type BrowserTabLabel,
+  PHONE_PAGE_WIDTH,
+} from '../../shared/contracts';
 import { ArtifactPreviewTimeoutError } from '../artifact-preview';
 import { readCodeStamp } from '../code-stamp';
-import { AgentOp, navigationNeedsApproval } from './browser-agent-op';
+import {
+  AGENT_STOP_SENTENCE,
+  AgentOp,
+  navigationNeedsApproval,
+} from './browser-agent-op';
 import {
   type ArtifactPreviewPages,
   BROWSER_SCREENSHOT_MAX_BASE64,
@@ -19,11 +27,9 @@ import {
 import {
   type BrowserTab,
   type BrowserTabLabelField,
-  isWebUrl,
   liveContentsOf,
   NAVIGATION_ABORTED,
   type OpenTabOptions,
-  webHostOf,
 } from './browser-service';
 import {
   type AxNode,
@@ -33,11 +39,11 @@ import {
   formatAxTree,
 } from './browser-snapshot';
 import { proxyConnectFailure } from './egress-proxy';
-import {
-  type PageDocument,
-  PageDocuments,
-  type RemoteObject,
-} from './page-documents';
+import type { Point } from './element-picker';
+import type { PageDocument, RemoteObject } from './page-documents';
+import { holdPageViewport, pageMetricsCommand } from './page-width';
+import { attachDebugger, debuggerOf, type TabDebugger } from './tab-debugger';
+import { isWebUrl, webHostOf } from './web-address';
 
 const OP_TIMEOUT_MS = 18_000;
 const LOAD_WAIT_MS = 15_000;
@@ -69,6 +75,15 @@ export interface BrowserAgentHost {
   getTab(runId: string, tabId: string): BrowserTab | undefined;
   listTabs(runId: string): BrowserTab[];
   activeTabId(runId: string): string | null;
+  /** Brings back the tabs the chat had when Geniro last quit, before anything asks for one. */
+  restoreTabs(runId: string): Promise<void>;
+  /** Loads a tab brought back that way. */
+  wake(tab: BrowserTab): void;
+  setPageWidth(
+    runId: string,
+    tabId: string,
+    width: BrowserPageWidth | null,
+  ): Promise<void>;
   chatSession(runId: string): Promise<Session>;
   openTab(
     runId: string,
@@ -138,15 +153,6 @@ interface Done {
   pictureHeight?: number;
 }
 
-interface TabState {
-  bound: boolean;
-  enabled: boolean;
-  hearsDialogs: boolean;
-  documents: PageDocuments;
-}
-
-const tabStates = new WeakMap<BrowserTab, TabState>();
-
 /** Each running operation that can be given up, by its request, so the daemon can end it. */
 const operations = new Map<string, { abort: () => void }>();
 
@@ -199,93 +205,19 @@ const sleep = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
-function stateOf(tab: BrowserTab): TabState {
-  let state = tabStates.get(tab);
-  if (state === undefined) {
-    state = {
-      bound: false,
-      enabled: false,
-      hearsDialogs: false,
-      documents: new PageDocuments((method, params) =>
-        tab.view.webContents.debugger.sendCommand(method, params),
-      ),
-    };
-    tabStates.set(tab, state);
-  }
-  return state;
-}
-
-/**
- * Closes a dialog the page opened while an agent drives the tab: until it is
- * answered the page runs nothing, so neither the operation nor Stop could end.
- * One that opens at any other time, or under an operation that only watches,
- * is the user's, and leaving a page has its own guard (`will-prevent-unload`).
- */
-function closeDialog(tab: BrowserTab, params: Record<string, unknown>): void {
-  const { op } = tab;
-  const type = String(params.type);
-  if (op === null || op.observes || type === 'beforeunload') {
-    return;
-  }
-  // The text is the page's own: an agent may read it only where it may read the page.
-  const message = op.approves(webHostOf(String(params.url ?? '')))
-    ? String(params.message ?? '')
-    : null;
-  op.dialogs.push({ type, message });
-  const contents = tab.view.webContents;
-  contents.debugger
-    .sendCommand('Page.handleJavaScriptDialog', { accept: false })
-    .then(() => {
-      // Electron leaves its own box for the answered dialog open until told; only it listens to this event.
-      setImmediate(() => contents.emit('-cancel-dialogs'));
-    })
-    .catch(() => undefined);
-}
-
-function attach(tab: BrowserTab): TabState {
-  const contents = tab.view.webContents;
-  if (contents.isDevToolsOpened()) {
+function attach(tab: BrowserTab): TabDebugger {
+  if (tab.view.webContents.isDevToolsOpened()) {
     throw new AgentError(
       'DevTools is open on this tab — close it and try again',
     );
   }
-  const state = stateOf(tab);
-  const dbg = contents.debugger;
-  if (!state.bound) {
-    state.bound = true;
-    dbg.on('message', (_event, method, params: Record<string, unknown>) => {
-      state.documents.hear(method, params);
-      if (method === 'Page.javascriptDialogOpening') {
-        closeDialog(tab, params);
-      }
-    });
-    dbg.on('detach', () => {
-      state.enabled = false;
-      state.hearsDialogs = false;
-      state.documents.forget();
-    });
+  try {
+    return attachDebugger(tab);
+  } catch (error) {
+    throw new AgentError(
+      error instanceof Error ? error.message : String(error),
+    );
   }
-  if (!dbg.isAttached()) {
-    state.enabled = false;
-    state.hearsDialogs = false;
-    state.documents.forget();
-    try {
-      dbg.attach('1.3');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (!/already attached/i.test(message)) {
-        throw new AgentError(`Could not attach to the tab: ${message}`);
-      }
-    }
-  }
-  if (!state.hearsDialogs) {
-    state.hearsDialogs = true;
-    // Not awaited: it takes effect at once, and a page not loaded yet answers late.
-    dbg.sendCommand('Page.enable').catch(() => {
-      state.hearsDialogs = false;
-    });
-  }
-  return state;
 }
 
 async function ensureAttached(tab: BrowserTab): Promise<void> {
@@ -586,7 +518,7 @@ async function centreOf(
   ctx: Ctx,
   backendNodeId: number,
   ref: string,
-): Promise<{ x: number; y: number }> {
+): Promise<Point> {
   try {
     await ctx.send('DOM.scrollIntoViewIfNeeded', { backendNodeId });
     const { model } = await ctx.send<{ model: { content: number[] } }>(
@@ -608,23 +540,64 @@ const TWO_FRAMES =
 
 /**
  * Chromium takes input sent to a page that has not drawn yet and drops it, and
- * a page off screen draws only while it is told it is in view. A page that
- * still does not draw leaves the operation waiting here, with nothing sent.
+ * a page off screen draws only while it is told it is in view, in a window of
+ * its own (`BrowserService.park`). A page that still does not draw leaves the
+ * operation waiting here, with nothing sent.
  */
 async function drawn(ctx: Ctx): Promise<void> {
   const step = 'waiting for the page to draw';
-  // Told it is out of view, a page off every window never draws again: it stays told until its tab is shown.
-  if (ctx.tab.attachedTo === null) {
-    ctx.tab.toldInView = true;
-  } else {
-    ctx.atEnd('Emulation.setFocusEmulationEnabled', { enabled: false });
-  }
+  ctx.atEnd('Emulation.setFocusEmulationEnabled', { enabled: false });
   await ctx.send('Emulation.setFocusEmulationEnabled', { enabled: true }, step);
   await ctx.send(
     'Runtime.evaluate',
     { expression: TWO_FRAMES, awaitPromise: true },
     step,
   );
+}
+
+/** Has the user's picking of an element, which goes on, stand aside for `work`. */
+function besidePicking<T>(
+  { tab, op }: Ctx,
+  work: (mark: (at: Point) => Point) => Promise<T>,
+): Promise<T> {
+  return tab.picker === null
+    ? work((at) => at)
+    : tab.picker.letAgent(op.signal, work);
+}
+
+/** Presses a point of the page: a tap where the page is held at a phone's width. */
+function pressAt(ctx: Ctx, point: Point): Promise<void> {
+  // Input is placed in the view, which a held width draws larger or smaller than the page is.
+  const scale = ctx.tab.viewport?.scale ?? 1;
+  return besidePicking(ctx, async (mark) => {
+    // A picture of a picked element may still hold up the size the page was given as the operation began.
+    await holdPageViewport(ctx.tab, ctx.tab.viewport);
+    await sendPress(ctx, mark({ x: point.x * scale, y: point.y * scale }));
+  });
+}
+
+async function sendPress(ctx: Ctx, at: Point): Promise<void> {
+  if (ctx.tab.viewport?.phone === true) {
+    await ctx.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [at],
+    });
+    await ctx.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    return;
+  }
+  const mouse = { ...at, button: 'left', clickCount: 1 };
+  await ctx.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+  await ctx.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    ...mouse,
+  });
+  await ctx.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    ...mouse,
+  });
 }
 
 interface KeySpec {
@@ -786,6 +759,7 @@ async function pressKey(ctx: Ctx, key: string): Promise<void> {
     nativeVirtualKeyCode: spec.keyCode,
     ...(spec.modifiers === undefined ? {} : { modifiers: spec.modifiers }),
   };
+  ctx.op.key = spec.key;
   await ctx.send('Input.dispatchKeyEvent', {
     type: 'keyDown',
     ...base,
@@ -793,6 +767,7 @@ async function pressKey(ctx: Ctx, key: string): Promise<void> {
     ...(spec.commands === undefined ? {} : { commands: spec.commands }),
   });
   await ctx.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  ctx.op.key = null;
 }
 
 function cookieDetails(cookie: BrowserCookieInput): Electron.CookiesSetDetails {
@@ -860,6 +835,19 @@ function parseWebUrl(url: string): string {
     throw new AgentError(`"${url}" is not an http or https address`);
   }
   return new URL(url).href;
+}
+
+const PAGE_WIDTHS: Record<
+  Extract<BrowserOp, { kind: 'width' }>['width'],
+  BrowserPageWidth | null
+> = { phone: PHONE_PAGE_WIDTH, desktop: 1280, pane: null };
+
+function widthReply({ id, pageWidth }: BrowserTab): string {
+  if (pageWidth === null) {
+    return `Tab ${id} follows the width of the browser pane again.`;
+  }
+  const touch = pageWidth === PHONE_PAGE_WIDTH ? ' as a phone with touch' : '';
+  return `Tab ${id} is held at ${pageWidth} px wide${touch} until you or the user change it.`;
 }
 
 const TITLE_MAX = 200;
@@ -1095,7 +1083,22 @@ async function tabOp(
   };
   try {
     const done = await tellingDialogs(op, () =>
-      guarded(op, () => work(ctx), timeoutDetail, limitMs),
+      guarded(
+        op,
+        async () => {
+          if (tab.asleep !== null && readsCurrentPage) {
+            op.step = LOADING_STEP;
+            const loaded = waitForLoad(tab, LOAD_WAIT_MS);
+            hearDialogs(tab);
+            host.wake(tab);
+            await loaded;
+            checkOp(op);
+          }
+          return work(ctx);
+        },
+        timeoutDetail,
+        limitMs,
+      ),
     );
     return { ...done, tab: done.tab ?? tab.id };
   } finally {
@@ -1313,6 +1316,9 @@ function shownPage(tab: BrowserTab): {
   host: string | null;
 } {
   const contents = tab.view.webContents;
+  if (tab.asleep !== null) {
+    return { ...tab.asleep, host: webHostOf(tab.asleep.url) };
+  }
   try {
     const { url: shown, origin } = contents.mainFrame;
     // A page that failed to load goes by the address it was asked for.
@@ -1344,7 +1350,7 @@ async function shownDocument(ctx: Ctx): Promise<PageDocument | null> {
   const { frameTree } = await ctx.send<{
     frameTree: { frame: { id: string } };
   }>('Page.getFrameTree', undefined, LOCATING_STEP);
-  return stateOf(ctx.tab).documents.inFrame(frameTree.frame.id);
+  return debuggerOf(ctx.tab).documents.inFrame(frameTree.frame.id);
 }
 
 /** The document the tab shows, when the chat may read it, else why it cannot be read now. */
@@ -1500,7 +1506,7 @@ async function waitFor(ctx: Ctx, wait: WaitOp): Promise<Done> {
 
 async function readConsole(ctx: Ctx): Promise<Done> {
   await ctx.send('Runtime.enable');
-  const { documents } = stateOf(ctx.tab);
+  const { documents } = debuggerOf(ctx.tab);
   await Promise.race([documents.hostsAsked(), sleep(CONSOLE_HOSTS_WAIT_MS)]);
   const { shown, withheld } = documents.consoleLines((host) =>
     mayRead(ctx, host),
@@ -1670,7 +1676,8 @@ async function resizeViewport(
   width: number | undefined,
   height: number | undefined,
 ): Promise<void> {
-  ctx.atEnd('Emulation.clearDeviceMetricsOverride');
+  const { method, params } = pageMetricsCommand(ctx.tab.viewport);
+  ctx.atEnd(method, params);
   await ctx.send('Emulation.setDeviceMetricsOverride', {
     width: width ?? page.width ?? 1280,
     height: height ?? page.height ?? 800,
@@ -1921,26 +1928,7 @@ async function execute(
         async (ctx) => {
           const backendNodeId = backendIdOf(ctx.tab, op.ref);
           await drawn(ctx);
-          const point = await centreOf(ctx, backendNodeId, op.ref);
-          const mouse = {
-            x: point.x,
-            y: point.y,
-            button: 'left',
-            clickCount: 1,
-          };
-          await ctx.send('Input.dispatchMouseEvent', {
-            type: 'mouseMoved',
-            x: point.x,
-            y: point.y,
-          });
-          await ctx.send('Input.dispatchMouseEvent', {
-            type: 'mousePressed',
-            ...mouse,
-          });
-          await ctx.send('Input.dispatchMouseEvent', {
-            type: 'mouseReleased',
-            ...mouse,
-          });
+          await pressAt(ctx, await centreOf(ctx, backendNodeId, op.ref));
           await settle(ctx);
           return { text: `Clicked ${op.ref}` };
         },
@@ -1981,12 +1969,14 @@ async function execute(
       return tabOp(host, req, op.tab, [], (ctx) => scroll(ctx, op.ref, op.dy));
     case 'screenshot':
       return tabOp(host, req, op.tab, [], (ctx) =>
-        screenshot(ctx, {
-          fullPage: op.fullPage,
-          view: op.view,
-          ...(op.width === undefined ? {} : { width: op.width }),
-          ...(op.height === undefined ? {} : { height: op.height }),
-        }),
+        besidePicking(ctx, () =>
+          screenshot(ctx, {
+            fullPage: op.fullPage,
+            view: op.view,
+            ...(op.width === undefined ? {} : { width: op.width }),
+            ...(op.height === undefined ? {} : { height: op.height }),
+          }),
+        ),
       );
     case 'console':
       return tabOp(host, req, op.tab, [], readConsole);
@@ -2020,12 +2010,33 @@ async function execute(
               tab.ownCookiesLabel === null
                 ? null
                 : `own cookies: ${tab.ownCookiesLabel}`,
+              tab.pageWidth === null ? null : `${tab.pageWidth} px wide`,
             ].filter((note) => note !== null);
             return `${describeTab(tab, reader)}${notes.length === 0 ? '' : ` (${notes.join(', ')})`}`;
           })
           .join('\n'),
       };
     }
+    case 'width':
+      return tabOp(
+        host,
+        req,
+        op.tab,
+        [],
+        async (ctx) => {
+          ctx.op.step = 'resizing the page';
+          await besidePicking(ctx, async () => {
+            await host.setPageWidth(
+              req.runId,
+              ctx.tab.id,
+              PAGE_WIDTHS[op.width],
+            );
+            await sleep(RESIZE_SETTLE_MS);
+          });
+          return { text: widthReply(ctx.tab) };
+        },
+        { readsCurrentPage: false },
+      );
     case 'label': {
       if (host.getTab(req.runId, op.tab) === undefined) {
         throw new AgentError(
@@ -2047,6 +2058,12 @@ async function execute(
       if (tab === undefined) {
         throw new AgentError(
           `No tab ${op.tab} in this chat — call browser_tabs`,
+        );
+      }
+      // The tab beside it would take the user's next click.
+      if (tab.picker !== null) {
+        throw new AgentError(
+          `The user is selecting an element in tab ${op.tab}, so it was left open — close it later`,
         );
       }
       await host.closeTab(req.runId, op.tab);
@@ -2107,6 +2124,34 @@ const ENDS_WITH_SENDER: ReadonlySet<BrowserOp['kind']> = new Set([
   'pluginPicture',
 ]);
 
+/** What draws in a window of its own or reads a folder: the chat's tabs are none of its business. */
+const WORKS_WITHOUT_TABS: ReadonlySet<BrowserOp['kind']> = new Set([
+  'artifactPreview',
+  'pluginPicture',
+  'codeStamp',
+]);
+
+/** An operation given up meanwhile never starts. */
+async function bringTabsBack(
+  host: BrowserAgentHost,
+  { id, runId }: BrowserRequest,
+): Promise<void> {
+  let givenUp = false;
+  operations.set(id, {
+    abort: () => {
+      givenUp = true;
+    },
+  });
+  try {
+    await host.restoreTabs(runId);
+  } finally {
+    operations.delete(id);
+  }
+  if (givenUp) {
+    throw new AgentError(AGENT_STOP_SENTENCE);
+  }
+}
+
 /** Runs one operation the daemon relayed and answers the reply it sends back to `sender`. */
 export async function runBrowserAgentRequest(
   host: BrowserAgentHost,
@@ -2131,6 +2176,9 @@ export async function runBrowserAgentRequest(
       ? cancelWithSender(sender, request.id)
       : null;
   try {
+    if (!WORKS_WITHOUT_TABS.has(request.op.kind)) {
+      await bringTabsBack(host, request);
+    }
     const done = await execute(host, request, request.op);
     return { id: request.id, ok: true, ...done };
   } catch (error) {

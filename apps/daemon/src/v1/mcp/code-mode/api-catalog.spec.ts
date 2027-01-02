@@ -44,7 +44,7 @@ describe('api catalog', () => {
 
   it('indexes each function by its name alone, leaving its description to describe', () => {
     const functions = offeredFunctions([tool([listTasks])], context);
-    expect(apiIndex(functions)).toBe('list_tasks(input)');
+    expect(apiIndex(functions)).toBe('list_tasks({…})');
   });
 
   it('names the keys a function cannot do without, a key a synonym may stand in for included', () => {
@@ -67,7 +67,7 @@ describe('api catalog', () => {
     const functions = offeredFunctions([tool([callAgent, listTasks])], context);
     expect(apiIndex(functions).split('\n')).toEqual([
       'call_agent({agent, message})',
-      'list_tasks(input)',
+      'list_tasks({…})',
     ]);
   });
 
@@ -157,7 +157,7 @@ describe('api catalog', () => {
     const functions = offeredFunctions([entry], context);
     expect(apiIndex(functions).split('\n')).toEqual([
       'memory_save({title: string /* one line */, body: string}) — details go in body',
-      'list_tasks(input)',
+      'list_tasks({…})',
     ]);
   });
 
@@ -167,7 +167,7 @@ describe('api catalog', () => {
       indexHint: () => ({ note: 'filter by project_id' }),
     };
     expect(apiIndex(offeredFunctions([entry], context))).toBe(
-      'list_tasks(input) — filter by project_id',
+      'list_tasks({…}) — filter by project_id',
     );
   });
 });

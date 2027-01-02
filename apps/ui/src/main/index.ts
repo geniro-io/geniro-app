@@ -50,6 +50,10 @@ import {
   runStillExists,
   sweepOrphanedBrowserPartitions,
 } from './browser/browser-sessions';
+import {
+  BROWSER_TABS_DIR_NAME,
+  BrowserTabStore,
+} from './browser/browser-tab-store';
 import { type EgressProxy, startEgressProxy } from './browser/egress-proxy';
 import { readClis } from './cli-detect';
 import { dropInheritedAccount, useCodeAccountDaemon } from './code-account-env';
@@ -1305,8 +1309,11 @@ function daemonCameUp(handle: DaemonHandle): void {
   keepAwake.poke();
 }
 
+const browserTabStore = (): BrowserTabStore =>
+  new BrowserTabStore(join(app.getPath('userData'), BROWSER_TABS_DIR_NAME));
+
 /**
- * Removes the browser jars of chats that no longer exist, once per launch and
+ * Removes the browser jars and tabs of chats that no longer exist, once per launch and
  * before the browser makes any session; `browserReady` opens when it is done.
  */
 function startBrowserSweep(handle: DaemonHandle | null): void {
@@ -1317,9 +1324,16 @@ function startBrowserSweep(handle: DaemonHandle | null): void {
   void (async () => {
     try {
       if (handle !== null) {
+        const asked = new Map<string, Promise<boolean>>();
+        const stillExists = (runId: string): Promise<boolean> => {
+          const answer = asked.get(runId) ?? runStillExists(handle, runId);
+          asked.set(runId, answer);
+          return answer;
+        };
+        await browserTabStore().sweep(stillExists);
         const removed = await sweepOrphanedBrowserPartitions(
           app.getPath('userData'),
-          (runId) => runStillExists(handle, runId),
+          stillExists,
         );
         if (removed.length > 0) {
           void reportMainLog(
@@ -1442,6 +1456,8 @@ function main(): void {
       openGuide: () => showInMain(IPC.onOpenGuide),
       openPractice: () => showInMain(IPC.onOpenPractice),
       pageChord: (chord) => sendPageChord(mainWindow, createMainWindow, chord),
+      findOnPage: () => browser?.findFromPage(),
+      pickOnPage: () => browser?.pickFromPage(),
       reload: (ignoreCache) => {
         reloadFocused({ browser: () => browser, terminals }, ignoreCache).catch(
           (err: unknown) => {
@@ -1597,6 +1613,7 @@ function main(): void {
           renderArtifactPreview(hiddenPageDeps, pages, signal),
         picturePlugin: (page, signal) =>
           renderPluginPicture(hiddenPageDeps, page, signal),
+        tabStore: browserTabStore(),
         hasJarOnDisk: (runId) =>
           existsSync(chatPartitionDir(app.getPath('userData'), runId)),
         log: (message) => {

@@ -5545,6 +5545,58 @@ describe('Chats transcript auto-scroll', () => {
     expect(anyIntoView).not.toHaveBeenCalled();
   });
 
+  it('puts an element picked in the browser of a chat that is not open into that chat’s message', async () => {
+    const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
+    api.listChats.mockResolvedValue([run1, run2]);
+    api.listRunItems.mockResolvedValue([]);
+    let picked: Parameters<GeniroApi['onBrowserPicture']>[0] | null = null;
+    const answered = vi.fn(() => Promise.resolve());
+    window.geniro = {
+      ...window.geniro,
+      browserAnswerPicture: answered,
+      onBrowserPicture: (listener) => {
+        picked = listener;
+        return () => undefined;
+      },
+    };
+    const { client } = makeClient();
+    const container = await mount(client);
+    const cards = (): number =>
+      container.querySelectorAll('[data-slot="picked-element"]').length;
+    const element = {
+      name: 'Pay',
+      tag: 'button',
+      role: 'button',
+      url: 'https://shop.test/',
+      selector: '#pay',
+      text: 'Pay',
+      width: 10,
+      height: 10,
+    };
+    await clickRun(container, 'My chat');
+
+    await act(async () =>
+      picked?.({
+        id: 'p1',
+        runId: 'r2',
+        name: 'Pay',
+        data: 'iVBORw==',
+        element,
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(localStorage.getItem('geniro.composerDrafts')).toContain('r2'),
+    );
+
+    expect(answered).toHaveBeenCalledExactlyOnceWith('p1', {
+      refusal: null,
+      number: 1,
+    });
+    expect(cards()).toBe(0);
+    await clickRun(container, 'Second chat');
+    expect(cards()).toBe(1);
+  });
+
   it('keeps an unsent draft with the thread it was written in', async () => {
     // The ask: a message typed but not sent must stay in ITS thread when the
     // user looks at another one — and must not follow them there, where the

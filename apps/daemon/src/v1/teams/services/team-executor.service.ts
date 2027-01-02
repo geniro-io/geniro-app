@@ -295,6 +295,7 @@ import {
   gatewaySameServerPrompt,
   gatewayTurnServers,
 } from '../../agents/utils/mcp-gateway';
+import { storedImage, turnImageOf } from '../../agents/utils/message-images';
 import {
   messageToResend,
   resendContent,
@@ -4930,14 +4931,13 @@ export class TeamExecutorService
     images: SendMessageImage[],
   ): { stored: AttachmentWire[]; turnImages: TurnImage[] } {
     const stored = images.map((image) =>
-      this.attachments.save(runId, image.mediaType, image.data),
+      storedImage(this.attachments, runId, image),
     );
     return {
       stored,
-      turnImages: stored.map((attachment) => ({
-        path: this.attachments.pathOf(runId, attachment.id),
-        mediaType: attachment.mediaType,
-      })),
+      turnImages: stored.map((attachment) =>
+        turnImageOf(this.attachments, runId, attachment),
+      ),
     };
   }
 

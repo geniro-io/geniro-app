@@ -19859,6 +19859,41 @@ describe('ChatService — approval modes (parity M1)', () => {
     ).toBe(false);
   });
 
+  it('keeps a page element with its picture in the message, and hands both to the agent', async () => {
+    const { service, cursor, itemDao } = setup();
+    const chat = await service.createChat({
+      agentKind: 'cursor-agent',
+      cwd: dir,
+      approval: 'ask',
+    });
+    const element = {
+      number: 1,
+      name: 'Pay',
+      tag: 'button',
+      role: 'button',
+      url: 'https://shop.test/',
+      selector: '#pay',
+      text: 'Pay',
+      width: 10,
+      height: 10,
+    };
+
+    await service.sendMessage(chat.id, '1: make it green', [
+      { mediaType: 'image/png', data: 'cG5n', element },
+    ]);
+    await drain();
+
+    const asked = itemDao.items.find(
+      (item) => item.runId === chat.id && item.role === 'user',
+    );
+    expect(JSON.parse(asked?.payload ?? '{}')).toMatchObject({
+      images: [{ id: 'att-0', mediaType: 'image/png', element }],
+    });
+    expect(cursor.start.mock.calls[0]?.[0]).toMatchObject({
+      images: [{ path: `/tmp/${chat.id}/att-0`, element }],
+    });
+  });
+
   it("refuses a message invoking a command the chat's CLI withholds, writing nothing and starting no turn", async () => {
     const { service, cursor, itemDao } = setup();
     const config = cursor.adapter.getConfig();

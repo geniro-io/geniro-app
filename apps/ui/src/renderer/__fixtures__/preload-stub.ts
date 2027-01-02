@@ -819,6 +819,27 @@ export function createPreloadStub(
       return Promise.resolve();
     },
     onBrowserState: () => noSubscription('onBrowserState'),
+    browserSetPageWidth: () => {
+      note('browserSetPageWidth');
+      return Promise.resolve();
+    },
+    browserPick: () => {
+      note('browserPick');
+      return Promise.resolve();
+    },
+    browserShotToMessage: () => {
+      note('browserShotToMessage');
+      return Promise.resolve();
+    },
+    browserFind: () => {
+      note('browserFind');
+      return Promise.resolve();
+    },
+    onBrowserPicture: () => noSubscription('onBrowserPicture'),
+    browserAnswerPicture: () => {
+      note('browserAnswerPicture');
+      return Promise.resolve();
+    },
 
     filePath: () => {
       note('filePath');

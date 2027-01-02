@@ -82,8 +82,11 @@ import {
   browserAddressSchema,
   browserBoundsSchema,
   browserCredentialsSchema,
+  browserFindQuerySchema,
   browserHistoryActionSchema,
   browserOpenUrlSchema,
+  browserPageWidthSchema,
+  browserPictureAnswerSchema,
   browserPopOutTitleSchema,
   browserRunIdSchema,
   browserTabActionSchema,
@@ -1579,8 +1582,11 @@ export function registerIpc(
   handle(
     IPC.browserState,
     denyRemotely(browserDenial),
-    (_event, runId: unknown) =>
-      getBrowser().state(browserRunIdSchema.parse(runId)),
+    async (_event, runId: unknown) => {
+      const run = browserRunIdSchema.parse(runId);
+      await getBrowser().restoreTabs(run);
+      return getBrowser().state(run);
+    },
   );
   handle(
     IPC.browserOpenTab,
@@ -1741,6 +1747,56 @@ export function registerIpc(
         browserTabIdSchema.parse(tabId),
         browserTabLabelSchema.parse(label),
         'user',
+      );
+    },
+  );
+  handle(
+    IPC.browserSetPageWidth,
+    denyRemotely(browserDenial),
+    (_event, runId: unknown, tabId: unknown, width: unknown) =>
+      getBrowser().setPageWidth(
+        browserRunIdSchema.parse(runId),
+        browserTabIdSchema.parse(tabId),
+        browserPageWidthSchema.parse(width),
+      ),
+  );
+  handle(
+    IPC.browserPick,
+    denyRemotely(browserDenial),
+    (_event, runId: unknown, tabId: unknown, on: unknown) =>
+      getBrowser().setPicking(
+        browserRunIdSchema.parse(runId),
+        browserTabIdSchema.parse(tabId),
+        z.boolean().parse(on),
+      ),
+  );
+  handle(
+    IPC.browserShotToMessage,
+    denyRemotely(browserDenial),
+    (_event, runId: unknown, tabId: unknown) =>
+      getBrowser().shotToMessage(
+        browserRunIdSchema.parse(runId),
+        browserTabIdSchema.parse(tabId),
+      ),
+  );
+  handle(
+    IPC.browserFind,
+    denyRemotely(browserDenial),
+    (_event, runId: unknown, tabId: unknown, query: unknown) => {
+      getBrowser().find(
+        browserRunIdSchema.parse(runId),
+        browserTabIdSchema.parse(tabId),
+        browserFindQuerySchema.parse(query),
+      );
+    },
+  );
+  handle(
+    IPC.browserAnswerPicture,
+    denyRemotely(browserDenial),
+    (_event, id: unknown, answer: unknown) => {
+      getBrowser().answerPicture(
+        z.string().max(64).parse(id),
+        browserPictureAnswerSchema.parse(answer),
       );
     },
   );

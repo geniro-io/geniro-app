@@ -281,6 +281,7 @@ import {
   gatewaySameServerPrompt,
   gatewayTurnServers,
 } from '../utils/mcp-gateway';
+import { storedImage, turnImageOf } from '../utils/message-images';
 import { resendContent } from '../utils/message-to-resend';
 import {
   readModelParameters,
@@ -8309,7 +8310,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // the attachment rows, so an item written first would reference files
       // that a failed write never created.
       const attachments = images.map((image) =>
-        this.attachments.save(runId, image.mediaType, image.data),
+        storedImage(this.attachments, runId, image),
       );
       options.beforeHandOff?.();
 
@@ -9779,10 +9780,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           ...(allowList === undefined ? {} : { mcpAllowed: allowList.servers }),
           streamPartials: liveStream.partials,
           streamReasoning: liveStream.reasoning,
-          images: attachments.map((attachment) => ({
-            path: this.attachments.pathOf(runId, attachment.id),
-            mediaType: attachment.mediaType,
-          })),
+          images: attachments.map((attachment) =>
+            turnImageOf(this.attachments, runId, attachment),
+          ),
           // Tee this turn's raw stdio for the live terminal mirror. Keyed by
           // the same single agent the rest of a chat's per-member state is.
         },
@@ -11399,7 +11399,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // the run's own attachments directory, which its teardown removes wholesale
     // — the same place a failed first-turn send already leaves them.
     const attachments = images.map((image) =>
-      this.attachments.save(runId, image.mediaType, image.data),
+      storedImage(this.attachments, runId, image),
     );
     // Names this row to the turn: a driver that accepts the message but never
     // gets it to the agent reports it by this id (`follow_up_dropped`), and the
@@ -11410,10 +11410,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     beforeHandOff?.();
     const delivered = handle.sendUserMessage({
       text,
-      images: attachments.map((attachment) => ({
-        path: this.attachments.pathOf(runId, attachment.id),
-        mediaType: attachment.mediaType,
-      })),
+      images: attachments.map((attachment) =>
+        turnImageOf(this.attachments, runId, attachment),
+      ),
       deliveryId,
       fromUser: joined === undefined,
       ...(backgroundWork === 'cancel' ? { cancelBackgroundWork: true } : {}),

@@ -24,6 +24,9 @@ function tab(overrides: Partial<BrowserTabState> = {}): BrowserTabState {
     authRequest: null,
     name: null,
     color: null,
+    pageWidth: null,
+    picked: null,
+    find: null,
     ...overrides,
   };
 }
@@ -155,4 +158,12 @@ export const NamedTabs: Story = {
       tab({ id: 't3', title: 'Status', url: 'https://status.acme.dev/' }),
     ]),
   ],
+};
+
+export const PickingElements: Story = {
+  decorators: [withState([tab({ picked: 0 })])],
+};
+
+export const PhoneWidth: Story = {
+  decorators: [withState([tab({ pageWidth: 390 })])],
 };

@@ -71,6 +71,7 @@ export type BrowserOp =
       color?: BrowserTabColor;
     }
   | { kind: 'label'; tab: string; name?: string; color?: BrowserTabColor }
+  | { kind: 'width'; tab: string; width: 'phone' | 'desktop' | 'pane' }
   | { kind: 'navigate'; tab: string; url: string; force?: boolean }
   | { kind: 'snapshot'; tab: string; interactive: boolean; text: boolean }
   | { kind: 'click'; tab: string; ref: string }

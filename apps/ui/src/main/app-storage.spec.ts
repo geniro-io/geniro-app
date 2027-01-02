@@ -217,6 +217,17 @@ describe('readAppStorage — browser jars', () => {
     expect(others!.bytes).toBeLessThan(browser!.bytes);
   });
 
+  it('counts the tabs of chats as browser data, under no name of a folder', async () => {
+    write(join(mocks.userData, 'browser-tabs', 'r1.json'), 20_000);
+
+    const usage = await readAppStorage(mocks.userData, ['browser-tabs'], () =>
+      Promise.resolve(new Set()),
+    );
+
+    expect(usage.appData.map((entry) => entry.name)).toEqual(['Browser data']);
+    expect(usage.appData[0]?.bytes).toBeGreaterThanOrEqual(20_000);
+  });
+
   it('shows no Partitions entry when every partition is a browser jar', async () => {
     write(
       join(mocks.userData, 'Partitions', 'geniro-browser-r1', 'Cookies'),

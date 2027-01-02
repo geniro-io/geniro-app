@@ -80,7 +80,7 @@ A line marked (user decision) is not reopened without asking the user.
 
 ## Browser pane (`chats/browser/`)
 
-- Tabs and cookies are each thread's own, and the pane holds no state beyond what main reports. On a paired device there is no pane.
+- Tabs and cookies are each thread's own, and the pane holds no state beyond what main reports, but for the open search field. On a paired device there is no pane.
 - Main draws the page over a placeholder, so every overlay primitive reports while open (`components/browser-occlusion.ts`) and the pane swaps the view for a still. A new overlay that skips this is drawn under the page. The one exception is the pane's own full-screen view (`coversBrowser={false}`).
 
 ## Looks redundant, is not

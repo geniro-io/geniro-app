@@ -15,6 +15,7 @@ import { BrowserScreenshotTool } from '../browser-screenshot/browser-screenshot.
 import { BrowserScrollTool } from '../browser-scroll/browser-scroll.tool';
 import { BrowserSelectTool } from '../browser-select/browser-select.tool';
 import { BrowserSetCookiesTool } from '../browser-set-cookies/browser-set-cookies.tool';
+import { BrowserSetWidthTool } from '../browser-set-width/browser-set-width.tool';
 import { BrowserSnapshotTool } from '../browser-snapshot/browser-snapshot.tool';
 import { BrowserTabsTool } from '../browser-tabs/browser-tabs.tool';
 import { BrowserTypeTool } from '../browser-type/browser-type.tool';
@@ -40,6 +41,7 @@ export function createBrowserTools(
     new BrowserWaitForTool(broker),
     new BrowserTabsTool(broker),
     new BrowserLabelTabTool(broker),
+    new BrowserSetWidthTool(broker),
     new BrowserCloseTool(broker),
     new BrowserSetCookiesTool(broker),
     new BrowserGetCookiesTool(broker),

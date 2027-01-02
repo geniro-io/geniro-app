@@ -1,4 +1,4 @@
-import { webHostOf } from './browser-service';
+import { webHostOf } from './web-address';
 
 const CONSOLE_LIMIT = 200;
 const CONSOLE_ENTRY_MAX = 1_000;

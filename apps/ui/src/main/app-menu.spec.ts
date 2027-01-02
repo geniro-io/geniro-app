@@ -61,6 +61,8 @@ const APP = {
   openGuide: vi.fn(),
   openPractice: vi.fn(),
   pageChord: vi.fn(),
+  findOnPage: vi.fn(),
+  pickOnPage: vi.fn(),
   reload: vi.fn(),
 };
 const VERSION = APP.version;
@@ -244,6 +246,8 @@ describe('applicationMenuTemplate', () => {
       openGuide: vi.fn(),
       openPractice: vi.fn(),
       pageChord: vi.fn(),
+      findOnPage: vi.fn(),
+      pickOnPage: vi.fn(),
       reload: vi.fn(),
     });
     const row = catalogRow();
@@ -259,6 +263,8 @@ describe('applicationMenuTemplate', () => {
       openGuide: vi.fn(),
       openPractice: vi.fn(),
       pageChord: vi.fn(),
+      findOnPage: vi.fn(),
+      pickOnPage: vi.fn(),
       reload: vi.fn(),
     });
     expect(catalogRow()).toBeUndefined();

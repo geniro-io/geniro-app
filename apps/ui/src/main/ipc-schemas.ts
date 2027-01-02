@@ -9,6 +9,7 @@ import {
   COMMIT_TEMPLATE_MAX_LENGTH,
 } from '../shared/commit-identity';
 import {
+  BROWSER_PAGE_WIDTHS,
   BROWSER_TAB_NAME_MAX,
   BROWSER_TAB_NAME_PATTERN,
   CHANGE_TEXTS_MAX,
@@ -1322,8 +1323,28 @@ export const browserBoundsSchema = z
     width: browserLength,
     height: browserLength,
     aside: z.boolean().optional(),
+    room: z
+      .strictObject({ width: browserLength, height: browserLength })
+      .optional(),
   })
   .nullable();
+
+export const browserPageWidthSchema = z
+  .union(BROWSER_PAGE_WIDTHS.map((width) => z.literal(width)))
+  .nullable();
+
+export const browserFindQuerySchema = z
+  .strictObject({
+    text: z.string().max(1000),
+    forward: z.boolean(),
+    next: z.boolean(),
+  })
+  .nullable();
+
+export const browserPictureAnswerSchema = z.strictObject({
+  refusal: z.string().max(500).nullable(),
+  number: z.number().int().positive().nullable(),
+});
 
 export const browserCredentialsSchema = z
   .strictObject({

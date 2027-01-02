@@ -3012,6 +3012,7 @@ export const HOST_BROWSER_EVALUATE_TOOL = 'browser_evaluate';
 export const HOST_BROWSER_WAIT_FOR_TOOL = 'browser_wait_for';
 export const HOST_BROWSER_TABS_TOOL = 'browser_tabs';
 export const HOST_BROWSER_LABEL_TAB_TOOL = 'browser_label_tab';
+export const HOST_BROWSER_SET_WIDTH_TOOL = 'browser_set_width';
 export const HOST_BROWSER_CLOSE_TOOL = 'browser_close';
 export const HOST_BROWSER_SET_COOKIES_TOOL = 'browser_set_cookies';
 export const HOST_BROWSER_GET_COOKIES_TOOL = 'browser_get_cookies';
@@ -3032,6 +3033,7 @@ export const HOST_BROWSER_TOOLS = [
   HOST_BROWSER_WAIT_FOR_TOOL,
   HOST_BROWSER_TABS_TOOL,
   HOST_BROWSER_LABEL_TAB_TOOL,
+  HOST_BROWSER_SET_WIDTH_TOOL,
   HOST_BROWSER_CLOSE_TOOL,
   HOST_BROWSER_SET_COOKIES_TOOL,
   HOST_BROWSER_GET_COOKIES_TOOL,
@@ -4816,6 +4818,44 @@ export const AccountPlanReadWireSchema = z.object({
 });
 export type AccountPlanReadWire = z.infer<typeof AccountPlanReadWireSchema>;
 
+const pickedText = (max: number): z.ZodString =>
+  z
+    .string()
+    .max(max)
+    .overwrite((text) => withoutHiddenText(text, false));
+
+/**
+ * The element of a page in the in-app browser that a picture shows, when the
+ * user picked it there. Every word of it is the page's own.
+ *
+ * TWIN PARSER: the renderer reads it back off a user row's `payload.images`
+ * (`apps/ui/src/renderer/chats/attachment-payload.ts`).
+ */
+export const PickedElementSchema = z
+  .object({
+    number: z
+      .number()
+      .int()
+      .min(1)
+      .max(999)
+      .describe('What the user calls it in the message: "1: …"'),
+    name: pickedText(200),
+    tag: pickedText(60),
+    role: pickedText(60),
+    url: pickedText(8192).describe(
+      'The page address without its query, hash or credentials',
+    ),
+    frame: pickedText(8192)
+      .optional()
+      .describe('The address of the frame it stands in, of another site'),
+    selector: pickedText(1000),
+    text: pickedText(600),
+    width: z.number().int().min(0),
+    height: z.number().int().min(0),
+  })
+  .meta({ title: 'PickedElement' });
+export type PickedElement = z.infer<typeof PickedElementSchema>;
+
 /**
  * One image attached to a user message. Only the METADATA lives in the item
  * payload (and therefore SQLite) — the bytes are a file under
@@ -4827,6 +4867,7 @@ export const AttachmentWireSchema = z
   .object({
     id: z.string(),
     mediaType: AttachmentMediaTypeSchema,
+    element: PickedElementSchema.optional(),
   })
   .meta({ id: 'AttachmentWire' });
 export type AttachmentWire = z.infer<typeof AttachmentWireSchema>;
@@ -4836,6 +4877,7 @@ export interface SendMessageImage {
   mediaType: AttachmentMediaType;
   /** base64-encoded bytes. */
   data: string;
+  element?: PickedElement;
 }
 
 /** What a send carries besides its words and pictures. */

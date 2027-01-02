@@ -651,6 +651,36 @@ const api: GeniroApi = {
     ipcRenderer.on(IPC.onBrowserState, handler);
     return () => ipcRenderer.removeListener(IPC.onBrowserState, handler);
   },
+  browserSetPageWidth: (runId, tabId, width) =>
+    ipcRenderer.invoke(
+      IPC.browserSetPageWidth,
+      runId,
+      tabId,
+      width,
+    ) as ReturnType<GeniroApi['browserSetPageWidth']>,
+  browserPick: (runId, tabId, on) =>
+    ipcRenderer.invoke(IPC.browserPick, runId, tabId, on) as ReturnType<
+      GeniroApi['browserPick']
+    >,
+  browserShotToMessage: (runId, tabId) =>
+    ipcRenderer.invoke(IPC.browserShotToMessage, runId, tabId) as ReturnType<
+      GeniroApi['browserShotToMessage']
+    >,
+  browserFind: (runId, tabId, query) =>
+    ipcRenderer.invoke(IPC.browserFind, runId, tabId, query) as ReturnType<
+      GeniroApi['browserFind']
+    >,
+  browserAnswerPicture: (id, answer) =>
+    ipcRenderer.invoke(IPC.browserAnswerPicture, id, answer) as ReturnType<
+      GeniroApi['browserAnswerPicture']
+    >,
+  onBrowserPicture: (listener) => {
+    const handler = (_event: IpcRendererEvent, picture: unknown): void => {
+      listener(picture as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IPC.onBrowserPicture, handler);
+    return () => ipcRenderer.removeListener(IPC.onBrowserPicture, handler);
+  },
   // No `ipcRenderer.invoke` here: `webUtils` is a RENDERER-side module, and a
   // `File` could not cross to main anyway. Electron returns '' for a file with
   // no path on disk; the renderer wants that as an absence.

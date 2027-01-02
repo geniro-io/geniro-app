@@ -9,6 +9,7 @@ import {
   Keyboard,
   ListChecks,
   MousePointerClick,
+  MoveHorizontal,
   PanelTop,
   Tag,
   Terminal,
@@ -48,6 +49,8 @@ export interface BrowserToolEntry {
   ownLabel: string | null;
   /** The name a label call gave its tab. */
   name: string | null;
+  /** The width `browser_set_width` held the page at, worded. */
+  width: string | null;
   /** What `browser_wait_for` waited for, worded. */
   waitedFor: string | null;
   /** How that wait ended; null while it runs. */
@@ -57,6 +60,12 @@ export interface BrowserToolEntry {
   /** The first line of a refusal; null when the call did not fail. */
   failure: string | null;
 }
+
+const WIDTH_WORDS: Record<string, string> = {
+  phone: 'Phone · 390 px',
+  desktop: 'Desktop · 1280 px',
+  pane: 'Pane width',
+};
 
 const WAITING_FOR_APPROVAL = 'Waiting for the user to approve';
 
@@ -110,7 +119,7 @@ function hostOf(url: string | null): string | null {
  *
  * TWIN PARSER: the argument names of the schemas in
  * `apps/daemon/src/v1/mcp/tools/browser-<tool>/` (`url`, `tab`, `ref`, `key`,
- * `cookies`, `ownCookies.label`, `text`, `gone`, `expression`), the `Met after`
+ * `cookies`, `ownCookies.label`, `text`, `gone`, `expression`, `width`), the `Met after`
  * and `Not met after` sentences of `waitFor` (`main/browser/browser-agent.ts`)
  * and the `Tab: <id>` line
  * `browserDoneText` (`browser-shared/browser-outcome.ts`) adds, and the
@@ -142,6 +151,10 @@ export function browserToolEntryOf(pair: ToolPair): BrowserToolEntry | null {
     cookies,
     ownLabel: readString(ownCookies?.label),
     name: readString(args.name),
+    width:
+      tool === 'browser_set_width'
+        ? (WIDTH_WORDS[readString(args.width) ?? ''] ?? null)
+        : null,
     waitedFor: tool === 'browser_wait_for' ? waitedForOf(args) : null,
     waitOutcome: tool === 'browser_wait_for' ? waitOutcomeOf(text) : null,
     waitingForApproval: text.startsWith(WAITING_FOR_APPROVAL),
@@ -163,6 +176,7 @@ const TOOL_ICON = {
   browser_wait_for: Hourglass,
   browser_tabs: PanelTop,
   browser_label_tab: Tag,
+  browser_set_width: MoveHorizontal,
   browser_close: X,
   browser_set_cookies: Cookie,
   browser_get_cookies: Cookie,
@@ -268,6 +282,12 @@ function wordsOf(
         verb: on('Labelled tab', 'Labelling tab'),
         object: entry.tab,
         aside: entry.name,
+      };
+    case 'browser_set_width':
+      return {
+        verb: on('Set page width', 'Setting page width'),
+        object: entry.width,
+        aside: entry.tab,
       };
     case 'browser_close':
       return {

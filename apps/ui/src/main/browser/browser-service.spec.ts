@@ -1,8 +1,16 @@
 import type { EventEmitter } from 'node:events';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type BrowserStateEvent, IPC } from '../../shared/contracts';
+import {
+  type BrowserPicture,
+  type BrowserPictureAnswer,
+  type BrowserStateEvent,
+  IPC,
+} from '../../shared/contracts';
 import { runBrowserAgentRequest } from './browser-agent';
 import { AgentOp, TAB_CLOSED_SENTENCE } from './browser-agent-op';
 import type * as browserSessionsModule from './browser-sessions';
@@ -68,6 +76,13 @@ const h = vi.hoisted(() => ({
   seq: 0,
   views: [] as FakeView[],
   windows: [] as FakeWindow[],
+  parking: [] as {
+    options: { show?: boolean };
+    contentView: {
+      addChildView: ReturnType<typeof vi.fn>;
+      removeChildView: ReturnType<typeof vi.fn>;
+    };
+  }[],
   sessions: new Map<string, FakeSession>(),
   appListeners: new Map<string, (...args: unknown[]) => void>(),
   menus: [] as {
@@ -133,6 +148,7 @@ vi.mock('electron', async () => {
     getBounds = (): View['bounds'] => this.bounds;
     setVisible = vi.fn();
     setBackgroundColor = vi.fn();
+    setBorderRadius = vi.fn();
     constructor(
       public options: {
         webPreferences: { partition: string };
@@ -186,6 +202,15 @@ vi.mock('electron', async () => {
       h.windows.push(this);
     }
   }
+  /** Where a page off every window is kept drawing; never shown, so it is none of the app's windows. */
+  class ParkingWindow {
+    contentView = { addChildView: vi.fn(), removeChildView: vi.fn() };
+    isDestroyed = (): boolean => false;
+    destroy = vi.fn();
+    constructor(readonly options: { show?: boolean }) {
+      h.parking.push(this);
+    }
+  }
   return {
     app: {
       on: vi.fn((name: string, listener: (...args: unknown[]) => void) => {
@@ -194,9 +219,16 @@ vi.mock('electron', async () => {
       removeListener: vi.fn(),
     },
     BrowserWindow: Window,
+    BaseWindow: ParkingWindow,
     WebContentsView: View,
     clipboard: { writeText: vi.fn() },
     dialog: { showMessageBoxSync: h.showMessageBoxSync },
+    nativeImage: {
+      createFromBuffer: () => ({
+        getSize: () => ({ width: 300, height: 200 }),
+        crop: () => ({ toPNG: () => Buffer.from('png') }),
+      }),
+    },
     Menu: {
       buildFromTemplate: (template: (typeof h.menus)[number]['template']) => {
         const menu = { template, popup: vi.fn() };
@@ -234,6 +266,7 @@ import {
   type BrowserTab,
   resolveAddress,
 } from './browser-service';
+import { BrowserTabStore } from './browser-tab-store';
 
 const newWindow = (): FakeWindow =>
   new (BrowserWindow as unknown as new () => FakeWindow)();
@@ -303,12 +336,577 @@ const stateEvents = (main: FakeWindow): BrowserStateEvent[] =>
 beforeEach(() => {
   h.views.length = 0;
   h.windows.length = 0;
+  h.parking.length = 0;
   h.sessions.clear();
   h.appListeners.clear();
   h.menus.length = 0;
   h.configure.mockReset();
   h.configure.mockImplementation(() => Promise.resolve());
   h.showMessageBoxSync.mockReset();
+});
+
+describe('the tabs of a chat after Geniro quits', () => {
+  let dir: string;
+  let store: BrowserTabStore;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'geniro-browser-tabs-'));
+    store = new BrowserTabStore(join(dir, 'browser-tabs'));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const earlierLaunch = async (): Promise<void> => {
+    const { service } = makeService({ tabStore: store });
+    await service.openTab('run-1', 'https://a.test/?key=1', {
+      openedBy: 'Dev',
+    });
+    const work = await service.openTab('run-1', 'https://b.test/', {
+      openedBy: null,
+    });
+    await service.openTab('run-1', 'https://c.test/', { openedBy: null });
+    service.labelTab('run-1', work, { name: 'Work', color: 'teal' }, 'user');
+    service.selectTab('run-1', work);
+    await service.setPageWidth('run-1', work, 390).catch(() => undefined);
+    service.shutdown();
+    h.views.length = 0;
+  };
+
+  it('come back in their order, named, coloured and held, with the same one in front', async () => {
+    await earlierLaunch();
+    const { service } = makeService({ tabStore: store, tabPrefix: 'u' });
+
+    await service.restoreTabs('run-1');
+
+    const { tabs, activeTabId } = service.state('run-1');
+    expect(
+      tabs.map(({ url, name, color, pageWidth, openedBy }) => ({
+        url,
+        name,
+        color,
+        pageWidth,
+        openedBy,
+      })),
+    ).toEqual([
+      {
+        url: 'https://a.test/?key=1',
+        name: null,
+        color: null,
+        pageWidth: null,
+        openedBy: 'Dev',
+      },
+      {
+        url: 'https://b.test/',
+        name: 'Work',
+        color: 'teal',
+        pageWidth: 390,
+        openedBy: null,
+      },
+      {
+        url: 'https://c.test/',
+        name: null,
+        color: null,
+        pageWidth: null,
+        openedBy: null,
+      },
+    ]);
+    expect(activeTabId).toBe(tabs[1]?.id);
+  });
+
+  it('go to the network only once shown', async () => {
+    await earlierLaunch();
+    const { service, main } = makeService({ tabStore: store });
+    await service.restoreTabs('run-1');
+    const loads = () =>
+      h.views.flatMap(({ webContents }) => webContents.loadURL.mock.calls);
+    expect(loads()).toEqual([]);
+
+    service.setBounds('run-1', DOCKED, asWindow(main));
+
+    expect(loads()).toEqual([['https://b.test/']]);
+  });
+
+  /** Every page opened from here on waits for a server that has not answered. */
+  const slowPages = (): void => {
+    for (const { webContents } of h.views) {
+      webContents.loadURL.mockReturnValue(new Promise(() => {}));
+    }
+  };
+  /** Lets everything run that waits for no answer. */
+  const settled = (): Promise<void> =>
+    new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+  const addresses = async (): Promise<string[] | undefined> =>
+    (await store.read('run-1'))?.tabs.map(({ url }) => url);
+
+  it('are kept while a page that was brought back still loads, and after its Stop', async () => {
+    await earlierLaunch();
+    const { service, main } = makeService({ tabStore: store });
+    await service.restoreTabs('run-1');
+    slowPages();
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    const { activeTabId } = service.state('run-1');
+    const shown = () =>
+      service.state('run-1').tabs.find(({ id }) => id === activeTabId)?.url;
+    expect(h.views[1]?.webContents.loadURL).toHaveBeenCalledOnce();
+
+    service.history('run-1', activeTabId!, 'stop');
+    expect.soft(shown()).toBe('https://b.test/');
+    service.shutdown();
+
+    expect(await addresses()).toEqual([
+      'https://a.test/?key=1',
+      'https://b.test/',
+      'https://c.test/',
+    ]);
+  });
+
+  it('are not kept for an address that turned out to be a file', async () => {
+    const { service } = makeService({ tabStore: store });
+    const tab = await service.openTab('run-1', null, { openedBy: null });
+    await service.openTab('run-1', 'https://a.test/', { openedBy: null });
+    slowPages();
+    service.navigate('run-1', tab, 'https://files.test/report.zip');
+    const [, , onDownload] = h.configure.mock.calls[0] as unknown as [
+      unknown,
+      unknown,
+      (download: { from: unknown }) => void,
+    ];
+
+    onDownload({ from: h.views[0]?.webContents });
+    service.shutdown();
+
+    expect(await addresses()).toEqual(['https://a.test/']);
+  });
+
+  it('load again on Reload after a Stop that came before the page did', async () => {
+    await earlierLaunch();
+    const { service, main } = makeService({ tabStore: store });
+    await service.restoreTabs('run-1');
+    slowPages();
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    const { activeTabId } = service.state('run-1');
+    service.history('run-1', activeTabId!, 'stop');
+
+    service.history('run-1', activeTabId!, 'reload');
+
+    expect(h.views[1]?.webContents.loadURL.mock.calls).toEqual([
+      ['https://b.test/'],
+      ['https://b.test/'],
+    ]);
+  });
+
+  it('stay in a file that cannot be read, whatever is opened meanwhile', async () => {
+    await earlierLaunch();
+    const path = join(dir, 'browser-tabs', 'run-1.json');
+    await writeFile(path, '{"of":"a later version"}');
+    const { service } = makeService({ tabStore: store });
+
+    await service.openTab('run-1', 'https://new.test/', { openedBy: null });
+    service.shutdown();
+
+    expect(await readFile(path, 'utf8')).toBe('{"of":"a later version"}');
+  });
+
+  it('take a width while they have not loaded, without waiting for a page', async () => {
+    await earlierLaunch();
+    const { service } = makeService({ tabStore: store });
+    await service.restoreTabs('run-1');
+    const asleep = service.state('run-1').tabs[0]!.id;
+    Object.assign(h.views[0]!.webContents, {
+      // Chromium answers no command on contents that hold no page yet.
+      debugger: {
+        isAttached: () => true,
+        on: vi.fn(),
+        sendCommand: () => new Promise(() => {}),
+      },
+    });
+    let held = false;
+
+    void service.setPageWidth('run-1', asleep, 390).then(() => {
+      held = true;
+    });
+    await settled();
+
+    expect(held).toBe(true);
+    expect(service.state('run-1').tabs[0]?.pageWidth).toBe(390);
+  });
+
+  it('keep the size asked for last, whatever a picture begun before it puts back', async () => {
+    await earlierLaunch();
+    const { service, main } = makeService({ tabStore: store });
+    await service.restoreTabs('run-1');
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    const contents = h.views[1]!.webContents;
+    let size: unknown = null;
+    let finish = (): void => undefined;
+    Object.assign(contents, {
+      debugger: {
+        isAttached: () => true,
+        on: vi.fn(),
+        sendCommand: (method: string, params?: { height: number }) => {
+          if (method === 'Emulation.setDeviceMetricsOverride') {
+            size = params?.height;
+          }
+          if (method !== 'Page.captureScreenshot') {
+            return Promise.resolve({});
+          }
+          const before = size;
+          return new Promise((resolve) => {
+            finish = () => {
+              size = before;
+              resolve({});
+            };
+          });
+        },
+      },
+    });
+    const { activeTabId } = service.state('run-1');
+
+    const held = service.setPageWidth('run-1', activeTabId!, 1280);
+    await settled();
+    service.setBounds('run-1', { ...DOCKED, height: 100 }, asWindow(main));
+    await settled();
+    finish();
+    await held;
+
+    await vi.waitFor(() => expect(size).toBe(Math.round(100 * (1280 / 300))));
+  });
+
+  it('give no site the approval the user gave it before', async () => {
+    await earlierLaunch();
+    const { service } = makeService({ tabStore: store });
+
+    await service.restoreTabs('run-1');
+
+    expect(service.userHosts('run-1')).toEqual([]);
+  });
+
+  it('go with a deleted chat', async () => {
+    await earlierLaunch();
+    const { service } = makeService({ tabStore: store });
+
+    await service.forgetRun('run-1');
+
+    expect(await store.read('run-1')).toBeNull();
+    await service.restoreTabs('run-1');
+    expect(service.state('run-1').tabs).toEqual([]);
+  });
+});
+
+describe('a picture for the message', () => {
+  /** The main window answers each picture so; what it was sent comes back. */
+  const answering = (
+    { service, main }: { service: BrowserService; main: FakeWindow },
+    answer: BrowserPictureAnswer,
+  ): BrowserPicture[] => {
+    const sent: BrowserPicture[] = [];
+    main.webContents.send.mockImplementation(
+      (channel: string, picture: BrowserPicture) => {
+        if (channel === IPC.onBrowserPicture) {
+          sent.push(picture);
+          service.answerPicture(picture.id, answer);
+        }
+      },
+    );
+    return sent;
+  };
+  const withPage = (): void => {
+    Object.assign(h.views[0]!.webContents, {
+      capturePage: async () => ({
+        isEmpty: () => false,
+        toPNG: () => Buffer.from('png'),
+      }),
+    });
+  };
+
+  it('names the chat the tab belongs to, not the one on screen', async () => {
+    const { service, main } = makeService();
+    const tab = await service.openTab('run-1', 'https://a.test/', {
+      openedBy: null,
+    });
+    await service.openTab('run-2', 'https://b.test/', { openedBy: null });
+    service.setBounds('run-2', DOCKED, asWindow(main));
+    withPage();
+    const sent = answering({ service, main }, { refusal: null, number: null });
+
+    await service.shotToMessage('run-1', tab);
+
+    expect(sent).toEqual([
+      {
+        id: expect.any(String),
+        runId: 'run-1',
+        name: 'a.test',
+        data: Buffer.from('png').toString('base64'),
+        element: null,
+      },
+    ]);
+  });
+
+  it('is not called added when the message had no room for it', async () => {
+    const { service, main } = makeService();
+    const tab = await service.openTab('run-1', 'https://a.test/', {
+      openedBy: null,
+    });
+    withPage();
+    answering(
+      { service, main },
+      { refusal: 'The message is full', number: null },
+    );
+
+    await expect(service.shotToMessage('run-1', tab)).rejects.toThrow(
+      'The message is full',
+    );
+  });
+
+  it('says in plain words that a page Chromium drew nothing of gives none', async () => {
+    const { service } = makeService();
+    const tab = await service.openTab('run-1', 'https://a.test/', {
+      openedBy: null,
+    });
+    Object.assign(h.views[0]!.webContents, {
+      capturePage: () => Promise.reject(new Error('UnknownVizError')),
+    });
+
+    await expect(service.shotToMessage('run-1', tab)).rejects.toThrow(
+      'The page gave no picture. Try again once it has loaded.',
+    );
+  });
+
+  it('picks nothing from a page that is not there yet', async () => {
+    const { service } = makeService();
+    const tab = await service.openTab('run-1', null, { openedBy: null });
+
+    await expect(service.setPicking('run-1', tab, true)).rejects.toThrow(
+      'The page has not loaded yet.',
+    );
+    expect(service.state('run-1').tabs[0]?.picked).toBeNull();
+  });
+});
+
+describe('an agent at work in a tab the user picks an element in', () => {
+  /** A page that takes input as Chromium's does: past main, and past the inspector while that is on. */
+  const pickedIn = async () => {
+    const { service, main } = makeService();
+    const id = await service.openTab('run-1', 'https://a.test/', {
+      openedBy: null,
+    });
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    const contents = h.views[0]!.webContents;
+    const reached: string[] = [];
+    let inspecting = false;
+    let tapsWithMouse = false;
+    const press = (who: string, type: string, x: number, y: number): void => {
+      const preventDefault = vi.fn();
+      if (!tapsWithMouse) {
+        contents.emit(
+          'before-mouse-event',
+          { preventDefault },
+          { type, button: 'left', x, y, globalX: x, globalY: y },
+        );
+      }
+      if (preventDefault.mock.calls.length === 0 && !inspecting) {
+        reached.push(`${who} ${type}`);
+      }
+    };
+    const pressKey = (key: string): void => {
+      contents.emit(
+        'before-input-event',
+        { preventDefault: () => undefined },
+        { type: 'keyDown', key },
+      );
+    };
+    const userClicks = (): void => {
+      press('user', 'mouseDown', 100, 80);
+      press('user', 'mouseUp', 100, 80);
+    };
+    const meanwhile: { on: string; run: () => void } = {
+      on: '',
+      run: () => undefined,
+    };
+    const answers: Record<string, unknown> = {
+      'DOM.getNodeForLocation': { backendNodeId: 7 },
+      'DOM.describeNode': { node: {} },
+      'DOM.resolveNode': { object: { objectId: 'o1' } },
+      'DOM.getBoxModel': {
+        model: {
+          border: [90, 70, 110, 70, 110, 90, 90, 90],
+          content: [90, 70, 110, 70, 110, 90, 90, 90],
+        },
+      },
+      'Accessibility.getPartialAXTree': { nodes: [] },
+      'Accessibility.getFullAXTree': { nodes: [] },
+      'Page.getLayoutMetrics': {
+        cssVisualViewport: { pageX: 0, pageY: 0, scale: 1, zoom: 1 },
+      },
+      'Page.captureScreenshot': { data: 'cG5n' },
+      'Runtime.evaluate': { result: { value: [300, 200] } },
+      'Runtime.callFunctionOn': {
+        result: {
+          value: {
+            tag: 'button',
+            selector: '#pay',
+            text: 'Pay',
+            label: '',
+            hint: '',
+            url: 'https://a.test/',
+          },
+        },
+      },
+    };
+    Object.assign(contents, {
+      isDevToolsOpened: () => false,
+      mainFrame: { url: contents.url, origin: 'https://a.test' },
+      debugger: {
+        isAttached: () => true,
+        on: () => undefined,
+        removeListener: () => undefined,
+        sendCommand: async (method: string, params?: unknown) => {
+          const { mode, enabled, type, x, y } = (params ?? {}) as {
+            mode?: string;
+            enabled?: boolean;
+            type?: string;
+            x?: number;
+            y?: number;
+          };
+          if (method === 'Overlay.setInspectMode') {
+            inspecting = mode !== 'none';
+          } else if (method === 'Emulation.setEmitTouchEventsForMouse') {
+            tapsWithMouse = enabled === true;
+          } else if (method === 'Input.dispatchMouseEvent') {
+            if (type !== 'mouseMoved') {
+              press(
+                'agent',
+                type === 'mousePressed' ? 'mouseDown' : 'mouseUp',
+                x!,
+                y!,
+              );
+            }
+          }
+          if (method === 'Input.dispatchKeyEvent') {
+            pressKey('Escape');
+          }
+          if (method === meanwhile.on) {
+            meanwhile.run();
+          }
+          return answers[method] ?? {};
+        },
+      },
+    });
+    const cards: BrowserPicture[] = [];
+    main.webContents.send.mockImplementation(
+      (channel: string, picture: BrowserPicture) => {
+        if (channel === IPC.onBrowserPicture) {
+          cards.push(picture);
+          service.answerPicture(picture.id, {
+            refusal: null,
+            number: cards.length,
+          });
+        }
+      },
+    );
+    service.getTab('run-1', id)!.refs.set('e1', 41);
+    await service.setPicking('run-1', id, true);
+    const agent = (op: object) =>
+      runBrowserAgentRequest(service, {
+        id: 'r1',
+        runId: 'run-1',
+        memberName: 'Dev',
+        op: { tab: id, ...op },
+        allowedHosts: null,
+      });
+    const picking = (): boolean =>
+      service.state('run-1').tabs.find((tab) => tab.id === id)?.picked !== null;
+    return {
+      service,
+      id,
+      agent,
+      picking,
+      reached,
+      cards,
+      userClicks,
+      pressKey,
+      meanwhile,
+    };
+  };
+
+  it('has its clicks reach the page and the user theirs picked, in the middle of its own too', async () => {
+    const { agent, picking, reached, cards, userClicks, meanwhile } =
+      await pickedIn();
+    Object.assign(meanwhile, {
+      on: 'Input.dispatchMouseEvent',
+      run: userClicks,
+    });
+
+    expect(await agent({ kind: 'click', ref: 'e1' })).toMatchObject({
+      ok: true,
+    });
+
+    expect(reached).toEqual(['agent mouseDown', 'agent mouseUp']);
+    expect(picking()).toBe(true);
+    await vi.waitFor(() => expect(cards).toHaveLength(1));
+    userClicks();
+    await vi.waitFor(() => expect(cards).toHaveLength(2));
+    expect(reached).toHaveLength(2);
+  });
+
+  it.each([
+    { kind: 'snapshot', interactive: true, text: false },
+    { kind: 'screenshot', fullPage: false, view: false },
+    { kind: 'console' },
+    { kind: 'width', width: 'phone' },
+  ])('leaves it on through a $kind', async (op) => {
+    const { agent, picking, reached, cards, userClicks } = await pickedIn();
+
+    expect(await agent(op)).toMatchObject({ ok: true });
+
+    expect(picking()).toBe(true);
+    userClicks();
+    await vi.waitFor(() => expect(cards).toHaveLength(1));
+    expect(reached).toEqual([]);
+  });
+
+  it('leaves it on through an Escape of its own, and the user ends it with theirs', async () => {
+    const { agent, picking, pressKey } = await pickedIn();
+
+    expect(await agent({ kind: 'press', key: 'Escape' })).toMatchObject({
+      ok: true,
+    });
+    expect(picking()).toBe(true);
+
+    pressKey('Escape');
+    expect(picking()).toBe(false);
+  });
+
+  it('is refused the closing of that tab alone, until the user is done', async () => {
+    const { service, id, agent, picking } = await pickedIn();
+    const other = await service.openTab('run-1', 'https://b.test/', {
+      openedBy: 'Dev',
+    });
+
+    expect(await agent({ kind: 'close', tab: other })).toMatchObject({
+      ok: true,
+    });
+    expect(await agent({ kind: 'close' })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('The user is selecting an element'),
+    });
+    expect(picking()).toBe(true);
+
+    await service.setPicking('run-1', id, false);
+    expect(await agent({ kind: 'close' })).toMatchObject({ ok: true });
+  });
+
+  it('keeps the page in front when it opens another, with the keyboard in the message field', async () => {
+    const { service, id } = await pickedIn();
+
+    await service.openTab('run-1', 'https://b.test/', { openedBy: 'Dev' });
+
+    expect(service.activeTabId('run-1')).toBe(id);
+  });
 });
 
 describe('BrowserService', () => {
@@ -1237,8 +1835,7 @@ describe('BrowserService', () => {
           release = resolve;
         }),
     );
-    const onDownload = vi.fn();
-    const { service } = makeService({ onDownload });
+    const { service } = makeService();
 
     const opened = service.openTab('run-1', 'https://stand.test/', {
       openedBy: null,
@@ -1252,7 +1849,7 @@ describe('BrowserService', () => {
     expect(h.configure).toHaveBeenCalledWith(
       expect.objectContaining({ partition: 'persist:geniro-browser-run-1' }),
       4000,
-      onDownload,
+      expect.any(Function),
     );
     expect(h.views[0]?.webContents.loadURL).toHaveBeenCalledWith(
       'https://stand.test/',
@@ -1396,23 +1993,23 @@ describe('BrowserService', () => {
     });
   });
 
-  it("stops telling a tab's page it is in view once the user sees the tab", async () => {
+  it('keeps a page an agent works in drawing while nobody sees it, and hands it over once the user does', async () => {
     const { service, main } = makeService();
     await service.openTab('run-1', 'https://a.test/', { openedBy: 'Dev' });
     const tab = service.getTab('run-1', 't1') as BrowserTab;
-    const sendCommand = vi.fn(() => Promise.resolve({}));
-    Object.assign(tab.view.webContents, {
-      debugger: { isAttached: () => true, sendCommand },
-    });
-    tab.toldInView = true;
+    const view = h.views[0];
+    const op = new AgentOp({ memberName: 'Dev', allowedHosts: null });
+
+    service.attachAgentOp(tab, op);
+
+    const parking = h.parking[0];
+    expect(parking?.options.show).toBe(false);
+    expect(parking?.contentView.addChildView).toHaveBeenCalledWith(view);
 
     service.setBounds('run-1', DOCKED, asWindow(main));
 
-    expect(sendCommand).toHaveBeenCalledExactlyOnceWith(
-      'Emulation.setFocusEmulationEnabled',
-      { enabled: false },
-    );
-    expect(tab.toldInView).toBe(false);
+    expect(parking?.contentView.removeChildView).toHaveBeenCalledWith(view);
+    expect(main.contentView.addChildView).toHaveBeenLastCalledWith(view);
   });
 
   describe('while the user is in the browser', () => {

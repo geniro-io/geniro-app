@@ -1,9 +1,15 @@
 import { createContext, useContext } from 'react';
 
 import { ZoomableImage } from '../components/ui/image-viewer';
+import { cn } from '../components/ui/utils';
 import { UnreadPicture } from '../components/unread-picture';
 import { useNearRead } from '../components/use-near-read';
 import type { MessageAttachment } from './attachment-payload';
+import {
+  ELEMENT_FRAME_CLASS,
+  ELEMENT_PICTURE_CLASS,
+  PickedElementCard,
+} from './picked-element-card';
 
 /** Reads one attachment's base64 bytes back from the daemon. */
 export type AttachmentLoader = (
@@ -32,6 +38,7 @@ function Thumbnail({
   runId: string;
   attachment: MessageAttachment;
 }): React.JSX.Element {
+  const { element } = attachment;
   const load = useContext(AttachmentLoaderContext);
   // A `data:` URL, not a plain `src`: an `<img>` cannot send the daemon's token.
   const {
@@ -59,7 +66,11 @@ function Thumbnail({
         what="The attached picture"
         busy={busy}
         onRetry={retry}
-        className="size-14 rounded-lg"
+        className={
+          element === undefined
+            ? 'size-14 rounded-lg'
+            : cn('shrink-0 rounded-[6px]', ELEMENT_PICTURE_CLASS.message)
+        }
       />
     );
   }
@@ -67,7 +78,11 @@ function Thumbnail({
     <span
       ref={ref}
       data-slot="message-attachment"
-      className="block size-14 overflow-hidden rounded-lg border border-border bg-muted">
+      className={
+        element === undefined
+          ? 'block size-14 overflow-hidden rounded-lg border border-border bg-muted'
+          : cn(ELEMENT_FRAME_CLASS, ELEMENT_PICTURE_CLASS.message)
+      }>
       {src ? (
         // The thumbnail is an `object-cover` square, so a pasted screenshot —
         // the overwhelmingly common case — is cropped to its middle third and
@@ -75,10 +90,13 @@ function Thumbnail({
         // whole picture is seen; nothing else in the app can show it.
         <ZoomableImage
           src={src}
-          alt="Attached image"
-          title="Attached image"
+          alt={element?.name ?? 'Attached image'}
+          title={element?.name ?? 'Attached image'}
           className="block size-full"
-          imgClassName="size-full object-cover"
+          imgClassName={cn(
+            'size-full',
+            element === undefined ? 'object-cover' : 'object-contain',
+          )}
         />
       ) : null}
     </span>
@@ -98,9 +116,25 @@ export function MessageAttachments({
   }
   return (
     <div className="mb-[4px] flex flex-wrap gap-2">
-      {attachments.map((attachment) => (
-        <Thumbnail key={attachment.id} runId={runId} attachment={attachment} />
-      ))}
+      {attachments.map((attachment) => {
+        const picture = (
+          <Thumbnail
+            key={attachment.id}
+            runId={runId}
+            attachment={attachment}
+          />
+        );
+        return attachment.element === undefined ? (
+          picture
+        ) : (
+          <PickedElementCard
+            key={attachment.id}
+            element={attachment.element}
+            look="message"
+            picture={picture}
+          />
+        );
+      })}
     </div>
   );
 }

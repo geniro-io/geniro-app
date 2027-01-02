@@ -352,7 +352,7 @@ const BROWSER_DATA_ENTRY = 'Browser data';
 
 const ENTRY_DESCRIPTIONS: Readonly<Record<string, string>> = {
   [BROWSER_DATA_ENTRY]:
-    'Cookies and site data of each chat’s in-app browser, cleared when you archive or delete the chat.',
+    'Cookies, site data and open tabs of each chat’s in-app browser, cleared when you archive or delete the chat.',
 };
 
 /** What a row keeps folded: what it is, then each thing it counts. */

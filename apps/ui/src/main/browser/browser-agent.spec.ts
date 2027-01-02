@@ -137,6 +137,13 @@ function rig(): Rig {
     color: null,
     userNamed: false,
     userColored: false,
+    asleep: null,
+    parked: false,
+    picker: null,
+    picked: 0,
+    find: null,
+    viewport: null,
+    pageWidth: null,
     session,
     view: { webContents: contents },
   } as unknown as BrowserTab;
@@ -144,6 +151,9 @@ function rig(): Rig {
   const reload = vi.fn();
   const labelTab = vi.fn((): BrowserTabLabelField[] => []);
   const userHosts: string[] = [];
+  const setPageWidth = vi.fn<BrowserAgentHost['setPageWidth']>(
+    async () => undefined,
+  );
   const previewArtifact = vi.fn(
     (
       _pages: ArtifactPreviewPages,
@@ -163,6 +173,9 @@ function rig(): Rig {
     activeTabId: () => 't1',
     chatSession: async () => session as never,
     openTab: vi.fn(),
+    restoreTabs: async () => undefined,
+    wake: vi.fn(),
+    setPageWidth,
     loadUrl,
     reload,
     closeTab: vi.fn(async () => undefined),
@@ -597,29 +610,181 @@ describe('runBrowserAgentRequest', () => {
     );
   });
 
-  it('lets a second press reach a page in a tab off every window, which draws no more once told it is out of view', async () => {
-    const { host, debug, tab } = rig();
-    Object.assign(tab, { attachedTo: null, toldInView: false });
-    let inView = false;
-    let stopped = false;
-    debug.handlers['Emulation.setFocusEmulationEnabled'] = (params) => {
-      stopped ||= inView && params?.enabled === false;
-      inView = params?.enabled === true;
-      return {};
-    };
-    debug.handlers['Runtime.evaluate'] = () =>
-      stopped
-        ? Promise.reject(new Error('the page draws no more'))
-        : { result: { value: true } };
-    const press = () =>
-      runBrowserAgentRequest(
+  it('starts no operation the daemon gave up on while the tabs were being brought back', async () => {
+    const { host, debug } = rig();
+    let back = (): void => undefined;
+    host.restoreTabs = () =>
+      new Promise<void>((resolve) => {
+        back = resolve;
+      });
+
+    const reply = runBrowserAgentRequest(
+      host,
+      request({ kind: 'press', tab: 't1', key: 'Enter' }),
+    );
+    cancelBrowserAgentRequest('q1');
+    back();
+
+    expect(await reply).toMatchObject({ ok: false });
+    expect(debug.sendCommand).not.toHaveBeenCalled();
+  });
+
+  describe('a page held at a width', () => {
+    const inputs = (debug: FakeDebugger) =>
+      debug.sendCommand.mock.calls
+        .filter(([method]) => String(method).startsWith('Input.'))
+        .map(([method, params]) => [
+          method,
+          (params as { type: string }).type,
+          params,
+        ]);
+
+    const clickAt = async (viewport: BrowserTab['viewport']) => {
+      const { host, debug, tab } = rig();
+      tab.viewport = viewport;
+      tab.refs.set('e1', 41);
+      debug.handlers['DOM.getBoxModel'] = () => ({
+        model: { content: [90, 40, 110, 40, 110, 60, 90, 60] },
+      });
+      debug.handlers['Runtime.evaluate'] = () => ({ result: { value: true } });
+      const reply = await runBrowserAgentRequest(
         host,
-        request({ kind: 'press', tab: 't1', key: 'Enter' }),
+        request({ kind: 'click', tab: 't1', ref: 'e1' }),
+      );
+      expect(reply).toMatchObject({ ok: true });
+      return inputs(debug);
+    };
+
+    it("taps a phone's page where the pane draws it, and sends no mouse", async () => {
+      const sent = await clickAt({
+        width: 390,
+        height: 800,
+        scale: 0.5,
+        phone: true,
+      });
+
+      expect(sent).toEqual([
+        [
+          'Input.dispatchTouchEvent',
+          'touchStart',
+          { type: 'touchStart', touchPoints: [{ x: 50, y: 25 }] },
+        ],
+        [
+          'Input.dispatchTouchEvent',
+          'touchEnd',
+          { type: 'touchEnd', touchPoints: [] },
+        ],
+      ]);
+    });
+
+    it('clicks a wide page where the pane draws it', async () => {
+      const sent = await clickAt({
+        width: 1280,
+        height: 800,
+        scale: 0.25,
+        phone: false,
+      });
+
+      expect(
+        sent.map(([, type, params]) => [
+          type,
+          (params as { x: number }).x,
+          (params as { y: number }).y,
+        ]),
+      ).toEqual([
+        ['mouseMoved', 25, 12.5],
+        ['mousePressed', 25, 12.5],
+        ['mouseReleased', 25, 12.5],
+      ]);
+    });
+
+    it('clicks it only once it has the size the pane gave it, or another element gets the click', async () => {
+      const { host, debug, tab } = rig();
+      tab.viewport = { width: 1280, height: 800, scale: 0.25, phone: false };
+      tab.refs.set('e1', 41);
+      const order: string[] = [];
+      Object.assign(debug.handlers, {
+        'DOM.getBoxModel': () => ({
+          model: { content: [90, 40, 110, 40, 110, 60, 90, 60] },
+        }),
+        'Runtime.evaluate': () => ({ result: { value: true } }),
+        'Emulation.setDeviceMetricsOverride': async () => {
+          await new Promise((resolve) => {
+            setTimeout(resolve, 20);
+          });
+          order.push('sized');
+        },
+        'Input.dispatchMouseEvent': ({ type }: { type: string }) => {
+          order.push(type);
+        },
+      });
+
+      await runBrowserAgentRequest(
+        host,
+        request({ kind: 'click', tab: 't1', ref: 'e1' }),
       );
 
-    expect(await press()).toMatchObject({ ok: true });
-    expect(await press()).toMatchObject({ ok: true });
-    expect(tab.toldInView).toBe(true);
+      expect(order).toEqual([
+        'sized',
+        'mouseMoved',
+        'mousePressed',
+        'mouseReleased',
+      ]);
+    });
+
+    it('goes back to the held width after a screenshot at another size', async () => {
+      const { host, debug, tab } = rig();
+      tab.viewport = { width: 390, height: 800, scale: 1, phone: true };
+      debug.handlers['Runtime.evaluate'] = () => ({ result: { value: true } });
+      debug.handlers['Page.captureScreenshot'] = () => ({ data: 'cG5n' });
+
+      await runBrowserAgentRequest(
+        host,
+        request({
+          kind: 'screenshot',
+          tab: 't1',
+          fullPage: false,
+          view: false,
+          width: 800,
+          height: 600,
+        }),
+      );
+
+      const metrics = debug.sendCommand.mock.calls.filter(([method]) =>
+        String(method).includes('DeviceMetricsOverride'),
+      );
+      expect(metrics.at(0)?.[1]).toMatchObject({ width: 800, height: 600 });
+      expect(metrics.at(-1)).toEqual([
+        'Emulation.setDeviceMetricsOverride',
+        {
+          width: 390,
+          height: 800,
+          deviceScaleFactor: 0,
+          mobile: true,
+          scale: 1,
+        },
+      ]);
+    });
+
+    it.each([
+      ['phone', 390],
+      ['desktop', 1280],
+      ['pane', null],
+    ] as const)('holds the page for %s', async (width, pixels) => {
+      const { host } = rig();
+
+      const reply = await runBrowserAgentRequest(
+        host,
+        request({ kind: 'width', tab: 't1', width }),
+      );
+
+      expect(reply).toMatchObject({ ok: true, tab: 't1' });
+      expect(host.setPageWidth).toHaveBeenCalledExactlyOnceWith(
+        'r1',
+        't1',
+        pixels,
+      );
+    });
   });
 
   it('never returns a cookie value from getCookies', async () => {

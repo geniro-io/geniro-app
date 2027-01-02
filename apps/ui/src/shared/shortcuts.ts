@@ -34,6 +34,7 @@ export const SHORTCUT_IDS = [
   'toggle-sidebar',
   'terminal',
   'browser',
+  'pick-element',
   'settings',
   'shortcuts',
   'close-window',
@@ -162,7 +163,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   {
     id: 'find-in-thread',
     area: 'threads',
-    label: 'Find in the open chat',
+    label: 'Find in the open chat, or on the page while you are in the browser',
     chords: [
       { code: 'KeyF', meta: true },
       { code: 'KeyF', ctrl: true },
@@ -205,6 +206,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
     area: 'window',
     label: "Show or hide the chat's browser",
     chords: [{ code: 'KeyB', meta: true, shift: true }],
+  },
+  {
+    id: 'pick-element',
+    area: 'window',
+    label: 'Select an element on the page in the browser',
+    chords: [{ code: 'KeyC', meta: true, shift: true }],
   },
   {
     id: 'settings',

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type BrowserStateEvent,
   DEFAULT_VOICE_INPUT,
+  type GeniroApi,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
@@ -1663,6 +1664,68 @@ describe('Split view — the browser beside the pair', () => {
     await open('b');
     await tabOpened('b');
     expect(shown()).toBe(true);
+  });
+});
+
+describe('Split view — an element picked in the browser', () => {
+  it('makes one card, in the message of the chat its tab belongs to, whichever half is in use', async () => {
+    type Listener = Parameters<GeniroApi['onBrowserPicture']>[0];
+    const listeners = new Set<Listener>();
+    const answered = vi.fn(() => Promise.resolve());
+    Object.assign(window.geniro, {
+      browserAnswerPicture: answered,
+      onBrowserPicture: (listener: Listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    });
+    let sent = 0;
+    const pickIn = (runId: string): Promise<void> =>
+      act1(() => {
+        sent += 1;
+        for (const tell of [...listeners]) {
+          tell({
+            id: `p${sent}`,
+            runId,
+            name: 'Pay',
+            data: 'iVBORw==',
+            element: {
+              name: 'Pay',
+              tag: 'button',
+              role: 'button',
+              url: 'https://shop.test/',
+              selector: '#pay',
+              text: 'Pay',
+              width: 10,
+              height: 10,
+            },
+          });
+        }
+      });
+    const cards = (): number[] =>
+      (['left', 'right'] as const).map(
+        (side) =>
+          half(side).querySelectorAll('[data-slot="picked-element"]').length,
+      );
+    await show();
+    await open('a');
+    await openBeside('b');
+    expect(halves()).toEqual(['Chat a', 'Chat b*']);
+
+    await pickIn('a');
+    await vi.waitFor(() => expect(cards()).toEqual([1, 0]));
+    await pickIn('b');
+    await vi.waitFor(() => expect(cards()).toEqual([1, 1]));
+    await pickIn('c');
+    await vi.waitFor(() => expect(answered).toHaveBeenCalledTimes(3));
+
+    expect(cards()).toEqual([1, 1]);
+    expect(answered.mock.calls).toEqual(
+      ['p1', 'p2', 'p3'].map((id) => [id, { refusal: null, number: 1 }]),
+    );
+    await open('c');
+    expect(halves()).toEqual(['Chat a', 'Chat c*']);
+    await vi.waitFor(() => expect(cards()).toEqual([1, 1]));
   });
 });
 

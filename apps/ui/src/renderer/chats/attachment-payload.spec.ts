@@ -28,6 +28,36 @@ describe('messageAttachments', () => {
     expect(messageAttachments({ images: 'not an array' })).toEqual([]);
   });
 
+  it('reads the element of a page a picture shows, and a broken one as a plain picture', () => {
+    const element = {
+      number: 1,
+      name: 'Pay',
+      tag: 'button',
+      role: 'button',
+      url: 'https://shop.test/',
+      selector: '#pay',
+      text: 'Pay',
+      width: 10,
+      height: 10,
+    };
+
+    expect(
+      messageAttachments({
+        images: [
+          { id: 'a.png', mediaType: 'image/png', element },
+          {
+            id: 'b.png',
+            mediaType: 'image/png',
+            element: { ...element, name: 7 },
+          },
+        ],
+      }),
+    ).toEqual([
+      { id: 'a.png', mediaType: 'image/png', element },
+      { id: 'b.png', mediaType: 'image/png' },
+    ]);
+  });
+
   it('drops a malformed row instead of rendering a broken image', () => {
     expect(
       messageAttachments({

@@ -1,7 +1,7 @@
 import { Check, ShieldAlert } from 'lucide-react';
 import { useContext, useId, useMemo, useState } from 'react';
 
-import { type CommitEntry, COMMITS_MAX } from '../../shared/contracts';
+import type { CommitEntry } from '../../shared/contracts';
 import { CopyButton } from '../components/copy-button';
 import { EmptyState } from '../components/empty-state';
 import { DataState, LoadFailed, LoadingState } from '../components/load-state';
@@ -148,10 +148,12 @@ function CommitRow({ line }: { line: CommitLine }): React.JSX.Element {
 function CommitList({
   commits,
   truncated,
+  total,
   context,
 }: {
   commits: readonly CommitEntry[];
   truncated: boolean;
+  total?: number;
   context: RunCommitMembers | null;
 }): React.JSX.Element {
   const [chosen, setChosen] = useState(EVERYONE);
@@ -199,7 +201,9 @@ function CommitList({
         <p
           data-slot="commits-truncated"
           className="type-meta px-3 py-[8px] text-hint">
-          {`Showing the newest ${COMMITS_MAX} commits.`}
+          {total === undefined
+            ? `Showing the newest ${commits.length} commits.`
+            : `Showing the newest ${commits.length} of ${total} commits.`}
         </p>
       ) : null}
     </div>
@@ -311,6 +315,7 @@ export function CommitsFoldView({
               <CommitList
                 commits={commits}
                 truncated={reading.truncated}
+                total={reading.total}
                 context={context}
               />
             )}

@@ -6,7 +6,7 @@ if (process.platform === 'darwin') {
 }
 
 const end = (outcome) => {
-  process.stdout.write(JSON.stringify({ outcome }), () => app.exit(0));
+  process.stdout.write(`${JSON.stringify({ outcome })}\n`, () => app.exit(0));
 };
 
 app.whenReady().then(async () => {

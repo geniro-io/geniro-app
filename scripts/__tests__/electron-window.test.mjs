@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -14,12 +14,15 @@ const ROOT = join(import.meta.dirname, '..', '..');
 
 describe('the pinned Electron', () => {
   const profile = mkdtempSync(join(tmpdir(), 'electron-window-'));
-  after(() => rmSync(profile, { recursive: true, force: true }));
+  after(() => rmSync(profile, { recursive: true, force: true, maxRetries: 3 }));
 
-  /** What a page shown in a window of its own named as its outcome. */
-  const outcomeOf = (...args) => {
+  /**
+   * What a page shown in a window of its own named as its outcome. The answer
+   * ends the wait: Electron's teardown after it takes seconds on a loaded Mac.
+   */
+  const outcomeOf = async (...args) => {
     const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env;
-    const output = execFileSync(
+    const child = spawn(
       electronBinary(ROOT),
       [
         join(FIXTURES, 'main.cjs'),
@@ -30,22 +33,45 @@ describe('the pinned Electron', () => {
           ? ['--no-sandbox', '--disable-gpu', '--ozone-platform=headless']
           : []),
       ],
-      {
-        encoding: 'utf8',
-        env,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: 60_000,
-      },
+      { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true },
     );
-    return JSON.parse(/\{"outcome":.*\}/.exec(output)[0]).outcome;
+    const exited = new Promise((resolve) => {
+      child.once('exit', (code, signal) => resolve(signal ?? code));
+      child.once('error', (error) => resolve(error.message));
+    });
+    const endGroup = () => {
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        // Already gone.
+      }
+    };
+    const hung = setTimeout(endGroup, 60_000);
+    let output = '';
+    let errors = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk) => (errors += chunk));
+    try {
+      for await (const chunk of child.stdout.setEncoding('utf8')) {
+        output += chunk;
+        const line = /^\{"outcome":.*\}$(?=\n)/m.exec(output);
+        if (line) {
+          return JSON.parse(line[0]).outcome;
+        }
+      }
+      assert.fail(`no outcome, Electron ended with ${await exited}\n${errors}`);
+    } finally {
+      clearTimeout(hung);
+      endGroup();
+      await exited;
+    }
   };
 
   // electron/electron#56405
-  it('keeps the window when a style is read inside a skipped row that holds a size container', () => {
-    assert.equal(outcomeOf(), 'survived');
+  it('keeps the window when a style is read inside a skipped row that holds a size container', async () => {
+    assert.equal(await outcomeOf(), 'survived');
   });
 
-  it('sees what stands within one screen of a scrolled view, and nothing folded away or further off', () => {
+  it('sees what stands within one screen of a scrolled view, and nothing folded away or further off', async () => {
     const source = readFileSync(
       join(ROOT, 'apps/ui/src/renderer/components/when-seen.ts'),
       'utf8',
@@ -86,7 +112,7 @@ const answered = async () => {
 </script>`,
     );
 
-    assert.deepEqual(JSON.parse(outcomeOf(`--page=${page}`)), {
+    assert.deepEqual(JSON.parse(await outcomeOf(`--page=${page}`)), {
       view: [800, 600],
       atEnd: [
         'half a screen above',

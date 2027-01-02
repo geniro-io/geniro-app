@@ -6,6 +6,7 @@ import { vendorPage } from '../../../machines/utils/sign-in-page';
 import type { FakeChild } from '../../__tests__/fake-child';
 import { fakeSpawn } from '../../__tests__/fake-child';
 import { AgentAdapterRegistry } from '../../services/agent-adapter.registry';
+import { execFileAnswering } from '../__tests__/fake-exec-file';
 import { fakeGroupChild } from '../__tests__/fake-group-child';
 import { framesOn } from '../__tests__/frames';
 import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
@@ -137,7 +138,10 @@ const ENTITLEMENT_ERROR_FRAME = {
 };
 
 function newAdapter(options: ConstructorParameters<typeof GrokAdapter>[0]) {
-  return new GrokAdapter(options);
+  return new GrokAdapter({
+    execFileFn: execFileAnswering(() => 'grok 2.0.25'),
+    ...options,
+  });
 }
 
 function line(message: unknown): string {

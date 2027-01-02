@@ -125,6 +125,10 @@ const setLinks = (machines: unknown[], headers = {}) =>
 const push = (state?: 'ready' | 'no-answer' | 'needs-update') =>
   setLinks([gateway.link(state)]);
 
+/** The daemon writes these files too, so a write here waits its turn. */
+const writableDb = (name: 'mac' | 'server') =>
+  new DatabaseSync(join(root, name, 'geniro.db'), { timeout: 5000 });
+
 function rowsOf<Row>(
   name: 'mac' | 'server',
   table: string,
@@ -1038,7 +1042,7 @@ describe('a chat of this Mac on the user’s server', () => {
 
   it('lists a chat the server started though this Mac could not write it at first', async () => {
     const runId = randomUUID();
-    const database = new DatabaseSync(join(root, 'mac', 'geniro.db'));
+    const database = writableDb('mac');
     database.exec(
       "create trigger full_disk before insert on runs begin select raise(abort, 'disk full'); end",
     );
@@ -1222,7 +1226,7 @@ describe('a chat of this Mac on the user’s server', () => {
       await push('no-answer');
       const before = await row(mac, runId);
 
-      const database = new DatabaseSync(join(root, 'server', 'geniro.db'));
+      const database = writableDb('server');
       const rows = database
         .prepare('select * from items where run_id = ? order by seq')
         .all(runId);
@@ -1330,7 +1334,7 @@ describe('a chat of this Mac on the user’s server', () => {
     await vi.waitFor(async () =>
       expect((await row(server, runId)).status).toBe('completed'),
     );
-    const database = new DatabaseSync(join(root, 'server', 'geniro.db'));
+    const database = writableDb('server');
     const said = database
       .prepare("select * from items where run_id = ? and role = 'user'")
       .get(runId)!;
@@ -2212,7 +2216,7 @@ describe('a chat of this Mac on the user’s server', () => {
       ).toBe(true),
     );
     // Its CLI here fails at once, and the user's words are passed on in an open turn alone.
-    const database = new DatabaseSync(join(root, 'mac', 'geniro.db'));
+    const database = writableDb('mac');
     database
       .prepare(
         "delete from items where run_id = ? and kind in ('turn_complete', 'turn_cancelled', 'error')",
@@ -3294,8 +3298,8 @@ describe('a chat of this Mac on the user’s server', () => {
     const runId = await start('Keep me for a day');
     await settled(runId);
     await ask(mac, 'POST', `/v1/chats/${runId}/archive`);
-    for (const name of ['mac', 'server']) {
-      const database = new DatabaseSync(join(root, name, 'geniro.db'));
+    for (const name of ['mac', 'server'] as const) {
+      const database = writableDb(name);
       try {
         database
           .prepare('update runs set archived_at = ? where id = ?')
@@ -3875,7 +3879,7 @@ describe('a chat of this Mac on the user’s server', () => {
     });
     expect(manager.status, JSON.stringify(manager.body)).toBe(201);
     const startId = randomUUID();
-    const database = new DatabaseSync(join(root, 'mac', 'geniro.db'));
+    const database = writableDb('mac');
     database
       .prepare(
         `insert into command_center_thread_starts

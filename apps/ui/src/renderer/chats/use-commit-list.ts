@@ -14,6 +14,7 @@ export type CommitSource =
 export interface CommitReading {
   commits: readonly CommitEntry[] | null;
   truncated: boolean;
+  total?: number;
   error: string | null;
   loading: boolean;
   reload: () => void;
@@ -22,6 +23,7 @@ export interface CommitReading {
 interface Answer {
   commits: readonly CommitEntry[];
   truncated: boolean;
+  total?: number;
   unavailableReason: string | null;
 }
 
@@ -29,6 +31,7 @@ interface Held {
   key: string;
   commits: readonly CommitEntry[] | null;
   truncated: boolean;
+  total?: number;
   error: string | null;
   loading: boolean;
 }
@@ -94,6 +97,7 @@ export function useCommitReading(
                 key,
                 commits: answer.commits,
                 truncated: answer.truncated,
+                total: answer.total,
                 error: null,
                 loading: false,
               }
@@ -126,6 +130,7 @@ export function useCommitReading(
   return {
     commits: current ? held.commits : null,
     truncated: current && held.truncated,
+    total: current ? held.total : undefined,
     error: current ? held.error : null,
     loading: current && held.loading,
     reload: read,

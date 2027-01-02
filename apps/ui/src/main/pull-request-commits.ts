@@ -81,16 +81,19 @@ export function gitlabCommit(row: unknown): CommitEntry | null {
   );
 }
 
+/** Newest first, at most {@link COMMITS_MAX}. */
+export function newestCommits(commits: readonly CommitEntry[]): CommitEntry[] {
+  return [...commits]
+    .sort((a, b) => b.committedAt.localeCompare(a.committedAt))
+    .slice(0, COMMITS_MAX);
+}
+
 /** Every page of a pull request's commits, newest first, at most {@link COMMITS_MAX}. */
 export async function collectCommits(
   readPage: (page: number) => Promise<CommitPage>,
   commitOf: (row: unknown) => CommitEntry | null,
 ): Promise<ProviderCommits> {
   const commits: CommitEntry[] = [];
-  const listed = (): CommitEntry[] =>
-    [...commits]
-      .sort((a, b) => b.committedAt.localeCompare(a.committedAt))
-      .slice(0, COMMITS_MAX);
   for (let page = 1; ; page += 1) {
     const read = await readPage(page);
     if ('failure' in read) {
@@ -100,14 +103,14 @@ export async function collectCommits(
           ? {}
           : { access: read.failure.access }),
         truncated: commits.length > 0,
-        commits: listed(),
+        commits: newestCommits(commits),
       };
     }
     commits.push(...read.rows.flatMap((row) => commitOf(row) ?? []));
     if (read.rows.length < COMMITS_PER_PAGE || commits.length > COMMITS_MAX) {
       return {
         truncated: commits.length > COMMITS_MAX,
-        commits: listed(),
+        commits: newestCommits(commits),
         unavailableReason: null,
       };
     }

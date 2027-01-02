@@ -50,6 +50,7 @@ import {
   permittedMailbox,
   returningMailbox,
 } from '../../agents/__tests__/thread-inbox-db';
+import { execFileAnswering } from '../../agents/adapters/__tests__/fake-exec-file';
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
 import type {
   AdapterConfig,
@@ -2265,6 +2266,7 @@ function setup(
       opts.claudeSpawn
         ? new ClaudeAdapter({
             spawn: opts.claudeSpawn,
+            execFileFn: execFileAnswering(() => null),
             waitForMcpServers: false,
             modeProbe: claudeProbe,
           })

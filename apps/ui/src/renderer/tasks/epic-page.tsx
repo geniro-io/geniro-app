@@ -380,7 +380,7 @@ export function EpicPage({
                       name="Tasks"
                       aside={summary === null ? null : doneWords(summary)}>
                       {stalled === null ? null : (
-                        <p className="text-[13px]/[19px] text-muted-foreground max-sm:text-[15px]/[21px]">
+                        <p className="pb-[6px] text-[13px]/[19px] text-foreground max-sm:text-[15px]/[21px]">
                           {stalled}
                         </p>
                       )}

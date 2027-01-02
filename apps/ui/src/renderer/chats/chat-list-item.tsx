@@ -2,6 +2,7 @@ import {
   Archive,
   ArchiveRestore,
   Circle,
+  Columns2,
   Ellipsis,
   Lightbulb,
   NotebookPen,
@@ -66,6 +67,7 @@ import {
   type ThreadWaits,
   uncapitalised,
 } from './run-status';
+import { OPEN_TO_THE_SIDE } from './split-parts';
 import { notesPreview } from './thread-notes';
 import {
   ArchivedMark,
@@ -79,6 +81,8 @@ import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 import { DecisionGlyph, UnseenDot, WAIT_META } from './wait-mark';
 
 const NO_GROUPS: readonly MoveToGroupOption[] = [];
+
+const CHAT_DRAG_TYPE = 'application/x-geniro-chat';
 
 /** Only a separator leaves with the word: a `.gitignore` or `--force` after it belongs to the sentence. */
 function withoutWord(word: string, text: string | null): string | null {
@@ -137,13 +141,16 @@ export const ChatListItem = memo(function ChatListItem({
   onOpenSchedule = openSchedule,
   pullRequest = null,
   active,
+  beside = false,
   unseen = false,
   owed = false,
   need = null,
   naming = false,
   renameRequest = 0,
   onRenameTaken,
+  onRenameEnd,
   onActivate,
+  onOpenBeside,
   onRename,
   onDelete,
   onArchive,
@@ -229,6 +236,8 @@ export const ChatListItem = memo(function ChatListItem({
    */
   pullRequest?: PullRequestInfo | null;
   active: boolean;
+  /** Open in the other half of the page. */
+  beside?: boolean;
   /**
    * This thread finished, failed or asked something and the user has not
    * opened it since — see {@link import('./use-unseen-runs')}. Drawn as the
@@ -255,7 +264,11 @@ export const ChatListItem = memo(function ChatListItem({
   renameRequest?: number;
   /** The rename field opened for {@link renameRequest}. */
   onRenameTaken?: () => void;
+  /** The rename field closed, saved or not. */
+  onRenameEnd?: () => void;
   onActivate: (runId: string) => void;
+  /** Open it beside the chat on show: ⌥ click and the menu. Absent where one chat fills the page. */
+  onOpenBeside?: (runId: string) => void;
   /** Commit a new title. Rejects to report the failure back into the row. */
   onRename: (runId: string, title: string) => Promise<void>;
   onDelete: (runId: string) => void;
@@ -435,12 +448,16 @@ export const ChatListItem = memo(function ChatListItem({
     }
   }, [renameRequest, label, draft, onRenameTaken]);
 
+  const wasEditing = useRef(false);
   useEffect(() => {
     if (editing) {
       inputRef.current?.focus();
       inputRef.current?.select();
+    } else if (wasEditing.current) {
+      onRenameEnd?.();
     }
-  }, [editing]);
+    wasEditing.current = editing;
+  }, [editing, onRenameEnd]);
 
   const place = useMemo<ChatPlace>(
     () => ({
@@ -477,6 +494,14 @@ export const ChatListItem = memo(function ChatListItem({
   const menuGroups = useMemo<MenuGroup[]>(() => {
     const groups: MenuGroup[] = [];
     const naming: MenuItem[] = [];
+    if (onOpenBeside) {
+      naming.push({
+        value: 'open-beside',
+        label: OPEN_TO_THE_SIDE,
+        hint: '⌥ click',
+        icon: <Columns2 className="size-3.5 shrink-0" />,
+      });
+    }
     naming.push({
       value: 'rename',
       label: 'Rename',
@@ -542,6 +567,7 @@ export const ChatListItem = memo(function ChatListItem({
     onUnarchive,
     onAnalyze,
     onReflect,
+    onOpenBeside,
     lessonsMark,
   ]);
 
@@ -552,7 +578,9 @@ export const ChatListItem = memo(function ChatListItem({
   };
   const onMenuSelect = (value: string): void => {
     rowMenu.close();
-    if (value === 'rename') {
+    if (value === 'open-beside') {
+      onOpenBeside?.(runId);
+    } else if (value === 'rename') {
       startEditing();
     } else if (value === 'archive') {
       onArchive?.(runId);
@@ -596,10 +624,11 @@ export const ChatListItem = memo(function ChatListItem({
   return (
     <NavListItem
       active={active}
+      beside={beside}
       className={cn(
         CHAT_ROW_CLASS,
-        active && 'bg-accent hover:bg-accent',
-        color !== null && !active && GROUP_ROW_TINT_CLASS[color],
+        (active || beside) && 'bg-accent hover:bg-accent',
+        color !== null && !active && !beside && GROUP_ROW_TINT_CLASS[color],
         dragging && 'opacity-40',
       )}
       activateLabel={label}
@@ -615,9 +644,9 @@ export const ChatListItem = memo(function ChatListItem({
       // draggable row cannot be selected with the mouse.
       draggable={onDragStartRun !== undefined && !editing && !phone}
       onDragStart={(event) => {
-        // Firefox refuses to start a drag with no payload; the value is never
-        // read back, since the parent already knows what it picked up.
-        event.dataTransfer.setData('text/plain', runId);
+        // A drag needs a payload, and a type of its own: a text field takes any
+        // plain text dropped on it, and the id would land in a draft.
+        event.dataTransfer.setData(CHAT_DRAG_TYPE, runId);
         event.dataTransfer.effectAllowed = 'move';
         onDragStartRun?.(runId);
       }}
@@ -649,7 +678,13 @@ export const ChatListItem = memo(function ChatListItem({
               }
             }
       }
-      onActivate={() => onActivate(runId)}>
+      onActivate={(event) => {
+        if (event.altKey && onOpenBeside) {
+          onOpenBeside(runId);
+        } else {
+          onActivate(runId);
+        }
+      }}>
       <Row gap={2} className={cn('group/line', CHAT_ROW_LINE_CLASS)}>
         <span
           data-slot="chat-row-glyph"

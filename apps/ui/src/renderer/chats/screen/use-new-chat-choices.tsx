@@ -24,7 +24,6 @@ import {
 import type { SendFailure } from '../send-failure';
 import type { MergedSessions } from '../session-search';
 import { useAnsweredRequests } from '../use-answered-requests';
-import { usePendingSends } from '../use-pending-sends';
 import { useRememberedPicks } from '../use-remembered-picks';
 import type { ChatsScreen } from './chats-screen';
 import { type ComposerProject, FOLDER_PROJECT } from './chats-shared';
@@ -113,7 +112,7 @@ export function useNewChatChoices({
     (SendFailure & { box: string; retry: boolean }) | null
   >(null);
   const { sendAttempts } = composerMemory;
-  const pendingSends = usePendingSends();
+  const { pendingSends } = shell.sends;
   const { openWaits, replyTo } = useAnsweredRequests(boardWaits);
   const [resumingSessionId, setResumingSessionId] = useState<string | null>(
     null,

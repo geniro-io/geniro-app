@@ -28,7 +28,7 @@ paths:
 - There is no Command center page (user decision): no map, no feed of every thread, no thread windows.
 - The manager's chat is `Chats` with `hosted`, drawn through `ManagerPane`, never opened as one of the main `Chats` runs: the daemon lists it in no chat list, so the queue's own check would take it for a deleted thread and erase the queue.
 - The manager's message box is an ordinary chat's, with the same controls: a hosted surface gets no composer of its own (user decision).
-- While the manager is open the thread under it is not open: not read, not notified as watched.
+- While the manager has the page to itself the thread under it is not open: not read, not notified as watched. It can stand in one half beside a thread, which then is open; a half is no thread window.
 - The projects' plugins shown in the manager's chat are no threads and ask for nothing: no part in the Inbox, in any count or in the Manager row, and never a block of their own in the chat list (user decision).
 - A press on a request of the manager's first screen puts it in the message box and never sends it.
 - A thread opens in Chats alone: there is no second way into one.

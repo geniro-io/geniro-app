@@ -356,6 +356,7 @@ export function InboxStack({
   filter,
   hidden,
   managerActive,
+  managerBeside = false,
   onOpenManager,
 }: {
   store: InboxStore;
@@ -364,6 +365,8 @@ export function InboxStack({
   /** The cards are switched off, which leaves the manager's row alone. */
   hidden: boolean;
   managerActive: boolean;
+  /** The manager stands in the half the keys do not go to. */
+  managerBeside?: boolean;
   onOpenManager: () => void;
 }): React.JSX.Element {
   const view = useLiveValue(store.view);
@@ -454,6 +457,7 @@ export function InboxStack({
             <ManagerRow
               store={store}
               active={managerActive}
+              beside={managerBeside}
               onActivate={onOpenManager}
               heads={shape !== null}
               askedBelow={

@@ -524,6 +524,18 @@ describe('the field the shortcut writes into', () => {
     thread.area.disabled = true;
     expect(dictation.target(document.body)).toBeNull();
   });
+
+  it('is the one of the half in use while two chats are open', () => {
+    const left = fieldFor('left', '', true);
+    const right = fieldFor('right', '', true);
+    const half = document.createElement('section');
+    half.dataset.halfActive = '';
+    document.body.append(half);
+    half.append(right.area);
+    dictation.register(left);
+    dictation.register(right);
+    expect(dictation.target(document.body)?.place.key).toBe('right');
+  });
 });
 
 describe('while the recording goes on', () => {

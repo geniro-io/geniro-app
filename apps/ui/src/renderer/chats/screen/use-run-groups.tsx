@@ -538,6 +538,23 @@ export function useRunGroups({
     [seatPins, savePinnedBand, orderGroups, saveGroupOrder],
   );
 
+  /** The chat is over the place beside the list: no section takes it. */
+  const leaveSections = useLatestCallback(
+    (): void => setDropSectionId(undefined),
+    [],
+  );
+
+  /** The chat was dropped outside the list: what its way there rearranged goes back. */
+  const dropOutsideList = useLatestCallback((): void => {
+    const before = beforeDragRef.current;
+    setDrag(null);
+    setDropSectionId(undefined);
+    if (pinnedReorderRef.current !== undefined) {
+      pinnedReorderRef.current = undefined;
+      seatPins(before.pins);
+    }
+  }, [seatPins]);
+
   const handleToggleGroup = useLatestCallback(
     (groupId: string, collapsed: boolean): void => {
       // Optimistic: folding is the one group action a user does repeatedly, and
@@ -870,6 +887,8 @@ export function useRunGroups({
     handleRunDragStart,
     handleRunDragOver,
     handleDragEnd,
+    dropOutsideList,
+    leaveSections,
     handleToggleGroup,
     setExpandedSections,
     handleNewGroup,

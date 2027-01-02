@@ -46,8 +46,9 @@ export function useThreadSearch({
   openRun: OpenRunPart;
   transcriptScroll: TranscriptScrollPart;
 }) {
-  const { active, chatSearchSignal, onOpenManagerMessage, hosted } = screen;
-  const { chatApi, isHosted, teamApi } = shell;
+  const { active, chatSearchSignal, onOpenManagerMessage, hosted, split } =
+    screen;
+  const { chatApi, isHosted, teamApi, pane } = shell;
   const { transcriptEndRef, followingRef, setAboveTail } = place;
   const {
     activeRunId,
@@ -64,7 +65,7 @@ export function useThreadSearch({
     runsRef,
     setActivityPreset,
     showActivityWindow,
-    activateRun,
+    openHere,
   } = openRun;
   const { readerMoves } = transcriptScroll;
 
@@ -244,7 +245,7 @@ export function useThreadSearch({
   useEffect(() => {
     // While another view is shown this screen is mounted but hidden, and a
     // dialog opened then is invisible yet holds the Escape stack.
-    if (!active || isHosted) {
+    if (!active || isHosted || !pane.focused) {
       return;
     }
     const onKey = (event: KeyboardEvent): void => {
@@ -258,7 +259,7 @@ export function useThreadSearch({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, isHosted, activeRunId]);
+  }, [active, isHosted, pane.focused, activeRunId]);
 
   const chatSearchSignalSeenRef = useRef(chatSearchSignal);
   useEffect(() => {
@@ -269,6 +270,14 @@ export function useThreadSearch({
     setGlobalSearchOpen(true);
   }, [chatSearchSignal, isHosted]);
 
+  /** Bring a message on show once its thread, opened in the same press, is drawn. */
+  const showHit = useLatestCallback((hit: ThreadMessage): void => {
+    setGlobalSearchTarget({
+      hit,
+      from: activeRunIdRef.current,
+      arrived: hit.runId === activeRunIdRef.current,
+    });
+  }, []);
   const openGlobalSearchHit = useLatestCallback(
     (hit: GlobalChatSearchHit, thread?: ChatSearchThread): void => {
       setGlobalSearchOpen(false);
@@ -279,12 +288,14 @@ export function useThreadSearch({
         onOpenManagerMessage({ runId: hit.runId, seq: hit.seq });
         return;
       }
-      setGlobalSearchTarget({
-        hit,
-        from: activeRunIdRef.current,
-        arrived: hit.runId === activeRunIdRef.current,
-      });
-      if (hit.runId !== activeRunIdRef.current) {
+      const found = { runId: hit.runId, seq: hit.seq };
+      if (split === null) {
+        showHit(found);
+      }
+      if (
+        hit.runId !== activeRunIdRef.current &&
+        split?.split.paneOf(hit.runId) == null
+      ) {
         if (
           (hit.archived && chatScope === 'active') ||
           (!hit.archived && chatScope === 'archived')
@@ -298,11 +309,17 @@ export function useThreadSearch({
           setActivityPreset('any');
           showActivityWindow(null);
         }
-        void activateRun(hit.runId);
+        if (split === null) {
+          openHere(hit.runId);
+        }
       }
+      split?.split.open({ kind: 'chat', runId: hit.runId }, (surface) =>
+        surface.showHit(found),
+      );
     },
     [
-      activateRun,
+      openHere,
+      showHit,
       activeRunIdRef,
       chatScope,
       showScope,
@@ -369,6 +386,7 @@ export function useThreadSearch({
     activeTeamId,
     globalSearchTarget,
     setGlobalSearchTarget,
+    showHit,
     jumpToSeq,
     callJumpRef,
     openCallCard,

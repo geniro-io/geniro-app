@@ -35,6 +35,7 @@ import {
   type ShownDockCard,
 } from './chats-shared';
 import type { OpenRunPart } from './use-open-run';
+import type { ChatsShellPart } from './use-chats-shell';
 import type { ReaderPlacePart } from './use-reader-place';
 import { type RequestCardViewPart } from './use-request-card-view';
 import type { RequestCardsPart } from './use-request-cards';
@@ -51,6 +52,7 @@ const NO_WAITING_CARDS: WaitingCardEntry[] = [];
 /** The rows the transcript draws, and the cards docked under it. */
 export function useTranscriptEntries({
   screen,
+  shell,
   place,
   unsentParts,
   openRun,
@@ -62,6 +64,7 @@ export function useTranscriptEntries({
   threadActivity,
 }: {
   screen: ChatsScreen;
+  shell: ChatsShellPart;
   place: ReaderPlacePart;
   unsentParts: UnsentMessagesPart;
   openRun: OpenRunPart;
@@ -72,7 +75,8 @@ export function useTranscriptEntries({
   threadOpen: ThreadOpeningPart;
   threadActivity: ThreadActivityPart;
 }) {
-  const { active, hosted } = screen;
+  const { hosted } = screen;
+  const { shown } = shell;
   const {
     setAwayFromSeq,
     aboveTail,
@@ -349,7 +353,7 @@ export function useTranscriptEntries({
     quietRows,
     hasOlder,
     threadOpening: threadOpening || openUnfinished,
-    active,
+    active: shown,
     awayFromTail,
     catchUp,
     newestSeq,
@@ -417,7 +421,7 @@ export function useTranscriptEntries({
     const scroller = transcriptEndRef.current?.parentElement;
     if (
       !pendingScrollRef.current ||
-      !active ||
+      !shown ||
       transcriptEntries.length === 0 ||
       !scroller
     ) {
@@ -438,10 +442,10 @@ export function useTranscriptEntries({
     }
     followingRef.current = true;
     followTail(scroller);
-  }, [transcriptEntries, active, activeRunId, landOnNewMessages]);
+  }, [transcriptEntries, shown, activeRunId, landOnNewMessages]);
   useLayoutEffect(() => {
     syncShown();
-  }, [active, syncShown]);
+  }, [shown, syncShown]);
 
   return {
     transcriptEntries,

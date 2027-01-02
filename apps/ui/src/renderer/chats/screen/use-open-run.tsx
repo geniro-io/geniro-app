@@ -18,6 +18,7 @@ import { isRemoteRuntime } from '../../remote/remote-session';
 import { stripMessageOf } from '../../strip-failure';
 import { type ActivityPreset, windowOfPreset } from '../activity-window';
 import { useBeforeSendGuards } from '../before-send-guards';
+import { runBeside } from '../chats-split';
 import { useContextReadings } from '../context-reading';
 import type { ParkedFacts } from '../follow-up-delivery';
 import { readRowsAfter } from '../read-rows-after';
@@ -63,11 +64,12 @@ export function useOpenRun({
     client,
     transcriptPageCap,
     hosted,
+    split,
     managerOpen,
     onManagerOpenChange,
     active,
   } = screen;
-  const { chatApi, teamApi, isHosted, hostedRef, narrowViewport } = shell;
+  const { chatApi, teamApi, isHosted, hostedRef, narrowViewport, pane } = shell;
   const { setMobileComposeOpen, mobileComposeOpen } = composerDrafts;
   const { pendingSends, sendAttempts, sendFailure, setSendFailure } = choices;
   const {
@@ -179,7 +181,7 @@ export function useOpenRun({
     dropRun,
     refileChangedRuns,
     activateRun,
-    handleActivateRun,
+    handleActivateRun: openHere,
     deactivateRun,
   } = useChatRun({
     client,
@@ -204,7 +206,34 @@ export function useOpenRun({
     onTurnEndRef,
     onRunMissedRef,
     pinned: hosted === null ? null : { open: hosted.open },
+    pane:
+      split === null
+        ? undefined
+        : {
+            beside: () => runBeside(split.split.get(), split.id),
+            ...(pane.ownsList
+              ? {}
+              : {
+                  listed: (runId: string) => split.split.page()?.rowOf(runId),
+                }),
+          },
   });
+  /** A way into a thread from anywhere on the page: it opens where the user works, and never in two halves. */
+  const handleActivateRun = useLatestCallback(
+    (runId: string): void => {
+      if (split === null) {
+        openHere(runId);
+      } else {
+        split.split.open({ kind: 'chat', runId });
+      }
+    },
+    [split?.split, openHere],
+  );
+  useLayoutEffect(() => {
+    if (split !== null) {
+      split.split.noteRun(split.id, activeRunId);
+    }
+  }, [split?.split, split?.id, activeRunId]);
 
   const sendCallMessage = useLatestCallback(
     async (
@@ -229,10 +258,11 @@ export function useOpenRun({
     },
     [teamApi, addItem],
   );
-  const callQueues = useCallMessageQueues(
+  const ownCallQueues = useCallMessageQueues(
     sendCallMessage,
     hosted?.queueScope ?? null,
   );
+  const callQueues = split?.calls ?? ownCallQueues;
 
   // A message still on its way has started nothing: until the daemon confirms
   // it, or says itself that the run works, the thread reads as it stood.
@@ -601,6 +631,7 @@ export function useOpenRun({
   }, [active]);
 
   return {
+    sendCallMessage,
     markRenamed,
     patchRuns,
     setError,
@@ -610,6 +641,7 @@ export function useOpenRun({
     startHostedTurn,
     refuseHostedTurn,
     activateRun,
+    openHere,
     handleActivateRun,
     addRun,
     refreshRuns,

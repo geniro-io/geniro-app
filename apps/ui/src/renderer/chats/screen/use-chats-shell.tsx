@@ -12,15 +12,17 @@ import {
 } from '../../projects/use-projects';
 import { daemonSendTracer } from '../send-trace';
 import { threadContextReaderOf } from '../thread-question-context';
+import { paneViewOf } from '../split-pane';
 import type { ThreadStartReader } from '../thread-start-card';
 import type { TaskReader } from '../use-live-task';
+import { useWindowSends } from '../use-window-sends';
 import type { ChatsScreen } from './chats-screen';
 
 const NO_PROJECTS: ListedProjectRef[] = [];
 
 /** The screen itself: the daemon clients, the viewport and which of its columns shows. */
 export function useChatsShell({ screen }: { screen: ChatsScreen }) {
-  const { handle, client, hosted } = screen;
+  const { handle, client, hosted, split, active } = screen;
 
   const apis = useMemo(() => createDaemonApis(handle), [handle]);
   const sendTracer = useMemo(() => daemonSendTracer(apis), [apis]);
@@ -80,13 +82,26 @@ export function useChatsShell({ screen }: { screen: ChatsScreen }) {
   const hostedRef = useRef(hosted);
   useWrittenRef(hostedRef, hosted);
   const isHosted = hosted !== null;
+  const ownSends = useWindowSends({
+    client,
+    scope: hosted?.queueScope ?? null,
+    stored: split === null,
+  });
+  const sends = split?.sends ?? ownSends;
+  const pane = useMemo(() => paneViewOf(split, isHosted), [split, isHosted]);
+  /** The page is on screen and this pane has room on it. */
+  const shown = active && !pane.hidden;
   const readsGroups = !isHosted || hosted.commandCenterManager === true;
   const phoneViewport = useNarrowViewport();
   const narrowViewport = phoneViewport && !isHosted;
   const tabletMatch = useMediaQuery('(max-width: 1100px)');
   const tabletViewport = tabletMatch && !narrowViewport;
-  const [listAutoHidden, setListAutoHidden] = useState(false);
-  const [listPinned, setListPinned] = useState(false);
+  const [ownAutoHidden, setOwnAutoHidden] = useState(false);
+  const [ownPinned, setOwnPinned] = useState(false);
+  const listAutoHidden = split?.list.autoHidden ?? ownAutoHidden;
+  const setListAutoHidden = split?.list.setAutoHidden ?? setOwnAutoHidden;
+  const listPinned = split?.list.pinned ?? ownPinned;
+  const setListPinned = split?.list.setPinned ?? setOwnPinned;
   const [listHiddenByUser, setListHiddenByUser] = useSideColumnHidden('chats');
   const [renameTarget, setRenameTarget] = useState<{
     runId: string;
@@ -107,6 +122,9 @@ export function useChatsShell({ screen }: { screen: ChatsScreen }) {
     apis,
     hostedRef,
     isHosted,
+    sends,
+    pane,
+    shown,
     narrowViewport,
     projects,
     groupApi,

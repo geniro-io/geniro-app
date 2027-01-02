@@ -1,18 +1,14 @@
-import {
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { useContext, useEffect, useLayoutEffect, useState } from 'react';
 
 import { holdOverlay } from '../../components/browser-occlusion';
+import { createLiveValue, useLiveValue } from '../../components/live-value';
 import {
   PanelResizeHandle,
   usePanelWidth,
 } from '../../components/panel-resize';
 import { Dialog } from '../../components/ui/dialog';
 import { cn } from '../../components/ui/utils';
+import { BROWSER_MIN_PX, LONE_CHAT_MIN_PX } from '../split-room';
 import { ThreadUiMemoryContext, useThreadFlag } from '../thread-ui-memory';
 import { BrowserPane } from './browser-pane';
 import { BROWSER_PANE_OPEN_KEY } from './browser-pane-store';
@@ -21,35 +17,28 @@ import { BROWSER_PANE_OPEN_KEY } from './browser-pane-store';
 const OVERLAY_BELOW_PX = 520;
 
 /** What the transcript keeps when the pane sits beside it. */
-const TRANSCRIPT_MIN_PX = 280;
+const TRANSCRIPT_MIN_PX = LONE_CHAT_MIN_PX;
+
+const WIDTH_KEY = 'chats.browserPaneWidth';
+const DEFAULT_WIDTH = 440;
+const MAX_WIDTH = 760;
 
 /** The width the docked pane takes now, 0 while it is closed or lies over the transcript. */
-let dockedWidth = 0;
-const dockedWidthListeners = new Set<() => void>();
-
-function setDockedWidth(next: number): void {
-  if (next === dockedWidth) {
-    return;
-  }
-  dockedWidth = next;
-  for (const listener of dockedWidthListeners) {
-    listener();
-  }
-}
-
-function subscribeDockedWidth(listener: () => void): () => void {
-  dockedWidthListeners.add(listener);
-  return () => {
-    dockedWidthListeners.delete(listener);
-  };
-}
+const dockedWidth = createLiveValue(0);
+/** The width the user gave it, whatever room there is for it. */
+const chosenWidth = createLiveValue<number | null>(null);
 
 /** The docked browser pane's real width, so the chat list gives way to it by its measured size. */
 export function useDockedBrowserWidth(): number {
-  return useSyncExternalStore(
-    subscribeDockedWidth,
-    () => dockedWidth,
-    () => 0,
+  return useLiveValue(dockedWidth);
+}
+
+/** The width the user gave the browser, which two open chats share the page with. */
+export function useChosenBrowserWidth(): number {
+  const stored = Number(localStorage.getItem(WIDTH_KEY)) || DEFAULT_WIDTH;
+  return (
+    useLiveValue(chosenWidth) ??
+    Math.min(MAX_WIDTH, Math.max(BROWSER_MIN_PX, stored))
   );
 }
 
@@ -61,22 +50,29 @@ export function useDockedBrowserWidth(): number {
 export function BrowserColumn({
   narrow,
   chatTitle,
+  page = null,
+  reserve = TRANSCRIPT_MIN_PX,
 }: {
   /** A phone-width window: no track, the pane covers the chat. */
   narrow: boolean;
   chatTitle: string;
+  /** Beside two chats: the room they and the browser share, measured by the page (null until it is), and where the column stands. */
+  page?: { area: number | null; place: React.CSSProperties } | null;
+  /** What the chats beside it keep. */
+  reserve?: number;
 }): React.JSX.Element | null {
   const runId = useContext(ThreadUiMemoryContext);
   const [open, setOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
   const { width, minWidth, maxWidth, startResize, resizeTo } = usePanelWidth({
-    storageKey: 'chats.browserPaneWidth',
-    defaultWidth: 440,
-    minWidth: 320,
-    maxWidth: 760,
+    storageKey: WIDTH_KEY,
+    defaultWidth: DEFAULT_WIDTH,
+    minWidth: BROWSER_MIN_PX,
+    maxWidth: MAX_WIDTH,
     handleEdge: 'left',
   });
   const [column, setColumn] = useState<HTMLElement | null>(null);
-  const [area, setArea] = useState<number | null>(null);
+  const [measured, setArea] = useState<number | null>(null);
+  const area = page === null ? measured : page.area;
   const [fullScreen, setFullScreen] = useState(false);
 
   useEffect(() => {
@@ -90,6 +86,7 @@ export function BrowserColumn({
     if (
       !open ||
       narrow ||
+      page !== null ||
       !column ||
       !transcript ||
       typeof ResizeObserver === 'undefined'
@@ -104,22 +101,24 @@ export function BrowserColumn({
     observer.observe(transcript);
     observer.observe(column);
     return () => observer.disconnect();
-  }, [column, open, narrow]);
+  }, [column, open, narrow, page === null]);
 
   const overlay = open && area !== null && area < OVERLAY_BELOW_PX;
   const shown =
-    area === null
-      ? width
-      : Math.min(width, Math.max(minWidth, area - TRANSCRIPT_MIN_PX));
+    area === null ? width : Math.min(width, Math.max(minWidth, area - reserve));
   const docked = open && !narrow && !overlay ? shown : 0;
 
   useLayoutEffect(() => {
-    setDockedWidth(docked);
+    dockedWidth.set(docked);
   }, [docked]);
+  useLayoutEffect(() => {
+    chosenWidth.set(width);
+  }, [width]);
 
   useLayoutEffect(
     () => () => {
-      setDockedWidth(0);
+      dockedWidth.set(0);
+      chosenWidth.set(null);
     },
     [],
   );
@@ -186,7 +185,7 @@ export function BrowserColumn({
         'relative min-h-0',
         open && !overlay && 'border-l border-border pl-1.5',
       )}
-      style={{ width: open && !overlay ? shown : 0 }}>
+      style={{ ...page?.place, width: open && !overlay ? shown : 0 }}>
       {open ? (
         overlay ? (
           <div

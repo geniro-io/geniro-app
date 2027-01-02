@@ -25,6 +25,7 @@ import { isUnread, type UnreadMoments } from './unread';
 export function useUnseenRuns<TRun extends { id: string } & UnreadMoments>({
   runs,
   activeRunId,
+  besideRunId = null,
   watching,
   markSeen,
 }: {
@@ -35,6 +36,8 @@ export function useUnseenRuns<TRun extends { id: string } & UnreadMoments>({
   runs: readonly TRun[];
   /** The chat open in this window. */
   activeRunId: string | null;
+  /** The chat in the other half while the user can see it; that half reports the look itself. */
+  besideRunId?: string | null;
   /** Whether the user can see that chat right now. */
   watching: boolean;
   /** Report a look: patch the row here and tell the daemon. */
@@ -43,12 +46,16 @@ export function useUnseenRuns<TRun extends { id: string } & UnreadMoments>({
   const unseen = useMemo(() => {
     const ids = new Set<string>();
     for (const run of runs) {
-      if (isUnread(run) && !(watching && run.id === activeRunId)) {
+      if (
+        isUnread(run) &&
+        !(watching && run.id === activeRunId) &&
+        run.id !== besideRunId
+      ) {
         ids.add(run.id);
       }
     }
     return ids;
-  }, [runs, activeRunId, watching]);
+  }, [runs, activeRunId, besideRunId, watching]);
 
   const active = runs.find((run) => run.id === activeRunId);
   const activeUnread = active !== undefined && isUnread(active);

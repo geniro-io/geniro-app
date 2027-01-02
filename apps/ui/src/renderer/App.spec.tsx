@@ -61,6 +61,7 @@ vi.mock('./chats/Chats', async () => {
       inbox?: InboxStore | null;
       managerOpen?: boolean;
       onManagerOpenChange?: (open: boolean) => void;
+      onSplitChange?: (split: ChatsSplitReport) => void;
       onOpenManagerMessage?: (message: { runId: string; seq: number }) => void;
     }) => {
       // Honours a thread request the way the real screen does: opens it,
@@ -149,6 +150,13 @@ vi.mock('./chats/Chats', async () => {
           </button>
           <textarea aria-label="mock field" />
           {chatsMock.window}
+          <button
+            type="button"
+            onClick={() =>
+              props.onSplitChange?.({ pair: true, managerHidden: false })
+            }>
+            stand two chats
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -487,6 +495,7 @@ import type { GoalClosings } from './chats/goal-drafts';
 import { GoalsList } from './chats/goals-list';
 import { onPullRequestMerged } from './chats/pull-request-merges';
 import { readReviewMemory } from './chats/review-memory';
+import type { ChatsSplitReport } from './chats/screen/chats-screen';
 import { changesPlanOf } from './chats/use-changes-source';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { ReviewController } from './chats/use-review-comments';
@@ -5659,6 +5668,18 @@ describe('App — the menu bar’s Claude Code commands', () => {
     chatsMock.byHand = 'run-open';
     await act(async () => {
       buttonNamed('open by hand')!.click();
+    });
+
+    await send('close-thread');
+
+    expect(closeWindow).not.toHaveBeenCalled();
+    expect(chatCommand()).toBe('close-thread:1');
+  });
+
+  it('keeps the window on ⌘W while two chats are open, though the half in use holds a new one', async () => {
+    const { send, closeWindow } = await boot();
+    await act(async () => {
+      buttonNamed('stand two chats')!.click();
     });
 
     await send('close-thread');

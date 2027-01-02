@@ -15,8 +15,10 @@ import { ChatListMenu, chatListShowOf } from '../chat-list-menu';
 import {
   NewChatButton,
   pickSavedConfiguration,
+  type SavedConfigurationActions,
   savedConfigurationGroups,
 } from '../new-chat-button';
+import { isSplitLayout, PANE_PLACE } from '../split-pane';
 import { ChatListSections } from './chat-list-sections';
 import type { ChatsScreen } from './chats-screen';
 import type { ChatCommandsPart } from './use-chat-commands';
@@ -62,8 +64,9 @@ export function ChatListPane({
   chatSections: ChatSectionsPart;
   commands: ChatCommandsPart;
 }): React.JSX.Element {
-  const { inbox } = screen;
+  const { inbox, split } = screen;
   const { narrowViewport } = shell;
+  const alone = split === null || !isSplitLayout(split.state);
   const { setMobileComposeOpen } = composerDrafts;
   const { runConfigs } = choices;
   const {
@@ -77,8 +80,17 @@ export function ChatListPane({
   const { handleNewGroup, identities } = runGroups;
   const { setGlobalSearchOpen } = threadSearch;
   const { handleActivityWindow, newChat } = lifecycle;
-  const { setupLibrary, savedConfigurationActions, dismissError } =
-    newChatSetups;
+  const { setupLibrary, dismissError } = newChatSetups;
+  // A saved setup fills the new chat of the half it opens in.
+  const savedConfigurationActions: SavedConfigurationActions = alone
+    ? newChatSetups.savedConfigurationActions
+    : {
+        ...newChatSetups.savedConfigurationActions,
+        onApply: (config) =>
+          split.split.open({ kind: 'new' }, (surface) =>
+            surface.savedSetups().onApply(config),
+          ),
+      };
   const { listCollapsed, hideList } = inspector;
   const { needsYou, needsYouFailed } = threadNotices;
   const {
@@ -99,11 +111,18 @@ export function ChatListPane({
     listMinWidth,
     listMaxWidth,
     resizeListTo,
-    continueSession,
   } = commands;
+  const continueSession = alone
+    ? commands.continueSession
+    : () => split.split.inActive((surface) => surface.continueSession());
   return (
     <aside
       data-slot="chat-list"
+      style={
+        split !== null && isSplitLayout(split.state)
+          ? PANE_PLACE.list
+          : undefined
+      }
       className={cn(
         'relative flex min-h-0 flex-col border-r border-border bg-sidebar',
         narrowViewport && (phoneListPage ? 'border-r-0' : 'hidden'),

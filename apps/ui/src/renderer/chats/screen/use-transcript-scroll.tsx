@@ -88,7 +88,7 @@ export function useTranscriptScroll({
   agentFacts: AgentFactsPart;
 }) {
   const { client } = screen;
-  const { chatApi, isHosted, readsGroups } = shell;
+  const { chatApi, isHosted, readsGroups, pane } = shell;
   const { composerMemory } = composerDrafts;
   const {
     startPicksRead,
@@ -156,7 +156,7 @@ export function useTranscriptScroll({
    * steady state the answer is zero and this costs one request a day.
    */
   useEffect(() => {
-    if (!chatApi || isHosted) {
+    if (!chatApi || !pane.ownsList) {
       return;
     }
     let cancelled = false;
@@ -191,7 +191,7 @@ export function useTranscriptScroll({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [chatApi, refreshRuns, isHosted]);
+  }, [chatApi, refreshRuns, pane.ownsList]);
 
   useEffect(() => {
     const takePicks = startPicksRead();

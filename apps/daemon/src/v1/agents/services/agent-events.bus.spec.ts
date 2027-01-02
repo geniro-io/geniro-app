@@ -1,21 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ItemWire, RunItemEvent, RunStatusEvent } from '../chat.types';
+import { wireItem } from '../__tests__/wire-item';
+import type { RunItemEvent, RunStatusEvent } from '../chat.types';
 import { ACTIVITY_AT_EVERY_MS, AgentEventBus } from './agent-events.bus';
 import { RunContextRegistry } from './run-context.registry';
-
-function wireItem(runId: string, seq: number): ItemWire {
-  return {
-    id: `i-${seq}`,
-    runId,
-    memberId: null,
-    seq,
-    kind: 'message',
-    role: 'assistant',
-    payload: { text: 'hi' },
-    createdAt: new Date(0).toISOString(),
-  };
-}
 
 describe('AgentEventBus', () => {
   it('delivers published events to a subscriber of all()', () => {

@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typeIntoTextarea as type } from '../__tests__/typing';
 import type {
   StageMoveResultDto,
   StageProgress,
@@ -105,18 +106,6 @@ const buttonNamed = (
     (button) =>
       (button.getAttribute('aria-label') ?? button.textContent) === name,
   );
-
-function type(el: HTMLElement, text: string): void {
-  const field = el.querySelector('textarea')!;
-  const setValue = Object.getOwnPropertyDescriptor(
-    HTMLTextAreaElement.prototype,
-    'value',
-  )!.set!;
-  act(() => {
-    setValue.call(field, text);
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
 
 describe('StagesSection', () => {
   it('unfolds the current stage with what the run’s team says of it', () => {

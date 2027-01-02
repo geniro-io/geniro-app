@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MemoryTriageConfig } from '../../shared/contracts';
 import { memoryImportRow } from '../__fixtures__/memories';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settle as flush } from '../__tests__/settle';
 import type {
   MemoriesApi,
   MemoriesApiTriageMemoryImportRequest,
@@ -53,14 +54,6 @@ const keepAll: Triage = (request) =>
       reason: 'useful',
     })),
   });
-
-async function flush(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
-}
 
 const rows = (count: number) =>
   Array.from({ length: count }, (_, n) =>

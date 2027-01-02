@@ -16,6 +16,7 @@ import { expectAskedAnew, pastDoubleTap } from '../__tests__/changed-question';
 import { InTheShell } from '../__tests__/in-the-shell';
 import { lostAnswer } from '../__tests__/lost-answer';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settle } from '../__tests__/settle';
 import {
   type CreateKnowledgeDto,
   FetchError,
@@ -139,14 +140,6 @@ const client = {
     };
   },
 } as unknown as DaemonClient;
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
-}
 
 function stubWidth(kind: 'phone' | 'tablet' | 'desktop'): void {
   const matches = (query: string): boolean =>

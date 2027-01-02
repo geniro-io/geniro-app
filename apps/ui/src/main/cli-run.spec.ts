@@ -10,6 +10,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { withHeartbeatLimit } from '../../../../vitest.test-limit';
 import { runCli } from './cli-run';
 
 let dir = '';
@@ -52,6 +53,29 @@ const nothingLeftOf = (path: string): Promise<void> =>
     ).toEqual([]),
   );
 
+/** Keeps a run's deadline of `ms` from passing until the returned function is called. */
+function holdDeadlines(ms: number): () => void {
+  const held: (() => void)[] = [];
+  const real = globalThis.setTimeout;
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+    handler: () => void,
+    delay?: number,
+  ) => {
+    if (delay !== ms) {
+      return real(handler, delay);
+    }
+    held.push(handler);
+    return real(() => undefined, 0);
+  }) as typeof setTimeout);
+  return () => held.splice(0).forEach((deadline) => deadline());
+}
+
+/** Until what a program had written to its pipe by now is read. */
+const pipesRead = (): Promise<void> =>
+  new Promise((resolve) => {
+    setImmediate(() => setImmediate(resolve));
+  });
+
 /** Starts one that would outlive `path` by minutes. */
 const helperOf = (path: string, redirection = ' >/dev/null 2>&1'): string =>
   `sleep 300${redirection} &\necho $! > '${path}.helper'`;
@@ -61,6 +85,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -87,7 +112,16 @@ describe('runCli leaves no process of gh behind', () => {
       `echo begun\n${helperOf(join(dir, 'gh'))}\nexec sleep 300`,
     );
 
-    expect(await run(gh, [], { timeout: 1_000 })).toEqual({
+    const cutOff = holdDeadlines(1_000);
+
+    const answer = run(gh, [], { timeout: 1_000 });
+    await vi.waitFor(() =>
+      expect(readFileSync(`${gh}.helper`, 'utf8')).toMatch(/\d\n/),
+    );
+    await pipesRead();
+    cutOff();
+
+    expect(await answer).toEqual({
       stdout: 'begun\n',
       stderr: '',
       ended: 'cut-off',
@@ -105,31 +139,59 @@ describe('runCli leaves no process of gh behind', () => {
     await nothingLeftOf(gh);
   });
 
-  it('but lets one that renews its login finish, and ends it right after, also behind an account’s own gh', async () => {
-    const renewing = (name: string): string =>
-      program(
-        name,
-        `${helperOf(join(dir, name))}
-trap '' TERM
-sleep 3
-echo saved > '${join(dir, name)}.login'
+  it(
+    'but lets one that renews its login finish, and ends it right after, also behind an account’s own gh',
+    withHeartbeatLimit(20_000, async () => {
+      const renewed = join(dir, 'renewed');
+      const renewing = (name: string): string => {
+        const path = join(dir, name);
+        return program(
+          name,
+          `${helperOf(path)}
+trap 'echo >> "${path}.asked"' TERM
+echo > '${path}.renewing'
+while [ ! -f '${renewed}' ]; do [ -d '${dir}' ] || exit 1; sleep 0.05; done
+echo saved > '${path}.login'
 trap - TERM
 exec sleep 300`,
+        );
+      };
+      const gh = renewing('gh');
+      const chosen = renewing('chosen-gh');
+      const own = program('own-gh', `exec '${chosen}' "$@"`);
+      const cutOff = holdDeadlines(1_000);
+
+      const running = [gh, own].map((binary) =>
+        run(binary, [], { timeout: 1_000 }),
       );
-    const gh = renewing('gh');
-    const chosen = renewing('chosen-gh');
-    const own = program('own-gh', `exec '${chosen}' "$@"`);
+      await vi.waitFor(() =>
+        expect(
+          [gh, chosen].filter((path) => !existsSync(`${path}.renewing`)),
+        ).toEqual([]),
+      );
+      cutOff();
 
-    const answers = await Promise.all(
-      [gh, own].map((binary) => run(binary, [], { timeout: 1_000 })),
-    );
+      expect((await Promise.all(running)).map(({ ended }) => ended)).toEqual([
+        'cut-off',
+        'cut-off',
+      ]);
+      // Asked to end once more while still renewing, and left alive.
+      await vi.waitFor(() => {
+        for (const path of [gh, chosen]) {
+          expect(readFileSync(`${path}.asked`, 'utf8').length).toBeGreaterThan(
+            1,
+          );
+        }
+      });
+      expect(existsSync(`${gh}.login`)).toBe(false);
+      writeFileSync(renewed, '');
 
-    expect(answers.map(({ ended }) => ended)).toEqual(['cut-off', 'cut-off']);
-    expect(existsSync(`${gh}.login`)).toBe(false);
-    await Promise.all([gh, chosen].map(nothingLeftOf));
-    expect(existsSync(`${gh}.login`)).toBe(true);
-    expect(existsSync(`${chosen}.login`)).toBe(true);
-  }, 20_000);
+      await Promise.all([gh, chosen].map(nothingLeftOf));
+      expect(existsSync(`${gh}.login`)).toBe(true);
+      expect(existsSync(`${chosen}.login`)).toBe(true);
+    }),
+    Infinity,
+  );
 });
 
 it('a long answer in Cyrillic arrives whole', async () => {

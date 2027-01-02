@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { GeniroApi } from '../../../shared/contracts';
 import { createPreloadStub } from '../../__fixtures__/preload-stub';
+import { settleMicrotask as settle } from '../../__tests__/settle';
 import { Popover } from '../../components/ui/popover';
 import { localPathOfHref } from '../file-link';
 import { ThreadUiMemoryContext, writeThreadFlag } from '../thread-ui-memory';
@@ -345,12 +346,6 @@ describe('ChatLink — a link to a local path', () => {
     Reflect.deleteProperty(navigator, 'userActivation');
     vi.useRealTimers();
   });
-
-  async function settle(): Promise<void> {
-    await act(async () => {
-      await Promise.resolve();
-    });
-  }
 
   function notice(): string | null {
     return container.querySelector('[role="status"]')?.textContent ?? null;

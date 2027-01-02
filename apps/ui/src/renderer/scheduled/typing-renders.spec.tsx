@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typeText } from '../__tests__/typing';
 import type * as targetSelectModule from '../chats/target-select';
 import { ScheduleEditor } from './schedule-editor';
 import { newDraft, type ScheduleDraft } from './schedule-model';
@@ -49,21 +50,6 @@ function mount(onSave: (draft: ScheduleDraft) => Promise<void>): void {
         onClose={vi.fn()}
       />,
     );
-  });
-}
-
-function typeText(
-  field: HTMLInputElement | HTMLTextAreaElement,
-  text: string,
-): void {
-  const prototype =
-    field instanceof HTMLTextAreaElement
-      ? HTMLTextAreaElement.prototype
-      : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(prototype, 'value')!.set!;
-  act(() => {
-    setter.call(field, text);
-    field.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
 

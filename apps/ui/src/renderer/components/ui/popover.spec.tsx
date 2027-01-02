@@ -12,6 +12,8 @@ import {
   vi,
 } from 'vitest';
 
+import { pressKey as press } from '../../__tests__/clicks';
+import { renderTracked } from '../../__tests__/mount-into-document';
 import { stubFocusVisible } from '../../__tests__/stub-focus-visible';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { Dialog } from './dialog';
@@ -29,16 +31,8 @@ import { Popover, POPOVER_PANEL_SELECTOR } from './popover';
 
 const roots: Root[] = [];
 
-function render(node: React.ReactNode): HTMLElement {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => {
-    root.render(node);
-  });
-  return container;
-}
+const render = (node: React.ReactNode): HTMLElement =>
+  renderTracked(roots, node);
 
 afterEach(() => {
   act(() => {
@@ -622,19 +616,6 @@ describe('Popover — focus into the panel', () => {
       );
       opener.click();
     });
-  };
-
-  const press = (key: string, init: KeyboardEventInit = {}): KeyboardEvent => {
-    const event = new KeyboardEvent('keydown', {
-      key,
-      bubbles: true,
-      cancelable: true,
-      ...init,
-    });
-    act(() => {
-      document.activeElement?.dispatchEvent(event);
-    });
-    return event;
   };
 
   it('leaves focus on the opener when a press or a tap opened it', () => {

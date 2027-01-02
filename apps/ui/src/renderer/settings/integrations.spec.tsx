@@ -6,6 +6,7 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { slackStatus } from '../__fixtures__/slack-status';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
+import { settleFiveRounds as settle } from '../__tests__/settle';
 import {
   SlackCompanyControl,
   SlackCompanyPhase,
@@ -65,16 +66,6 @@ const client = {
   },
   onReconnect: () => () => undefined,
 } as unknown as DaemonClient;
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i += 1) {
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-  }
-}
 
 async function mount(): Promise<(next: DaemonClient) => Promise<void>> {
   const { root } = openRoot();

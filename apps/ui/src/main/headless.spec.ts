@@ -3,28 +3,8 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  type PresentedWindow,
-  raiseWindow,
-  readHeadless,
-  setHeadless,
-  showWindow,
-} from './headless';
-
-function fakeWindow(
-  overrides: Partial<PresentedWindow> = {},
-): PresentedWindow & { calls: string[] } {
-  const calls: string[] = [];
-  return {
-    calls,
-    isDestroyed: () => false,
-    isMinimized: () => false,
-    restore: () => calls.push('restore'),
-    show: () => calls.push('show'),
-    focus: () => calls.push('focus'),
-    ...overrides,
-  };
-}
+import { fakeWindow } from './__tests__/fake-window';
+import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 
 afterEach(() => setHeadless(false));
 

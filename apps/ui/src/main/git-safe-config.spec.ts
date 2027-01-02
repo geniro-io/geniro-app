@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { readWithTexts } from './__tests__/git-changes-repo';
+import { gitOutput as git } from './__tests__/git-output';
 import { readCodeStamp } from './code-stamp';
 import {
   readChangesBase,
@@ -68,14 +69,6 @@ beforeEach(() => {
   writeFileSync(join(repo, 'src', 'a.txt'), 'two\n');
   git(repo, 'commit', '-q', '-a', '-m', 'second');
 });
-
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-  }).trim();
-}
 
 function gitWhateverItAnswers(cwd: string, ...args: string[]): void {
   try {

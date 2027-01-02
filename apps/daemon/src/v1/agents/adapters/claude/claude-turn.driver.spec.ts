@@ -18,13 +18,13 @@ import {
   ClaudeTurnDriver,
   type ClaudeTurnDriverDeps,
 } from './claude-turn.driver';
+import { FLAT_HAIKU_PRICES as FLAT } from './utils/__tests__/claude-list-prices';
 import {
   BACKGROUND_AGENT,
   BACKGROUND_CALL,
   backgroundDelegateLines,
   taskNotification,
 } from './utils/__tests__/claude-subagent-stream';
-import type { ClaudeListPrices } from './utils/claude-delegate-cost.utils';
 import {
   ClaudeDelegateSettler,
   type ClaudeDelegateTotals,
@@ -1526,18 +1526,6 @@ describe('what a running turn has cost so far', () => {
 });
 
 describe('a delegate’s end settles through the driver', () => {
-  const FLAT: ClaudeListPrices = (model) =>
-    model === 'claude-haiku-5-5'
-      ? {
-          input: 1,
-          output: 1,
-          cacheRead: 1,
-          cacheWrite: 1,
-          tiers: [],
-          contextTokens: null,
-        }
-      : null;
-
   const transcript: ClaudeDelegateTotals = {
     requests: 2,
     inputTokens: 4,

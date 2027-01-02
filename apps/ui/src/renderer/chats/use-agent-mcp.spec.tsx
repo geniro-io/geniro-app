@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliKind } from '../../shared/contracts';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settleTwoMicrotasks as settle } from '../__tests__/settle';
 import type { DaemonApis } from '../daemon-api';
 import {
   type AgentMcpScope,
@@ -80,14 +81,6 @@ function mountRerenderable(agentsApi: DaemonApis['agents']): {
       });
     },
   };
-}
-
-/** Flush the hook's promise chain. */
-async function settle(): Promise<void> {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-  });
 }
 
 /** The request shape the hook sends, so `mock.calls` stays typed. */

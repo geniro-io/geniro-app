@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  UPDATE_COMMAND,
-  type UpdateFailure,
-  type UpdateState,
-} from '../../shared/contracts';
+import { UPDATE_COMMAND, type UpdateFailure } from '../../shared/contracts';
+import { updateState } from '../__tests__/update-state';
 import { footerUpdate, updateStatusText } from './update-status';
 
 const DOWNLOAD_FAILURE: UpdateFailure = {
@@ -19,29 +16,6 @@ const DOWNLOAD_FAILURE: UpdateFailure = {
   neededBytes: null,
   freeBytes: null,
 };
-
-/** An `UpdateState` with only the fields a case cares about spelled out. */
-function updateState(patch: Partial<UpdateState>): UpdateState {
-  return {
-    channel: 'stable',
-    heldBeta: null,
-    phase: 'idle',
-    version: null,
-    progress: null,
-    message: null,
-    currentVersion: '1.2.3',
-    canInstall: true,
-    failedPhase: null,
-    lastFailure: null,
-    environment: {
-      os: 'macOS 15.0',
-      arch: 'arm64',
-      installPath: '/Applications/Geniro.app',
-      logPath: '/Users/test/Library/Logs/Geniro/update.log',
-    },
-    ...patch,
-  };
-}
 
 describe('footerUpdate', () => {
   it('reports an install swap in progress as a non-pressable "Installing…" with no bar fraction', () => {

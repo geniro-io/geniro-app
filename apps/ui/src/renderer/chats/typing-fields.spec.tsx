@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { BrowserAuthRequest } from '../../shared/contracts';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { typeFirstFour as typeInto } from '../__tests__/typing';
 import {
   RunGroupColor,
   type RunGroupDto,
@@ -71,23 +72,6 @@ function mount(node: React.ReactNode, host: 'ul' | 'div' = 'div'): void {
   act(() => {
     root!.render(node);
   });
-}
-
-function typeInto(
-  field: HTMLInputElement | HTMLTextAreaElement,
-  text: string,
-): void {
-  const prototype =
-    field instanceof HTMLTextAreaElement
-      ? HTMLTextAreaElement.prototype
-      : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(prototype, 'value')!.set!;
-  for (const end of [1, 2, 3, 4].map((n) => text.slice(0, n))) {
-    act(() => {
-      setter.call(field, field.value + end.slice(-1));
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-  }
 }
 
 function buttonWithText(text: string): HTMLButtonElement {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Item } from '../../runs/entity/item.entity';
 import { TriggerThread } from '../../triggers/entity/trigger-thread.entity';
 import {
   PROGRESS_EVERY_MS,
@@ -45,6 +46,22 @@ const reactionsTo = (ts: string): string[] => [
 async function status(ts: string, wanted: string): Promise<void> {
   await vi.waitFor(() => {
     expect(statusesOf(ts).at(-1)).toBe(wanted);
+  });
+}
+
+/** The answer, its record as told and the sign going out each happen apart. */
+async function answered(ts: string, words: string): Promise<void> {
+  await said(words);
+  await status(ts, 'active');
+  await vi.waitFor(async () => {
+    const em = orm.em.fork();
+    const { runId, repliedSeq } = await em.findOneOrFail(TriggerThread, {});
+    const last = await em.findOneOrFail(
+      Item,
+      { runId: runId!, kind: 'message', role: 'assistant' },
+      { orderBy: { seq: 'desc' } },
+    );
+    expect(repliedSeq).toBeGreaterThan(last.seq);
   });
 }
 
@@ -119,7 +136,7 @@ describe('while the chat works', () => {
     expect(shownIn(ts)).toEqual([]);
 
     await answer(built, runId, 'Login done');
-    await status(ts, 'active');
+    await answered(ts, 'Login done');
     expect(reactionsTo(ts)).toEqual([]);
     expect(shownIn(ts)).toEqual(['Login done']);
     expect(statusesOf(ts)).toEqual(['processing', 'active']);
@@ -162,7 +179,7 @@ describe('while the chat works', () => {
     const built = await ready();
     const { runId, ts } = await chatFromSlack(built);
     await answer(built, runId, 'Login done');
-    await status(ts, 'active');
+    await answered(ts, 'Login done');
     await writeInGeniro(runId, 'a private matter');
     ask(built, runId);
     announce(built, runId);
@@ -180,7 +197,7 @@ describe('while the chat works', () => {
     await turn(runId, 'Login done');
     await finish(built, runId);
     await restarted(built);
-    await status(ts, 'active');
+    await answered(ts, 'Login done');
     expect(shownIn(ts)).toEqual(['Login done']);
   });
 
@@ -200,7 +217,7 @@ describe('while the chat works', () => {
     slack.refusals.set('reactions.add', 'missing_scope');
     const { runId, ts } = await chatFromSlack(built);
     await answer(built, runId, 'Login done');
-    await status(ts, 'active');
+    await answered(ts, 'Login done');
     expect(shownIn(ts)).toEqual(['Login done']);
   });
 });
@@ -279,7 +296,7 @@ describe('the steps of a long task', () => {
     const built = await ready();
     const { runId, ts } = await chatFromSlack(built);
     await answer(built, runId, 'Login done');
-    await status(ts, 'active');
+    await answered(ts, 'Login done');
     await writeInGeniro(runId, 'a private matter');
     await steps(built, runId, { 'Read the salaries': 'in_progress' });
     slack.write(OWNER, 'and the logout', { threadTs: ts });
@@ -330,7 +347,7 @@ describe('the steps of a long task', () => {
     const built = await ready();
     const { runId, ts } = await chatFromSlack(built);
     await answer(built, runId, 'Login done');
-    await status(ts, 'active');
+    await answered(ts, 'Login done');
     await writeInGeniro(runId, 'a private matter');
     await moveSteps(built, runId, [
       { id: '1', title: 'Read the salaries', status: 'pending' },
@@ -392,6 +409,7 @@ describe('the steps of a long task', () => {
       await quiet();
       await pass(PROGRESS_EVERY_MS);
       await steps(built, runId, { 'Read the code': 'in_progress' });
+      await pass(PROGRESS_EVERY_MS);
       await said('Read the code');
       await pass(PROGRESS_EVERY_MS);
 
@@ -532,7 +550,7 @@ describe('Stop', () => {
     const built = await ready();
     const { runId, ts } = await chatFromSlack(built);
     await answer(built, runId, 'Login done');
-    await status(ts, 'active');
+    await answered(ts, 'Login done');
     await writeInGeniro(runId, 'a private matter');
     slack.write(OWNER, 'and the logout', { threadTs: ts });
     await vi.waitFor(async () => {

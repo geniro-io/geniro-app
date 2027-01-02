@@ -8,6 +8,7 @@ import { MAX_RUN_CONFIG_NAME, MAX_RUN_CONFIGS } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
+import { dispatchClick as click } from '../__tests__/clicks';
 import {
   DIALOG_EXITS,
   fieldValue,
@@ -22,6 +23,7 @@ import {
   settingRow,
   valueRow,
 } from '../__tests__/model-chip';
+import { settle } from '../__tests__/settle';
 import type {
   AgentContextWindow,
   AgentEffort,
@@ -156,15 +158,6 @@ function vocabularyApi(): DaemonApis['agents'] {
   }) as unknown as DaemonApis['agents'];
 }
 
-/** Lets a resolved daemon read settle into the editor. */
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
-}
-
 function render(
   props: Partial<React.ComponentProps<typeof RunConfigPicker>> = {},
   { takesBack = false }: { takesBack?: boolean } = {},
@@ -254,12 +247,6 @@ function button(name: string): HTMLButtonElement {
     );
   }
   return found;
-}
-
-function click(el: HTMLElement): void {
-  act(() => {
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
 }
 
 describe('RunConfigPicker — list', () => {

@@ -11,6 +11,7 @@ import type {
 } from '../../../shared/contracts';
 import { createPreloadStub } from '../../__fixtures__/preload-stub';
 import { afterPopstate } from '../../__tests__/after-popstate';
+import { deferred } from '../../__tests__/deferred';
 import { stubResizeObserver } from '../../__tests__/stub-resize-observer';
 import {
   COVER_WAIT_MS,
@@ -1158,14 +1159,6 @@ describe('BrowserColumn — full screen', () => {
 });
 
 describe('BrowserPane — swapping the page for its still', () => {
-  function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
-    let resolve: (value: T) => void = () => undefined;
-    const promise = new Promise<T>((settle) => {
-      resolve = settle;
-    });
-    return { promise, resolve };
-  }
-
   const pane = (dialogOpen: boolean, withPane = true): React.ReactElement => (
     <>
       {withPane ? (

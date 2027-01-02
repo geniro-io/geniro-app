@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle, Settings } from '../shared/contracts';
 import { DEFAULT_SETTINGS, IPC } from '../shared/contracts';
+import { answeringStatus as answering } from './__tests__/fetch-answers';
 import type { SettingsNotifyTarget } from './settings-changed-notify';
 import { settingsWritten } from './settings-written';
 
@@ -16,10 +17,6 @@ function window(send = vi.fn()): SettingsNotifyTarget {
     isDestroyed: () => false,
     webContents: { send } as unknown as SettingsNotifyTarget['webContents'],
   };
-}
-
-function answering(status: number): typeof fetch {
-  return vi.fn(async () => new Response(null, { status }));
 }
 
 describe('settingsWritten', () => {

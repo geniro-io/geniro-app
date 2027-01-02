@@ -1,27 +1,15 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { mountRoots } from '../__tests__/mount-into-document';
+import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { KpiTile } from './kpi-tile';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-let root: Root | null = null;
-let container: HTMLDivElement | null = null;
-
-function render(element: React.ReactElement): HTMLDivElement {
-  ({ root, container } = openRoot());
-  act(() => {
-    root!.render(element);
-  });
-  return container;
-}
-
-const openRoot = mountRoots();
+const render = mountIntoDocument();
 
 describe('KpiTile hero', () => {
   it('is a button that reports its pick as pressed and as a tone, never a ring', () => {

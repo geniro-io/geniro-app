@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stringify } from 'yaml';
 
+import { deferred } from '../../../__tests__/deferred';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { CodeAccountService } from '../../agents/services/code-account.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
@@ -72,14 +73,6 @@ function result(
     output: '',
     ...change,
   };
-}
-
-function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
 }
 
 describe('PluginRunnerService', () => {

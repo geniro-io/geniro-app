@@ -11,7 +11,9 @@ import {
   type SettingsDeepPatch,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { pressAndSettle as press } from '../__tests__/clicks';
 import { runtime } from '../__tests__/remote-runtime';
+import { settle } from '../__tests__/settle';
 import type { DaemonApis } from '../daemon-api';
 import { KNOWLEDGE_SETTINGS } from './catalog/knowledge';
 import { Knowledge } from './knowledge';
@@ -52,14 +54,6 @@ function install(knowledge: KnowledgeSettings): void {
   });
 }
 
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
-}
-
 async function render(
   onOpenKnowledge?: () => void,
   apis: DaemonApis | null = null,
@@ -68,13 +62,6 @@ async function render(
     root.render(
       <Knowledge apis={apis} client={null} onOpenKnowledge={onOpenKnowledge} />,
     );
-  });
-  await settle();
-}
-
-async function press(target: HTMLElement): Promise<void> {
-  await act(async () => {
-    target.click();
   });
   await settle();
 }

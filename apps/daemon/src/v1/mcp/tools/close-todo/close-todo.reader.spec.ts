@@ -2,12 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   type CloseTodoAnswer,
-  type CommandCenterOps,
   HOST_CLOSE_TODO_TOOL,
 } from '../../../agents/chat.types';
 import { CommandCenterBroker } from '../../../agents/services/command-center.broker';
-import { CommandCenterOpsBroker } from '../../../agents/services/command-center-ops.broker';
 import type { McpCallContext, McpListContext } from '../../mcp.types';
+import { commandCenterOps as ops } from '../__tests__/command-center-ops';
+import { textOf } from '../__tests__/text-of';
 import { closeTodoResultText, readCloseTodoArgs } from './close-todo.reader';
 import { CloseTodoTool } from './close-todo.tool';
 
@@ -27,31 +27,6 @@ function managing(): CommandCenterBroker {
   const managers = new CommandCenterBroker();
   managers.register('manager-1', 'agent', { managerRunId: 'manager-1' });
   return managers;
-}
-
-function ops(
-  overrides: Partial<CommandCenterOps> = {},
-): CommandCenterOpsBroker {
-  const broker = new CommandCenterOpsBroker();
-  const unused = () => Promise.reject(new Error('unused'));
-  broker.install({
-    tell: unused,
-    note: unused,
-    start: unused,
-    archive: unused,
-    restore: unused,
-    read: unused,
-    addTodo: unused,
-    closeTodo: unused,
-    answerQuestion: unused,
-    resolveThread: unused,
-    ...overrides,
-  });
-  return broker;
-}
-
-function textOf(result: { content: { text: string }[] }): string {
-  return result.content[0]!.text;
 }
 
 describe('readCloseTodoArgs', () => {

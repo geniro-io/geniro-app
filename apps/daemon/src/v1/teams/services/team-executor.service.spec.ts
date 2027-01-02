@@ -1296,7 +1296,7 @@ class FakeAdapter {
   async isOpenInTerminal({ sessionId }: ConversationPlace): Promise<boolean> {
     return this.inTerminal.has(sessionId);
   }
-  async conversationSize(): Promise<number> {
+  async conversationSize(_place: { sessionId: string }): Promise<number> {
     return 0;
   }
   async grewElsewhere(): Promise<boolean> {
@@ -12260,6 +12260,8 @@ describe('TeamExecutorService — agent calls', () => {
     expect(given).toHaveLength(1);
     expect(given[0]!.input.prompt.split('and plan B')).toHaveLength(2);
     expect(given[0]!.input.prompt).not.toContain('Your session is intact');
+    given[0]!.input.onPromptTaken!();
+    await drain();
     expect(next.runDao.runs.get(run.id)!.terminalWaits ?? null).toBeNull();
 
     for (const turn of next.claude.starts) {
@@ -12510,6 +12512,78 @@ describe('TeamExecutorService — agent calls', () => {
       },
     );
 
+    /** Holds the start of every turn in `sessionId` just before its CLI is given the prompt. */
+    const heldAtStart = (
+      { claude }: ReturnType<typeof setup>,
+      sessionId: string,
+    ) => {
+      const measured = Promise.withResolvers<number>();
+      const measuring = vi
+        .spyOn(claude, 'conversationSize')
+        .mockImplementation((place) =>
+          place.sessionId === sessionId ? measured.promise : Promise.resolve(0),
+        );
+      return {
+        begun: () =>
+          vi.waitFor(() =>
+            expect(
+              measuring.mock.calls.some(
+                ([place]) => place.sessionId === sessionId,
+              ),
+            ).toBe(true),
+          ),
+        goOn: () => measured.resolve(0),
+      };
+    };
+
+    it('reaches the lead once when Geniro quits again while that turn starts, the terminal already closed', async () => {
+      const first = await atRestBesideACall();
+      const { run } = first;
+      await first.service.sendMessage(run.id, 'what is on it?', [IMAGE]);
+      await vi.waitFor(() =>
+        expect(first.approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      const second = await restarted(first, run.id, new Set());
+      const start = heldAtStart(second, 's-lead');
+      await second.service.continueAfterRestart(run.id, second.record);
+      await start.begun();
+      const third = await restarted(second, run.id, new Set());
+      start.goOn();
+      await third.service.continueAfterRestart(run.id, third.record);
+      await drain();
+      const given = third.claude.starts.filter(({ input }) =>
+        input.prompt.includes('what is on it?'),
+      );
+      expect(given).toHaveLength(1);
+      expect(given[0]!.input.images).toHaveLength(1);
+      completeTurn(given[0]!, 'done');
+      await drain();
+      expect(third.runDao.runs.get(run.id)!.terminalWaits ?? null).toBeNull();
+      await third.service.cancel(run.id);
+    });
+
+    it('comes back as not sent on a Stop while that turn starts after a restart', async () => {
+      const first = await atRestBesideACall();
+      const { run } = first;
+      const taken = await first.service.sendMessage(run.id, 'not yet', []);
+      await vi.waitFor(() =>
+        expect(first.approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      const second = await restarted(first, run.id, new Set());
+      const start = heldAtStart(second, 's-lead');
+      await second.service.continueAfterRestart(run.id, second.record);
+      await start.begun();
+      await second.service.cancel(run.id);
+      start.goOn();
+      await drain();
+      expect(
+        second.itemDao.items
+          .filter(({ payload }) => payload.includes('unsentMessages'))
+          .map(({ payload }) => JSON.parse(payload).unsentMessages),
+      ).toEqual([[(taken.payload as { deliveryId: string }).deliveryId]]);
+      expect(second.runDao.runs.get(run.id)!.terminalWaits ?? null).toBeNull();
+    });
+
     it('comes back as not sent on a Stop after a restart', async () => {
       const first = await atRestBesideACall();
       const { run } = first;
@@ -12569,6 +12643,33 @@ describe('TeamExecutorService — agent calls', () => {
         expect(prompts.join('\n').split(words)).toHaveLength(2);
       }
       for (const made of [first, second, third]) {
+        await made.service.cancel(run.id);
+      }
+    });
+
+    it('keeps both messages when Geniro quits while the lead starts on them after a crash', async () => {
+      const first = await atRestBesideACall();
+      const { run } = first;
+      await first.service.sendMessage(run.id, 'the first', []);
+      await vi.waitFor(() =>
+        expect(first.approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      const second = await restarted(first, run.id, new Set(), 'crash');
+      const start = heldAtStart(second, 's-lead');
+      await second.service.continueWithMessage(run.id, second.record, {
+        text: 'the second',
+        images: [],
+      });
+      await start.begun();
+      const third = await restarted(second, run.id, new Set());
+      start.goOn();
+      await third.service.continueAfterRestart(run.id, third.record);
+      await drain();
+      const prompts = third.claude.starts.map(({ input }) => input.prompt);
+      for (const words of ['the first', 'the second']) {
+        expect(prompts.join('\n').split(words)).toHaveLength(2);
+      }
+      for (const made of [first, third]) {
         await made.service.cancel(run.id);
       }
     });
@@ -12669,6 +12770,33 @@ describe('TeamExecutorService — agent calls', () => {
           ],
         });
         await service.cancel(run.id);
+      });
+
+      it('reaches it once, its task too, when Geniro quits again while its turn starts', async () => {
+        const first = await waitingCall();
+        const { run, say } = first;
+        await say('mind the gap', [IMAGE]);
+        const second = await restarted(first, run.id, new Set());
+        const start = heldAtStart(second, 's-helper');
+        await second.service.continueAfterRestart(run.id, second.record);
+        await start.begun();
+        const third = await restarted(second, run.id, new Set());
+        start.goOn();
+        await third.service.continueAfterRestart(run.id, third.record);
+        await drain();
+        const turns = third.claude.starts.filter(({ input }) =>
+          input.prompt.includes('and plan B'),
+        );
+        expect(turns).toHaveLength(1);
+        expect(turns[0]!.sendUserMessage.mock.calls).toMatchObject([
+          [{ text: 'mind the gap', images: [{ mediaType: 'image/png' }] }],
+        ]);
+        completeTurn(turns[0]!, 'done');
+        await drain();
+        expect(third.runDao.runs.get(run.id)!.terminalWaits ?? null).toBeNull();
+        for (const made of [first, third]) {
+          await made.service.cancel(run.id);
+        }
       });
 
       it('reaches it once after a restart', async () => {

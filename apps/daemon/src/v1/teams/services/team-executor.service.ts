@@ -2594,6 +2594,9 @@ export class TeamExecutorService
         failedOf(memberId, conversationId).map(({ callId }) => callId),
       );
     const afterRegister = (): void => {
+      for (const key of waits.keys()) {
+        this.terminals?.givesAgain(key);
+      }
       if (leadTurn && lead !== null && !alreadyLive) {
         nameFailures(lead, null);
       }
@@ -2631,6 +2634,7 @@ export class TeamExecutorService
         );
         if ('refused' in opened) {
           this.callMessagesAgain.delete(sessionKey);
+          this.terminals?.ended(runId, sessionKey);
           this.logger.warn(
             `run ${runId}: could not continue ${call.callId} after the restart: ${opened.refused}`,
           );
@@ -2654,8 +2658,6 @@ export class TeamExecutorService
         this.callBroker.drainCaller(runId, callerKey(memberId, null));
       }
     };
-    // A turn started below may wait again, and keeps what it has to give anew.
-    await this.runDao.setTerminalWaits(runId, null, em);
     const goesOn = new Set([
       ...calls.map(({ sessionKey }) => sessionKey),
       ...(leadTurn && lead !== null ? [nodeSessionKey(runId, lead)] : []),
@@ -2666,13 +2668,15 @@ export class TeamExecutorService
         await this.noteNotSent(runId, messageSeqs, em);
       }
     }
-    const stillBusy = async (): Promise<RestartContinued> => {
-      await this.runDao.setTerminalWaits(runId, terminalWaitsColumn(waits), em);
-      return { outcome: 'busy', item: null };
-    };
+    if (alreadyLive && lead !== null) {
+      // The live turn of the lead is given these as notes below.
+      waits.delete(nodeSessionKey(runId, lead));
+    }
+    // Kept until each agent took its own, or a stop during the start loses it.
+    await this.runDao.setTerminalWaits(runId, terminalWaitsColumn(waits), em);
     if (alreadyLive) {
       if (leadTurn && lead !== null) {
-        const unsent = unsentOf(nodeSessionKey(runId, lead));
+        const unsent = leadWait?.prompt ?? null;
         if (unsent !== null) {
           this.sessions.oweKeyNote(
             nodeSessionKey(runId, lead),
@@ -2717,7 +2721,7 @@ export class TeamExecutorService
         return { outcome: 'continued', item: null };
       }
       if (this.registry.has(runId)) {
-        return await stillBusy();
+        return { outcome: 'busy', item: null };
       }
       await this.persist(
         em,
@@ -2744,10 +2748,17 @@ export class TeamExecutorService
         message.review,
         { resends: message.resends },
       );
+      if (lead !== null) {
+        await this.terminals?.alsoGives(
+          runId,
+          nodeSessionKey(runId, lead),
+          item.seq,
+        );
+      }
       return { outcome: 'continued', item };
     } catch (err) {
       if (err instanceof ConflictException && err.errorCode === 'RUN_BUSY') {
-        return await stillBusy();
+        return { outcome: 'busy', item: null };
       }
       throw err;
     }
@@ -7993,6 +8004,7 @@ export class TeamExecutorService
     };
     /** The member's turn never started: a message it waited with was taken back by the Stop. */
     const dropWaitedOpening = (memberId: string): void => {
+      this.terminals?.ended(runId, nodeSessionKey(runId, memberId));
       const said = waitedOpenings.get(memberId) ?? [];
       waitedOpenings.delete(memberId);
       if (cancelRequested) {
@@ -13110,6 +13122,12 @@ export class TeamExecutorService
 
       const prompt = seedPrompt;
       const opening = node.id === run.lead ? run.restart?.opening : undefined;
+      if (
+        node.id === run.lead &&
+        this.terminals?.owes(nodeSessionKey(runId, node.id))
+      ) {
+        waitedOpenings.set(node.id, run.seedMessages ?? []);
+      }
       retainNodeTurn(node.id);
       retainConversation(node.id);
       // A synchronous throw out of beginAgentTurn (e.g. prepareTurn's
@@ -14320,6 +14338,7 @@ export class TeamExecutorService
           }
         }
       } finally {
+        this.terminals?.ended(runId, sessionKey);
         dropHeldMessages(callId);
         liveSubTurns -= 1;
         enqueue(() => finishRunIfSettled());

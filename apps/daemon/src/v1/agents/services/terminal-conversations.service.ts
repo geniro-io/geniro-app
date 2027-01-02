@@ -207,11 +207,21 @@ export class TerminalConversations implements BeforeApplicationShutdown {
     this.sizes.set(key, size);
   }
 
+  /** The turn of `key` starts again after a restart: what the run keeps for it stays until its agent took it. */
+  givesAgain(key: string): void {
+    this.owed.add(key);
+  }
+
+  /** Whether the run still keeps what the turn of `key` has to give. */
+  owes(key: string): boolean {
+    return this.owed.has(key);
+  }
+
   /** A message the user sent to the waiting turn of `key`, which gives it too. */
   async alsoGives(runId: string, key: string, seq: number): Promise<void> {
     await this.rewrite(runId, (waits) => {
       const turn = waits.get(key);
-      if (turn !== undefined) {
+      if (turn !== undefined && !turn.messageSeqs.includes(seq)) {
         waits.set(key, { ...turn, messageSeqs: [...turn.messageSeqs, seq] });
       }
     });

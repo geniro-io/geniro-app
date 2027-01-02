@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 #
-# Geniro installer — the no-Homebrew path.
+# Geniro installer: the app on a Mac without Homebrew, and Geniro without a
+# window on a Linux server.
 #
-# Download, then run (inspect it first if you like — don't pipe a remote script
+# On a server, as the user your agents should work as:
+#
+#   curl -fsSL https://raw.githubusercontent.com/geniro-io/geniro-app/main/scripts/install.sh | bash
+#
+# It installs the service and prints the line to paste into Geniro on your Mac.
+#
+# On a Mac download it, then run (inspect it first if you like — don't pipe a remote script
 # straight into a shell):
 #
 #   curl -fsSL https://raw.githubusercontent.com/geniro-io/geniro-app/main/scripts/install.sh -o /tmp/geniro-install.sh
@@ -20,8 +27,66 @@ REPO="geniro-io/geniro-app"
 APP_NAME="Geniro.app"
 DEST="${GENIRO_DEST:-/Applications}"
 
+# The tag of the newest release in $2 whose archive for $1 is where Geniro publishes it.
+linux_tag() {
+  local published="https://github\.com/${REPO}/releases/download/"
+  curl -fsSL "https://api.github.com/repos/${REPO}/$2" \
+    | grep -oE "\"browser_download_url\": *\"${published}v[^/\"]+/geniro-server-[^/\"]+-linux-$1\.tar\.gz\"" \
+    | sed -E "s#.*${published}([^/]+)/.*#\1#" \
+    | head -n1
+}
+
+install_on_linux() {
+  local arch tag asset from tmp sum
+  case "$(uname -m)" in
+    x86_64 | amd64) arch=x64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    *)
+      echo "error: Geniro is built for x86-64 and arm64; this machine is $(uname -m)." >&2
+      exit 1
+      ;;
+  esac
+  if [[ -n "${GENIRO_VERSION:-}" ]]; then
+    tag="$GENIRO_VERSION"
+  else
+    tag="$(linux_tag "$arch" releases/latest || true)"
+    [[ -n "$tag" ]] || tag="$(linux_tag "$arch" 'releases?per_page=20' || true)"
+  fi
+  if [[ -n "$tag" && ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+    echo "error: ${tag} is no version of Geniro, so nothing was downloaded." >&2
+    exit 1
+  fi
+  # Built from the version and the processor alone, never taken from an answer.
+  asset="geniro-server-${tag#v}-linux-${arch}.tar.gz"
+  from="https://github.com/${REPO}/releases/download/${tag}"
+  tmp="$(mktemp -d)"
+  # shellcheck disable=SC2064 # the folder is known now and local then
+  trap "rm -rf '$tmp'" EXIT
+  if [[ -z "$tag" ]] || ! curl -fsSL "$from/SHA256SUMS.txt" -o "$tmp/SHA256SUMS.txt" \
+    || ! sum="$(awk -v asset="$asset" '$2 == asset { print $1; found++ } END { exit found != 1 }' "$tmp/SHA256SUMS.txt")"; then
+    echo "error: no release with Geniro for Linux ${arch} was found${GENIRO_VERSION:+ at ${GENIRO_VERSION}}." >&2
+    if [[ -n "${GENIRO_VERSION:-}" ]]; then
+      echo "Only the newest betas stay published: update Geniro on your Mac and copy its command again." >&2
+    fi
+    exit 1
+  fi
+  echo "Downloading $from/$asset"
+  curl -fSL --progress-bar "$from/$asset" -o "$tmp/$asset"
+  if ! (cd "$tmp" && echo "$sum  $asset" | sha256sum -c - >/dev/null); then
+    echo "error: $asset does not match the checksum published with it, so it was not installed." >&2
+    exit 1
+  fi
+  tar -xzf "$tmp/$asset" -C "$tmp"
+  # Its stdin may be this very script on its way from curl.
+  "$tmp/${asset%.tar.gz}/install.sh" </dev/null
+}
+
+if [[ "$(uname -s)" == "Linux" ]]; then
+  install_on_linux
+  exit
+fi
 if [[ "$(uname -s)" != "Darwin" ]]; then
-  echo "error: Geniro is macOS-only." >&2
+  echo "error: Geniro runs on macOS and Linux." >&2
   exit 1
 fi
 if [[ "$(uname -m)" != "arm64" ]]; then

@@ -72,7 +72,7 @@ function RecentMessages({
   row: WorkingAgentRow;
   runId: string;
   api: Pick<ChatsApi, 'listCallMessages'>;
-  client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
+  client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'>;
   hidesCommands: boolean;
 }): React.JSX.Element {
   const { messages, latestTool, loading, failed, retry } =
@@ -160,7 +160,7 @@ export function CalledAgents({
   rows: readonly WorkingAgentRow[];
   runId: string;
   api: Pick<ChatsApi, 'listCallMessages'>;
-  client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
+  client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'>;
   work?: ConversationWorkSource;
   /** On a surface that shows no command: `rows` and `work` come without theirs. */
   hidesCommands?: boolean;

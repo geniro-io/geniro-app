@@ -98,13 +98,16 @@ function RetryButton({
 export function LoadFailed({
   className,
   what,
+  title = `Couldn’t load ${what}.`,
   message = '',
   technical = null,
   onRetry,
   layout = 'block',
   ...props
-}: Omit<React.ComponentProps<'div'>, 'children'> & {
+}: Omit<React.ComponentProps<'div'>, 'children' | 'title'> & {
   what: string;
+  /** Said instead, where nothing is wrong with the thing itself. */
+  title?: string;
   message?: string;
   /** The text behind the reason, opened by a Details press (block layout). */
   technical?: string | null;
@@ -129,7 +132,7 @@ export function LoadFailed({
         )}
         {...props}>
         <span data-slot="load-failed-title" className="text-foreground">
-          Couldn’t load {what}.
+          {title}
         </span>
         {detail === '' ? null : (
           <span data-slot="load-failed-detail" className="min-w-0 break-words">
@@ -162,7 +165,7 @@ export function LoadFailed({
       <p
         data-slot="load-failed-title"
         className="text-[13px] font-medium text-foreground">
-        Couldn’t load {what}.
+        {title}
       </p>
       {detail === '' ? null : (
         <p

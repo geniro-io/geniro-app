@@ -1846,6 +1846,9 @@ function agentAfter(
       ...(before.changes.callable === undefined
         ? {}
         : { callable: before.changes.callable }),
+      ...(before.changes.location === undefined
+        ? {}
+        : { location: before.changes.location }),
     },
   };
 }
@@ -1855,15 +1858,17 @@ function placeOfAgent(before: AgentDefinition): {
   project?: string;
   insteadOf?: string;
   callable?: boolean;
+  location?: string;
 } {
   if (isBasedAgent(before)) {
     return { name: before.name };
   }
-  const { name, project, insteadOf, callable } = before;
+  const { name, project, insteadOf, callable, location } = before;
   return {
     name,
     ...(project === undefined ? {} : { project }),
     ...(insteadOf === undefined ? {} : { insteadOf }),
     ...(callable === undefined ? {} : { callable }),
+    ...(location === undefined ? {} : { location }),
   };
 }

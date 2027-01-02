@@ -692,10 +692,8 @@ export const McpOAuthCallbackQuerySchema = z.object({
   iss: z.string().max(2048).optional(),
 });
 
-/** The DI token of the command runner the Keychain writes go through. */
-export const MCP_REGISTRY_COMMAND_RUNNER = Symbol(
-  'MCP_REGISTRY_COMMAND_RUNNER',
-);
+/** The DI token of where the servers' secrets are kept (`SecretsPlace`). */
+export const MCP_SECRETS_PLACE = Symbol('MCP_SECRETS_PLACE');
 
 export type { CliProfileDirs };
 

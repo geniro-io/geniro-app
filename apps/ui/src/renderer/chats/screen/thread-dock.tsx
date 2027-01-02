@@ -129,8 +129,13 @@ export function ThreadDock({
   const { fastActions, configProfiles, recentConfigDirsByAgent } = choices;
   const { composerFieldRef } = place;
   const { streaming } = openRun;
-  const { approvalCapabilityFor, configDirReasonFor } = agentFacts;
-  const { activeRun, searchOpen } = threadSearch;
+  const { placedApprovalCapabilityFor, configDirReasonFor } = agentFacts;
+  const {
+    activeRun,
+    searchOpen,
+    machine,
+    machineLine: cannotSend,
+  } = threadSearch;
   const { changeRunSettings, changeRunConfigDir, pickRunConfigDir } =
     runSettings;
   const { handleUnarchiveOpenRun } = lifecycle;
@@ -299,9 +304,9 @@ export function ThreadDock({
                   <QueueButton
                     value="queue"
                     label="Queue"
-                    title={composerButton.title}
+                    title={cannotSend ?? composerButton.title}
                     menuLabel="More ways to send"
-                    disabled={!hasContent}
+                    disabled={!hasContent || cannotSend !== null}
                     groups={[
                       {
                         items: [
@@ -324,9 +329,11 @@ export function ThreadDock({
                     title={
                       attachBusy
                         ? attachBusyTitle
-                        : (composerButton?.title ?? 'Send')
+                        : (cannotSend ?? composerButton?.title ?? 'Send')
                     }
-                    disabled={!hasContent && !attachBusy}
+                    disabled={
+                      (!hasContent && !attachBusy) || cannotSend !== null
+                    }
                     busy={attachBusy}
                     onClick={() => void sendFollowUp()}
                   />
@@ -375,7 +382,7 @@ export function ThreadDock({
                           void changeRunSettings({
                             effort,
                           }),
-                        approvalCapability: approvalCapabilityFor(
+                        approvalCapability: placedApprovalCapabilityFor(
                           activeRun.agentKind,
                         ),
                         approval: activeRun.approval,
@@ -413,7 +420,9 @@ export function ThreadDock({
                         configDirUnavailableReason: configDirReasonFor(
                           activeRun.agentKind,
                         ),
-                        onConfigDirChange: changeRunConfigDir,
+                        ...(machine === null
+                          ? { onConfigDirChange: changeRunConfigDir }
+                          : { accountOn: machine.name }),
                         onBrowseConfigDir: () => void pickRunConfigDir(),
                       }}
                     />

@@ -17,6 +17,7 @@ export function aProject(over: Partial<ProjectDto> = {}): ProjectDto {
     instructionsRevision: 0,
     teamSlug: null,
     agentId: null,
+    location: null,
     createWorktree: true,
     autopilotEnabled: false,
     autopilotIntakeStatus: TaskStatus.Todo,

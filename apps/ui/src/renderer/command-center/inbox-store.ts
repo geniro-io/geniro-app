@@ -25,6 +25,8 @@ export interface WorkingChat {
   runId: string;
   title: string;
   status: RunStatusKind;
+  /** Its machine does not answer, so nobody knows that it still works. */
+  silent?: boolean;
   text: string;
   startedFrom?: TriggerSource | null;
 }

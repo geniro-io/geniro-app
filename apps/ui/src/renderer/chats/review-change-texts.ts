@@ -12,6 +12,7 @@ import {
   type GitChange,
 } from '../../shared/contracts';
 import { describeMainError } from '../daemon-api';
+import { type FolderHost, THIS_COMPUTER } from '../folder-host';
 
 /** A listed file; its text has to be read from its folder where the list names it by `hash` alone. */
 export interface TextedFile {
@@ -62,6 +63,7 @@ export class ChangeTexts {
   constructor(
     private readonly runId: string,
     private readonly relist: () => unknown,
+    private readonly host: FolderHost = THIS_COMPUTER,
   ) {}
 
   subscribe = (notify: () => void): (() => void) => {
@@ -180,7 +182,7 @@ export class ChangeTexts {
   private async read(folder: string, batch: readonly Asked[]): Promise<void> {
     let texts: ChangeText[];
     try {
-      texts = await window.geniro.getChangeTexts({
+      texts = await this.host.getChangeTexts({
         runId: this.runId,
         folder,
         files: batch.map(({ file: { change } }) => ({

@@ -21,7 +21,10 @@ export type RemotePolicy =
        * so what is withheld is visible where the channel is registered and
        * cannot become a growing list of special cases somewhere else.
        */
-      readonly redactForRemote?: (value: unknown) => unknown;
+      readonly redactForRemote?: (
+        value: unknown,
+        caller: RemoteCaller,
+      ) => unknown;
       /**
        * Refuses specific ARGUMENTS before the handler ever runs, for a
        * channel that is safe to call remotely in general but whose payload
@@ -37,16 +40,28 @@ export type RemotePolicy =
         args: readonly unknown[],
       ) => string | null | Promise<string | null>;
     }
-  | { readonly remote: 'deny'; readonly reason: string };
+  | {
+      readonly remote: 'deny';
+      readonly reason: string;
+      /** Answers a session handed out over SSH all the same: see {@link denyGuests}. */
+      readonly ownerMay?: boolean;
+    };
+
+/** Whose request a remote answer goes to. */
+export interface RemoteCaller {
+  /** A server's own owner, let in over SSH; never a device paired with a code. */
+  readonly owner: boolean;
+}
 
 /** The common case: nothing about this channel depends on a WebContents. */
 export const ALLOW_REMOTELY: RemotePolicy = { remote: 'allow' };
 
 /** Allowed remotely, but with part of its answer withheld — see {@link RemotePolicy}. */
 export function allowRemotelyRedacted(
-  redactForRemote: (value: unknown) => unknown,
+  redactForRemote: (value: unknown, caller: RemoteCaller) => unknown,
+  refuseRemoteArgs?: (args: readonly unknown[]) => string | null,
 ): RemotePolicy {
-  return { remote: 'allow', redactForRemote };
+  return { remote: 'allow', redactForRemote, refuseRemoteArgs };
 }
 
 /**
@@ -78,6 +93,15 @@ export function allowRemotelyExceptFields(
 /** A channel the LAN gateway must refuse, with the sentence a refusal shows. */
 export function denyRemotely(reason: string): RemotePolicy {
   return { remote: 'deny', reason };
+}
+
+/**
+ * Refused to a device paired with a code, and answered to the machine's owner,
+ * whose session came over SSH. Only for a handler that opens nothing on a
+ * screen and never reads its event.
+ */
+export function denyGuests(reason: string): RemotePolicy {
+  return { remote: 'deny', reason, ownerMay: true };
 }
 
 /**

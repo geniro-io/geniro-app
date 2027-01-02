@@ -5,6 +5,7 @@ import {
   DaemonRefusal,
   messageOf,
 } from './daemon-call';
+import { StartsThere } from './starts-there';
 import {
   isCheckoutNotFree,
   isRefusedForGood,
@@ -47,6 +48,8 @@ interface ApprovedCardStart {
   folder: string;
   /** The card gets no worktree and works in `folder`'s current checkout. */
   checkout?: boolean;
+  /** Its agent works on another machine, so no worktree is cut. */
+  elsewhere?: boolean;
   /** Who the run is started for, as the daemon recorded the request. */
   startedBy: 'manager' | 'user';
 }
@@ -102,6 +105,7 @@ export class ThreadStartConductor {
   private unreachable = false;
   /** Starts already logged as naming no folder, so the log does not repeat. */
   private readonly foldless = new Set<string>();
+  private readonly there = new StartsThere();
 
   constructor(private readonly deps: ThreadStartDeps) {}
 
@@ -186,12 +190,17 @@ export class ThreadStartConductor {
       }
       return;
     }
+    // It takes no worktree, and may work on another machine: the daemon alone knows.
     if (start.kind === 'thread') {
-      await this.startThread(handle, start);
+      this.there.begin(start.startId, () => this.startThread(handle, start));
+      return;
+    }
+    if (start.elsewhere === true) {
+      this.there.begin(start.taskId, () => this.startInPlace(handle, start));
       return;
     }
     if (start.checkout === true) {
-      await this.startInCheckout(handle, start);
+      await this.startInPlace(handle, start);
       return;
     }
 
@@ -237,11 +246,11 @@ export class ThreadStartConductor {
   }
 
   /**
-   * Start a card in its folder's current checkout. One that is not free is
-   * reported rather than tried again: only a person's Run press may start there
+   * Start a card in its folder's current checkout, or on another machine. A checkout
+   * that is not free is reported rather than tried again: only a person's Run press may start there
    * anyway, and nobody is asked here.
    */
-  private async startInCheckout(
+  private async startInPlace(
     handle: DaemonHandle,
     start: ApprovedCardStart,
   ): Promise<void> {
@@ -254,12 +263,16 @@ export class ThreadStartConductor {
           stampDir: start.folder,
           branch: null,
           folder: start.folder,
-          checkout: { confirmed: false },
+          ...(start.checkout === true
+            ? { checkout: { confirmed: false } }
+            : {}),
         },
         starterOf(start),
       );
       this.deps.log(
-        `thread start began "${start.title}" in the current checkout of ${start.folder}`,
+        start.checkout === true
+          ? `thread start began "${start.title}" in the current checkout of ${start.folder}`
+          : `thread start began "${start.title}" on another machine`,
       );
     } catch (error) {
       this.deps.log(

@@ -37,6 +37,7 @@ Every fact about a specific CLI lives in its `adapters/<name>/` directory, as a 
 ## Credentials
 
 - Register `auth.isolatedEnvKeys` through `registerEnvIsolation` (called by `AgentAdapterRegistry`, never the constructor). Never un-strip one because geniro merely inherits it from the user's shell (`apps/daemon/AGENTS.md` → _Child processes_).
+- `machineLogin()` says how a machine of the user's gets this CLI's sign-in, or why it cannot be shared; what it adds to a process (`launch()`) goes through the base alone, and only on a machine (`machine-chats.md` → _Setting a machine up_).
 
 ## Questions, approvals, withheld commands
 

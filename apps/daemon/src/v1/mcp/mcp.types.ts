@@ -2,6 +2,7 @@ import type { RequestId } from '@modelcontextprotocol/server';
 
 import type { HostToolFailure } from '../agents/chat.types';
 import type { MemoryActor } from '../memory/memory.types';
+import type { MemoryService } from '../memory/services/memory.service';
 import type { RunPlace } from '../projects/projects.types';
 
 /**
@@ -99,6 +100,12 @@ export interface McpCallContext extends McpListContext {
    * logins (sharing a page) refuses on it.
    */
   remote: boolean;
+  /** A chat this Geniro started asks from the machine it works on, which offered the tool there. */
+  offeredThere?: true;
+  /** When it was said, where this Mac was away then. */
+  late?: Date;
+  /** A change of a card asked again under the same id is not made twice. */
+  once?: string;
   /**
    * Set only on a call a code-mode script made: the `id` of that call's own
    * `tool_call` row. Every row a tool writes for the call carries it
@@ -149,6 +156,8 @@ export type ToolArgs<TQuery> =
 
 /** Where a shared-memory call stands: the run's project and team and who is calling. */
 export interface MemoryCallScope {
+  /** The memory the run works with. */
+  memory: MemoryService;
   place: RunPlace;
   actor: MemoryActor;
   /** The team member calling, or the chat's own member id. */

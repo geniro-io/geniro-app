@@ -26,7 +26,7 @@ export class CommandCenterThreadStartDao extends BaseDao<CommandCenterThreadStar
       | 'requestedAt'
       | 'approvedAt'
     > &
-      Partial<Pick<CommandCenterThreadStart, 'fromPlugin'>>,
+      Partial<Pick<CommandCenterThreadStart, 'fromPlugin' | 'location'>>,
     txEm?: EntityManager,
   ): Promise<CommandCenterThreadStart> {
     const em = txEm ?? this.em.fork();

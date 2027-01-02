@@ -51,6 +51,7 @@ function workOf(
     title: `Work ${runId}`,
     projectId: 'project-1',
     runsAs: GRACE,
+    location: null,
     requestedAt: new Date(0).toISOString(),
     runId,
     ended: null,

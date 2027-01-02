@@ -51,7 +51,8 @@ function standingParts(parts: readonly PluginPart[]): PluginPart[] {
     const blocks = part.blocks.filter(
       ({ places, summary }) => summary !== null && places.includes(place),
     );
-    return blocks.length === 0 && part.problem === null
+    return blocks.length === 0 &&
+      (part.problem === null || part.heading === null)
       ? []
       : [{ ...part, blocks }];
   });

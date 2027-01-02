@@ -12,18 +12,22 @@ function threadName(alert: ResourceAlert): string {
   return `“${alert.title ?? 'Untitled chat'}”`;
 }
 
+function placeOf(alert: ResourceAlert): string {
+  return alert.machine === undefined ? '' : ` on ${alert.machine}`;
+}
+
 /** What the alert says happened, in one short sentence without a full stop. */
 export function resourceAlertHeadline(alert: ResourceAlert): string {
   const rss = formatBytes(alert.threadRssBytes) ?? 'a lot of memory';
   switch (alert.kind) {
     case 'thread-memory':
-      return `${threadName(alert)} is using ${rss}`;
+      return `${threadName(alert)}${placeOf(alert)} is using ${rss}`;
     case 'thread-growth':
-      return `${threadName(alert)} is growing ${formatBytes(alert.growthBytesPerMinute) ?? 'fast'}/min (${rss} now)`;
+      return `${threadName(alert)}${placeOf(alert)} is growing ${formatBytes(alert.growthBytesPerMinute) ?? 'fast'}/min (${rss} now)`;
     case 'memory-pressure':
-      return 'This Mac is running out of memory';
+      return `${alert.machine ?? 'This Mac'} is running out of memory`;
     case 'low-disk': {
-      const free = `Only ${formatBytes(alert.freeDiskBytes) ?? 'a little'} free on the disk`;
+      const free = `Only ${formatBytes(alert.freeDiskBytes) ?? 'a little'} free on the disk${alert.machine === undefined ? '' : ` of ${alert.machine}`}`;
       const line = formatBytes(alert.minFreeDiskBytes);
       return line === null ? free : `${free} (warning below ${line})`;
     }

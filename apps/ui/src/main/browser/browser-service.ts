@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
+import type { BrowserWindow } from 'electron';
 import {
   app,
-  BrowserWindow,
   clipboard,
   dialog,
   type HandlerDetails,
@@ -31,6 +31,7 @@ import {
 } from '../../shared/contracts';
 import { installContextMenu } from '../context-menu';
 import { raiseWindow } from '../headless';
+import { ownWindows } from '../machines/own-windows';
 import { type AgentOp } from './browser-agent-op';
 import type {
   ArtifactPreviewPages,
@@ -44,7 +45,7 @@ import {
   configureBrowserSession,
   ownCookiePartition,
 } from './browser-sessions';
-import { proxyConnectFailure } from './egress-proxy';
+import { type EgressProxy, proxyConnectFailure } from './egress-proxy';
 
 const RECENT_LIMIT = 20;
 const SEARCH_URL = 'https://duckduckgo.com/?q=';
@@ -86,6 +87,7 @@ export interface BrowserTab {
   readonly view: WebContentsView;
   readonly session: Session;
   readonly partition: string;
+  readonly proxy: ChatProxy;
   readonly ownCookiesLabel: string | null;
   readonly openedBy: string | null;
   /** Element refs of the last snapshot, bound to backend DOM node ids. */
@@ -149,10 +151,14 @@ const TUNNEL_CONNECTION_FAILED = -111;
 /** Chromium's ERR_ABORTED: a navigation cancelled before it committed, by a new one or a beforeunload guard. */
 export const NAVIGATION_ABORTED = -3;
 
+/** A chat's way out. */
+export type ChatProxy = Pick<
+  EgressProxy,
+  'port' | 'tunnelFailure' | 'leadsElsewhere'
+>;
+
 export interface BrowserServiceOptions {
-  proxyPort: number;
-  /** Why the egress proxy could not open a tunnel to an https address, when it knows. */
-  tunnelFailure?: (url: string) => string | null;
+  proxyOf: (runId: string) => Promise<ChatProxy>;
   /** Resolves once the launch sweep of orphaned jars is done; no session is made before. */
   ready: Promise<void>;
   mainWindow: () => BrowserWindow | null;
@@ -361,10 +367,11 @@ export class BrowserService {
 
   async chatSession(runId: string): Promise<Session> {
     await this.options.ready;
+    const proxy = await this.options.proxyOf(runId);
     const chatSession = electronSession.fromPartition(chatPartition(runId));
     await configureBrowserSession(
       chatSession,
-      this.options.proxyPort,
+      proxy.port,
       this.options.onDownload,
     );
     return chatSession;
@@ -378,6 +385,7 @@ export class BrowserService {
     const chat = this.chatOf(runId);
     const id = this.nextTabId(chat);
     await this.options.ready;
+    const proxy = await this.options.proxyOf(runId);
     const ownCookiesLabel = options.ownCookiesLabel ?? null;
     const partition =
       options.ownCookiesLabel === undefined
@@ -386,7 +394,7 @@ export class BrowserService {
     const tabSession = electronSession.fromPartition(partition);
     await configureBrowserSession(
       tabSession,
-      this.options.proxyPort,
+      proxy.port,
       this.options.onDownload,
     );
     if (this.chats.get(runId) !== chat) {
@@ -399,6 +407,7 @@ export class BrowserService {
       {
         session: tabSession,
         partition,
+        proxy,
         ownCookiesLabel,
         openedBy: options.openedBy ?? null,
         name: options.name ?? null,
@@ -426,6 +435,7 @@ export class BrowserService {
       BrowserTab,
       | 'session'
       | 'partition'
+      | 'proxy'
       | 'ownCookiesLabel'
       | 'openedBy'
       | 'name'
@@ -439,6 +449,7 @@ export class BrowserService {
       view,
       session: init.session,
       partition: init.partition,
+      proxy: init.proxy,
       ownCookiesLabel: init.ownCookiesLabel,
       openedBy: init.openedBy,
       refs: new Map(),
@@ -500,6 +511,7 @@ export class BrowserService {
       {
         session: opener.session,
         partition: opener.partition,
+        proxy: opener.proxy,
         ownCookiesLabel: opener.ownCookiesLabel,
         openedBy: op?.memberName ?? null,
         name: null,
@@ -769,7 +781,7 @@ export class BrowserService {
       await tab.session.clearStorageData({ storages: ['cookies'] });
     } else if (action === 'openExternal') {
       const url = contents.getURL();
-      if (isWebUrl(url)) {
+      if (isWebUrl(url) && !tab.proxy.leadsElsewhere(url)) {
         await shell.openExternal(url);
       }
     } else {
@@ -1136,9 +1148,10 @@ export class BrowserService {
   private tabState(tab: BrowserTab): BrowserTabState {
     const contents = tab.view.webContents;
     const alive = !contents.isDestroyed();
+    const url = alive ? contents.getURL() : '';
     return {
       id: tab.id,
-      url: alive ? contents.getURL() : '',
+      url,
       title: alive ? contents.getTitle() : '',
       loading: tab.loading,
       canGoBack: alive && contents.navigationHistory.canGoBack(),
@@ -1150,6 +1163,7 @@ export class BrowserService {
       authRequest: tab.authRequest,
       name: tab.name,
       color: tab.color,
+      leadsElsewhere: tab.proxy.leadsElsewhere(url),
     };
   }
 
@@ -1165,7 +1179,7 @@ export class BrowserService {
   }
 
   private emitState(event: BrowserStateEvent): void {
-    for (const win of BrowserWindow.getAllWindows()) {
+    for (const win of ownWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send(IPC.onBrowserState, event);
       }
@@ -1310,7 +1324,7 @@ export class BrowserService {
         }
         const cause =
           code === TUNNEL_CONNECTION_FAILED
-            ? this.options.tunnelFailure?.(url)
+            ? tab.proxy.tunnelFailure(url)
             : null;
         tab.error = {
           code,

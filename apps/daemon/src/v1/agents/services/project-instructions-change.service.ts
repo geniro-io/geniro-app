@@ -1,5 +1,10 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
@@ -7,6 +12,13 @@ import {
 } from '@packages/common';
 
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import {
+  type CardPress,
+  type CardRefusal,
+  HomeCards,
+  notWrittenThere,
+  type PreparedCard,
+} from '../../machines/services/home-cards.service';
 import type {
   ProjectInstructionBlock,
   ProjectWire,
@@ -20,6 +32,7 @@ import {
 } from '../../projects/utils/project-instruction-blocks';
 import {
   type AnalysisTurn,
+  HOST_PROJECT_INSTRUCTIONS_TOOL,
   type HostProjectInstructions,
   type HostProjectInstructionsOutcome,
   type RecommendationApply,
@@ -28,7 +41,10 @@ import {
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { analysedProjectIdsOf } from '../utils/analysed-runs';
-import { hostProjectInstructionsResultText } from '../utils/host-project-instructions';
+import {
+  hostProjectInstructionsResultText,
+  projectInstructionsCardInput,
+} from '../utils/host-project-instructions';
 import {
   appliesOf,
   moveOrderRefusal,
@@ -80,7 +96,7 @@ export type ProjectInstructionsCard = (
  * logs it as the analysis's and announces `projects_changed`.
  */
 @Injectable()
-export class ProjectInstructionsChangeService {
+export class ProjectInstructionsChangeService implements OnModuleInit {
   private readonly logger = new Logger(ProjectInstructionsChangeService.name);
 
   constructor(
@@ -90,7 +106,20 @@ export class ProjectInstructionsChangeService {
     private readonly projectScope: ProjectScopeService,
     private readonly projects: ProjectsService,
     @Optional() private readonly knowledge?: KnowledgeService,
+    @Optional() private readonly home?: HomeCards,
   ) {}
+
+  onModuleInit(): void {
+    this.home?.keeps<
+      ProjectChatInstructionsChange,
+      HostProjectInstructions,
+      HostProjectInstructionsOutcome
+    >('instructions', {
+      prepare: (change, { runId }) =>
+        this.prepareForChat({ ...change, chatRunId: runId }),
+      write: (change, { runId }) => this.write(runId, change),
+    });
+  }
 
   async save(
     change: ProjectInstructionsChange,
@@ -199,51 +228,27 @@ export class ProjectInstructionsChangeService {
    */
   async saveForChat(
     change: ProjectChatInstructionsChange,
+    memberId: string,
     card: ProjectInstructionsCard,
   ): Promise<Answer> {
-    let project: ProjectWire;
-    try {
-      project = await this.projects.get(change.projectId);
-    } catch (error) {
-      if (error instanceof NotFoundException) {
-        return refuse('PROJECT_GONE', 'the project has been deleted');
-      }
-      throw error;
+    const asker = { runId: change.chatRunId, memberId };
+    const prepared =
+      this.home?.isAway(asker.runId) === true
+        ? await this.home.prepareThere<HostProjectInstructions>(
+            'instructions',
+            asker,
+            change,
+          )
+        : await this.prepareForChat(change);
+    if (!prepared.ok) {
+      return (
+        (prepared.answer as Answer | undefined) ??
+        refuse(prepared.code, prepared.message)
+      );
     }
-    if (project.instructionsRevision !== change.baseRevision) {
-      return {
-        ...refuse(
-          'REVISION_DRIFT',
-          `the project's instructions changed since revision ${change.baseRevision} — make your edits again on the blocks below and pass instructionsRevision as baseRevision`,
-        ),
-        instructionsRevision: project.instructionsRevision,
-        blocks: project.instructionBlocks,
-      };
-    }
-    const checked = checkedChange(change.blocks, project);
-    if (!checked.ok) {
-      return checked.refusal;
-    }
-    const blocks = checked.blocks;
-    const receipt = { projectId: project.id, project: project.name };
-    if (sameBlocks(blocks, project.instructionBlocks)) {
-      return {
-        saved: true,
-        ...receipt,
-        changed: false,
-        instructionsRevision: project.instructionsRevision,
-      };
-    }
-    const outcome = await card({
-      projectId: project.id,
-      project: project.name,
-      previous: blocksDocument(project.instructionBlocks),
-      next: blocksDocument(blocks),
-      blocks,
-      baseRevision: change.baseRevision,
-      ids: [],
-      cardSeq: null,
-    });
+    const asked = prepared.card;
+    const receipt = { projectId: asked.projectId, project: asked.project };
+    const outcome = await card(asked);
     switch (outcome.status) {
       case 'saved':
         return {
@@ -274,6 +279,83 @@ export class ProjectInstructionsChangeService {
           hostProjectInstructionsResultText(outcome, true),
         );
     }
+  }
+
+  /** Checked on the project as it stands: the card, or what the agent is told without one. */
+  private async prepareForChat(
+    change: ProjectChatInstructionsChange,
+  ): Promise<PreparedCard<HostProjectInstructions>> {
+    const answered = (answer: Answer): CardRefusal => ({
+      ok: false,
+      code: 'ANSWERED',
+      message: '',
+      answer,
+    });
+    let project: ProjectWire;
+    try {
+      project = await this.projects.get(change.projectId);
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        return answered(refuse('PROJECT_GONE', 'the project has been deleted'));
+      }
+      throw error;
+    }
+    if (project.instructionsRevision !== change.baseRevision) {
+      return answered({
+        ...refuse(
+          'REVISION_DRIFT',
+          `the project's instructions changed since revision ${change.baseRevision} — make your edits again on the blocks below and pass instructionsRevision as baseRevision`,
+        ),
+        instructionsRevision: project.instructionsRevision,
+        blocks: project.instructionBlocks,
+      });
+    }
+    const checked = checkedChange(change.blocks, project);
+    if (!checked.ok) {
+      return answered(checked.refusal);
+    }
+    const blocks = checked.blocks;
+    if (sameBlocks(blocks, project.instructionBlocks)) {
+      return answered({
+        saved: true,
+        projectId: project.id,
+        project: project.name,
+        changed: false,
+        instructionsRevision: project.instructionsRevision,
+      });
+    }
+    const card: HostProjectInstructions = {
+      projectId: project.id,
+      project: project.name,
+      previous: blocksDocument(project.instructionBlocks),
+      next: blocksDocument(blocks),
+      blocks,
+      baseRevision: change.baseRevision,
+      ids: [],
+      cardSeq: null,
+    };
+    return {
+      ok: true,
+      toolName: HOST_PROJECT_INSTRUCTIONS_TOOL,
+      input: projectInstructionsCardInput(card),
+      card,
+    };
+  }
+
+  /** The press on a card: the change written where the project is kept. */
+  async apply(
+    change: HostProjectInstructions,
+    press: CardPress,
+  ): Promise<HostProjectInstructionsOutcome> {
+    if (this.home?.isAway(press.runId) !== true) {
+      return this.write(press.runId, change);
+    }
+    return this.home
+      .writeThere<HostProjectInstructionsOutcome>('instructions', press)
+      .catch((error: unknown) => ({
+        status: 'stale',
+        reason: notWrittenThere(error).reason,
+      }));
   }
 
   /** The card's Apply: the change written over the revision it was read at, or why it could not be. */

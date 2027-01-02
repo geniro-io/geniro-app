@@ -97,6 +97,7 @@ import { ExportTeamTool } from './export-team/export-team.tool';
 import { FlagIssueTool } from './flag-issue/flag-issue.tool';
 import { GoalsTool } from './goals/goals.tool';
 import { gatedForHiddenLessons } from './hidden-lessons-gate';
+import { askedAtHome, type AsksHome } from './home-gate';
 import { ImportTeamTool } from './import-team/import-team.tool';
 import { KnowledgeManageTool } from './knowledge-manage/knowledge-manage.tool';
 import { KnowledgeReadTool } from './knowledge-read/knowledge-read.tool';
@@ -251,6 +252,8 @@ export interface McpToolDeps {
    * them every tool is listed by name, as the positional specs expect.
    */
   codeMode?: { mode: GeniroToolsModeService; scripts: CodeModeService };
+  /** The Geniro a chat was started from, when that is another one; optional for the positional specs. */
+  home?: AsksHome;
 }
 
 /**
@@ -264,8 +267,12 @@ export interface McpToolDeps {
  * agent's own notification last.
  */
 export function createMcpTools(deps: McpToolDeps): McpTool[] {
+  const { home } = deps;
   const tools = allMcpTools(deps).map((tool) =>
-    gatedForHiddenLessons(tool, deps.analysis),
+    gatedForHiddenLessons(
+      home === undefined ? tool : askedAtHome(tool, home),
+      deps.analysis,
+    ),
   );
   const codeMode = deps.codeMode;
   if (codeMode === undefined) {
@@ -314,6 +321,7 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
       deps.shares,
       deps.artifactPreviews,
       deps.attachments,
+      deps.home,
     ),
     new ArtifactAnswersTool(deps.artifacts, deps.artifactAnswers),
     ...createBrowserTools(deps.browser, deps.attachments),
@@ -331,7 +339,7 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
       : [new PlanEpicTool(deps.epics), new ReportEpicCheckTool(deps.epics)]),
     new SearchChatsTool(deps.history),
     new ReadChatContextTool(deps.history),
-    new ListThreadsTool(deps.threadDelivery, deps),
+    new ListThreadsTool(deps.threadDelivery, deps, deps.home),
     new MessageThreadTool(deps.threadDelivery, deps),
     new TellThreadsTool(deps.commandCenters, deps.commandCenterOps),
     new NoteThreadTool(deps.commandCenters, deps.commandCenterOps),

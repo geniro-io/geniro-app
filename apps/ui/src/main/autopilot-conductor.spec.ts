@@ -27,6 +27,7 @@ interface QueueBody {
     folder?: string;
     runAttached?: boolean;
     checkout?: boolean;
+    elsewhere?: boolean;
   }[];
   /**
    * The free slots, when a test needs the daemon's narrowing: the handout is
@@ -170,6 +171,9 @@ function deps(over: Partial<ConductorDeps> = {}): ConductorDeps {
     ...over,
   };
 }
+
+/** Lets the starts the sweep did not wait for go on. */
+const begun = () => vi.advanceTimersByTimeAsync(0);
 
 describe('AutopilotConductor', () => {
   beforeEach(() => {
@@ -340,6 +344,54 @@ describe('AutopilotConductor', () => {
       startSha: START_SHA,
       startDirty: true,
     });
+  });
+
+  it('starts a card of an agent on another machine with no worktree', async () => {
+    const { fetchMock, starts } = daemon({
+      p1: {
+        projectId: 'p1',
+        eligible: [{ id: 't1', title: 'x', status: 'todo', elsewhere: true }],
+      },
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const d = deps();
+
+    await new AutopilotConductor(d).tick();
+    await begun();
+
+    expect(d.prepareWorktree).not.toHaveBeenCalled();
+    expect(starts).toHaveLength(1);
+    expect(starts[0]?.body).not.toHaveProperty('branch');
+  });
+
+  it('starts the next card while a server still answers for the one before, and begins neither twice', async () => {
+    const { fetchMock, starts } = daemon({
+      p1: {
+        projectId: 'p1',
+        eligible: [
+          { id: 'there', title: 'x', status: 'todo', elsewhere: true },
+          { id: 'here', title: 'y', status: 'todo' },
+        ],
+      },
+    });
+    const clone = Promise.withResolvers<void>();
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/v1/tasks/there/runs')) {
+        await clone.promise;
+      }
+      return fetchMock(url, init);
+    });
+    const conductor = new AutopilotConductor(deps());
+
+    await conductor.tick();
+    expect(starts.map(({ path }) => path)).toEqual(['/v1/tasks/here/runs']);
+    await conductor.tick();
+
+    clone.resolve();
+    await begun();
+    expect(
+      starts.filter(({ path }) => path === '/v1/tasks/there/runs'),
+    ).toHaveLength(1);
   });
 
   // `readGitStamp` answers nulls rather than rejecting, and the daemon refuses

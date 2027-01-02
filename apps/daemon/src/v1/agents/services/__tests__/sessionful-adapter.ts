@@ -34,6 +34,14 @@ export class SessionfulAdapter extends AgentAdapter {
     return 'sessionful-cli';
   }
 
+  machineLogin(): { unavailableReason: string } {
+    return { unavailableReason: 'a double has no account' };
+  }
+
+  ownFiles(): { unavailableReason: string } {
+    return { unavailableReason: 'a double has no account' };
+  }
+
   getConfig(): AdapterConfig {
     return new CursorAcpAdapter({
       vocabularyStore: freshVocabularyStore(),

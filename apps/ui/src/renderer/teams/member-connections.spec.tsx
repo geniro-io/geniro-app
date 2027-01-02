@@ -83,6 +83,7 @@ async function open(
     refuse,
     below,
     folder,
+    location,
     account,
   }: {
     servers?: readonly McpRegistryServer[];
@@ -91,6 +92,7 @@ async function open(
     refuse?: string;
     below?: (member: TeamMember) => ConnectionsBelow;
     folder?: string;
+    location?: string;
     /** What of the Claude accounts is off for every agent, kept as the daemon keeps it. */
     account?: Partial<AccountConnectionsOff>;
   } = {},
@@ -132,6 +134,7 @@ async function open(
         member={held}
         below={below?.(held)}
         folder={folder}
+        location={location}
         open
         onOpenChange={() => undefined}
         focus={focus}
@@ -440,6 +443,27 @@ describe('MemberConnections', () => {
       },
     });
     expect(page.member()).toEqual(alone);
+  });
+
+  it('shows the connections of the server it works on once for each app, and changes nothing in that server’s own settings', async () => {
+    const page = await open(
+      MEMBER,
+      { '': { github: 'connected', jira: 'needs_auth' } },
+      null,
+      null,
+      undefined,
+      { location: 'machine:dev' },
+    );
+    expect(page.asked()).toEqual(['']);
+    expect(words(page.row('github'))).toBe('On');
+    await flip(page.row('github'));
+    expect(offOn(page.member())).toEqual([['github'], ['github']]);
+    expect(page.member().configDir).toBe(OWN);
+    const offered = [...document.querySelectorAll('button')].map(
+      ({ textContent, ariaLabel }) => textContent || ariaLabel,
+    );
+    expect(offered).not.toContain('Sign in');
+    expect(document.querySelector('[data-slot="mcp-add-server"]')).toBeNull();
   });
 
   it('folds away what nobody signed in to, and asks nobody for it', async () => {

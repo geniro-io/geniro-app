@@ -1,5 +1,5 @@
 import type { VariantProps } from 'class-variance-authority';
-import { UsersRound } from 'lucide-react';
+import { Server, UsersRound } from 'lucide-react';
 import * as React from 'react';
 
 import type { CliDetection, CliKind } from '../../shared/contracts';
@@ -37,6 +37,12 @@ import {
   optionLabel,
 } from './model-settings-select';
 import type { SavedAgentsUnread } from './run-agents-context';
+import {
+  LOCATION_ROW,
+  pickedPlace,
+  type RunsOn,
+  runsOnRow,
+} from './runs-on-row';
 import {
   type ProjectDefaultChoice,
   savedAgentFace,
@@ -101,6 +107,7 @@ export function WhoChip({
   note,
   failure = null,
   agentsUnread = null,
+  runsOn,
 }: {
   /** The agent or team a new run goes to; omitted in a thread. */
   target?: string;
@@ -143,6 +150,8 @@ export function WhoChip({
   failure?: string | null;
   /** Why `agents` is not listed yet, so the list does not read as having none. */
   agentsUnread?: SavedAgentsUnread;
+  /** Where the new chat runs. The one setting of a team; an agent's stands among its others. */
+  runsOn?: RunsOn;
 }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
   const [open, setOpen] = React.useState(defaultOpen);
@@ -191,6 +200,7 @@ export function WhoChip({
     );
   }
 
+  const placeText = runsOn?.name ?? null;
   const offered = offeredIn({ agents, teams }, projectId);
   const modelRows =
     settings === undefined
@@ -199,7 +209,8 @@ export function WhoChip({
           (row) =>
             chosenAgentId === null ||
             row.value === 'axis:model:' ||
-            row.value === 'axis:approval:',
+            row.value === 'axis:approval:' ||
+            row.value === LOCATION_ROW,
         );
   const teamName =
     chosenTeamSlug === null
@@ -365,7 +376,15 @@ export function WhoChip({
     );
   };
   if (chosenTeamSlug !== null) {
-    rightSections.push(teamSection(chosenTeamSlug));
+    const place = runsOnRow(runsOn);
+    rightSections.push(
+      teamSection(chosenTeamSlug),
+      ...(place === null
+        ? []
+        : modelSettingsSections([place], (value) =>
+            pickedPlace(runsOn, value),
+          ).map((section) => ({ ...section, divider: true }))),
+    );
   } else if (chosenAgent !== null) {
     rightSections.push({
       items: [],
@@ -494,6 +513,21 @@ export function WhoChip({
               </span>
             </>
           )}
+        </>
+      )}
+      {placeText === null ? null : (
+        <>
+          <span className="text-hint max-sm:hidden">·</span>
+          <span
+            data-slot="who-chip-place"
+            className="min-w-0 truncate text-muted-foreground max-sm:hidden">
+            {placeText}
+          </span>
+          <Server
+            role="img"
+            aria-label={placeText}
+            className="shrink-0 text-muted-foreground sm:hidden"
+          />
         </>
       )}
     </>

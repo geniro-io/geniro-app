@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { InterruptCause } from '../../utils/stop-cause';
 import type { BrowserOutcome } from '../browser/browser.types';
 import type { KnowledgeManageAction } from '../knowledge/knowledge.types';
+import { RunMachineSchema } from '../machines/machines.types';
 import type { ProjectInstructionBlock } from '../projects/projects.types';
 import type { Item } from '../runs/entity/item.entity';
 import type { Run } from '../runs/entity/run.entity';
@@ -397,6 +398,18 @@ export const HOST_RESOURCE_CARD_TOOLS = [
   HOST_KNOWLEDGE_MANAGE_TOOL,
 ] as const;
 export type HostResourceCardTool = (typeof HOST_RESOURCE_CARD_TOOLS)[number];
+
+/**
+ * Every card that changes what the Geniro of its chat keeps. One raised on
+ * another machine is checked and written by the Geniro the chat was started from.
+ */
+export const HOME_CARD_TOOLS: ReadonlySet<string> = new Set([
+  ...HOST_RESOURCE_CARD_TOOLS,
+  'propose_team',
+  'propose_schedule',
+  HOST_PLUGIN_TOOL,
+  HOST_PROJECT_INSTRUCTIONS_TOOL,
+]);
 
 /**
  * The team tools of every chat: read the library, and propose a team or a
@@ -4838,6 +4851,12 @@ export interface SendMessageImage {
   data: string;
 }
 
+/** What goes into a running turn, and the row the thread shows for it. */
+export interface JoinedWords {
+  prompt: string;
+  row: HostRowWire;
+}
+
 /** What a send carries besides its words and pictures. */
 export interface SendExtras {
   /**
@@ -5707,6 +5726,13 @@ export const DEFAULT_KEPT_SESSION_IDLE_MINUTES = 60;
 export const MIN_KEPT_SESSION_IDLE_MINUTES = 5;
 export const MAX_KEPT_SESSION_IDLE_MINUTES = 180;
 
+export const RunLocationSchema = z
+  .string()
+  .max(200)
+  .describe(
+    '`machine:<id>`: a machine of Settings → Machines. Absent: this Mac',
+  );
+
 /**
  * How many kept processes a user may allow (`Settings.keptSessionLimit`), and
  * the floor of the automatic ceiling too: below two there is no point keeping
@@ -6153,9 +6179,24 @@ export const ResourceAlertSchema = z
       .describe(
         'whether the command was one this thread may stop when the alert was raised',
       ),
+    machine: z
+      .string()
+      .optional()
+      .describe('the server it is of, by name; absent for this Mac'),
   })
   .meta({ id: 'ResourceAlert' });
 export type ResourceAlert = z.infer<typeof ResourceAlertSchema>;
+
+/** The alerts of the user's other machines, which this Geniro lists beside its own. */
+export interface AlertsElsewhere {
+  list(): ResourceAlert[];
+  /** Null where the alert is none of theirs. */
+  stop(
+    alertId: string,
+    guest: boolean,
+  ): Promise<StoppedResourceAlertCommand> | null;
+  dismiss(alertId: string, guest: boolean): boolean;
+}
 
 export const ResourceAlertsWireSchema = z.object({
   alerts: z.array(ResourceAlertSchema).describe('oldest first'),
@@ -8920,6 +8961,8 @@ export interface HostRowWire {
     threads: number;
     title: string | null;
     by: PermissionOver;
+    /** The user had ended it, and its thread's machine did not hear before the time ran out. */
+    unheard?: boolean;
   };
   /** What happened to the run's goals: a check's result, or an agent's change of one. */
   goalEvent?: GoalEventRow;
@@ -9141,6 +9184,8 @@ export interface ThreadMessageRowEntry {
   fromRunId: string;
   fromTitle: string;
   fromMember: string | null;
+  /** The sender runs in another Geniro of the user's and cannot be written to from here. */
+  fromElsewhere?: boolean;
   text: string;
   inReplyTo?: ThreadMessageReply | null;
   /**
@@ -9297,6 +9342,18 @@ export interface ThreadMessagesChange {
 }
 
 /**
+ * The `rows_missed` announce to a run's room: rows past `afterSeq` were written
+ * without being announced one by one, so a window reads them as after a reconnect.
+ *
+ * TWIN PARSER: read by `parseRowsMissed` in
+ * `apps/ui/src/renderer/daemon-client.ts`.
+ */
+export interface RowsMissed {
+  runId: string;
+  afterSeq: number;
+}
+
+/**
  * A run's review comments changed. Names the run, never a comment.
  *
  * TWIN PARSER: `parseReviewCommentsChanged` in
@@ -9328,6 +9385,12 @@ export interface ThreadContact {
 }
 
 /** One message between threads, as it was written — both ends, never the text. */
+export interface CopiedRows {
+  runId: string;
+  items: ItemWire[];
+  tables: string[];
+}
+
 export interface ThreadMessageSent {
   messageId: string;
   fromRunId: string;
@@ -9896,6 +9959,10 @@ export const ChatExportRunSchema = z
     status: RunStatusSchema,
     title: z.string().nullable(),
     agentKind: AgentKindSchema.nullable(),
+    location: z
+      .string()
+      .nullable()
+      .describe('Where it ran: `machine:<id>`; null is this Mac'),
     cwd: z.string().nullable(),
     startSha: z
       .string()
@@ -10505,6 +10572,8 @@ export interface McpTurnLoadout {
   readonly allowListed: boolean;
   /** The servers the turn switched off on purpose (`mcpDisabled`). */
   readonly disabled: readonly string[];
+  /** The turn left out every connection of the account (`accountConnectionsOff`). */
+  readonly connectionsOff?: boolean;
 }
 
 /**
@@ -12309,6 +12378,21 @@ export const RunWireSchema = z.object({
     .describe(
       "That card's own identifier — `GEN-12` — or null for a run no card started, and for a task run made before this was recorded. Denormalized onto the run so the chat list can label a thread with the card it is working without joining two more tables",
     ),
+  location: z
+    .string()
+    .nullable()
+    .describe(
+      'Where the chat runs; null for this Mac, `machine:<id>` for another machine of the user’s own',
+    ),
+  machine: RunMachineSchema.nullable().describe(
+    'The machine the chat runs on, whose own row this is; null for this Mac',
+  ),
+  fromMac: z
+    .literal(true)
+    .optional()
+    .describe(
+      'A Mac of the user’s started it here, and approves what its cards change there',
+    ),
   workplace: TaskRunPlaceSchema.nullable().describe(
     "Whether this run works in a git worktree of its card's own, in its folder's current checkout or in a folder in no git repository, as recorded when it was put there; null for a run no card started",
   ),
@@ -12317,6 +12401,12 @@ export const RunWireSchema = z.object({
     .nullable()
     .describe(
       'The schedule that opened this run; null for a run no schedule started. The sidebar draws a clock on it',
+    ),
+  startedWith: z
+    .string()
+    .optional()
+    .describe(
+      'The name of the access key this chat was started with; absent for a chat started in Geniro',
     ),
   startedFrom: TriggerSourceSchema.nullable().describe(
     'The messenger a message opened this run from; null for every other run. Kept when the messenger is disconnected',
@@ -13368,6 +13458,8 @@ export interface ThreadStartsCardWork {
   runsAs: StartRunsAs;
   /** The number of its board card; absent for a thread with none. */
   identifier?: string;
+  /** The machine it works on, `machine:<id>`; absent for this Mac. */
+  location?: string;
 }
 
 export interface ThreadStartsCardInput {
@@ -13425,6 +13517,8 @@ export type PermissionOver = 'user' | 'time';
 
 /** What the user allowed a thread, as the thread reads it: their own message, whole. */
 export interface ThreadPermission {
+  /** The Geniro whose user gave it. Absent on one kept before this was. */
+  from?: string;
   words: string;
   /** The thread's handle in the manager's roster, by which the message may name it. */
   handle: string;
@@ -13508,7 +13602,8 @@ export interface TellThreadsAnswer {
     to: string;
     runId: string;
     title: string;
-    outcome: ThreadMessageOutcome | 'refused';
+    /** `unknown`: its machine went silent, and the thread may have the message. */
+    outcome: ThreadMessageOutcome | 'refused' | 'unknown';
     code: string | null;
   }[];
   unresolved: {
@@ -13526,7 +13621,11 @@ export interface TellThreadsAnswer {
         /** How many earlier messages of the user the threads did not get, only that there were some. */
         leftOut: number;
       }
-    | { status: 'ended' }
+    | {
+        status: 'ended';
+        /** The threads whose machine did not take the word yet, as the call named them. */
+        waiting: string[];
+      }
     | { status: 'refused'; code: PermissionRefusal; reason: string };
 }
 
@@ -13635,6 +13734,14 @@ export const StartThreadSchema = z.object({
     .optional()
     .describe(
       'A saved agent to run it as, by its handle or exact name (list_agents), with its own model, account and instructions.',
+    ),
+  runs_on: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      'Only when the user said where it works: a server’s name as Settings → Machines shows it, or "This Mac". Left out, the agent’s own place holds, else the project’s.',
     ),
   note: z
     .string()

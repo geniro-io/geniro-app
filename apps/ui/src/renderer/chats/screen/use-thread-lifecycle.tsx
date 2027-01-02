@@ -15,6 +15,7 @@ import { currentRunSettings } from '../../run-settings';
 import { clearFailureFrom, stripFailureOf } from '../../strip-failure';
 import { withCleanup } from '../../with-cleanup';
 import type { ActivityPreset, ActivityWindow } from '../activity-window';
+import { onlyCopyWords } from '../machine-places';
 import { forgetReadMark } from '../read-marks';
 import { readRunById } from '../read-run';
 import { startChatFrom } from '../send-attempts';
@@ -64,16 +65,21 @@ const SESSION_LIST_LIMIT = 400;
 /** Deletes a run for good. One already gone counts as deleted. */
 async function deleteRun(
   run: ChatRun,
+  copyOnly: boolean,
   { chatApi, teamApi }: Pick<ChatsShellPart, 'chatApi' | 'teamApi'>,
 ): Promise<void> {
   // The sidebar lists both kinds of run, and each owns its own teardown:
   // the chat route REFUSES a team run (its graph executor has state
   // the chat path knows nothing about), so routing every row through it
   // left the team rows permanently undeletable.
+  const asked = {
+    runId: run.id,
+    ...(copyOnly ? { copy: 'only' as const } : {}),
+  };
   try {
     await (run.teamId
-      ? teamApi.deleteTeamRun({ runId: run.id })
-      : chatApi.deleteChat({ runId: run.id }));
+      ? teamApi.deleteTeamRun(asked)
+      : chatApi.deleteChat(asked));
   } catch (err) {
     // The run is ALREADY gone, which is what was asked for — so this falls
     // through to the success path rather than being reported. It is the
@@ -121,6 +127,7 @@ export function useThreadLifecycle({
     active,
     onManagerOpenChange,
     firstLaunchAgent,
+    firstLaunchAt,
     onFirstLaunchHandled,
     client,
     split,
@@ -153,6 +160,8 @@ export function useThreadLifecycle({
     sendAttempts,
     setComposerProject,
     setAppliedConfig,
+    placing,
+    places,
   } = choices;
   const { leaveNewChat, newChatVisitRef, onRunMissedRef, swapDraft } =
     unsentParts;
@@ -453,11 +462,14 @@ export function useThreadLifecycle({
       const run = await startChatFrom(
         sendAttempts,
         sent,
-        ['chat', cwd, composer],
-        (runId) => createChatRun(cwd, composer, firstMessage, runId),
+        ['chat', cwd, composer, sent.at.location],
+        (runId) => createChatRun(cwd, composer, firstMessage, runId, sent.at),
       );
       addRun(run);
       const stayed = sent.box === shownBox();
+      if (stayed) {
+        placing.reset();
+      }
       onCreated(run);
       if (stayed) {
         await activateRun(run.id);
@@ -554,13 +566,16 @@ export function useThreadLifecycle({
     }
   }, [split?.split, newChatHere]);
 
-  /** A new chat just opened here is for this worker. */
+  /** A new chat just opened here is for this worker, on the server it was set up on. */
   const startWith = useLatestCallback(
-    (target: string): void => {
+    (target: string, at: string | null): void => {
       changeTarget(target);
+      if (at !== null) {
+        placing.pick(target, at);
+      }
       setMobileComposeOpen(true);
     },
-    [changeTarget],
+    [changeTarget, placing.pick],
   );
   useEffect(() => {
     if (!active || firstLaunchAgent === null) {
@@ -568,14 +583,21 @@ export function useThreadLifecycle({
     }
     if (split === null) {
       newChatHere();
-      startWith(firstLaunchAgent);
+      startWith(firstLaunchAgent, firstLaunchAt);
     } else {
       split.split.open({ kind: 'new' }, (surface) =>
-        surface.startWith(firstLaunchAgent),
+        surface.startWith(firstLaunchAgent, firstLaunchAt),
       );
     }
     onFirstLaunchHandled?.();
-  }, [active, firstLaunchAgent, newChatHere, startWith, onFirstLaunchHandled]);
+  }, [
+    active,
+    firstLaunchAgent,
+    firstLaunchAt,
+    newChatHere,
+    startWith,
+    onFirstLaunchHandled,
+  ]);
 
   /**
    * Shelve one chat and take its row off whichever list is on screen.
@@ -734,6 +756,8 @@ export function useThreadLifecycle({
     [showActivityWindow],
   );
 
+  /** Why only this Mac's copy of the chat can go; null deletes the chat itself. */
+  const deletingCopyWords = onlyCopyWords(places, deleting);
   const confirmDelete = useLatestCallback(async (): Promise<void> => {
     if (!deleting) {
       return;
@@ -741,7 +765,10 @@ export function useThreadLifecycle({
     setDeleteBusy(true);
     setDeleteError(null);
     try {
-      await deleteRun(deleting, { chatApi, teamApi });
+      await deleteRun(deleting, deletingCopyWords !== null, {
+        chatApi,
+        teamApi,
+      });
       // Nothing can ever show it again, so it must not be kept — the same rule
       // the daemon's own per-run maps follow, announced there on the bus.
       forgetContextReading(deleting.id);
@@ -762,6 +789,7 @@ export function useThreadLifecycle({
     setDeleteBusy(false);
   }, [
     deleting,
+    deletingCopyWords,
     chatApi,
     teamApi,
     dropRun,
@@ -889,6 +917,7 @@ export function useThreadLifecycle({
     restoreRun,
     archiveDialog,
     confirmDelete,
+    deletingCopyWords,
     resumeSession,
   };
 }

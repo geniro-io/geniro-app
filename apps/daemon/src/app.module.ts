@@ -18,9 +18,13 @@ import { CodeAccountsModule } from './v1/code-accounts/code-accounts.module';
 import { CommandCenterModule } from './v1/command-center/command-center.module';
 import { DiagnosticsModule } from './v1/diagnostics/diagnostics.module';
 import { EmbeddingsModule } from './v1/embeddings/embeddings.module';
+import { ExternalApiModule } from './v1/external-api/external-api.module';
 import { HandoffModule } from './v1/handoff/handoff.module';
 import { KnowledgeModule } from './v1/knowledge/knowledge.module';
 import { LessonsModule } from './v1/lessons/lessons.module';
+import { MachineChatsModule } from './v1/machine-chats/machine-chats.module';
+import { MachineKeysModule } from './v1/machine-keys/machine-keys.module';
+import { MachineSetupModule } from './v1/machine-setup/machine-setup.module';
 import { McpModule } from './v1/mcp/mcp.module';
 import { McpRegistryModule } from './v1/mcp-registry/mcp-registry.module';
 import { MemoryModule } from './v1/memory/memory.module';
@@ -46,6 +50,7 @@ import { TriggersModule } from './v1/triggers/triggers.module';
 
 export interface AppModuleOptions {
   runtime: RuntimeInfo;
+  mainToken: string;
 }
 
 /**
@@ -61,7 +66,7 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [
-        RuntimeModule.forRoot(options.runtime),
+        RuntimeModule.forRoot(options.runtime, options.mainToken),
         RunsModule,
         AgentsModule,
         AppSettingsModule,
@@ -94,6 +99,10 @@ export class AppModule {
         MigrationsModule,
         SystemAnalysisModule,
         SuggestedRepliesModule,
+        ExternalApiModule,
+        MachineChatsModule,
+        MachineSetupModule,
+        MachineKeysModule,
       ],
       providers: [
         { provide: APP_GUARD, useClass: LoopbackTokenGuard },

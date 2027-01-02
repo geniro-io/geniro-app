@@ -87,6 +87,8 @@ export interface DaemonInfo {
   port: number;
   /** Bearer token minted for this launch; required on every HTTP/WS request. */
   token: string;
+  /** The supervisor's own, beside {@link token}: it opens what no window may ask for (`MainOnlyGuard`). */
+  mainToken: string;
   /** Daemon package version (semver). */
   version: string;
   /**

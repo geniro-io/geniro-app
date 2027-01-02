@@ -1,5 +1,5 @@
 ---
-description: Local-first network constraints — the twelve kinds of outbound call geniro allows, each with its limits; the gateway's rule is lan-gateway.md
+description: Local-first network constraints — the thirteen kinds of outbound call geniro allows, each with its limits; the gateway's rule is lan-gateway.md
 paths:
   - "apps/ui/src/main/network-lockdown*"
   - "apps/ui/src/main/navigation-policy*"
@@ -17,6 +17,8 @@ paths:
   - "apps/ui/src/main/git-info*"
   - "apps/ui/src/main/git-remote*"
   - "apps/ui/src/main/worktree-base*"
+  - "apps/ui/src/main/machines/**"
+  - "apps/ui/src/main/machine-code/**"
   - "apps/ui/src/main/plugin-site-admission*"
   - "apps/ui/src/main/artifact-frame-navigation*"
   - "apps/ui/src/main/reveal-path*"
@@ -34,6 +36,8 @@ paths:
   - "apps/daemon/src/v1/plugins/services/plugin-runner*"
   - "apps/daemon/src/v1/browser/**"
   - "apps/daemon/src/v1/code-accounts/**"
+  - "apps/daemon/src/v1/agents/adapters/**/*machine-login*"
+  - "apps/daemon/src/v1/machine-setup/**"
   - "apps/daemon/src/v1/agents/adapters/cursor-acp/**/*plan-limits*"
   - "apps/daemon/src/v1/agents/**/polled-spend*"
   - "apps/daemon/src/v1/agents/**/pull-request-lifecycle*"
@@ -77,20 +81,25 @@ paths:
 ---
 # Network constraints (local-first & security)
 
-No geniro backend, telemetry, account or sync. Geniro never holds a credential of its own, never syncs user data anywhere, and never talks to a machine on someone else's say-so. Exactly twelve kinds of outbound call are allowed; a thirteenth is a user decision.
+No geniro backend, telemetry, account or sync. Geniro never holds a credential of its own, never syncs user data anywhere, and never talks to a machine on someone else's say-so. Exactly thirteen kinds of outbound call are allowed; a fourteenth is a user decision.
 
 ## 1. The user's own login, the user's own data
 
-- Pull requests: the user's `gh` (GitHub) and `glab` (GitLab, gitlab.com or self-hosted) CLIs. Geniro holds no token and reads no CLI config.
+- Pull requests: the user's `gh` (GitHub) and `glab` (GitLab, gitlab.com or self-hosted) CLIs. Geniro holds no token but the ones made for the user's own servers (below), and reads no CLI config.
   - The logins (`v1/code-accounts`): `gh auth status` and `glab auth status` list them while a screen that shows them is open. A sign-in by a one-time code runs only on the user's press, on the Mac or a paired device, inside the app and never in Terminal. Signing out is the Mac's alone (user decision), and so is an access token typed for a GitLab server: handed to `glab` once, on stdin, and never kept, logged or echoed. Only the repository's host and its `owner/name` at GitHub leave main (`project-code.ts`), never the remote's address, which can hold a password, and to a paired device only for a folder some thread works in (`isThreadFolder`, _LAN gateway_).
+  - For the user's own servers, and only once one is in Settings → Machines (user decisions; `v1/machine-setup/adapters/`). Neither ever copies, renews or ends the login `gh` or `glab` of this Mac works by, a personal token that lasts for good included (user decision):
+    - GitHub: one sign-in of its own for all servers, by a one-time code on the user's press, made by `gh auth login --no-expiring --scopes workflow` in a folder and without the Keychain, so that the login of the Mac is out of its reach. There is no other way for a server to get one from this Mac. A token short-lived or of another account than the one in Settings is revoked at once.
+    - GitLab: geniro creates a token in the user's own account with no press, through `glab api` of this Mac: `POST user/personal_access_tokens`, one for each server and GitLab, `Geniro server <id>`, for at most 360 days, with the granular rights of `GRANULAR_SCOPES` alone (code, merge requests, work items, pipelines of the user's projects; never tokens, keys, members or settings). At most one a day for a server and host by itself, a new one 30 days before the end; one GitLab refused is replaced on a press alone. It is revoked by its number (`DELETE personal_access_tokens/<id>`) when its server is removed, whether or not that answers, and once the server answers that it holds another or none; until GitLab confirms, that is tried again every 5 minutes and Settings → Machines names it. Where GitLab makes none (before 19.2, or forbidden), the server is signed in to by a code of that GitLab on the user's press. That sign-in is the server's own, as is one its owner makes there by hand: geniro keeps no record of it and never ends it, since a session renews itself and no later token is proof that it is the same one. Nowhere is the user told to end the whole app **GitHub CLI** or **GitLab CLI**, which would sign this Mac out too. On a server, as a chat's project is first cloned there from an SSH address, each GitLab its `glab` is signed in to is asked once for any one project of its user (`GET projects?membership=true&simple=true&per_page=1`, `gitlab-web-address.ts`), whose SSH address says whether this GitLab serves the origin. The name of the chat's project, its group or its host never goes in that question; only the one GitLab so proven is then cloned from. With none proven, or more than one, the origin stays and the code comes from the Mac.
   - A project's own GitHub account, or the one chosen in Settings (`daemon-github-account.md`), is named to `gh`, never its token.
   - The review screen reads files and patches of pull requests no folder has checked out only while it is open.
   - Followed pull requests (`pull-request-follow-reader.ts`): only those a thread of this profile opened under the user's own login, while open, within one limit over all hosts. How many review threads are open is read, never their text. A GitHub branch's rules and protection are read only for the merge dialog.
-  - Two writes, each only from the user's press in the merge dialog and only on the commit that dialog showed (`pull-request-merge.ts`): a merge on GitHub and a merge on GitLab. `glab api` is otherwise never called with a method that writes. Never auto-merge, a merge train, a comment, an approval, a rule change, a push or a branch delete.
+  - Two writes, each only from the user's press in the merge dialog and only on the commit that dialog showed (`pull-request-merge.ts`): a merge on GitHub and a merge on GitLab. But for the tokens of servers above, `glab api` is never called with a method that writes. Never auto-merge, a merge train, a comment, an approval, a rule change, a push or a branch delete.
   - An analysis (`PullRequestLifecycleService`) reads only pull requests its analysed runs named, only while an analysis reads them or files a team card.
 - The user's own `git`, against the `origin` of a repository they work in, under the login git itself uses there (credential helper, SSH key). Geniro reads and keeps none of it.
   - Pull, in the branch picker: `git pull --ff-only`, only on the user's press (`git-info.ts`).
   - A new copy for a card or a schedule run (`worktree-base.ts`; user decision, runs nobody pressed included): one `git fetch` of the default branch alone, never asking for a password. It writes `origin/<branch>` and nothing else, and never pushes.
+  - The folder of a chat another Geniro of the user's starts here (item 13): the same `git fetch`, of the one branch the chat starts from, each time, and the start is refused when it fails.
+- The sign-in to Codex for the user's own servers (user decision; `agents/adapters/codex/codex-machine-login.ts`): OpenAI's `auth.openai.com` and one `GET /v1/models` of `api.openai.com`, as its guide for apps on a user's own machines describes. The Mac asks only when a server of the user's is to be signed in; a server only to renew or end the session it holds. Every address is held to the vendor's origin, no redirect is followed, and no answer of theirs is logged.
 - cursor's account spend (`polled-spend.service.ts`) and plan limits (`CursorAcpAdapter.readPlanLimits`): one fixed host, each account under its own login. The token is used for that request only and never stored.
   - Spend: only on its timer while cursor runs, never when idle.
   - Limits: only when a readout opens or a turn's reading is taken.
@@ -98,6 +107,7 @@ No geniro backend, telemetry, account or sync. Geniro never holds a credential o
 ## 2. geniro's own public release metadata and artifacts
 
 - Anonymous, from the project's own GitHub releases (`api.github.com`, `github.com`): `main/updater.ts`, `main/update-installer.ts`.
+- `scripts/install.sh`, run by the user: the Mac app, or on their Linux server its archive, refused when it differs from `SHA256SUMS.txt`.
 - The search model (`main/search-model/`): only the files the pinned manifest names, from its own pre-release tag of the same repository, only when the user turns search by meaning on or presses Update model, each checked against `SHA256SUMS.txt` and the manifest's sha256 before use.
 - The speech model (`main/speech-model/`): the same, from its own manifest and tag, only when the user presses Download or Update.
 - Hugging Face is reached only by the `model-assets` workflow (which never replaces a published file) and the dev-only `scripts/fetch-search-model.mjs`, never by the app.
@@ -115,9 +125,11 @@ No geniro backend, telemetry, account or sync. Geniro never holds a credential o
 
 - `ModelPriceCatalog` GETs the constant `MODEL_PRICE_CATALOG_URL` with no credential or user data, at most one refresh an hour (user decision).
 
-## 5. A CLI vendor's installer, on the user's press
+## 5. A CLI vendor's installer, on the user's press or on a server they added
 
-- `curl -fsSL <url> | <shell>` with the one constant script URL of the CLI's descriptor (`main/agents/<cli>.ts` → `installer`). Never unasked.
+- `curl -fsSL <url> | <shell>` with the one constant script URL of the CLI's descriptor (`main/agents/<cli>.ts` → `installer`). On a Mac never unasked. A machine the user added runs it for the CLIs this Mac has and it lacks (user decision); updating them stays the user's press.
+- There too `claude plugin` installs the plugins the user has on this Mac, from the marketplaces it names (user decision). It takes a public address or one that git reaches by a key, never one with a sign-in in it.
+- On a server without a `glab` that fits, and only when this Mac is signed in to a GitLab (user decision): the one release named in the code with its size and hash (`code-accounts/utils/glab-release.ts`) from `gitlab.com/gitlab-org/cli`, into `~/.local/bin` of its user, never as root. It runs only when its sha256 is the published one; a new version is a change of that file.
 - `brew install` and `brew upgrade` of `gh` and `glab`, those two names alone (`CodeToolsService`; user decision), on the press of a button that names the tool, on the Mac or a paired device.
 
 ## 6. An encrypted artifact page, through the user's own CLI
@@ -137,7 +149,7 @@ No geniro backend, telemetry, account or sync. Geniro never holds a credential o
 ## 8. The in-app browser
 
 - Any address, for the user and for agents (user decision), only on the user's own press or link click or an agent's tool call.
-- Tabs are `WebContentsView`s owned by main (`main/browser/`), never an iframe or `<webview>` in the renderer. Their sessions reach the network only through the loopback egress proxy (`egress-proxy.ts`); `session.defaultSession` has a proxy of its own. Never give one session the other's.
+- Tabs are `WebContentsView`s owned by main (`main/browser/`), never an iframe or `<webview>` in the renderer. Their sessions reach the network only through the loopback egress proxy (`egress-proxy.ts`); `session.defaultSession` has a proxy of its own. Never give one session the other's. The browser of a chat on a machine has a proxy of its own: `localhost` there is the machine's, over the tunnel of item 13, and of the rest only the public internet is open (user decision: the safe default): this Mac's own addresses and its home network, public addresses under the prefixes of its interfaces included, are refused at the connection, by the address a name resolved to (`reachesHomeNetwork`). No port of the Mac is opened for it.
 - Outside `auto`, the first open of each new host in a chat raises a card. A host the user typed, or opened from a transcript link, is approved for that chat in main only, never one reached by a link inside a page or a redirect; the daemon still asks before an agent's own first open of it.
 - Agents drive tabs only through `webContents.debugger` inside main: no remote-debugging port, no second Chromium.
 - A certificate error is passed only by the user's "Continue anyway", never by an agent.
@@ -189,6 +201,25 @@ User decision. Mechanics: `triggers-slack.md`.
 - What leaves the Mac is what the agent says there: its answer, its questions, and the command or call it asks leave for, with registered secrets masked.
 - What arrives starts an agent on this Mac, so only the owner's messages and presses count (`triggers-slack.md` → _Who is heard_).
 - `GENIRO_SLACK_API_URL` works on a stand alone, for a loopback address. A stand never fetches the tool: it runs the one `GENIRO_SLACK_CLI` names, or has none.
+
+## 13. The user's own machine, over the user's own SSH
+
+Mechanics: `main-machines.md`, `machine-chats.md`.
+
+- Only machines the user added in Settings → Machines, through the `ssh` command, which never asks a question (`BatchMode`). A connection forwards no agent, screen, ticket or port of its own accord. No port but the server's sshd is ever opened for it, and a port of its loopback is reached only when the user or an agent opens it in that chat's browser.
+- Two ways in, never mixed:
+  - **A line of `geniro connect`.** It holds the server's address, its host key and a key that works once, for 15 minutes, and only for `geniro accept`. The host key is checked before anything is sent. The Mac hands in a key of Geniro's own, one per server, and goes in by it from then on: `-F /dev/null`, only that key, only that host key. The server holds it to the ports of its own loopback, where Geniro and the sites its agents run answer, and lets it open none (`restrict,pty,port-forwarding,permitopen,permitlisten`; sshd takes no "none" in `permitlisten`, so it names one port nobody may take). It keeps a shell on purpose (user decision): the Mac restarts and updates the server by it. So taking the key back shuts out no session already open and nobody who left another way in, and every place that offers it says so.
+  - **An address the user typed.** Their own `ssh`, keys and configuration, of which Geniro reads, writes and keeps nothing.
+- For a line alone Geniro reads two things of the user's ssh: `ssh -G` and the lists of known hosts it names, to find under which address the Mac has met that host key. Nothing is written there.
+- `geniro connect` tries the whole way in on the server itself first, and prints no line where sshd refuses. Of `authorized_keys` it writes its own lines alone.
+- The server updates itself, as its Mac asks for the Mac's own version (user request): the published installer and archive of that release, checked against its checksum, fetched by the server alone. Its root service `geniro-update` takes a version from the user Geniro runs as and nothing else, judges again that it is a newer release (`scripts/server/update.sh`), and never goes back to an older one. Whoever disabled it stays without it.
+- With no machine added nothing is run or checked.
+- The Geniro at the other end is asked who it is before anything else. When it is not the one the user added, no session is asked for, no window opens and an open one closes.
+- Every connection of its window is recognised the same way before a byte goes there, and none is made while the tunnel is down.
+- What is sent there is what the user started there, and no more (user decision; `machine-chats.md`): a chat's messages with their files, the saved agent or team it runs with, its project's instructions, and the code of the folder it was started in (user decision), its `.env` files only for a project the user said so for. Never an account folder or a file a CLI keeps its sign-in in. The machine clones what it can from the repository itself.
+- What keeps it in step with this Mac sends (user decisions; `machine-sync.md`): memory and knowledge of the Mac and of the projects with a chat there, the user's own rules, skills and allowed settings of their CLIs, and Geniro's MCP servers with their keys, all at once. Never a refresh token, an access key, a paired device or a share key.
+- What an agent there asks of this Mac for a chat this Mac has there (user request; `machine-chats.md` → _What its agent asks of this Mac_): the board, the saved chats, the other threads, the saved agents without their accounts, and that chat's own browser jar. Over the connection the Mac holds, never a port of the Mac, and only while it is open. Never a folder, a command, a secret or a browser jar of another chat.
+- What setting it up sends (user decision; `machine-chats.md` → _Setting a machine up_): the sign-ins that stand in the user's list there, the name and email of their git, the time zone and the language. They go through the tunnel in a body, never in an address, an argument or a log. The page of a sign-in made on the machine is opened in the browser of this Mac, and what the browser brings back to this Mac's loopback goes to the CLI there.
 
 ## LAN gateway
 

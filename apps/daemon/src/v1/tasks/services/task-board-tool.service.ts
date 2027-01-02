@@ -1,4 +1,4 @@
-import { extname } from 'node:path';
+import { dirname, extname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { EntityManager } from '@mikro-orm/sqlite';
@@ -29,6 +29,7 @@ import {
 } from '../../agents/utils/artifact-image-policy';
 import { isHostBoardTool } from '../../agents/utils/host-board';
 import { writeModelParameters } from '../../agents/utils/model-parameters';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { PROJECT_INSTRUCTIONS_MAX } from '../../projects/projects.types';
@@ -57,6 +58,7 @@ import {
   BOARD_LIST_TASKS_DEFAULT_LIMIT,
   BOARD_LIST_TASKS_MAX_LIMIT,
   type CardCopyOutcome,
+  type CardCopyRefusal,
   isClosedStatus,
   TASK_DESCRIPTION_MAX,
   TASK_FILES_MAX,
@@ -92,18 +94,25 @@ import {
   rewriteReportImages,
 } from '../utils/report-images';
 import { resolveRunTarget } from '../utils/run-target';
+import {
+  type CardFields,
+  changedSince,
+  without,
+} from '../utils/standing-fields';
+import { taskAttachmentsRoot } from '../utils/task-attachments';
 import { parseBlockedBy, unfinishedBlockers } from '../utils/task-blockers';
 import { EPIC_TASK_FINISH_EXAMPLE } from '../utils/task-handoff';
 import { parseLabels } from '../utils/task-labels';
 import { findTaskByRef, heldCardOf } from '../utils/task-refs';
 import { instructedLabelsOf, typeNamedBy } from '../utils/task-types';
 import { epicLevel, projectLevel } from '../utils/worker';
+import { BoardReceiptsService } from './board-receipts.service';
 import type { EpicWireFacts } from './epic-reader.service';
 import { EpicsService } from './epics.service';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
 import { TaskFilesService } from './task-files.service';
 import { TaskRunsService } from './task-runs.service';
-import { TasksService } from './tasks.service';
+import { TasksService, type TaskUpdatePatch } from './tasks.service';
 
 /**
  * The card fields `update_task` writes through `updateTaskSchema` — every
@@ -150,6 +159,18 @@ class BoardAnswer extends Error {
     super(text);
   }
 }
+
+/** A change made once: `standing` is how its card was when it was first asked. */
+interface Asking extends BoardCaller {
+  standing?: CardFields;
+}
+
+/** What an agent says of its work, which no other field of the same call may take down with it. */
+const SAID_OF_WORK: ReadonlySet<string> = new Set([
+  'report',
+  'handoff',
+  'files',
+]);
 
 const INVALID_PREFIX = 'INVALID_ARGS: ';
 
@@ -200,6 +221,8 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     private readonly itemDao?: ItemDao,
     private readonly attachments?: AttachmentStoreService,
     private readonly epics?: EpicsService,
+    private readonly acts?: MachineActs,
+    private readonly receipts?: BoardReceiptsService,
   ) {}
 
   onModuleInit(): void {
@@ -216,6 +239,82 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
 
   async call(
     caller: BoardCaller,
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<TaskBoardToolAnswer> {
+    if (name !== 'update_task') {
+      return this.answered(caller, name, args);
+    }
+    const write = (asking: Asking, given: Record<string, unknown>) =>
+      asking.late !== undefined
+        ? this.lateReport(asking, given)
+        : this.answered(asking, name, given);
+    if (caller.once === undefined || this.receipts === undefined) {
+      return write(caller, args);
+    }
+    const renamed = applyArgSynonyms(args, BOARD_TOOL_SYNONYMS[name] ?? {});
+    const named = renamed.ok ? renamed.args : args;
+    return this.receipts.once(
+      { id: caller.once, runId: caller.runId, said: caller.late },
+      () => this.cardOf(caller.runId, named.task),
+      (card) =>
+        card === null || !renamed.ok
+          ? write(caller, args)
+          : write(
+              { ...caller, standing: card.before },
+              { ...named, task: card.taskId },
+            ),
+    );
+  }
+
+  private async cardOf(runId: string, named: unknown): Promise<Task | null> {
+    const em = this.em.fork();
+    if (named === undefined) {
+      return this.heldCard(runId, em);
+    }
+    if (typeof named !== 'string') {
+      return null;
+    }
+    try {
+      return await this.findTask(named.trim(), em);
+    } catch (error) {
+      if (error instanceof BoardAnswer) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * What was done with the card since stands: a move counts only from the
+   * column its work left it in. What is refused with the rest is written
+   * without it, down to what the agent says of its work alone.
+   */
+  private async lateReport(
+    caller: Asking,
+    args: Record<string, unknown>,
+  ): Promise<TaskBoardToolAnswer> {
+    const held = await this.heldCard(caller.runId, this.em.fork());
+    const { status: _status, fromStatus: _from, ...rest } = args;
+    const words = Object.fromEntries(
+      Object.entries(rest).filter(([field]) => SAID_OF_WORK.has(field)),
+    );
+    const tell = (given: Record<string, unknown>) =>
+      this.answered(caller, 'update_task', given);
+    let answer = await tell(held?.status === 'in_progress' ? args : rest);
+    if (answer.isError && held?.status === 'in_progress') {
+      answer = await tell(rest);
+    }
+    if (answer.isError && Object.keys(words).length > 0) {
+      const { task } = rest;
+      const told = await tell(task === undefined ? words : { ...words, task });
+      return told.isError ? answer : told;
+    }
+    return answer;
+  }
+
+  private async answered(
+    caller: Asking,
     name: string,
     args: Record<string, unknown>,
   ): Promise<TaskBoardToolAnswer> {
@@ -239,7 +338,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     runId: string,
     name: string,
     given: Record<string, unknown>,
-    caller: BoardCaller,
+    caller: Asking,
   ): Promise<string> {
     if (!isHostBoardTool(name)) {
       throw invalid(`'${name}' is not a board tool`);
@@ -268,7 +367,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       case 'create_task':
         return this.createTask(runId, args);
       case 'update_task':
-        return this.updateTask(runId, args);
+        return this.updateTask(caller, args);
       case 'delete_task':
         return this.deleteTask(runId, args);
     }
@@ -650,13 +749,21 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async updateTask(
-    runId: string,
-    args: Record<string, unknown>,
+    { runId, late, standing }: Asking,
+    asked: Record<string, unknown>,
   ): Promise<string> {
     const em = this.em.fork();
-    const { task, own } = await this.target(runId, args.task, em);
+    const { task, own } = await this.target(runId, asked.task, em);
+    const args =
+      standing === undefined ? asked : stillToChange(asked, standing, task);
     const project = await this.requireProjectOf(task, em);
     const label = keyOf(task, project) ?? `card ${task.id}`;
+    if (late !== undefined && !own) {
+      throw new BoardAnswer(
+        `Refused: ${label} is not the card this conversation works. Nothing was changed.`,
+        true,
+      );
+    }
 
     const fields = Object.fromEntries(
       UPDATE_FIELDS.filter((field) => args[field] !== undefined).map(
@@ -780,11 +887,29 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     // The card's own fields first: their checks (a folder or config directory
     // that must exist) are the ones that can still refuse, and nothing has
     // been copied onto the card yet if they do.
+    const leftAlone: string[] = [];
+    const save = async (
+      change: Omit<TaskUpdatePatch, 'expectedDescription'>,
+    ): Promise<void> => {
+      if (standing === undefined) {
+        await this.tasks.update(task.id, change);
+      } else {
+        const kept = await this.tasks.updateStanding(
+          task.id,
+          change,
+          standing,
+          late,
+        );
+        leftAlone.push(
+          ...kept.map((field) => (field === 'parentId' ? 'epic' : field)),
+        );
+      }
+    };
     if (patch !== null) {
-      await this.tasks.update(task.id, patch);
+      await save(patch);
     }
     if (handoff !== null && !moves) {
-      await this.tasks.update(task.id, { handoff });
+      await save({ handoff });
     }
     const notes: string[] = [];
     if (files !== null) {
@@ -812,9 +937,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         shown.slice(0, MAX_REPORT_IMAGES),
         patch?.folder ?? null,
       );
-      await this.tasks.update(task.id, {
-        report: rewriteReportImages(report, copies.copied),
-      });
+      await save({ report: rewriteReportImages(report, copies.copied) });
       notes.push(
         ...copyNotes(
           {
@@ -836,7 +959,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       ...Object.keys(fields),
       ...(files === null ? [] : ['files']),
       ...(report === null ? [] : ['report']),
-    ];
+    ].filter((field) => !leftAlone.includes(field));
 
     let moved: TaskWire | null = null;
     if (moves) {
@@ -861,7 +984,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    if (handoff !== null) {
+    if (handoff !== null && !leftAlone.includes('handoff')) {
       changed.push('handoff');
     }
     const done: string[] = [];
@@ -873,9 +996,17 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     } else if (status !== null) {
       done.push(`it was already in \`${status}\``);
     }
-    const lead = `Updated ${label}: ${done.join('; ')}`;
+    if (leftAlone.length > 0) {
+      notes.push(
+        `Left as somebody changed it on the board meanwhile: ${leftAlone.join(', ')}.`,
+      );
+    }
+    const lead =
+      done.length === 0
+        ? `Nothing was changed on ${label}`
+        : `Updated ${label}: ${done.join('; ')}`;
     notes.push(...labelNotes);
-    if (regroups) {
+    if (regroups && !leftAlone.includes('epic')) {
       notes.push(...(await this.epicNotes(task, left, epic, project)));
     }
     notes.push(...startNotes(project, moved?.status ?? task.status));
@@ -1444,11 +1575,20 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   ): Promise<CardCopyOutcome & { roots: readonly string[] }> {
     const run = await this.runDao.getById(runId, em);
     const pasted = this.attachments?.folderOf(runId) ?? null;
+    const named = await this.withPastedPaths(runId, sources, em);
+    if (this.acts?.isElsewhere(runId) === true) {
+      return {
+        ...(await this.copyFromMachine(this.acts, runId, card.id, named, [
+          taskAttachmentsRoot(),
+          ...(pasted === null ? [] : [pasted]),
+        ])),
+        roots: ['/tmp', 'the folder the chat works in'],
+      };
+    }
     const roots = [
       ...cardFileRoots(run?.cwd ?? null, project.folder, card),
       ...(pasted === null ? [] : [pasted]),
     ];
-    const named = await this.withPastedPaths(runId, sources, em);
     const outcome = await this.files.copyOnto(
       card.id,
       named.paths,
@@ -1471,6 +1611,47 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       ),
       roots,
     };
+  }
+
+  /** `copyFiles` for a chat of another machine: what it names lies there, but for the files `kept` here. */
+  private async copyFromMachine(
+    acts: MachineActs,
+    runId: string,
+    taskId: string,
+    { paths, names }: { paths: string[]; names: Map<string, string> },
+    kept: readonly string[],
+  ): Promise<CardCopyOutcome> {
+    const copied = new Map<string, string>();
+    const refused: CardCopyRefusal[] = [];
+    for (const path of new Set(paths)) {
+      if (isWithinFolders(path, kept)) {
+        const outcome = await this.files.copyOnto(taskId, [path], kept, names);
+        outcome.copied.forEach((copy, source) => copied.set(source, copy));
+        refused.push(...outcome.refused);
+        continue;
+      }
+      try {
+        const file = await acts.file(runId, path);
+        try {
+          const outcome = await this.files.copyOnto(
+            taskId,
+            [file.path],
+            [dirname(file.path)],
+          );
+          outcome.copied.forEach((copy) => copied.set(path, copy));
+          refused.push(...outcome.refused.map((said) => ({ ...said, path })));
+        } finally {
+          await file.release();
+        }
+      } catch (error) {
+        refused.push({
+          path,
+          reason: error instanceof Error ? error.message : String(error),
+          code: error instanceof BaseException ? error.errorCode : null,
+        });
+      }
+    }
+    return { copied, refused };
   }
 
   /**
@@ -1503,6 +1684,32 @@ function withRightCall(name: string, answer: BoardAnswer): string {
 /** Who would work the card as a task of `epic`. */
 function workerOf(task: Task, epic: Task | null, project: Project) {
   return resolveRunTarget([task, ...epicLevel(epic), projectLevel(project)]);
+}
+
+/** What of a change asked again is still to be made, on the card as it is now. */
+function stillToChange(
+  args: Record<string, unknown>,
+  standing: CardFields,
+  task: Task,
+): Record<string, unknown> {
+  const changed = changedSince(Object.keys(args), standing, task);
+  if (changed.length === 0) {
+    return args;
+  }
+  const { task: ref, fromStatus, ...left } = without(args, changed);
+  if (Object.keys(left).length === 0) {
+    throw new BoardAnswer(
+      'This was written already, or changed on the board since. Nothing was changed.',
+      false,
+    );
+  }
+  return {
+    ...left,
+    task: ref,
+    ...(left.status !== undefined && fromStatus !== undefined
+      ? { fromStatus }
+      : {}),
+  };
 }
 
 function nameOf(epic: Task, project: Project): string {

@@ -50,7 +50,7 @@ export function WorkingAgentsChip({
   runWorking?: boolean;
   runId: string;
   api: Pick<ChatsApi, 'listCallMessages'>;
-  client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
+  client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'>;
   work?: ConversationWorkSource;
   onOpenConversation: (row: WorkingAgentRow) => void;
 }): React.JSX.Element | null {

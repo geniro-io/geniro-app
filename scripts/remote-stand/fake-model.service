@@ -1,0 +1,10 @@
+[Unit]
+Description=The stand's own model, for Claude Code and Codex
+
+[Service]
+User=geniro
+ExecStart=/usr/bin/node /opt/stand/fake-model.mjs
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

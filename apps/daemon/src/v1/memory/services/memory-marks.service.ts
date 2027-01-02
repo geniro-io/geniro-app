@@ -46,13 +46,12 @@ export class MemoryMarksService {
   async seenIn(
     runId: string,
     entry: { id: string; handle: string },
-    em: EntityManager,
   ): Promise<'read' | 'index' | null> {
-    const run = await this.runs.getById(runId, em);
+    const run = await this.runs.getById(runId, this.runs.fork());
     if (run === null) {
       return null;
     }
-    if ((await this.readIn(runId, [entry], em)).has(entry.id)) {
+    if ((await this.readIn(runId, [entry])).has(entry.id)) {
       return 'read';
     }
     return listedIn(run.memoryIndex).has(entry.handle) ? 'index' : null;
@@ -62,9 +61,8 @@ export class MemoryMarksService {
   async seenBy(
     runId: string,
     entries: readonly { id: string; handle: string }[],
-    em: EntityManager,
   ): Promise<Set<string>> {
-    const run = await this.runs.getById(runId, em);
+    const run = await this.runs.getById(runId, this.runs.fork());
     if (run === null || entries.length === 0) {
       return new Set();
     }
@@ -75,7 +73,7 @@ export class MemoryMarksService {
     if (seen.size === entries.length) {
       return seen;
     }
-    for (const id of await this.readIn(runId, entries, em)) {
+    for (const id of await this.readIn(runId, entries)) {
       seen.add(id);
     }
     return seen;
@@ -85,14 +83,13 @@ export class MemoryMarksService {
   private async readIn(
     runId: string,
     entries: readonly { id: string; handle: string }[],
-    em: EntityManager,
   ): Promise<Set<string>> {
     const used = await runMemoryUsage(
       this.items,
       runId,
       new Map(entries.map((entry) => [entry.handle, entry.id])),
       new Date(Date.now() + 1),
-      em,
+      this.items.fork(),
     );
     return new Set(
       used.filter((count) => count.reads > 0).map((count) => count.memoryId),
@@ -148,11 +145,10 @@ export class MemoryMarksService {
   /** The titles of these threads; a deleted thread is missing from the map. */
   async threadTitles(
     threadIds: readonly string[],
-    em: EntityManager,
   ): Promise<Map<string, string | null>> {
     const titles = new Map<string, string | null>();
     for (const id of new Set(threadIds)) {
-      const run = await this.runs.getById(id, em);
+      const run = await this.runs.getById(id, this.runs.fork());
       if (run !== null) {
         titles.set(id, run.title);
       }

@@ -34,6 +34,7 @@ import type { McpOverviewStore } from '../mcp/use-mcp-overview';
 import type { PracticeController } from '../practice/use-practice';
 import { parseRoute } from '../routing';
 import { setThemePreference } from '../theme/apply-theme';
+import { ACCESS_KEYS_SETTINGS } from './catalog/access-keys';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { NOTIFICATIONS_SETTINGS } from './catalog/notifications';
 import { STORAGE_SETTINGS } from './catalog/storage';
@@ -2586,7 +2587,7 @@ describe('Settings — sections', () => {
       ),
     ].map((button) => button.dataset.section);
 
-  it('lists the seventeen sections in the nav’s order', async () => {
+  it('lists the nineteen sections in the nav’s order', async () => {
     await mount();
     expect(navKeys()).toEqual([
       'general',
@@ -2604,6 +2605,8 @@ describe('Settings — sections', () => {
       'memory',
       'knowledge',
       'remote-access',
+      'machines',
+      'access-keys',
       'integrations',
       'sharing',
     ]);
@@ -3713,6 +3716,14 @@ describe('Settings — every catalog row is drawn on its screen', () => {
         'drawn only once the daemon measures the data folder; storage.spec.tsx draws it',
       ]),
     ),
+    ...Object.fromEntries(
+      [ACCESS_KEYS_SETTINGS.address, ACCESS_KEYS_SETTINGS.command].map(
+        (entry) => [
+          entry.id,
+          'drawn only once a key exists; access-keys.spec.tsx draws it',
+        ],
+      ),
+    ),
     'usage.usage':
       'the Usage page itself, a screen of its own; its search result is opened below',
     'general.practice':
@@ -3741,9 +3752,6 @@ describe('Settings — every catalog row is drawn on its screen', () => {
     'memory.lessonsCost': openLessonsPage,
     'memory.lessonsHistory': openLessonsPage,
   };
-
-  /** The Settings values a row is drawn from only once they hold a value. */
-  const NEEDS_VALUE: Readonly<Record<string, Partial<SettingsShape>>> = {};
 
   const LISTENING_REMOTE: RemoteAccessState = {
     enabled: true,
@@ -3784,10 +3792,6 @@ describe('Settings — every catalog row is drawn on its screen', () => {
   it.each(rows.map((entry) => [entry.id, entry] as const))(
     'draws %s on its screen',
     async (_id, entry) => {
-      geniro.getSettings.mockResolvedValue({
-        ...settings,
-        ...NEEDS_VALUE[entry.id],
-      });
       // A found account or program path needs an agent on this Mac; the search switches, a model.
       geniro.detectClis.mockResolvedValue([det('claude')]);
       capabilitiesApi.getCapabilities.mockResolvedValue({

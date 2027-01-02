@@ -41,6 +41,7 @@
     "@packages/http-server": "workspace:*",
     "@packages/metrics": "workspace:*",
     "@packages/mikroorm": "workspace:*",
+    "@xterm/headless": "6.0.0",
     "diff": "^10.0.1",
     "dotenv": "^18.0.10",
     "es-module-lexer": "^3.0.6",
@@ -54,6 +55,7 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4",
     "sqlite-vec": "0.1.9",
     "transcribe-cpp": "0.6.0",
     "ws": "^8.21.3",
@@ -70,7 +72,6 @@
     "@types/proper-lockfile": "^4.1.4",
     "@types/ws": "^8.18.1",
     "kysely": "0.29.10",
-    "socket.io-client": "^4.8.4",
     "tsconfig-paths": "^4.2.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"

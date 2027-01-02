@@ -639,6 +639,7 @@ export class CommandCenterStartGroupsService
           brief:
             requests.threads.get(work.id)?.brief ?? task?.description ?? '',
           runsAs: work.runsAs,
+          location: run === null ? work.location : run.location,
           state,
           reason: work.reason ?? requests.threads.get(work.id)?.failure ?? null,
           runId,

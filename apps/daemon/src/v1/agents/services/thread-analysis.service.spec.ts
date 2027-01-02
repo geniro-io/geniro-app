@@ -26,6 +26,16 @@ const STORED_PROJECT = {
     run.projectId ? ({ id: run.projectId } as Project) : null,
 } as unknown as ProjectScopeService;
 
+/** A copied chat of a server, started in `from` on this Mac, or in the server's own window. */
+function serverChat(from: string | null): string {
+  return JSON.stringify({
+    machine: { id: 'm1', name: 'dev-server', geniroId: 'g1' },
+    wire: {},
+    heardAt: '2026-01-01T00:00:00.000Z',
+    source: from === null ? null : { folder: from, checkout: null, place: {} },
+  });
+}
+
 describe('ThreadAnalysisService.start', () => {
   let folder: string;
 
@@ -420,6 +430,35 @@ describe('ThreadAnalysisService.start', () => {
       (call) => (call as unknown[])[1],
     );
     expect(new Set(forks).size).toBe(forks.length);
+  });
+
+  it("runs in the folder of this Mac a server's chat was started in", async () => {
+    const { service, createChat } = build({
+      cwd: null,
+      remoteState: serverChat(folder),
+    });
+
+    await service.start('source', { agentKind: 'claude' });
+
+    expect(createChat.mock.calls[0]![0].cwd).toBe(folder);
+  });
+
+  it("asks for a folder, naming the server, for a chat begun in the server's own window", async () => {
+    const { service, createChat } = build({
+      cwd: null,
+      remoteState: serverChat(null),
+    });
+
+    await expect(
+      service.start('source', { agentKind: 'claude' }),
+    ).rejects.toMatchObject({
+      errorCode: 'ANALYSIS_FOLDER_GONE',
+      message: expect.stringContaining('dev-server'),
+    });
+    expect(createChat).not.toHaveBeenCalled();
+
+    await service.start('source', { agentKind: 'claude', cwd: folder });
+    expect(createChat.mock.calls[0]![0].cwd).toBe(folder);
   });
 
   it("refuses a folder the user picked with that folder's own reason", async () => {
@@ -876,6 +915,17 @@ describe('ThreadAnalysisService.startTeam', () => {
     } finally {
       rmSync(own, { recursive: true, force: true });
     }
+  });
+
+  it('runs in the folder of this Mac the newest run of a server was started in', async () => {
+    const { service, createChat } = build(
+      [{ id: 'r1', cwd: null, remoteState: serverChat(folder) }],
+      { r1: 2 },
+    );
+
+    await service.startTeam(TARGET, { agentKind: 'claude', days: 7 });
+
+    expect(createChat.mock.calls[0]![0].cwd).toBe(folder);
   });
 
   it('refuses ANALYSIS_FOLDER_GONE when no sampled run has a folder that is still there', async () => {

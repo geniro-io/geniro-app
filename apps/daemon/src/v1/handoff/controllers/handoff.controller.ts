@@ -1,7 +1,8 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
+import { MainOnlyGuard } from '../../../auth/main-only.guard';
 import { HandoffQueryDto, HandoffTargetDto } from '../dto/handoff.dto';
 import type { HandoffTarget } from '../handoff.types';
 import { HandoffService } from '../services/handoff.service';
@@ -15,7 +16,7 @@ import { HandoffService } from '../services/handoff.service';
  * terminal with it. There is no session to create, nothing to tear down, and
  * no byte plane: the PTY mirror and its `/terminals` namespace are gone.
  *
- * ONE route, and it is the only thing on this surface a terminal is still FOR.
+ * Continuing a conversation is the only thing a terminal is still FOR.
  * Three siblings resolved a sign-in — the CLI's own account, its sign-out, and
  * one MCP server — on the reasoning that an interactive browser flow wants a
  * TTY the daemon cannot be. Re-probed, that turned out to be true of the
@@ -29,10 +30,25 @@ import { HandoffService } from '../services/handoff.service';
 export class HandoffController {
   constructor(private readonly handoff: HandoffService) {}
 
-  @Get()
+  @Get('runs/:runId')
   @ApiOperation({ operationId: 'resolveHandoff' })
   @ZodResponse({ status: 200, type: HandoffTargetDto })
-  resolve(@Query() query: HandoffQueryDto): Promise<HandoffTarget> {
-    return this.handoff.resolve(query);
+  resolve(
+    @Param('runId') runId: string,
+    @Query() query: HandoffQueryDto,
+  ): Promise<HandoffTarget> {
+    return this.handoff.resolve({ ...query, runId });
+  }
+
+  /** For the `geniro` command of a server alone: the answer holds the sign-in the agents there work with. */
+  @Get('runs/:runId/launch')
+  @UseGuards(MainOnlyGuard)
+  @ApiOperation({ operationId: 'launchHandoff' })
+  @ZodResponse({ status: 200, type: HandoffTargetDto })
+  launch(
+    @Param('runId') runId: string,
+    @Query() query: HandoffQueryDto,
+  ): Promise<HandoffTarget> {
+    return this.handoff.launch({ ...query, runId });
   }
 }

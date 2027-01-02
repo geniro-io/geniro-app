@@ -1,3 +1,5 @@
+import { createContext, useContext } from 'react';
+
 import {
   GALLERY_ACTION_CLASS,
   receiptOutcome,
@@ -16,6 +18,9 @@ import { VerdictNoteEcho } from './verdict-note';
 /** The phone's full-width 44px press; a no-op above the phone breakpoint. */
 export const PHONE_BUTTON_CLASS =
   'max-sm:h-touch max-sm:flex-1 max-sm:rounded-[11px] max-sm:px-[16px] max-sm:text-[15px]';
+
+/** Why a card can only be approved in another window, in place of its filled button; null where it can be here. */
+export const ApprovedElsewhereContext = createContext<string | null>(null);
 
 /**
  * The verdict footer of a card that waits: the hazard tick, the one filled
@@ -73,6 +78,8 @@ export function VerdictFooter({
   consequence?: React.ReactNode;
 }): React.JSX.Element {
   const gallery = useCardLayout() === 'gallery';
+  const unavailable =
+    useContext(ApprovedElsewhereContext) ?? primaryUnavailable;
   if (expired && verdict === null) {
     return <ExpiredFoot />;
   }
@@ -136,7 +143,7 @@ export function VerdictFooter({
               {primaryLabel}
             </Button>
           </>
-        ) : primaryUnavailable === undefined ? (
+        ) : unavailable === undefined ? (
           <Button
             type="button"
             variant={primaryDestructive ? 'solid-destructive' : undefined}
@@ -146,7 +153,7 @@ export function VerdictFooter({
             {primaryLabel}
           </Button>
         ) : (
-          <p className="m-0 text-[12px] text-hint">{primaryUnavailable}</p>
+          <p className="m-0 text-[12px] text-hint">{unavailable}</p>
         )}
         {optionButtons === undefined ? null : (
           <div

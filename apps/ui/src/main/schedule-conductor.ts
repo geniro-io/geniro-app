@@ -1,6 +1,7 @@
 import type { DaemonHandle } from '../shared/contracts';
 import { daemonPostRead, daemonRead, messageOf } from './daemon-call';
-import { type FireStartDeps, startFire } from './fire-start';
+import { type FireStart, type FireStartDeps, startFire } from './fire-start';
+import { StartsThere } from './starts-there';
 
 const TICK_INTERVAL_MS = 20_000;
 
@@ -17,6 +18,8 @@ interface DueFire {
   projectId: string;
   folder: string;
   branch: string;
+  /** Its agent works on another machine, so no worktree is cut. */
+  elsewhere?: boolean;
 }
 
 export interface ScheduleConductorDeps extends FireStartDeps {
@@ -53,6 +56,7 @@ export class ScheduleConductor {
   private timer: ReturnType<typeof setInterval> | null = null;
   private ticking = false;
   private unreachable = false;
+  private readonly there = new StartsThere();
 
   constructor(private readonly deps: ScheduleConductorDeps) {}
 
@@ -89,7 +93,7 @@ export class ScheduleConductor {
       }
       this.deps.holdDaemon(due.anyEnabled);
       for (const fire of due.fires) {
-        await startFire(this.deps, handle, {
+        const start: FireStart = {
           fireId: fire.fireId,
           ownerId: fire.scheduleId,
           projectId: fire.projectId,
@@ -100,9 +104,18 @@ export class ScheduleConductor {
           takenCode: 'SCHEDULE_FIRE_TAKEN',
           body: ({ folder }) => ({
             folder,
+            elsewhere: fire.elsewhere === true,
             twelveHourClock: this.deps.twelveHourClock(),
           }),
-        });
+          elsewhere: fire.elsewhere === true,
+        };
+        if (start.elsewhere === true) {
+          this.there.begin(fire.fireId, () =>
+            startFire(this.deps, handle, start),
+          );
+        } else {
+          await startFire(this.deps, handle, start);
+        }
       }
       await this.settleFinished(handle);
     } catch (error) {

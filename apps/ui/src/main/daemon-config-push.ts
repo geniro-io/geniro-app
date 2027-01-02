@@ -13,6 +13,8 @@ export interface DaemonConfigPushLabels {
   what: string;
   /** What holds until the next push lands, after a refusal. */
   untilSaved: string;
+  /** What the route asks for beside the launch token; throws while it is not known yet. */
+  proof?: () => Record<string, string>;
 }
 
 /**
@@ -88,6 +90,7 @@ export class DaemonConfigPush<T> {
         {
           method: 'PUT',
           headers: {
+            ...this.labels.proof?.(),
             authorization: `Bearer ${handle.token}`,
             'content-type': 'application/json',
           },

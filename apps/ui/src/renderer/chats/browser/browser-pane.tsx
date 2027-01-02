@@ -141,7 +141,7 @@ function browserMenuGroups({
         {
           value: 'openExternal',
           label: 'Open in system browser',
-          disabled: noPage,
+          disabled: noPage || tab?.leadsElsewhere === true,
         },
       ],
     },

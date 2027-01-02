@@ -81,6 +81,7 @@ function targetOfInput(input: CreateScheduleInput['target']): ScheduleTarget {
     modelParameters: input?.modelParameters ?? {},
     approval: input?.approval ?? 'auto',
     configDir: input?.configDir ?? null,
+    location: input?.location ?? null,
   };
 }
 
@@ -95,6 +96,7 @@ export function targetOf(row: Schedule): ScheduleTarget {
     modelParameters: readModelParameters(row.modelParameters),
     approval: row.approval,
     configDir: row.configDir,
+    location: row.location,
   };
 }
 
@@ -440,6 +442,18 @@ export class SchedulesService implements OnModuleInit {
     return pauses;
   }
 
+  /** A run began: what was missed before it is made up for. */
+  async recordStart(id: string): Promise<void> {
+    const em = this.em.fork();
+    const row = await this.dao.load(id, em);
+    if (row !== null) {
+      row.missedDueAt = null;
+      row.missedCount = 0;
+      row.missedNotifiedAt = null;
+      await em.flush();
+    }
+  }
+
   /** A run that worked clears the streak. */
   async recordSuccess(id: string): Promise<void> {
     const em = this.em.fork();
@@ -577,6 +591,7 @@ export class SchedulesService implements OnModuleInit {
         : JSON.stringify(target.modelParameters);
     row.approval = target.approval;
     row.configDir = target.configDir;
+    row.location = target.location;
     const named = namedWorker(target);
     if (named === 'teamSlug' || named === 'agentId') {
       settleWorker(row, named);

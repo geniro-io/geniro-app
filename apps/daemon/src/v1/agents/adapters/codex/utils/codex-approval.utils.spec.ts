@@ -108,6 +108,7 @@ describe('codexApprovalCard', () => {
       ),
     ).toEqual({
       toolName: 'shell',
+      ownCommand: true,
       input: { command: 'npm install', cwd: '/repo', reason: 'needs network' },
       question: false,
       options: [FOR_SESSION],

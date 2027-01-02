@@ -14,6 +14,7 @@ import {
 import type { ChatPlace } from '../chat-place-menu';
 import { ChatRowAgents } from '../chat-row-agents';
 import { runBeside } from '../chats-split';
+import { silentSinceOf } from '../machine-places';
 import {
   previewSectionRuns,
   runGroupSections,
@@ -30,6 +31,7 @@ import { NO_RUN_ROWS, NO_SECTIONS } from './chats-shared';
 import type { CallRevealPart } from './use-call-reveal';
 import type { ChatsShellPart } from './use-chats-shell';
 import type { ComposerRecipientPart } from './use-composer-recipient';
+import type { NewChatChoicesPart } from './use-new-chat-choices';
 import type { OpenRunPart } from './use-open-run';
 import type { RunActionsPart } from './use-run-actions';
 import type { RunGroupsPart } from './use-run-groups';
@@ -43,6 +45,7 @@ const NO_AGENT_ROWS: readonly RunAgentRow[] = [];
 export function useChatSections({
   screen,
   shell,
+  choices,
   openRun,
   recipient,
   runGroups,
@@ -54,6 +57,7 @@ export function useChatSections({
 }: {
   screen: ChatsScreen;
   shell: ChatsShellPart;
+  choices: NewChatChoicesPart;
   openRun: OpenRunPart;
   recipient: ComposerRecipientPart;
   runGroups: RunGroupsPart;
@@ -63,6 +67,7 @@ export function useChatSections({
   threadNotices: ThreadNoticesPart;
   callReveal: Pick<CallRevealPart, 'openAgentRow' | 'openAgentCalls'>;
 }) {
+  const { places } = choices;
   const { awaitingReplyRunIds, split } = screen;
   const { openAgentRow, openAgentCalls } = callReveal;
   const { renaming, renameTarget, renameTaken, isHosted, setRenameTarget } =
@@ -339,9 +344,10 @@ export function useChatSections({
             run.awaiting ?? (heldRunIds.has(run.id) ? 'continue' : null)
           }
           awaitingReply={awaitingReplyRunIds.has(run.id)}
-          {...threadWaitsOf(run)}
+          {...threadWaitsOf(run, silentSinceOf(places, run))}
           systemKind={systemKindLabelOf(run)}
           scheduleId={run.scheduleId}
+          startedWith={run.startedWith ?? null}
           startedFrom={run.startedFrom}
           pullRequest={rowPullRequestByRun.get(run.id) ?? null}
           dragging={dragging}

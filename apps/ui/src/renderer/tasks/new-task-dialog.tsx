@@ -93,6 +93,7 @@ const PROJECT_WORKER = {
   modelParameters: {},
   approval: null,
   configDir: null,
+  location: null,
 } satisfies Partial<TaskFieldsValue>;
 
 /** A draft's run fields left to the project, as a blank draft has them. */
@@ -288,14 +289,22 @@ export function NewTaskDialog({
   const parentRef = useRef(parent);
   parentRef.current = parent;
   const [files, setFiles] = useState<string[]>([]);
+  /** Files pasted into the description: the card's only while its text still names them. */
+  const [pastedPaths, setPastedPaths] = useState<readonly string[]>([]);
   const [uploads, setUploads] = useState<File[]>([]);
   const [creating, setCreating] = useState<'create' | MadeChoiceAs | null>(
     null,
   );
   const [failure, setFailure] = useState<string | null>(null);
+  const addFiles = useLatestCallback((paths: readonly string[]): void => {
+    setFiles((current) => [...new Set([...current, ...paths])]);
+  }, []);
+  const addPasted = useLatestCallback((paths: readonly string[]): void => {
+    setPastedPaths((current) => [...current, ...paths]);
+  }, []);
   const [made, setMade] = useState<MadeCard | null>(null);
   const lostPresses = useRef<RepeatedTaskCreate['lost']>([]);
-  const paste = useStagedDescriptionPaste();
+  const paste = useStagedDescriptionPaste(addPasted);
   const { reset: resetPaste } = paste;
   // Every opening is a card of its own: words said for the last one never land in this one.
   const dialogId = useId();
@@ -332,6 +341,7 @@ export function NewTaskDialog({
       description.set('');
       setDraft(blankDraft(status, type, parentRef.current));
       setFiles([]);
+      setPastedPaths([]);
       // Every staged list, the phone's too: one this reset missed was handed
       // to the NEXT card's create, uploading the previous task's files again.
       setUploads([]);
@@ -369,6 +379,7 @@ export function NewTaskDialog({
       modelParameters,
       approval,
       configDir,
+      location,
       createWorktree,
     } = draft;
     const typedDescription = description.get().trim();
@@ -397,15 +408,28 @@ export function NewTaskDialog({
       ...(Object.keys(modelParameters).length === 0 ? {} : { modelParameters }),
       ...(approval === null ? {} : { approval }),
       ...(configDir === null ? {} : { configDir }),
+      ...(location === null ? {} : { location }),
       ...(createWorktree === null ? {} : { createWorktree }),
     };
     setCreating(as ?? 'create');
     setFailure(null);
     try {
-      await onCreate(input, { images: pictures, files, uploads }, plan, {
-        lost: lostPresses.current,
-        choice: as === null || made === null ? null : { made: made.card, as },
-      });
+      const named = pastedPaths.filter((path) =>
+        typedDescription.includes(path),
+      );
+      await onCreate(
+        input,
+        {
+          images: pictures,
+          files: [...new Set([...files, ...named])],
+          uploads,
+        },
+        plan,
+        {
+          lost: lostPresses.current,
+          choice: as === null || made === null ? null : { made: made.card, as },
+        },
+      );
     } catch (err: unknown) {
       if (err instanceof DraftAlreadyCreated) {
         setMade({
@@ -549,9 +573,7 @@ export function NewTaskDialog({
       attachments={
         <TaskAttachments
           files={[...files.map(stagedFile), ...uploads.map(stagedUpload)]}
-          onAttach={(paths) => {
-            setFiles((current) => [...new Set([...current, ...paths])]);
-          }}
+          onAttach={addFiles}
           onUpload={(picked) => {
             setUploads((current) => [...current, ...picked]);
           }}

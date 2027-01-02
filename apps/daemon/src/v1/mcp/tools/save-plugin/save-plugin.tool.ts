@@ -71,7 +71,12 @@ export class SavePluginTool extends BaseMcpTool {
       return this.invalidArgs(read.error);
     }
     try {
-      const prepared = await this.proposals.prepare(runId, read.query);
+      const prepared = await this.proposals.prepare(
+        runId,
+        read.query,
+        undefined,
+        memberId,
+      );
       if (!prepared.ok) {
         return prepared.code === undefined
           ? this.invalidArgs(prepared.error)

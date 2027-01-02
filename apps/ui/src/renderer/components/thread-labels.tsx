@@ -273,6 +273,8 @@ export interface ThreadLabelsView {
     text: string;
     /** The run's own status glyph while it works or waits on a monitor, as its chat-list row draws it. */
     glyph?: RunStatusKind | null;
+    /** It was at work when its machine was last heard, and that does not answer now. */
+    silent?: boolean;
     /** A flag its agent raised for the user, standing (`ThreadFlagMark`); null or absent for none. */
     flag?: ThreadFlagMark | null;
   } | null;

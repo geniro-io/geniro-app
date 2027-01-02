@@ -16,14 +16,16 @@ const DIRECT_TOOLS: ReadonlySet<string> = new Set<string>(
  */
 export function gatedForToolsMode(
   tool: McpTool,
-  mode: Pick<GeniroToolsModeService, 'mode'>,
+  mode: Pick<GeniroToolsModeService, 'modeOf'>,
 ): McpTool {
   const direct = tool.names().every((name) => DIRECT_TOOLS.has(name));
   return {
     names: () => tool.names(),
     handles: (name) => tool.handles(name),
     list: (context) =>
-      mode.mode === 'classic' || direct ? tool.list(context) : [],
+      mode.modeOf(context.runId) === 'classic' || direct
+        ? tool.list(context)
+        : [],
     call: (name, args, context) => tool.call(name, args, context),
   };
 }

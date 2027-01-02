@@ -134,6 +134,7 @@ export function useThreadChips({
     configProfiles,
     configDir,
     recentConfigDirs,
+    placing,
   } = choices;
   const { leaveSending } = unsentParts;
   const {
@@ -244,6 +245,14 @@ export function useThreadChips({
     [callBlockIndex, openCall, runLead, pane.half],
   );
 
+  const runsOn = {
+    ...placing.runsOn,
+    onLocationChange: (location: string | null): void => {
+      leaveSending();
+      placing.runsOn.onLocationChange(location);
+    },
+  };
+
   const severalAgents = runLead !== null && wfNodes.agents.length > 1;
   const contextRing = (className: string): React.ReactNode => {
     if (activeRun === null) {
@@ -332,6 +341,7 @@ export function useThreadChips({
       projectId={composerProject.projectId}
       projectDefault={composerDefault}
       agentsApi={agentsApi}
+      runsOn={runsOn}
       cliDetections={cliDetections}
       onTargetChange={(value) => {
         leaveSending();
@@ -384,6 +394,7 @@ export function useThreadChips({
                 parameters: [],
                 parameterValues: NO_PARAMETER_VALUES,
                 onParameterChange: () => undefined,
+                runsOn,
               }
             : {
                 agentKind,
@@ -422,6 +433,7 @@ export function useThreadChips({
                 onConfigDirChange: (chosen) =>
                   chooseConfigDir(agentKind, chosen),
                 onBrowseConfigDir: () => void pickConfigDir(),
+                runsOn,
               }
       }
     />

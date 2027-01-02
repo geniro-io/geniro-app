@@ -14,7 +14,7 @@ import { SettingsGroup } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { Switch } from '../components/ui/switch';
 import type { DaemonClient } from '../daemon-client';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { isGuestDevice } from '../remote/remote-session';
 import {
   type CliProfileDir,
   readCliProfileDirs,
@@ -55,7 +55,7 @@ export function ProjectMcpServers({
   projectId,
   projectName,
   client = null,
-  remote = isRemoteRuntime(),
+  remote = isGuestDevice(),
   projects = null,
   teams = null,
   readProfiles = readCliProfileDirs,

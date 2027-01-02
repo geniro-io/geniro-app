@@ -16,6 +16,8 @@ import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
 import {
   AnswerImagesService,
   BUSY_RECHECKS_MS,
@@ -30,6 +32,7 @@ const awaits = () => new ConflictException('RUN_AWAITS_ANSWER', 'a card waits');
 
 function harness(run: { teamId?: string | null; status?: string } = {}) {
   const log: string[] = [];
+  const mailbox = { returnsQuestion: vi.fn(() => true) };
   const row = {
     id: 'run-1',
     teamId: run.teamId ?? null,
@@ -90,6 +93,8 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
     { notSent } as unknown as RunNoticeWriter,
     { save } as unknown as AttachmentStoreService,
     outbox,
+    noMachineActs(),
+    mailbox as unknown as ThreadInboxService,
   );
   const ask = (requestId = 'q-1', runId = 'run-1') => {
     let handOver = (): void => undefined;
@@ -106,6 +111,7 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
       toolName: HOST_QUESTION_TOOL,
       input: {},
       question: true,
+      origin: 'geniro',
       deferred: true,
       respond,
     });
@@ -125,6 +131,18 @@ function harness(run: { teamId?: string | null; status?: string } = {}) {
     notSent,
     save,
     outbox,
+    mailbox,
+    giveBack: () =>
+      service.answer(
+        'run-1',
+        'q-1',
+        {
+          text: 'go on by yourself',
+          images: [],
+          spoken: { userWords: 'merge it', returned: true },
+        },
+        'manager',
+      ),
     relaunch: () => outboxOf().reportLeftOver(),
     answer: (text = 'CSV', images = IMAGES, unsentText?: string) =>
       service.answer('run-1', 'q-1', { text, images, unsentText }, 'remote'),
@@ -175,6 +193,18 @@ describe('AnswerImagesService', () => {
     expect(h.sendChat).not.toHaveBeenCalled();
   });
 
+  it('gives a question back only while what the user allowed stands', () => {
+    const h = harness();
+    const card = h.ask();
+
+    h.mailbox.returnsQuestion.mockReturnValueOnce(false);
+    expect(h.giveBack).toThrow('no longer open');
+    expect(card.respond).not.toHaveBeenCalled();
+
+    h.giveBack();
+    expect(card.respond).toHaveBeenCalledTimes(1);
+  });
+
   it('takes a worded answer with no picture once, and sends nothing after it', async () => {
     const h = harness();
     const card = h.ask();
@@ -188,6 +218,29 @@ describe('AnswerImagesService', () => {
     expect(h.sendChat).not.toHaveBeenCalled();
     expect(h.sendTeam).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['answer', (h: ReturnType<typeof harness>) => h.answer('CSV', [])],
+    [
+      'verdict',
+      (h: ReturnType<typeof harness>) =>
+        h.service.verdict('run-1', 'q-1', { allow: true }, 'desktop'),
+    ],
+  ])(
+    'sends the same %s again to the card put up once more after the server of its chat did not take it',
+    async (_what, give) => {
+      const h = harness();
+      h.ask().respond.mockReturnValue(Promise.reject(new Error('silent')));
+      give(h);
+      await drain();
+      const again = h.ask();
+
+      give(h);
+      give(h);
+
+      expect(again.respond).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('shows a worded answer that was not sent once, in its own words', async () => {
     const h = harness();
@@ -213,6 +266,7 @@ describe('AnswerImagesService', () => {
       toolName: HOST_DELETE_TEAM_TOOL,
       input: { macOnly: true },
       question: false,
+      origin: 'geniro',
       deferred: true,
       respond,
     });
@@ -304,6 +358,7 @@ describe('AnswerImagesService', () => {
         toolName: HOST_DELETE_TEAM_TOOL,
         input: { macOnly: true },
         question: false,
+        origin: 'geniro',
         deferred: true,
         respond,
       });
@@ -327,6 +382,7 @@ describe('AnswerImagesService', () => {
         toolName: 'Bash',
         input: {},
         question: false,
+        origin: 'geniro',
         respond: () => false,
       });
 
@@ -351,6 +407,7 @@ describe('AnswerImagesService', () => {
       toolName: 'AskUserQuestion',
       input: {},
       question: true,
+      origin: 'geniro',
       respond: () => false,
     });
     expect(() => h.answer()).toThrow(closed);
@@ -713,6 +770,7 @@ describe('AnswerImagesService', () => {
         toolName: HOST_THREAD_QUESTION_CARD,
         input: { threadRunId: 'thread-9', threadRequestId: 'q-9' },
         question: false,
+        origin: 'geniro',
         deferred: true,
         standing: true,
         respond: (allow, answer) => {

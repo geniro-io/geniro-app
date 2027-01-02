@@ -120,6 +120,12 @@ export const TASK_REPORT_INSTRUCTIONS_TEAM = [
   REPORT_FALLBACK,
 ].join('\n');
 
+/** The same ask of an agent on another machine, whose board tools are answered by the user's Mac. */
+const TASK_REPORT_INSTRUCTIONS_MACHINE = [
+  TASK_REPORT_INSTRUCTIONS_TEAM,
+  'The board is on the user’s Mac. When a task tool says the Mac is not connected, finish the work, try `update_task` once more at the end, and give the same report as your last message.',
+].join('\n');
+
 /** Last of all, since the ask above shows the call without the note and would be followed as it stands. */
 const EPIC_FINISH_ASK = `This card is a task of an initiative, so the \`update_task\` call that moves it to \`in_review\` or \`done\` carries \`handoff\` as well, or it is refused and nothing is saved. Send the whole call at once: \`${EPIC_TASK_FINISH_EXAMPLE}\`.`;
 
@@ -206,7 +212,7 @@ export function withTrackerUnlinked(taskInstructions: string): string {
 /** What the agent of a linked card may do with its issue: an instruction, not a lock. */
 export function trackerInstructions(
   { kind: tracker, key, url }: Pick<CardTracker, 'kind' | 'key' | 'url'>,
-  kind: 'agent' | 'team',
+  kind: 'agent' | 'team' | 'machine',
 ): string {
   const title = trackerTitle(tracker);
   return [
@@ -235,14 +241,17 @@ export function trackerInstructions(
  */
 export function composeTaskInstructions(
   labelInstructions: string | null,
-  kind: 'agent' | 'team',
+  kind: 'agent' | 'team' | 'machine',
   attached: AttachedCardRef | null = null,
   checkout: string | null = null,
   ofEpic = false,
   tracker: CardTracker | null = null,
 ): string {
-  const ask =
-    kind === 'team' ? TASK_REPORT_INSTRUCTIONS_TEAM : TASK_REPORT_INSTRUCTIONS;
+  const ask = {
+    agent: TASK_REPORT_INSTRUCTIONS,
+    team: TASK_REPORT_INSTRUCTIONS_TEAM,
+    machine: TASK_REPORT_INSTRUCTIONS_MACHINE,
+  }[kind];
   return [
     attached === null ? null : attachedTaskLine(attached),
     labelInstructions,

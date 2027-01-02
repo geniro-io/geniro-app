@@ -93,7 +93,7 @@ function ignoredAmong(
  * worktree through git already, and an untracked one that is not ignored is
  * work in progress, not config — neither is copied.
  */
-async function listWorktreeIncludePaths(
+export async function listWorktreeIncludePaths(
   root: string,
   includePath: string,
 ): Promise<string[]> {
@@ -119,7 +119,7 @@ async function listWorktreeIncludePaths(
  * Whether `dir` resolves inside `worktreeReal` — judged on its nearest folder
  * that exists, so a folder about to be made is judged by where it would land.
  */
-function landsInWorktree(worktreeReal: string, dir: string): boolean {
+export function landsInWorktree(worktreeReal: string, dir: string): boolean {
   let existing = dir;
   while (!existsSync(existing)) {
     const parent = dirname(existing);

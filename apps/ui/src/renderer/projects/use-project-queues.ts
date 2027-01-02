@@ -223,6 +223,7 @@ export function useProjectQueues(
           soon(event.projectId);
         }
       }),
+      client.onMachinesChanged(() => read('all')),
       client.onReconnect(() => read('all')),
     ];
     return () => {

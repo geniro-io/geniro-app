@@ -14,6 +14,7 @@ const ROSA = {
   agent: { name: 'Rosa', agent: 'claude', approval: 'ask' },
   changes: null,
   settingsAsleep: false,
+  location: null,
 } satisfies SavedAgentWire;
 
 const meta = {

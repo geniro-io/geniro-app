@@ -50,7 +50,7 @@ export class ListSchedulesTool extends BaseMcpTool {
     args: Record<string, unknown>,
     context: McpCallContext,
   ): Promise<McpToolResult> {
-    if (!this.isOffered(context)) {
+    if (!this.mayRun(context)) {
       return this.text(
         "Not listed: schedules are read from a chat, or by a team run's lead during its own turn.",
         true,

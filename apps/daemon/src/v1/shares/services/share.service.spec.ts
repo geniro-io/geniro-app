@@ -26,6 +26,14 @@ import type { ArtifactPageService } from '../../agents/services/artifact-page.se
 import type { ArtifactStoreService } from '../../agents/services/artifact-store.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import type { ManagedCommandResult } from '../../agents/utils/managed-command';
+import {
+  noHomeAsks,
+  noMachineActs,
+} from '../../machines/__tests__/no-machine-acts';
+import type { HomeAsks } from '../../machines/services/home-asks.service';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ArtifactShareDao } from '../dao/artifact-share.dao';
 import { ArtifactShare } from '../entity/artifact-share.entity';
 import type {
@@ -38,6 +46,12 @@ import type {
 import { ShareService } from './share.service';
 import { ShareEventBus } from './share-events.bus';
 import type { ShareKeychain } from './share-keychain.service';
+
+const ofOneGeniro = (): [MachineActs, HomeAsks, MachineLinks] => [
+  noMachineActs(),
+  noHomeAsks(),
+  new MachineLinks(),
+];
 
 const RUN = '11111111-2222-4333-8444-555555555555';
 const DAY = 24 * 60 * 60 * 1000;
@@ -113,6 +127,9 @@ function nth<T>(list: readonly T[], index: number): T {
 describe('ShareService', () => {
   let orm: MikroORM;
   let service: ShareService;
+  let acts: MachineActs;
+  let links: MachineLinks;
+  let runs: MachineRuns;
   let dao: ArtifactShareDao;
   let keys: Map<string, string>;
   let version: number;
@@ -157,6 +174,9 @@ describe('ShareService', () => {
     deleted = new Subject();
     changed = new Subject();
     nextResult = () => ok();
+    runs = new MachineRuns();
+    acts = new MachineActs(runs);
+    links = new MachineLinks();
     dao = new ArtifactShareDao(orm.em.fork());
     const run: ShareCommandRunner = (command) => {
       if (isCheck(command.args)) {
@@ -210,6 +230,9 @@ describe('ShareService', () => {
         allDeleted: () => deleted.asObservable(),
         allChanged: () => changed.asObservable(),
       } as unknown as AgentEventBus,
+      acts,
+      noHomeAsks(),
+      links,
     );
     service.onModuleInit();
   });
@@ -650,7 +673,7 @@ describe('ShareService', () => {
   describe('shareForAgent', () => {
     const agent = (remote = false) =>
       service.shareForAgent(
-        { runId: RUN, artifactId: 'report', title: 'Report' },
+        { runId: RUN, artifactId: 'report', title: 'Report', asker: ASKER },
         remote,
       );
 
@@ -980,6 +1003,59 @@ describe('ShareService', () => {
       ]);
     });
 
+    it('wakes an agent of a chat on a server there, once it answers', async () => {
+      runs.add(RUN, 'dev');
+      const asked: unknown[] = [];
+      let silent = true;
+      acts.use({
+        ask: (runId, ask) => {
+          if (silent) {
+            return Promise.reject(new Error('silent'));
+          }
+          asked.push([runId, ask]);
+          return Promise.resolve({ taken: true });
+        },
+        act: () => Promise.resolve(),
+        file: () => Promise.reject(new Error('no file')),
+      });
+      signedOut();
+      await agent();
+      signedIn();
+      await service.retryAwaiting('company');
+      expect(asked).toEqual([]);
+      expect(await dao.listOwedWakes()).toHaveLength(1);
+
+      silent = false;
+      links.set({
+        machines: [
+          {
+            id: 'dev',
+            name: 'Dev server',
+            geniroId: 'its-own-id',
+            state: 'no-answer',
+            silentSince: null,
+            port: null,
+            session: null,
+          },
+        ],
+      });
+      await vi.waitFor(() => expect(asked).toHaveLength(1));
+      expect(asked[0]).toEqual([
+        RUN,
+        {
+          kind: 'wake',
+          wake: expect.objectContaining({
+            owner: ASKER,
+            prompt: expect.stringContaining('Shared link: '),
+          }),
+        },
+      ]);
+      expect(wakes).toEqual([]);
+      await vi.waitFor(async () =>
+        expect(await dao.listOwedWakes()).toEqual([]),
+      );
+    });
+
     it('marks the agent told only once its turn opened, and re-wakes at boot until then', async () => {
       signedOut();
       await agent();
@@ -1118,6 +1194,7 @@ describe('ShareService', () => {
           allDeleted: () => deleted.asObservable(),
           allChanged: () => changed.asObservable(),
         } as unknown as AgentEventBus,
+        ...ofOneGeniro(),
       );
 
       fresh.setConfig({ ...CONFIG, agentsMayShare: false });
@@ -1333,6 +1410,7 @@ describe('ShareService', () => {
           allDeleted: () => deleted.asObservable(),
           allChanged: () => changed.asObservable(),
         } as unknown as AgentEventBus,
+        ...ofOneGeniro(),
       );
       const before = wakes.length;
 

@@ -1,6 +1,9 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { describe, expect, it, vi } from 'vitest';
 
+import { ChatAskSchema } from '../../machines/machines.types';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import {
   notifyBrokerForSpecs,
   notifySinkFor,
@@ -190,6 +193,51 @@ describe('NotifyBroker', () => {
     ).resolves.toBeNull();
     expect(insert).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    'asked by the Mac of the chat, puts its flag over one that stands only when told to: %s',
+    async (replaces, written) => {
+      const reserve = vi.fn(async () => {
+        throw new Error('no row is written here');
+      });
+      const acts = new MachineActs(new MachineRuns());
+      const notices = new NotifyBroker(
+        { fork: () => ({}) } as unknown as EntityManager,
+        {
+          userFlagOf: async () =>
+            writeUserFlag({
+              message: 'Pick a plan',
+              seq: 9,
+              at: new Date(0).toISOString(),
+              memberId: 'agent',
+            }),
+        } as unknown as RunDao,
+        new AgentEventBus(),
+        {} as ThreadMessageDao,
+        {} as ItemDao,
+        {} as ItemCallIndexService,
+        { reserve } as unknown as ItemSeqAllocator,
+        acts,
+      );
+      notices.onModuleInit();
+
+      await acts.perform(
+        'run-1',
+        ChatAskSchema.parse({
+          kind: 'raiseFlag',
+          message: 'The next plan is ready.',
+          action: 'approve',
+          replaces,
+        }),
+      );
+
+      expect(reserve).toHaveBeenCalledTimes(written);
+      notices.onModuleDestroy();
+    },
+  );
 
   it('says which flag an agent’s new one replaced', async () => {
     const notices = notifyBrokerForSpecs(new AgentEventBus(), {

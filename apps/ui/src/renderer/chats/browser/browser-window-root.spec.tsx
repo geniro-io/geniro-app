@@ -32,6 +32,7 @@ const POPPED_OUT: BrowserRunState = {
       authRequest: null,
       name: null,
       color: null,
+      leadsElsewhere: false,
     },
   ],
   activeTabId: 't1',

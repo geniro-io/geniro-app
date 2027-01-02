@@ -11,6 +11,7 @@ import { KnowledgeRevisionDao } from './dao/knowledge-revision.dao';
 import { KnowledgeService } from './services/knowledge.service';
 import { KnowledgeEventBus } from './services/knowledge-events.bus';
 import { KnowledgeProjectRemovalService } from './services/knowledge-project-removal.service';
+import { KnowledgeReturns } from './services/knowledge-returns.service';
 import { KnowledgeTextIndexService } from './services/knowledge-text-index.service';
 
 /**
@@ -31,11 +32,13 @@ import { KnowledgeTextIndexService } from './services/knowledge-text-index.servi
     KnowledgeService,
     KnowledgeEventBus,
     KnowledgeProjectRemovalService,
+    KnowledgeReturns,
     KnowledgeTextIndexService,
   ],
   exports: [
     KnowledgeService,
     KnowledgeEventBus,
+    KnowledgeReturns,
     KnowledgeRevisionDao,
     KnowledgeTextIndexService,
   ],

@@ -434,6 +434,44 @@ export function removeStandLogins(profile) {
   }
 }
 
+/**
+ * A keychain of the stand's own, so what its Geniro keeps there (a machine's
+ * key, an MCP server's) works, and macOS never puts "A keychain cannot be found"
+ * on the screen. With the Mac's real one about to be linked it goes instead.
+ */
+export function prepareStandKeychain(profile, realAgents) {
+  const home = standHomeDir(profile);
+  const folder = join(home, 'Library', 'Keychains');
+  // Under macOS's own name for it, login.keychain-db, it could not be unlocked again.
+  const keychain = join(folder, 'stand.keychain-db');
+  const preferences = join(home, 'Library', 'Preferences');
+  if (realAgents) {
+    if (existsSync(keychain)) {
+      rmSync(folder, { recursive: true, force: true });
+      rmSync(join(preferences, 'com.apple.security.plist'), { force: true });
+    }
+    return;
+  }
+  // The boot's own tests run on Linux too, where there is no Keychain.
+  if (process.platform !== 'darwin') {
+    return;
+  }
+  const security = (...args) =>
+    execFileSync('/usr/bin/security', [...args, keychain], {
+      env: { ...process.env, HOME: home },
+      stdio: 'ignore',
+      timeout: 10_000,
+    });
+  if (!existsSync(keychain)) {
+    mkdirSync(folder, { recursive: true });
+    mkdirSync(preferences, { recursive: true });
+    security('create-keychain', '-p', 'stand');
+    security('default-keychain', '-d', 'user', '-s');
+  }
+  security('unlock-keychain', '-p', 'stand');
+  security('set-keychain-settings');
+}
+
 const loginProfilesPath = (worktree) =>
   join(STANDS_ROOT, `${worktreeKey(worktree)}.logins`);
 

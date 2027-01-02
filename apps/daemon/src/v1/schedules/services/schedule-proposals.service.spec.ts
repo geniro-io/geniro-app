@@ -9,6 +9,11 @@ import type { ChatService } from '../../agents/services/chat.service';
 import type { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import type { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import type { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
+import { HomeAsks } from '../../machines/services/home-asks.service';
+import { HomeCards } from '../../machines/services/home-cards.service';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
+import { RunHomes } from '../../machines/services/run-homes.registry';
 import type { StageWakeService } from '../../teams/services/stage-wake.service';
 import { TeamCardsService } from '../../teams/services/team-cards.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
@@ -33,6 +38,7 @@ const daily: ScheduleRepeat = {
 const START: StartScheduleFireInput = {
   branch: null,
   folder: '/tmp/geniro-schedules-repo',
+  elsewhere: false,
 };
 
 describe('ScheduleProposalsService (in-memory sqlite)', () => {
@@ -111,6 +117,8 @@ describe('ScheduleProposalsService (in-memory sqlite)', () => {
       built.fires,
       teamCards,
       profileOwning('own', db.runDao),
+      new MachineActs(new MachineRuns()),
+      new HomeCards(new HomeAsks(new RunHomes(db.em))),
     );
     projectId = (await db.seedProject({ name: 'Board' })).id;
     await db.seedRun('chat-1', {

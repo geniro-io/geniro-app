@@ -161,6 +161,7 @@ describe('an opened call row', () => {
       client: {
         onItem: () => () => undefined,
         onReconnect: () => () => undefined,
+        onRowsMissed: () => () => undefined,
       },
       openConversation,
     };
@@ -251,6 +252,7 @@ describe('an opened call row', () => {
       client: {
         onItem: () => () => undefined,
         onReconnect: () => () => undefined,
+        onRowsMissed: () => () => undefined,
       },
       openConversation: vi.fn(),
     };
@@ -321,6 +323,7 @@ describe('the latest steps of a working call', () => {
             };
           },
           onReconnect: () => () => undefined,
+          onRowsMissed: () => () => undefined,
         },
         openConversation: vi.fn(),
       },
@@ -640,6 +643,7 @@ describe('the latest steps of a finished call', () => {
       client: {
         onItem: () => () => undefined,
         onReconnect: () => () => undefined,
+        onRowsMissed: () => () => undefined,
       },
       openConversation: vi.fn(),
     };

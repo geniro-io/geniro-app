@@ -136,6 +136,20 @@ export class GrokAdapter extends AgentAdapter {
     this.vocabularyStore = options.vocabularyStore;
   }
 
+  override machineLogin(): { unavailableReason: string } {
+    return {
+      unavailableReason:
+        'Grok has no sign-in that several machines can share, so each server is signed in to once.',
+    };
+  }
+
+  override ownFiles(): { unavailableReason: string } {
+    return {
+      unavailableReason:
+        'Grok reads no files of the user’s own that Geniro knows of.',
+    };
+  }
+
   static forDaemon(deps: AdapterDaemonDeps): GrokAdapter {
     return new GrokAdapter({
       versions: deps.versions,
@@ -269,6 +283,13 @@ export class GrokAdapter extends AgentAdapter {
         logoutUnavailableReason: null,
         loginCodePromptMarkers: [],
         loginUrlPattern: null,
+        // 2.0.31 signs in by Cursor's page, with `--oauth` and `--device-auth` too.
+        loginHosts: ['cursor.com', 'auth.x.ai', 'accounts.x.ai'],
+        signInPage: {
+          host: 'cursor.com',
+          asks: 'Log in to Cursor on this computer?',
+          press: 'Log in',
+        },
         // `session/new` without a login answers -32000 'Authentication required'
         // (recorded), which the driver renders as `acp session failed: <message>`.
         expiredMarkers: [

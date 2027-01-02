@@ -59,7 +59,7 @@ import type { WorkingAgentRow } from './working-agents';
 export interface CallDetailHost {
   runId: string;
   api: Pick<ChatsApi, 'listCallMessages'>;
-  client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
+  client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'>;
   openConversation: (row: WorkingAgentRow) => void;
 }
 

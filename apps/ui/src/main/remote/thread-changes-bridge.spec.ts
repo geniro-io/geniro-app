@@ -60,12 +60,16 @@ let trees = '';
 let start = '';
 /** The folder the thread works in, its own repository unless a test says. */
 let cwd = '';
-let registry: IpcRegistry;
 let named: string[] = [];
 let projects: string[] = [];
 let daemon: Server;
 let down = false;
 let deleted = false;
+let location: string | null = null;
+/** The folder here a chat of a server was started from. */
+let startedFrom: string | null = null;
+let owner = false;
+let registry: IpcRegistry;
 let bridge: (
   channel: string,
   ...args: unknown[]
@@ -95,14 +99,16 @@ function startDaemon(): Promise<Server> {
     answer(
       !deleted &&
         url.pathname === '/v1/chats' &&
-        (url.searchParams.get('runId') === RUN ||
-          url.searchParams.get('cwd') === cwd)
+        (url.searchParams.get('runId') ?? RUN) === RUN &&
+        (url.searchParams.get('cwd') ?? cwd) === cwd
         ? [
             {
               id: RUN,
               cwd,
               startSha: start,
               createdAt: '2020-01-01T00:00:00.000Z',
+              location,
+              machine: location === null ? null : { folder: startedFrom },
             },
           ]
         : [],
@@ -124,6 +130,9 @@ beforeEach(async () => {
   projects = [];
   down = false;
   deleted = false;
+  location = null;
+  startedFrom = null;
+  owner = false;
   daemon = await startDaemon();
   const supervisor = {
     getHandle: () => ({
@@ -136,13 +145,19 @@ beforeEach(async () => {
   const deviceRegistry = new DeviceRegistry({
     filePath: join(userData.path, 'remote-devices.json'),
   });
-  registry = registerIpc(supervisor, {} as never, {} as never, {} as never);
+  registry = registerIpc({
+    supervisor,
+    updates: {} as never,
+    searchModel: {} as never,
+    terminals: {} as never,
+  });
   const routes = createRemoteRoutes({
     pairing,
     deviceRegistry,
     ipcRegistry: registry,
     events: new RemoteEvents(),
     twelveHourClock: () => false,
+    timeZone: () => undefined,
     disconnectDevice: () => undefined,
   });
   const address = { host: '192.168.1.20', home: true };
@@ -162,7 +177,13 @@ beforeEach(async () => {
     (
       await routes.bridge({
         ...request,
-        signedIn: { device: deviceRegistry.signedIn(token, address)!, token },
+        signedIn: {
+          device: {
+            ...deviceRegistry.signedIn(token, address)!,
+            ...(owner ? { owner: true } : {}),
+          },
+          token,
+        },
         body: { channel, args },
       })
     ).body as RemoteBridgeResponse;
@@ -242,6 +263,37 @@ describe('what a paired phone may read of the Mac’s folders', () => {
     expect(asBefore).toHaveProperty('error');
     expect(JSON.stringify(asBefore)).not.toContain('secret');
   });
+
+  it.each([
+    ['a paired phone', (...asked: [string, unknown]) => bridge(...asked)],
+    [
+      'the Mac’s window',
+      async (channel: string, request: unknown) =>
+        registry.get(channel)!.handler({} as never, request),
+    ],
+  ])(
+    'reads nothing here for a chat that works on a server, whoever asks (%s)',
+    async (_who, ask) => {
+      writeFileSync(join(repo, 'README.md'), 'of the Mac\n');
+      const { path, status, hash } = fileIn(await listed(), 'README.md');
+      location = 'machine:dev';
+
+      for (const [channel, request] of [
+        [IPC.getThreadChanges, { runId: RUN, pullRequests: [] }],
+        [
+          IPC.getChangeTexts,
+          { runId: RUN, folder: repo, files: [{ path, status, hash }] },
+        ],
+      ] as const) {
+        const answer = await Promise.resolve(ask(channel, request)).catch(
+          (error: unknown) => ({ error: String(error) }),
+        );
+        expect(answer).toEqual({
+          error: expect.stringContaining('on another machine') as string,
+        });
+      }
+    },
+  );
 
   it('gives no text of a file its lists did not hold: an ignored one, one unchanged, another version', async () => {
     writeFileSync(join(repo, '.gitignore'), '.env\n');
@@ -504,9 +556,12 @@ describe('what a paired phone may read of the Mac’s folders', () => {
       ['recent choices', () => ({ recentFolders: [other] })],
       ['default folder', () => ({ projectFolder: other })],
     ])(
-      'refuses a folder the device itself wrote into the %s',
+      'refuses a folder of the %s, and lets no device write it there',
       async (_what, patch) => {
-        valueOf(await bridge(IPC.updateSettings, patch()));
+        expect(await bridge(IPC.updateSettings, patch())).toHaveProperty(
+          'error',
+        );
+        writeSettings(patch());
 
         expect(await foreign()).toHaveProperty('refusal');
       },
@@ -516,6 +571,21 @@ describe('what a paired phone may read of the Mac’s folders', () => {
       projects = [other];
 
       expect(await foreign()).toHaveProperty('refusal');
+    });
+
+    it('reads the folder here that a chat of a server was started from, never the path it has there', async () => {
+      initGitRepo(other);
+      location = 'machine:dev';
+      startedFrom = other;
+
+      expect(await bridge(channel, other)).toHaveProperty('value');
+      expect(await bridge(channel, cwd)).toHaveProperty('refusal');
+    });
+
+    it('reads any folder for the owner of a server', async () => {
+      owner = true;
+
+      expect(await foreign()).toHaveProperty('value');
     });
 
     it('refuses any other folder, however it is written', async () => {
@@ -553,6 +623,15 @@ describe('what a paired phone may read of the Mac’s folders', () => {
     ).toMatchObject({
       branches: expect.arrayContaining(['private-work', 'private-idea']),
       worktrees: [{ branch: 'private-work', path: elsewhere }],
+    });
+  });
+
+  it('names the whole repository to the owner of a server', async () => {
+    runGit(repo, ['branch', 'private-idea']);
+    owner = true;
+
+    expect(valueOf(await bridge(IPC.getGitInfo, repo))).toMatchObject({
+      branches: expect.arrayContaining(['private-idea']) as string[],
     });
   });
 

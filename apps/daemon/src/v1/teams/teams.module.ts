@@ -9,6 +9,7 @@ import { AccountSignIns } from '../agents/services/account-sign-ins.service';
 import { ConfigDirPinService } from '../agents/services/config-dir-pin.service';
 import { AppSettingsModule } from '../app-settings/app-settings.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
+import { MachinesModule } from '../machines/machines.module';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { ProjectResourceCards } from '../projects/services/project-resource-cards';
@@ -29,6 +30,7 @@ import { AnalysisJudgeService } from './services/analysis-judge.service';
 import { AnswerImagesService } from './services/answer-images.service';
 import { AvatarStoreService } from './services/avatar-store.service';
 import { CallBroker } from './services/call-broker.service';
+import { CallableAgents } from './services/callable-agents.service';
 import { CapabilitiesService } from './services/capabilities.service';
 import { ChatTeamService } from './services/chat-team.service';
 import { CliProfilesService } from './services/cli-profiles.service';
@@ -47,6 +49,7 @@ import { RestartContinuationService } from './services/restart-continuation.serv
 import { RuleMoveCheckService } from './services/rule-move-check.service';
 import { RunAgentRowsService } from './services/run-agent-rows.service';
 import { RunMemberSettingsService } from './services/run-member-settings.service';
+import { RunMessagesService } from './services/run-messages.service';
 import { RunTeamService } from './services/run-team.service';
 import { SaveAgentCard } from './services/saved-agent-card';
 import { StageService } from './services/stage.service';
@@ -93,6 +96,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     AgentsModule,
     MemoryModule,
     KnowledgeModule,
+    MachinesModule,
     ProjectsModule,
     AppSettingsModule,
   ],
@@ -144,6 +148,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     MonitorGraphDelivery,
     HostWakeGraphDelivery,
     ThreadDeliveryService,
+    RunMessagesService,
     AnswerImagesService,
     TeamLiveWorkSources,
     {
@@ -175,6 +180,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamProposalService,
     TeamCardsService,
     ChatTeamService,
+    CallableAgents,
     AgentCallsService,
     AgentStartsService,
     RunAgentRowsService,
@@ -204,6 +210,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     AnswerImagesService,
     TeamLibraryEventBus,
     RestartContinuationService,
+    RunMessagesService,
     ThreadDeliveryService,
     TeamStoreService,
     TeamOverlayService,

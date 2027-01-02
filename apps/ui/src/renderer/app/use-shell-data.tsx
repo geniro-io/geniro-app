@@ -4,6 +4,7 @@ import type { ProfileColor } from '../../shared/contracts';
 import { useSavedAgents } from '../agents/use-saved-agents';
 import { CHANGELOG } from '../changelog/changelog-data';
 import { useWhatsNew } from '../changelog/use-whats-new';
+import { useMachinePlacesRead } from '../chats/machine-places';
 import { pluginPageUrlOf } from '../chats/plugin-page-url';
 import type { BoardWait } from '../command-center/board-attention';
 import { createInboxStore, useNeedsYou } from '../command-center/inbox-store';
@@ -14,7 +15,10 @@ import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useHeldRuns } from '../held-runs/use-held-runs';
 import { isRemoteRuntime } from '../remote/remote-session';
-import { useTerminalTabs } from '../terminal/use-terminal-tabs';
+import {
+  type TerminalPlace,
+  useTerminalTabs,
+} from '../terminal/use-terminal-tabs';
 import { useUpdateState } from '../updates/use-update-state';
 import { useAgentSlots } from '../use-agent-slots';
 import { useAppProcesses } from '../use-app-processes';
@@ -35,7 +39,7 @@ export function useShellData({
 
   const terminals = useTerminalTabs();
   /** The open thread's folder, reported up by `Chats` — where a new terminal starts. */
-  const [chatFolder, setChatFolder] = useState<string | null>(null);
+  const [chatFolder, setChatFolder] = useState<TerminalPlace | null>(null);
   const update = useUpdateState();
   const whatsNew = useWhatsNew(CHANGELOG);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -56,6 +60,7 @@ export function useShellData({
   const client = useReadNow(() => clientRef.current);
   const heldRuns = useHeldRuns(apis, client, readDaemonLaunch);
   const savedAgents = useSavedAgents(apis?.agentLibrary ?? null);
+  const machinePlaces = useMachinePlacesRead(apis?.machines ?? null, client);
   // What waits on the user is read once, for every screen, by InboxHost into
   // this store: only the places that draw it redraw with it, never the shell.
   const [inbox] = useState(createInboxStore);
@@ -140,6 +145,7 @@ export function useShellData({
     groupColors,
     pluginPageUrl,
     savedAgents,
+    machinePlaces,
   };
 }
 

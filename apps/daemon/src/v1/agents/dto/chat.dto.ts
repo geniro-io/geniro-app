@@ -2,6 +2,7 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
 import { AgentKindSchema } from '../../runs/runs.types';
+import { RunLocationSchema } from '../chat.types';
 import {
   AccountPlanReadWireSchema,
   ActionPressWireSchema,
@@ -203,6 +204,7 @@ export const createChatSchema = z.object({
   replyLanguage: ReplyLanguageSchema.optional(),
   /** The user's per-CLI switches; the run records the copy it was created with, and each turn reads the current switches. */
   agentOptions: AgentOptionsSchema.optional(),
+  location: RunLocationSchema.nullable().optional(),
   /**
    * A conversation this CLI already holds (`GET /v1/agents/sessions`), taken
    * over by the new thread instead of a fresh session being started.
@@ -741,6 +743,16 @@ export class UnarchiveRunQueryDto extends createZodDto(
   unarchiveRunQuerySchema,
 ) {}
 
+export const deleteRunQuerySchema = z.object({
+  copy: z
+    .literal('only')
+    .optional()
+    .describe(
+      'Of a chat that runs on another machine: only what this Geniro keeps of it goes, and the machine is not asked',
+    ),
+});
+export class DeleteRunQueryDto extends createZodDto(deleteRunQuerySchema) {}
+
 export const searchChatQuerySchema = z.object({
   /**
    * What to look for. Split into terms by `searchTerms`, ALL of which a row
@@ -840,6 +852,23 @@ export class AttachmentDataDto extends createZodDto(
   }),
 ) {}
 
+const uploadedOnceSchema = z
+  .string()
+  .min(1)
+  .max(8_192)
+  .optional()
+  .describe(
+    'What the file goes along with: given again for the same, it is kept once, under one path',
+  );
+
+/** One file of this Mac a draft holds as attached, by its path. */
+export class CopyChatFileDto extends createZodDto(
+  z.object({
+    path: z.string().min(1).max(4_096),
+    once: uploadedOnceSchema,
+  }),
+) {}
+
 /**
  * One file a phone attaches through the composer's paperclip — its own name and
  * its bytes, base64 in JSON like every other body here.
@@ -854,6 +883,7 @@ export class UploadChatFileDto extends createZodDto(
         'The file’s own name, which is what the agent sees in the path',
       ),
     data: z.string().min(1).describe('The file’s bytes, base64-encoded'),
+    once: uploadedOnceSchema,
   }),
 ) {}
 

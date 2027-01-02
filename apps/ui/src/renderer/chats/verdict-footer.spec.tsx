@@ -9,7 +9,11 @@ import {
   CardLayoutProvider,
 } from '../components/transcript-card';
 import { useHazardGate } from './text-hazard-gate';
-import { CardVerdict, VerdictFooter } from './verdict-footer';
+import {
+  ApprovedElsewhereContext,
+  CardVerdict,
+  VerdictFooter,
+} from './verdict-footer';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -50,6 +54,23 @@ function draw(layout: CardLayout): HTMLElement {
   });
   return container;
 }
+
+it('takes no yes where the card is approved in another window, and still takes a no', () => {
+  const onRespond = vi.fn();
+  ({ root, container } = openRoot());
+  act(() => {
+    root!.render(
+      <ApprovedElsewhereContext value="Waits for Geniro on a Mac">
+        <Footer onRespond={onRespond} />
+      </ApprovedElsewhereContext>,
+    );
+  });
+  const buttons = [...container.querySelectorAll('button')];
+  expect(buttons.map(({ textContent }) => textContent)).not.toContain('Allow');
+  expect(container.textContent).toContain('Waits for Geniro on a Mac');
+  act(() => buttons.at(-1)!.click());
+  expect(onRespond).toHaveBeenCalledWith(false);
+});
 
 describe('VerdictFooter in the gallery layout', () => {
   it('draws Allow first, the offered option after it and the refusal last', () => {

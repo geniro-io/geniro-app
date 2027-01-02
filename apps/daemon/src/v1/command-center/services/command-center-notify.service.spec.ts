@@ -40,6 +40,7 @@ import { ManagerAnnouncementsService } from './manager-announcements.service';
 
 const MANAGER = 'manager-1';
 const THREAD = 'thread-1';
+const LAST_WORKED = '2026-12-04T09:59:00.000Z';
 const OFF_ROSTER = 'thread-2';
 const REQUEST = 'req-1';
 const ASK_INPUT = { questions: [{ question: 'Which cache?' }] };
@@ -97,6 +98,7 @@ interface RunFields {
   goals?: { id: string; status: string }[];
   lastActivityAt?: string | null;
   attentionAt?: string | null;
+  machine?: { id: string };
   teamId?: string;
   leadMemberId?: string;
   rootsWorking?: number;
@@ -341,6 +343,7 @@ describe('CommandCenterNotifyService', () => {
       toolName: 'AskUserQuestion',
       input: ASK_INPUT,
       question: true,
+      origin: 'geniro',
       respond,
     });
   }
@@ -1267,6 +1270,41 @@ describe('CommandCenterNotifyService', () => {
       await service.review(THREAD);
     }
 
+    it.each([
+      ['is told of when it worked again there', '2026-12-04T10:59:00.000Z', 2],
+      ['is the one told of when only its date changed', LAST_WORKED, 1],
+    ])(
+      'the next finish of a thread on a server, whose clock is hours behind, %s',
+      async (_what, lastActivityAt, rows) => {
+        await watched(THREAD);
+        const done = async (
+          finished: Pick<RunFields, 'attentionAt' | 'lastActivityAt'>,
+        ): Promise<void> => {
+          setThread({
+            id: THREAD,
+            outcome: goalsDone,
+            goals: achieved,
+            machine: { id: 'dev' },
+            ...finished,
+          });
+          await service.review(THREAD);
+        };
+        setThread({ id: THREAD, status: 'running' });
+        await service.review(THREAD);
+        await done({
+          attentionAt: '2026-12-04T10:00:00.000Z',
+          lastActivityAt: LAST_WORKED,
+        });
+        await roster.setWatch(MANAGER, [THREAD], true);
+        publish.mockClear();
+
+        await done({ attentionAt: '2026-12-04T11:00:00.000Z', lastActivityAt });
+
+        expect(await managerRows()).toHaveLength(rows);
+        expect(publish).toHaveBeenCalledTimes(rows - 1);
+      },
+    );
+
     it('writes a new Done row when the thread works again and finishes with the same goals', async () => {
       await roster.join(MANAGER, [THREAD], 'auto', new Date());
       await db.seedItem(
@@ -1748,6 +1786,7 @@ describe('CommandCenterNotifyService', () => {
       toolName: 'Bash',
       input,
       question: false,
+      origin: 'geniro',
       respond: vi.fn<Responder>(() => true),
     });
 

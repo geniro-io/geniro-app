@@ -15,6 +15,7 @@ import { mcpToolCallMetric } from '../../utils/mcp-tool-name.utils';
 import {
   CODEX_GENIRO_COMMANDS,
   CODEX_MCP_TOOL_PREFIX,
+  CODEX_SANDBOX_REFUSED,
   CODEX_TOOL_NAMES,
 } from '../codex.const';
 import type { CodexItem } from '../codex.types';
@@ -546,6 +547,18 @@ function failed(record: Readonly<Record<string, unknown>>): boolean {
   }
   const exitCode = asNumber(record.exitCode);
   return exitCode !== null && exitCode !== 0;
+}
+
+/**
+ * Whether a command failed because codex's Linux sandbox itself could not
+ * start: `bwrap` needs namespaces, which a container and a stock Ubuntu 24.04
+ * withhold (measured on codex 0.177.4 and 0.180.0).
+ */
+export function sandboxCouldNotStart(item: CodexItem): boolean {
+  return (
+    item.type === 'commandExecution' &&
+    CODEX_SANDBOX_REFUSED.test(asString(item.record.aggregatedOutput) ?? '')
+  );
 }
 
 /** A finished tool item's result, in the shape the transcript reads. */

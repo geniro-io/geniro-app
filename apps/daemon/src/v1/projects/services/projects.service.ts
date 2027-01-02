@@ -13,6 +13,7 @@ import { checkRepeatedBlocks } from '../../agents/utils/instruction-policy';
 import { readStringList } from '../../agents/utils/json-util';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import { resolveValidDirectory } from '../../agents/utils/resolve-directory';
+import { namedPlace } from '../../machines/utils/machine-location';
 import { LabelInstructionDao } from '../../tasks/dao/label-instruction.dao';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { releaseTaskRuns } from '../../tasks/utils/release-task-runs';
@@ -60,6 +61,7 @@ export type ProjectPatch = {
   teamSlug?: string | null;
   agentId?: string | null;
   createWorktree?: boolean;
+  location?: string | null;
   lessons?: Project['lessons'];
   commitAttribution?: Project['commitAttribution'];
   githubAccount?: string | null;
@@ -244,6 +246,7 @@ export class ProjectsService {
         ...blockColumns(checkedBlocks(input.instructionBlocks ?? [])),
         ...workerOf(input),
         createWorktree: input.createWorktree ?? true,
+        location: namedPlace(input.location) ?? null,
         ...(input.autopilotEnabled === undefined
           ? {}
           : { autopilotEnabled: input.autopilotEnabled }),
@@ -372,6 +375,9 @@ export class ProjectsService {
     }
     if (patch.createWorktree !== undefined) {
       project.createWorktree = patch.createWorktree;
+    }
+    if (patch.location !== undefined) {
+      project.location = namedPlace(patch.location) ?? null;
     }
     if (patch.lessons !== undefined) {
       project.lessons = patch.lessons;
@@ -774,6 +780,7 @@ function toWire(project: Project): ProjectWire {
     teamSlug: project.teamSlug,
     agentId: project.teamSlug === null ? project.agentId : null,
     createWorktree: project.createWorktree,
+    location: project.location,
     autopilotEnabled: project.autopilotEnabled,
     autopilotIntakeStatus: project.autopilotIntakeStatus,
     autopilotMaxConcurrent: project.autopilotMaxConcurrent,

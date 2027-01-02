@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 
+import { dialogFootClass } from './dialog-foot';
 import { ErrorText } from './error-text';
 import { Button } from './ui/button';
 import { Dialog, swallowFollowingTap } from './ui/dialog';
@@ -252,9 +253,8 @@ export function ConfirmDialog({
         <div
           data-slot="confirm-dialog-footer"
           className={cn(
-            '-mx-[16px] mt-[14px] -mb-[14px] flex min-h-[49px] items-center justify-end gap-[4px] border-t border-border px-[14px] py-[10px]',
-            pinActions && 'sticky -bottom-[14px] z-10 flex-wrap bg-background',
-            sheet && 'gap-[10px] border-t-0 bg-card px-[16px] pb-[16px]',
+            dialogFootClass({ pinned: pinActions, sheet }),
+            (pinActions || (sheet && alternative !== undefined)) && 'flex-wrap',
           )}>
           {error && errorPinned ? (
             <ErrorText className="basis-full px-[2px] pb-[4px]">
@@ -274,7 +274,10 @@ export function ConfirmDialog({
                 <Button
                   type="button"
                   variant="secondary"
-                  className="mr-auto max-sm:h-touch"
+                  size={sheet ? 'touch' : undefined}
+                  className={
+                    sheet ? 'order-last basis-full' : 'mr-auto max-sm:h-touch'
+                  }
                   busy={alternative.busy}
                   aria-label={
                     alternative.busy ? alternative.busyLabel : undefined

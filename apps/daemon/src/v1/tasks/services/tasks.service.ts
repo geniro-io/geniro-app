@@ -57,6 +57,12 @@ import {
 } from '../tasks.types';
 import { releaseTaskRuns } from '../utils/release-task-runs';
 import { isRunAttached } from '../utils/run-attached';
+import {
+  type CardFields,
+  cardFieldsOf,
+  changedSince,
+  without,
+} from '../utils/standing-fields';
 import { blockersRefusal, parseBlockedBy } from '../utils/task-blockers';
 import { parseTaskFiles } from '../utils/task-files';
 import { resolveTaskFolder } from '../utils/task-folder';
@@ -115,6 +121,7 @@ export type TaskUpdatePatch = {
   teamSlug?: string | null;
   agentId?: string | null;
   createWorktree?: boolean | null;
+  location?: string | null;
   branch?: string | null;
   worktreePath?: string | null;
   runId?: string | null;
@@ -151,6 +158,7 @@ export interface NewTask {
   teamSlug?: string;
   agentId?: string;
   createWorktree?: boolean;
+  location?: string;
   source?: TaskSource;
   sourceRef?: string;
   /** The issue it is linked to; its key becomes the card's `sourceRef`. */
@@ -245,6 +253,39 @@ export class TasksService implements OnModuleInit {
 
   useEpicTouched(touched: (epicId: string) => void): void {
     this.epicTouched = touched;
+  }
+
+  /** Tells the threads on other machines what an Unlink took back; `UnlinksThereService` owns it and depends on this service. */
+  tellUnlinksThere: () => void = () => undefined;
+
+  useUnlinksThere(tell: () => void): void {
+    this.tellUnlinksThere = tell;
+  }
+
+  /** By thread of another machine, what is on its way to it. */
+  private readonly toldThere = new Map<string, Promise<unknown>>();
+
+  /**
+   * Hands `send` the card as it stands when its turn comes. One thing after
+   * another for one thread, so an older block never lands on a newer one; the
+   * line of the project waits for no machine.
+   */
+  tellThere<T>(
+    runId: string,
+    taskId: string,
+    send: (card: Task) => Promise<T>,
+  ): Promise<T> {
+    const mine = (this.toldThere.get(runId) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(async () => send(await this.require(taskId, this.em.fork())));
+    this.toldThere.set(runId, mine);
+    const done = (): void => {
+      if (this.toldThere.get(runId) === mine) {
+        this.toldThere.delete(runId);
+      }
+    };
+    mine.then(done, done);
+    return mine;
   }
 
   private touchEpics(...epicIds: (string | null)[]): void {
@@ -889,7 +930,8 @@ export class TasksService implements OnModuleInit {
     em: EntityManager,
   ): Promise<void> {
     for (const run of await this.runDao.listTaskInstructions(taskId, em)) {
-      if (tellsOfTracker(run.taskInstructions)) {
+      // The row of a thread elsewhere is a copy: it says so once that machine took it.
+      if (run.location === null && tellsOfTracker(run.taskInstructions)) {
         await this.runDao.setTaskInstructions(
           run.id,
           withTrackerUnlinked(run.taskInstructions),
@@ -912,6 +954,7 @@ export class TasksService implements OnModuleInit {
         return card;
       });
       this.announceInPlace(task);
+      this.tellUnlinksThere();
       return this.wireOf(task, em);
     });
   }
@@ -969,6 +1012,7 @@ export class TasksService implements OnModuleInit {
           input.folder === undefined ? null : resolveTaskFolder(input.folder),
         ...workerFieldsOf(input),
         createWorktree: input.createWorktree ?? null,
+        location: input.location ?? null,
         source: input.source ?? 'geniro',
         sourceRef: input.tracker?.key ?? input.sourceRef ?? null,
         trackerKind: input.tracker?.kind ?? null,
@@ -999,6 +1043,7 @@ export class TasksService implements OnModuleInit {
     const project = await this.requireProject(task.projectId, tx);
     await this.refuseBadBlockers(task.id, project, blockerIds, tx);
     task.blockedBy = JSON.stringify([...new Set(blockerIds)]);
+    await this.taskDao.stampFields(task.id, ['blockedBy'], new Date(), tx);
     await tx.flush();
   }
 
@@ -1084,15 +1129,57 @@ export class TasksService implements OnModuleInit {
   /** The blockedBy writes in flight, per project — see {@link update}. */
   private readonly blockerWrites = new KeyedChain();
 
-  async update(taskId: string, patch: TaskUpdatePatch): Promise<TaskWire> {
+  update(taskId: string, patch: TaskUpdatePatch): Promise<TaskWire> {
+    return this.inBlockerOrder(taskId, patch, async () => {
+      const em = this.em.fork();
+      const task = await this.require(taskId, em);
+      const left = task.parentId;
+      await this.applyUpdate(task, patch, em);
+      this.announceUpdate(task, left);
+      return this.wireOf(task, em);
+    });
+  }
+
+  /**
+   * {@link update} for the fields that are still as they were `before`, read
+   * in the transaction that writes them: what somebody changed since stays
+   * theirs. Answers the fields left alone.
+   */
+  updateStanding(
+    taskId: string,
+    patch: Omit<TaskUpdatePatch, 'expectedDescription'>,
+    before: CardFields,
+    /** When it was said, where it is told late. */
+    said?: Date,
+  ): Promise<string[]> {
+    return this.inBlockerOrder(taskId, patch, async () => {
+      const { task, left, kept } = await this.em
+        .fork()
+        .transactional(async (tx) => {
+          const held = await this.require(taskId, tx);
+          const changed = changedSince(Object.keys(patch), before, held);
+          const epic = held.parentId;
+          await this.applyUpdate(held, without(patch, changed), tx, said);
+          return { task: held, left: epic, kept: changed };
+        });
+      this.announceUpdate(task, left);
+      return kept;
+    });
+  }
+
+  private async inBlockerOrder<T>(
+    taskId: string,
+    patch: TaskUpdatePatch,
+    write: () => Promise<T>,
+  ): Promise<T> {
     if (patch.blockedBy === undefined) {
-      return this.applyUpdate(taskId, patch);
+      return write();
     }
     // Serialized per project: the loop check reads the board and the write
     // lands after it, so two edits crossing (A blocked by B, B by A) would each
     // pass against a board without the other and save a loop.
     const { projectId } = await this.require(taskId, this.em.fork());
-    return this.serialized(projectId, () => this.applyUpdate(taskId, patch));
+    return this.serialized(projectId, write);
   }
 
   /** Run a write that settles what a project's cards wait for after the ones before it. */
@@ -1101,12 +1188,13 @@ export class TasksService implements OnModuleInit {
   }
 
   private async applyUpdate(
-    taskId: string,
+    task: Task,
     patch: TaskUpdatePatch,
-  ): Promise<TaskWire> {
-    const em = this.em.fork();
-    const task = await this.require(taskId, em);
+    em: EntityManager,
+    at = new Date(),
+  ): Promise<void> {
     refuseTrackerText(task, patch);
+    const before = cardFieldsOf(task);
     // Checked before anything is set on the managed row: the board query below
     // may flush, and a refusal must leave the card exactly as it was.
     const blockedBy =
@@ -1121,7 +1209,6 @@ export class TasksService implements OnModuleInit {
     }
 
     const type = patch.type ?? task.type;
-    const left = task.parentId;
     const parentId =
       patch.parentId === undefined ? task.parentId : patch.parentId;
     if (patch.type !== undefined && patch.type !== task.type) {
@@ -1224,6 +1311,9 @@ export class TasksService implements OnModuleInit {
     if (patch.createWorktree !== undefined) {
       task.createWorktree = patch.createWorktree;
     }
+    if (patch.location !== undefined) {
+      task.location = patch.location;
+    }
     if (patch.branch !== undefined) {
       task.branch = patch.branch;
     }
@@ -1253,6 +1343,10 @@ export class TasksService implements OnModuleInit {
       task.report = patch.report;
       task.reportedAt = patch.report === null ? null : new Date();
     }
+    const changed = changedSince(Object.keys(before), before, task);
+    if (changed.length > 0) {
+      await this.taskDao.stampFields(task.id, changed, at, em);
+    }
 
     if (
       patch.description !== undefined &&
@@ -1278,15 +1372,17 @@ export class TasksService implements OnModuleInit {
     } else {
       await em.flush();
     }
-    if (left !== task.parentId) {
-      this.touchEpics(left, task.parentId);
+  }
+
+  private announceUpdate(task: Task, epicBefore: string | null): void {
+    if (epicBefore !== task.parentId) {
+      this.touchEpics(epicBefore, task.parentId);
     }
     this.events.publishTaskChanged({
       taskId: task.id,
       projectId: task.projectId,
       status: task.status,
     });
-    return this.wireOf(task, em);
   }
 
   /**
@@ -1604,6 +1700,7 @@ function toWire(
     teamSlug: task.teamSlug,
     agentId: task.agentId,
     createWorktree: task.createWorktree,
+    location: task.location,
     branch: task.branch,
     worktreePath: task.worktreePath,
     workplace: cardPlaceOf(task, runPlace),
@@ -1635,6 +1732,9 @@ function cardPlaceOf(
   task: Task,
   runPlace: TaskRunPlace | null,
 ): TaskRunPlace | null {
+  if (runPlace === 'machine') {
+    return runPlace;
+  }
   if (task.worktreePath === null || task.runAttachedAt !== null) {
     return null;
   }

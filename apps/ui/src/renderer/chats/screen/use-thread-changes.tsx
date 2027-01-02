@@ -40,7 +40,7 @@ export function useThreadChanges({
   const { hosted, client } = screen;
   const { isHosted, apis } = shell;
   const { runs, activeRunId, streaming } = openRun;
-  const { activeRun } = threadSearch;
+  const { activeRun, folderHost, machineSilentSince } = threadSearch;
   const { transcriptRows } = requestCards;
 
   /**
@@ -146,6 +146,7 @@ export function useThreadChanges({
     activeRun?.cwd ?? null,
     activeRun?.startSha ?? null,
     changesPullRequestsOf(openedByActiveThread),
+    folderHost,
   );
   const refreshChatChanges = chatChanges.refresh;
   const { plan: changesPlan, reading: changesReading } = useChangesReading({
@@ -168,10 +169,10 @@ export function useThreadChanges({
   // settling several turns a minute (a delegate reporting back opens a
   // continuation turn of its own) does not spend its life running `git diff`.
   useEffect(() => {
-    if (!streaming) {
+    if (!streaming && machineSilentSince === null) {
       void refreshChatChanges();
     }
-  }, [streaming, refreshChatChanges]);
+  }, [streaming, machineSilentSince, refreshChatChanges]);
 
   /** Each of the open thread's pull requests' newest recorded outcome. */
   // Keyed on the list and GitHub's answers alone, never `activeRun`: a

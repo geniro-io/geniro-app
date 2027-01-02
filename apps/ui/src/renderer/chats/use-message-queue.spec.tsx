@@ -767,6 +767,43 @@ describe('useMessageQueue drain', () => {
       },
     );
 
+    it.each(['the drain', 'Send now'])(
+      'keeps the id of a message rewritten after %s when a server’s answer was lost and it then went silent',
+      async (by) => {
+        const queue = mount();
+        const codes = ['MACHINE_ANSWER_LOST'];
+        const send = vi.fn<MessageQueueHandlers['send']>(() =>
+          Promise.reject(
+            new Error(
+              `daemon POST /v1/chats/run-1/messages failed (409): ${JSON.stringify({ code: codes.shift() ?? 'MACHINE_UNREACHABLE', message: 'Dev server' })}`,
+            ),
+          ),
+        );
+        queue.current.handlersRef.current = handlersSending(send);
+        let id = '';
+        act(() => {
+          id = queue.current.enqueue('run-1', { text: 'one', images: [] });
+        });
+        await act(() =>
+          by === 'the drain'
+            ? queue.current.drain('run-1')
+            : queue.current.steer(id),
+        );
+        const firstId = send.mock.calls[0]![3];
+        act(() => queue.current.edit(id, 'one, corrected'));
+        send.mockClear();
+        send.mockResolvedValue(undefined);
+
+        await act(() => queue.current.steer(id));
+
+        expect(send.mock.calls[0]!.slice(1, 4)).toEqual([
+          'one, corrected',
+          [],
+          firstId,
+        ]);
+      },
+    );
+
     it('sends only the rewritten words when the first ones never arrived', async () => {
       const queue = mount();
       const send = vi.fn<MessageQueueHandlers['send']>(() =>

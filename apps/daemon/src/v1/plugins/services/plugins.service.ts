@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { Injectable, type OnModuleInit, Optional } from '@nestjs/common';
 import {
   BadRequestException,
   BaseException,
@@ -13,6 +13,10 @@ import type {
   HostPluginProposal,
 } from '../../agents/chat.types';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
+import {
+  HomeCards,
+  notWrittenThere,
+} from '../../machines/services/home-cards.service';
 import { PluginRecordDao } from '../dao/plugin-record.dao';
 import {
   type Plugin,
@@ -79,10 +83,20 @@ export class PluginsService implements OnModuleInit {
     private readonly installs: PluginInstallsService,
     private readonly records: PluginRecordDao,
     private readonly schedule: PluginScheduleService,
+    @Optional() private readonly home?: HomeCards,
   ) {}
 
   onModuleInit(): void {
-    this.proposals.useWriter((proposal) => this.saveApproved(proposal));
+    this.proposals.useWriter((proposal, press) =>
+      this.home?.isAway(press.runId) === true
+        ? this.home
+            .writeThere<HostPluginOutcome>('plugin', press)
+            .catch((error: unknown) => ({
+              status: 'stale',
+              reason: notWrittenThere(error).reason,
+            }))
+        : this.saveApproved(proposal),
+    );
   }
 
   /** A `save_plugin` card's Approve: the files and their approved copy, or why not. */
@@ -307,7 +321,11 @@ export class PluginsService implements OnModuleInit {
   }
 
   async blocksForRun(runId: string): Promise<PluginBlockList> {
-    return { blocks: await this.runner.blocksForRun(runId) };
+    const noFolder = await this.runner.noFolderFor(runId);
+    return {
+      blocks: await this.runner.blocksForRun(runId),
+      ...(noFolder === undefined ? {} : { noFolder }),
+    };
   }
 
   blocksForProject(

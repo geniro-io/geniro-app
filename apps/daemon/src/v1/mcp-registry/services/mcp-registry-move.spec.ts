@@ -25,6 +25,7 @@ import type { AgentSessionRegistry } from '../../agents/services/agent-session.r
 import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
 import type { CliProfileDirs } from '../../app-settings/app-settings.types';
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
+import type { RunHomes } from '../../machines/services/run-homes.registry';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import type { ProjectsService } from '../../projects/services/projects.service';
@@ -132,6 +133,7 @@ function harness(
     runtime,
     projects,
     discovery,
+    { of: () => null } as unknown as RunHomes,
   );
   gateway.onModuleInit();
   return { store, discovery, registry, gateway, keychain, pool, checks };

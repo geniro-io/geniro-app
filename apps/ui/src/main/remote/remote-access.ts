@@ -51,7 +51,7 @@ export interface RemoteAccessOptions {
   gatewayOverrides?: Partial<
     Pick<
       GatewayOptions,
-      'preferredPort' | 'allowedHostNames' | 'twelveHourClock'
+      'preferredPort' | 'allowedHostNames' | 'twelveHourClock' | 'server'
     >
   >;
   /**
@@ -67,6 +67,13 @@ export interface RemoteAccessOptions {
   tunnel?: RemoteTunnel;
   /** Test seam for the persisted switch, so a spec never touches settings.json. */
   readSettings?: () => Pick<Settings, 'remoteAccessEnabled'>;
+}
+
+/** Another Geniro of the owner's, let in over SSH by the access it names. */
+export interface SignedInOwner {
+  accessId: string;
+  label: string;
+  lastSeenAt: string;
 }
 
 /**
@@ -244,10 +251,55 @@ export class RemoteAccess {
     this.events.daemonStarting(phase);
   }
 
+  /** Tell every paired device's event stream that a machine, or how one stands, changed. */
+  machinesChanged(): void {
+    this.events.machinesChanged();
+  }
+
+  /** Tell every paired device's event stream that a finished card's copy was kept, or a kept one went. */
+  keptWorktreesChanged(): void {
+    this.events.keptWorktreesChanged();
+  }
+
   /** Force a new pairing code; answers the WHOLE state so the panel redraws from one reply. */
   regenerateCode(): RemoteAccessState {
     this.pairing.rotate();
     return this.state();
+  }
+
+  /** Pair the app that asked over SSH: the one session of its access, no code, the owner's rights. */
+  pairOverSsh(label: string, accessId: string): string {
+    this.revokeAccess(accessId);
+    const token = this.pairing.mintSessionToken();
+    this.deviceRegistry.add({ token, label, owner: true, accessId });
+    return token;
+  }
+
+  /** Signs out whoever came in by this access. */
+  revokeAccess(accessId: string): void {
+    const ids = this.deviceRegistry
+      .list()
+      .filter((device) => device.accessId === accessId)
+      .map(({ id }) => id);
+    if (ids.length > 0) {
+      this.revokeDevices(ids);
+    }
+  }
+
+  /** Whoever was let in over SSH, by the access they came in by. */
+  owners(): SignedInOwner[] {
+    return this.deviceRegistry
+      .list()
+      .flatMap(({ accessId, label, lastSeenAt }) =>
+        accessId === undefined ? [] : [{ accessId, label, lastSeenAt }],
+      );
+  }
+
+  /** Whether this device was let in over SSH rather than with a code. */
+  isOwnerDevice(deviceId: string): boolean {
+    return this.deviceRegistry
+      .list()
+      .some(({ id, owner }) => id === deviceId && owner === true);
   }
 
   /**

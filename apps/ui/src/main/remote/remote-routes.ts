@@ -15,12 +15,14 @@ import {
   type RemoteSessionState,
 } from '../../shared/remote';
 import type { IpcRegistry } from '../ipc-registry';
+import { asksAsOwner } from './daemon-proxy';
 import type { DeviceRegistry, SignInAddress } from './device-registry';
 import type { Pairing } from './pairing';
 import {
   PAIRING_SAME_DEVICE_MS,
   PAIRING_SAME_DEVICE_OFFERED,
 } from './remote.types';
+import { asRemoteCaller } from './remote-caller';
 import type { RemoteEvents } from './remote-events';
 
 /** How long the session cookie is kept — a device that paired once stays paired. */
@@ -74,6 +76,8 @@ export interface RemoteRoutesDeps {
   events: RemoteEvents;
   /** Whether this Mac's clock reads 12 hours. */
   twelveHourClock: () => boolean;
+  /** The zone a phone shows this Mac's times in; undefined on a server, whose own zone is not the user's. */
+  timeZone: () => string | undefined;
   /** Ends everything a device holds open. */
   disconnectDevice: (deviceId: string) => void;
 }
@@ -166,7 +170,7 @@ interface SameDeviceQuestion {
   answer?: string | null;
 }
 
-/** The devices `added` may turn out to be: the same kind, the last used first. */
+/** The devices `added` may turn out to be: the same kind, the last used first, and never an owner's. */
 function similarDevices(
   devices: readonly RemoteDevice[],
   added: RemoteDevice,
@@ -176,7 +180,10 @@ function similarDevices(
     return [];
   }
   return devices
-    .filter(({ id, label }) => id !== added.id && deviceKind(label) === kind)
+    .filter(
+      ({ id, label, owner }) =>
+        id !== added.id && owner !== true && deviceKind(label) === kind,
+    )
     .sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt))
     .slice(0, PAIRING_SAME_DEVICE_OFFERED);
 }
@@ -251,8 +258,10 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
 
   /** How the Mac writes a time of day, for a phone to write the same one. */
   function macClock(): Pick<RemotePairedState, 'twelveHourClock' | 'timeZone'> {
-    const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
-    return { twelveHourClock: deps.twelveHourClock(), timeZone };
+    return {
+      twelveHourClock: deps.twelveHourClock(),
+      timeZone: deps.timeZone(),
+    };
   }
 
   function isOpen(question: SameDeviceQuestion): boolean {
@@ -292,6 +301,7 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       const state: RemoteSessionState = {
         paired: true,
         deviceId: signedIn.device.id,
+        ...(signedIn.device.owner === true ? { owner: true } : {}),
       };
       return { status: 200, body: state };
     },
@@ -429,7 +439,11 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
           body: { error: `no such channel: ${parsed.channel}` },
         };
       }
-      if (entry.policy.remote === 'deny') {
+      const owner = asksAsOwner(signedIn.device, req.headers);
+      if (
+        entry.policy.remote === 'deny' &&
+        !(owner && entry.policy.ownerMay === true)
+      ) {
         const refusal: RemoteRefusal = {
           code: 'REMOTE_CHANNEL_DENIED',
           channel: parsed.channel,
@@ -444,7 +458,9 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       // a caller that named a refused field gets a refusal naming it back.
       try {
         const argsRefusal =
-          (await entry.policy.refuseRemoteArgs?.(parsed.args)) ?? null;
+          entry.policy.remote === 'allow' && !owner
+            ? ((await entry.policy.refuseRemoteArgs?.(parsed.args)) ?? null)
+            : null;
         if (argsRefusal !== null) {
           const refusal: RemoteRefusal = {
             code: 'REMOTE_CHANNEL_DENIED',
@@ -454,9 +470,8 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
           const response: RemoteBridgeResponse = { refusal };
           return { status: 200, body: response };
         }
-        const value = await entry.handler(
-          createInertIpcEvent(),
-          ...parsed.args,
+        const value = await asRemoteCaller({ owner }, () =>
+          entry.handler(createInertIpcEvent(), ...parsed.args),
         );
         // Applied HERE rather than by the handler, because the handler is the
         // same one the desktop calls and the desktop is entitled to the whole
@@ -465,7 +480,7 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
         const response: RemoteBridgeResponse = {
           value:
             entry.policy.remote === 'allow' && entry.policy.redactForRemote
-              ? entry.policy.redactForRemote(value)
+              ? entry.policy.redactForRemote(value, { owner })
               : value,
         };
         return { status: 200, body: response };

@@ -99,6 +99,7 @@ import {
   AgentPicker,
   DueDatePicker,
   PriorityPicker,
+  RunsOnField,
   TaskStatusPicker,
   type TaskWorkerValue,
   usePermissions,
@@ -228,6 +229,8 @@ export function TaskDetail({
   projectTaskKey = null,
   projectFolder = null,
   projectCreatesWorktree = true,
+  projectLocation = null,
+  keptCopy = null,
   startDetails = null,
   projectTarget = null,
   epic = null,
@@ -304,6 +307,10 @@ export function TaskDetail({
   projectFolder?: string | null;
   /** Whether the project's cards get a worktree each — what this card does while it says nothing. */
   projectCreatesWorktree?: boolean;
+  /** Where the project's work runs; null is this Mac. */
+  projectLocation?: string | null;
+  /** Why the card's separate copy is still there though its work is finished. */
+  keptCopy?: string | null;
   /** The daemon's own text about a start it refused, behind Details. */
   startDetails?: string | null;
   /** The project's own agent-or-team, what this card runs as while it names none. */
@@ -378,6 +385,7 @@ export function TaskDetail({
     modelParameters?: TaskDto['modelParameters'];
     approval?: TaskDto['approval'];
     configDir?: string | null;
+    location?: string | null;
     createWorktree?: boolean | null;
   }) => Promise<EditAnswer> | void;
 }): React.JSX.Element {
@@ -387,6 +395,8 @@ export function TaskDetail({
     onSave: (title) => onSave({ title }),
     onLetGo: () => onLetGo?.(),
   });
+  /** Files pasted into the description: the card's once a save keeps their paths. */
+  const pastedPaths = useRef<readonly string[]>([]);
   const {
     editing: editingBody,
     text: body,
@@ -395,8 +405,21 @@ export function TaskDetail({
   } = useDescriptionEditor({
     taskId: task.id,
     saved: task.description ?? '',
-    onSave: (description, expectedDescription) =>
-      onSave({ description, expectedDescription }),
+    onSave: async (description, expectedDescription) => {
+      const pasted = pastedPaths.current;
+      const answer =
+        (await onSave({ description, expectedDescription })) ?? 'saved';
+      if (answer === 'saved') {
+        pastedPaths.current = pastedPaths.current.filter(
+          (path) => !pasted.includes(path),
+        );
+        const kept = pasted.filter((path) => description.includes(path));
+        if (kept.length > 0) {
+          void onAttachFiles?.(kept);
+        }
+      }
+      return answer;
+    },
     onLetGo: () => onLetGo?.(),
     readSaved: async () => {
       if (tasksApi === null) {
@@ -405,6 +428,14 @@ export function TaskDetail({
       return (await tasksApi.readTask({ taskId: task.id })).description ?? '';
     },
   });
+  const cancelBody = (): void => {
+    pastedPaths.current = [];
+    bodyEditor.cancel();
+  };
+  const takeSavedBody = (): void => {
+    pastedPaths.current = [];
+    bodyEditor.takeSaved();
+  };
   const saveFields = (patch: Parameters<typeof onSave>[0]): void => {
     void onSave(patch);
   };
@@ -454,6 +485,9 @@ export function TaskDetail({
     tasksApi,
     onFieldGone: (reference, before) =>
       void bodyEditor.placeLate(reference, before),
+    onFiles: (paths) => {
+      pastedPaths.current = [...pastedPaths.current, ...paths];
+    },
   });
   const cutsWorktrees = useCutsWorktrees(
     tasksApi,
@@ -494,6 +528,7 @@ export function TaskDetail({
       target: projectTarget,
       folder: projectFolder,
       createWorktree: projectCreatesWorktree,
+      location: projectLocation,
     },
     epic,
     cutsWorktrees,
@@ -987,7 +1022,7 @@ export function TaskDetail({
             if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
               event.preventDefault();
               event.stopPropagation();
-              bodyEditor.cancel();
+              cancelBody();
             }
           }}
         />
@@ -1020,7 +1055,7 @@ export function TaskDetail({
                         ? `${bodyOverLimit.toLocaleString('en-US')} over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit`
                         : undefined
                     }
-                    onReload={bodyEditor.takeSaved}
+                    onReload={takeSavedBody}
                   />
                 </span>
               )}
@@ -1030,7 +1065,7 @@ export function TaskDetail({
                   variant="ghost"
                   size="sm"
                   onMouseDown={keepFieldFocus}
-                  onClick={bodyEditor.cancel}>
+                  onClick={cancelBody}>
                   Cancel
                 </Button>
                 <Button
@@ -1131,6 +1166,16 @@ export function TaskDetail({
               </div>
             )}
             {permissions}
+            <RunsOnField
+              value={task}
+              onChange={saveFields}
+              context={fieldsContext}
+              className={cn(
+                SIDE_ROW_CLASS,
+                SIDE_PRESS_CLASS,
+                '[&>svg:last-child]:hidden',
+              )}
+            />
           </>
         )}
         <span className="flex max-w-full min-w-0 items-center gap-[4px]">
@@ -1223,6 +1268,16 @@ export function TaskDetail({
               {task.branch}
             </span>
           </span>
+        )}
+        {keptCopy === null || !isClosed(task.status) ? null : (
+          <p
+            data-slot="task-kept-copy"
+            className={cn(
+              SIDE_INSET_CLASS,
+              'pt-[2px] text-[12.5px]/[18px] text-muted-foreground max-sm:text-[14px]/[20px]',
+            )}>
+            Worktree kept: {keptCopy}.
+          </p>
         )}
       </SideSection>
       <SideSection name="Files">

@@ -160,6 +160,31 @@ describe('ChatLink — a plain click', () => {
   });
 });
 
+describe('ChatLink — a localhost of the server the chat works on', () => {
+  const PAGE = 'http://localhost:3000/';
+
+  it('opens beside the chat however it is pressed, and is never offered to the system browser', async () => {
+    const openUrl = vi.fn();
+    const pane = controls({
+      openUrl,
+      isOpen: () => false,
+      isOnlyHere: (url) => url === PAGE,
+    });
+    await render(
+      <BrowserPaneContext.Provider value={pane}>
+        <ChatLink href={PAGE}>the page</ChatLink>
+      </BrowserPaneContext.Provider>,
+    );
+
+    expect(click()).toBe(false);
+    expect(click({ button: 0, metaKey: true })).toBe(false);
+    expect(dispatch(anchor(), 'auxclick', { button: 1 })).toBe(false);
+    expect(openUrl.mock.calls).toEqual([[PAGE], [PAGE], [PAGE]]);
+    rightClick();
+    expect(optionLabels()).toEqual(['Open in Geniro browser', 'Copy link']);
+  });
+});
+
 describe('ChatLink — the right-click menu', () => {
   it('opens its three choices in place of the native menu', async () => {
     await render(

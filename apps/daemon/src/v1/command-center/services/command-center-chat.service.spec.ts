@@ -15,6 +15,7 @@ import type { RunWire } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { RunAgentCopy } from '../../agents/utils/run-agent-copy';
+import type { MachineLinks } from '../../machines/services/machine-links.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import type { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import type { TeamMember } from '../../teams/teams.types';
@@ -119,13 +120,68 @@ describe('CommandCenterChatService', () => {
       board as unknown as CommandCenterService,
       events as unknown as CommandCenterEventBus,
       { agentAlone } as unknown as TeamOverlayService,
-      {} as CommandCenterStartGroupsService,
+      {
+        all: () => [
+          {
+            id: 'dev',
+            state: 'no-answer',
+            silentSince: '2026-12-31T10:00:00.000Z',
+          },
+        ],
+      } as unknown as MachineLinks,
+      {
+        turnNote: async () => null,
+      } as unknown as CommandCenterStartGroupsService,
       new StandingPermissionDao(db.em),
     );
   });
 
   afterEach(async () => {
     await db.orm.close(true);
+  });
+
+  it('tells the manager a silent server has not answered, not that its thread works', async () => {
+    let suffix: ((runId: string) => Promise<string | null>) | undefined;
+    Object.assign(chats, {
+      useCommandCenter: (source: {
+        statusSuffix: (runId: string) => Promise<string | null>;
+      }) => {
+        suffix = source.statusSuffix;
+      },
+    });
+    const run = {
+      id: 'thread-1',
+      title: 'Billing cache',
+      status: 'running',
+    } as unknown as RunWire;
+    board.activeThreads.mockResolvedValue({
+      managerRunId: MANAGER,
+      runs: [run],
+    });
+    Object.assign(board, {
+      managerRunId: async () => MANAGER,
+      cardsOf: async () => [
+        {
+          run: {
+            id: 'thread-1',
+            machine: {
+              id: 'dev',
+              gone: false,
+              heardAt: '2026-12-31T09:00:00.000Z',
+            },
+            pullRequests: [],
+            lastActivityAt: null,
+          },
+          column: 'working',
+          contact: { awaitingReply: false },
+        },
+      ],
+    });
+    await roster.join(MANAGER, ['thread-1'], 'auto', new Date());
+    service.onModuleInit();
+
+    expect(await suffix!(MANAGER)).toContain('· no answer since ');
+    expect(await suffix!(MANAGER)).not.toContain('working');
   });
 
   describe('open', () => {
@@ -437,13 +493,17 @@ describe('CommandCenterChatService', () => {
   });
 
   it('tells the manager with every turn until when a thread may go on without the user, and since when it may not', async () => {
-    const runs = ['thread-1', 'thread-2', 'thread-3'].map(
-      (id) =>
-        ({ id, pullRequests: [], lastActivityAt: null }) as unknown as RunWire,
+    const runs = [1, 2, 3, 4, 5].map(
+      (nth) =>
+        ({
+          id: `thread-${nth}`,
+          pullRequests: [],
+          lastActivityAt: null,
+        }) as unknown as RunWire,
     );
     const permissions = new StandingPermissionDao(db.em);
     const give = (threadRunId: string, expiresAt: Date) =>
-      permissions.create({
+      permissions.give({
         groupId: 'group',
         managerRunId: MANAGER,
         threadRunId,
@@ -451,10 +511,15 @@ describe('CommandCenterChatService', () => {
         words: 'go on without me',
         wordsRowId: 'row',
         expiresAt,
+        machineId: null,
+        machineName: null,
       });
     const later = new Date(Date.now() + 3_600_000);
     const takenBack = new Date(Date.now() - 60_000);
-    await give('thread-1', later);
+    await permissions.confirm(await give('thread-1', later));
+    await give('thread-1', new Date(later.getTime() + 60_000));
+    await give('thread-4', later);
+    await permissions.askEnd(await give('thread-5', takenBack), 'user');
     await permissions.end(
       (await give('thread-2', later)).id,
       'user',
@@ -482,11 +547,18 @@ describe('CommandCenterChatService', () => {
     ];
 
     const lines = (await statusSuffix(MANAGER)).split('\n');
-    const [allowed, ended, never] = (await handlesOf()).map(({ handle }) =>
+    const [allowed, ended, never, unconfirmed, unheard] = (
+      await handlesOf()
+    ).map(({ handle }) =>
       lines.find((line) => line.startsWith(`- ${handle} `)),
     );
 
-    expect(allowed).toContain(later.toISOString());
+    expect(allowed).toContain(
+      `may go on without the user until ${later.toISOString()}`,
+    );
+    expect(unconfirmed).not.toContain('may go on without the user');
+    expect(unconfirmed).toContain('has not said that this arrived');
+    expect(unheard).toContain('has not heard yet');
     expect(ended).toContain(takenBack.toISOString());
     expect(never).not.toContain('permission');
     service.onModuleDestroy();

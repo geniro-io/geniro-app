@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { ChatApprovalModeSchema } from '../agents/chat.types';
+import { RunPlaceSchema } from '../machines/machines.types';
 import { AgentKindSchema } from '../runs/runs.types';
 
 /**
@@ -82,6 +83,9 @@ export const ScheduleTargetSchema = z
     modelParameters: z.record(z.string(), z.string()),
     approval: ChatApprovalModeSchema.nullable(),
     configDir: z.string().min(1).nullable(),
+    location: RunPlaceSchema.nullable().describe(
+      "Where it runs: `mac`, or a server's `machine:<id>`; null is where its agent does, else its project",
+    ),
   })
   .meta({ id: 'ScheduleTarget' });
 export type ScheduleTarget = z.infer<typeof ScheduleTargetSchema>;
@@ -214,6 +218,11 @@ export const DueScheduleFireSchema = z
     folder: z.string(),
     dueAt: z.string(),
     branch: z.string(),
+    elsewhere: z
+      .boolean()
+      .describe(
+        'Whether its agent works on another machine, so no worktree is cut here',
+      ),
   })
   .meta({ id: 'DueScheduleFire' });
 export type DueScheduleFire = z.infer<typeof DueScheduleFireSchema>;

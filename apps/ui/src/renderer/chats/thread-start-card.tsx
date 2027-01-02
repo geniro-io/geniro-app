@@ -224,6 +224,7 @@ export function ThreadStartCard({
         projectId: '',
         project: start.project ?? '',
         brief: start.brief ?? '',
+        location: null,
         runsAs: runsAsOf(start, saved, identities),
         startedAt: null,
         place: null,

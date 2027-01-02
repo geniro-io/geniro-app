@@ -1680,6 +1680,10 @@ export const CLAUDE_MCP_LOGIN_FAILURE_MARKERS: readonly string[] = [
  */
 export const CLAUDE_AUTH_LOGIN_ARGS: readonly string[] = ['auth', 'login'];
 
+/** Prints a token for a year and keeps nothing on this computer (2.1.358). */
+export const CLAUDE_SETUP_TOKEN_ARGS: readonly string[] = ['setup-token'];
+export const CLAUDE_SETUP_TOKEN_TIMEOUT_MS = 5 * 60_000;
+
 /**
  * Argv that signs the CLI ITSELF out — the counterpart to
  * {@link CLAUDE_AUTH_LOGIN_ARGS}.

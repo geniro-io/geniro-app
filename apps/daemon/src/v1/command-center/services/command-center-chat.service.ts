@@ -16,6 +16,8 @@ import {
   MANAGER_TITLE,
   UNTITLED_THREAD,
 } from '../../agents/utils/thread-message-text';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { machineSilentSince } from '../../machines/utils/machine-state';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import type { TeamMember } from '../../teams/teams.types';
@@ -50,23 +52,28 @@ function copyOf(agent: TeamMember): RunAgentCopy {
   };
 }
 
+/** Of a thread's permissions, oldest first, what it goes by as far as anybody here knows. */
 function permissionStateOf(
-  row: StandingPermission | undefined,
+  rows: readonly StandingPermission[],
   now: number,
 ): StatusLine['permission'] {
-  if (row === undefined) {
-    return null;
+  const open = rows.filter(
+    ({ endedAt, endAskedAt, expiresAt }) =>
+      endedAt === null && (endAskedAt !== null || expiresAt.getTime() > now),
+  );
+  const row = open.findLast(({ unconfirmed }) => !unconfirmed) ?? open.at(-1);
+  if (row !== undefined) {
+    return row.endAskedAt === null
+      ? {
+          until: row.expiresAt.toISOString(),
+          ...(row.unconfirmed ? { unconfirmed: true } : {}),
+        }
+      : { endedAt: row.endAskedAt.toISOString(), unheard: true };
   }
-  const { endedAt, expiresAt } = row;
-  if (endedAt === null && expiresAt.getTime() > now) {
-    return { until: expiresAt.toISOString() };
-  }
-  return {
-    endedAt: (endedAt !== null && endedAt < expiresAt
-      ? endedAt
-      : expiresAt
-    ).toISOString(),
-  };
+  const last = rows.at(-1);
+  return last === undefined
+    ? null
+    : { endedAt: (last.endedAt ?? last.expiresAt).toISOString() };
 }
 
 /** One roster row with the thread it names, as it stands now. */
@@ -109,6 +116,7 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     private readonly board: CommandCenterService,
     private readonly events: CommandCenterEventBus,
     private readonly library: TeamOverlayService,
+    private readonly links: MachineLinks,
     private readonly groups: CommandCenterStartGroupsService,
     private readonly permissions: StandingPermissionDao,
   ) {}
@@ -397,7 +405,7 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     const now = Date.now();
     const [cards, permissions] = await Promise.all([
       this.board.cardsOf(managerRunId, runs, now),
-      this.permissions.newestOf(
+      this.permissions.listOf(
         runs.map(({ id }) => id),
         new Date(now - PERMISSION_END_TOLD_MS),
       ),
@@ -411,6 +419,9 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
         }
         const pullRequest = card.run.pullRequests.find((pr) => pr.opened);
         const last = card.run.lastActivityAt;
+        const since = card.run.machine
+          ? machineSilentSince(card.run.machine, this.links.all())
+          : null;
         return [
           {
             handle: entry.handle,
@@ -418,7 +429,13 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
             pullRequest: pullRequest?.number ?? null,
             lastActivityAt: last === null ? null : Date.parse(last),
             awaitingReply: card.contact.awaitingReply,
-            permission: permissionStateOf(permissions.get(card.run.id), now),
+            silentSince: since === null ? null : Date.parse(since),
+            permission: permissionStateOf(
+              permissions.filter(
+                ({ threadRunId }) => threadRunId === card.run.id,
+              ),
+              now,
+            ),
           },
         ];
       }),

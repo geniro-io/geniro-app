@@ -174,7 +174,12 @@ function sharedMemberChange<T extends TeamOverlayMember>(change: T): T {
 export function sharedAgentChanges(
   changes: SavedAgentChanges,
 ): SavedAgentChanges {
-  const { commitEmail: _commitEmail, callable: _callable, ...rest } = changes;
+  const {
+    commitEmail: _commitEmail,
+    callable: _callable,
+    location: _location,
+    ...rest
+  } = changes;
   return compactChanges(pictureless(sharedMemberChange(rest)));
 }
 
@@ -492,6 +497,7 @@ function startsAsking(
       ? { pool: agent.pool!.map((slot) => ({ ...slot, approval: 'ask' })) }
       : {}),
     ...(base.callable === true ? { callable: false } : {}),
+    ...(base.location === undefined ? {} : { location: null }),
   };
 }
 

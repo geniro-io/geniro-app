@@ -1,4 +1,5 @@
 import {
+  linkSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -8,7 +9,15 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import {
   FILE_LINES_MAX,
@@ -22,6 +31,7 @@ import {
   removeRepoDir,
   runGit,
 } from './__tests__/git-changes-repo';
+import { hideDataFolder } from './key-files';
 import { readFileLines } from './read-file-lines';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -65,6 +75,52 @@ function expectRefused(result: unknown): void {
 
 describe('readFileLines', () => {
   describe('the working copy', () => {
+    it('refuses a server’s token file, by its own name and through a link', async () => {
+      const file = join(dir, 'server.env');
+      vi.stubEnv('GENIRO_SERVER_ENV_FILE', file);
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+      initGitRepo(dir);
+      writeFileSync(file, 'TOKEN=synthetic-token-marker\n');
+      symlinkSync(file, join(dir, 'notes.txt'));
+
+      expectRefused(await readFileLines(request({ path: 'server.env' })));
+      expectRefused(await readFileLines(request()));
+    });
+
+    it('refuses the login of the geniro command, wherever the shell keeps it, now and in an earlier commit', async () => {
+      initGitRepo(dir);
+      const path = '.config-of-mine/geniro/credentials.json';
+      mkdirSync(join(dir, '.config-of-mine/geniro'), { recursive: true });
+      commitFileIn(dir, path, '{"key":"synthetic-key-marker"}\n', 'home');
+      const at = runGit(dir, ['rev-parse', 'HEAD']);
+      symlinkSync(join(dir, path), join(dir, 'notes.txt'));
+
+      expectRefused(await readFileLines(request({ path })));
+      expectRefused(await readFileLines(request()));
+      expectRefused(await readFileLines(request({ path, at: { sha: at } })));
+    });
+
+    it('refuses the sign-ins a server was given, by any name, now and in an earlier commit', async () => {
+      initGitRepo(dir);
+      hideDataFolder(join(dir, 'data'));
+      onTestFinished(() => hideDataFolder(join(dir, 'nowhere')));
+      mkdirSync(join(dir, 'data'));
+      mkdirSync(join(dir, 'gh'));
+      for (const path of ['data/secrets.json', 'gh/hosts.yml']) {
+        commitFileIn(dir, path, 'synthetic-key-marker\n', 'home');
+        const sha = runGit(dir, ['rev-parse', 'HEAD']);
+        linkSync(join(dir, path), join(dir, 'copy.txt'));
+        expectRefused(await readFileLines(request({ path })));
+        expectRefused(await readFileLines(request({ path, at: { sha } })));
+        if (path.startsWith('data')) {
+          expectRefused(await readFileLines(request({ path: 'copy.txt' })));
+        }
+        rmSync(join(dir, 'copy.txt'));
+      }
+    });
+
     it('answers the lines asked for, with the line count of the whole file', async () => {
       initGitRepo(dir);
       writeFileSync(join(dir, 'notes.txt'), numbered(10));
@@ -140,6 +196,32 @@ describe('readFileLines', () => {
         unavailableReason: null,
       });
     });
+
+    it.each(['still there', 'deleted since'])(
+      'refuses a server’s token file of an earlier commit, %s',
+      async (state) => {
+        const file = join(dir, 'server.env');
+        vi.stubEnv('GENIRO_SERVER_ENV_FILE', file);
+        onTestFinished(() => {
+          vi.unstubAllEnvs();
+        });
+        initGitRepo(dir);
+        commitFileIn(
+          dir,
+          'server.env',
+          'TOKEN=synthetic-token-marker\n',
+          'home',
+        );
+        const at = runGit(dir, ['rev-parse', 'HEAD']);
+        if (state === 'deleted since') {
+          runGit(dir, ['rm', '-q', 'server.env']);
+        }
+
+        expectRefused(
+          await readFileLines(request({ path: 'server.env', at: { sha: at } })),
+        );
+      },
+    );
 
     it('reads a file the working copy has since deleted', async () => {
       initGitRepo(dir);

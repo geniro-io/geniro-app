@@ -26,6 +26,8 @@ import {
 import { untilAborted, WaitAbortedError } from '../../../utils/until-aborted';
 import type { BrowserOp } from '../../browser/browser.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import type { CardPress } from '../../machines/services/home-cards.service';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { MemoryService } from '../../memory/services/memory.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import { placedFacts } from '../../projects/utils/placed-facts';
@@ -35,6 +37,7 @@ import {
   type AnalysisPurpose,
   isTerminalRunStatus,
   type ItemKind,
+  type RunHome,
   type RunStatus,
   type TaskRunPlace,
 } from '../../runs/runs.types';
@@ -102,6 +105,7 @@ import {
   type HostResourceOutcome,
   type HostRowWire,
   type ItemWire,
+  type JoinedWords,
   type McpTurnLoadout,
   type PressTrace,
   type ProjectChatSource,
@@ -162,6 +166,7 @@ import {
   callConversation,
   readCallSeed,
 } from '../utils/call-seed';
+import { cardOriginField, cliCardOrigin } from '../utils/card-origin';
 import {
   abandonedCompactionNotice,
   CarriedCompactionRows,
@@ -352,7 +357,9 @@ import {
   StandingQuestions,
   TURN_ENDED_UNANSWERED,
 } from '../utils/standing-questions';
+import type { StartedBy } from '../utils/started-by';
 import { DATED_BY_STOP, lastSignOfWork } from '../utils/stop-dated-row';
+import { storedQuestion } from '../utils/stored-question';
 import { withoutBreakdown } from '../utils/stored-reading';
 import { memberQuestionIds } from '../utils/team-member-questions';
 import {
@@ -700,6 +707,18 @@ function monitorSinkOf(runId: string, cwd: string): MonitorSink {
     }),
   };
 }
+
+/** A start as it is asked: its place is settled before the chat is made. */
+export type PlacedChatInput = Parameters<ChatService['createChat']>[0] & {
+  /** Where the chat runs; absent and null are this Mac. */
+  location?: string | null;
+  /** On another machine: a new worktree from the project's base, not the folder as it stands. */
+  freshCopy?: boolean;
+  /** The first row of a chat on another machine: that machine alone writes it. */
+  openingNote?: string;
+  /** Whose fire it is on another machine: the copy is filed under it however late it is found. */
+  schedule?: { scheduleId: string; fireId: string };
+};
 
 /**
  * Orchestrates a single-agent chat: validates the run's cwd, drives the chosen
@@ -1272,6 +1291,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
     /** The GitHub account its project acts as. Optional for the positional specs. */
     @Optional() private readonly codeAccounts?: CodeAccountService,
+    @Optional() private readonly machineActs?: MachineActs,
   ) {
     // Here, not in `onModuleInit`: `main.ts` puts a last launch's cards up before the hooks run.
     this.goalCards?.useHost('chat', this);
@@ -1699,6 +1719,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       toolName: deferredCardTool(snapshot),
       input: deferredCardInput(snapshot),
       question,
+      origin: question ? 'question' : 'geniro',
       deferred: true,
       // Accepted at once: the verdict channel is a synchronous WS ack, while
       // delivering this answer is a database write and a new turn. What the ack
@@ -1744,7 +1765,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       }
       case 'project': {
         const outcome: HostProjectInstructionsOutcome = allow
-          ? await this.writeProjectInstructions(runId, snapshot.change)
+          ? await this.writeProjectInstructions(snapshot.change, {
+              runId,
+              requestId: snapshot.requestId,
+            })
           : { status: 'declined' };
         return {
           message: hostProjectInstructionsResultText(
@@ -1756,7 +1780,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       }
       case 'plugin': {
         const outcome: HostPluginOutcome = allow
-          ? await this.writePlugin(snapshot.proposal)
+          ? await this.writePlugin(snapshot.proposal, {
+              runId,
+              requestId: snapshot.requestId,
+            })
           : { status: 'declined' };
         return {
           message: hostPluginResultText(outcome),
@@ -1780,11 +1807,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
 
   /** A project-instructions card's Apply, written as the analysis or project chat that raised it. */
   private writeProjectInstructions(
-    runId: string,
     change: HostProjectInstructions,
+    press: CardPress,
   ): Promise<HostProjectInstructionsOutcome> {
     return (
-      this.projectInstructionWrites?.write(runId, change) ??
+      this.projectInstructionWrites?.apply(change, press) ??
       Promise.resolve({
         status: 'stale',
         reason: 'this daemon cannot write project instructions',
@@ -1810,9 +1837,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   /** A plugin card's Approve, through the writer `v1/plugins` installs. */
   private writePlugin(
     proposal: HostPluginProposal,
+    press: CardPress,
   ): Promise<HostPluginOutcome> {
     return (
-      this.pluginCards?.write(proposal) ??
+      this.pluginCards?.write(proposal, press) ??
       Promise.resolve({
         status: 'stale',
         reason: 'this daemon cannot write plugins',
@@ -1892,7 +1920,78 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.releaseHeldReplies(runId);
       return;
     }
-    void this.sendCardReply(runId, reply);
+    for (const live of this.stillReplies(runId, [reply])) {
+      void this.sendCardReply(runId, live);
+    }
+  }
+
+  /** `replies` without the questions given back with a permission that ended meanwhile: each is put to the user again. */
+  private stillReplies(
+    runId: string,
+    replies: readonly CardReply[],
+  ): CardReply[] {
+    return replies.filter((reply) => {
+      const [cardId] = reply.answers;
+      if (
+        cardId === undefined ||
+        this.deleting.has(runId) ||
+        this.archiving.has(runId) ||
+        this.threadInbox?.returnEnded(runId, reply.text) !== true
+      ) {
+        return true;
+      }
+      this.leavingReplies.set(reply, runId);
+      void this.askUserAgain(runId, cardId).then(async (asked) => {
+        this.leavingReplies.delete(reply);
+        if (!asked) {
+          await this.sendCardReply(runId, reply);
+          return;
+        }
+        await this.answerOutbox?.handedOver(runId, reply.answers);
+        reply.settled?.();
+      });
+      return false;
+    });
+  }
+
+  /** Boot: a question the last launch was giving back is the user's again when that is over. */
+  async askAgainLeftOver(
+    runId: string,
+    { cardId, text }: { cardId: string; text: string },
+  ): Promise<boolean> {
+    return (
+      this.threadInbox?.returnEnded(runId, text) === true &&
+      (await this.askUserAgain(runId, cardId))
+    );
+  }
+
+  /** Put the question of a card that reads as answered on a new one; false when it cannot be. */
+  private async askUserAgain(runId: string, cardId: string): Promise<boolean> {
+    try {
+      const em = this.em.fork();
+      const question = await storedQuestion(this.itemDao, runId, cardId, em);
+      if (question === null) {
+        return false;
+      }
+      const { asked, payload } = question;
+      if (await this.standsAlready(runId, asked)) {
+        return true;
+      }
+      const requestId = randomUUID();
+      const { status } = await this.commitDeferredCard(
+        em,
+        runId,
+        { kind: 'question', requestId, ...asked },
+        { ...payload, id: requestId },
+        'the question could not be put again',
+      );
+      return status === 'posted';
+    } catch (err) {
+      this.logger.error(
+        `run ${runId} could not put its question again: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return false;
+    }
   }
 
   /** Take `requestId` off the cards this run is parked on; the others keep their place. */
@@ -2142,6 +2241,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       toolName: card.toolName,
       input: card.input,
       question: card.question ?? false,
+      origin: 'geniro',
       deferred: true,
       standing: true,
       respond: (allow, answer, optionId) => {
@@ -2501,21 +2601,24 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (stopped && answers.length > 0) {
       this.giveUpReplies(runId, answers);
     }
-    const kept = stopped
+    const waiting = stopped
       ? held.filter((reply) => !answers.includes(reply))
       : held;
-    if (kept.length > 0 && this.mustHoldVerdict(runId)) {
-      this.heldReplies.set(runId, kept);
+    if (waiting.length > 0 && this.mustHoldVerdict(runId)) {
+      this.heldReplies.set(runId, waiting);
       return;
     }
     this.heldReplies.delete(runId);
+    const kept = this.stillReplies(runId, waiting);
     if (kept.length === 0) {
       return;
     }
     // Answers and typed notes are the user's messages, a verdict a note of Geniro's: each kind opens a turn of its own.
     const notes = kept.filter((reply) => reply.typedAt !== undefined);
     const next =
-      [stopped ? [] : answers, notes].find(({ length }) => length > 0) ?? kept;
+      [answers.filter((reply) => kept.includes(reply)), notes].find(
+        ({ length }) => length > 0,
+      ) ?? kept;
     const rest = kept.filter((reply) => !next.includes(reply));
     if (rest.length > 0) {
       this.heldReplies.set(runId, rest);
@@ -3135,6 +3238,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         input: deferredCardInput(snapshot),
         questions: cardQuestions,
         ...attached,
+        ...cardOriginField('question'),
         ...askedBack,
         ...originFields(origin),
       },
@@ -3244,13 +3348,25 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /** {@link createChat} for a client's press, which may be repeated under the same `runId`. */
-  startChat(input: Parameters<ChatService['createChat']>[0]): Promise<RunWire> {
+  async startChat(input: PlacedChatInput): Promise<RunWire> {
+    const elsewhere = await this.remoteStart(input);
+    if (elsewhere !== null) {
+      return elsewhere;
+    }
     return this.messageSends.startRun(
       input.runId,
       async (runId) =>
         (await this.listChats('all', { runId }, { includeSystem: true }))[0],
       () => this.createChat(input),
     );
+  }
+
+  /** Who starts a chat on another machine; null from it is a chat of this Mac. */
+  private remoteStart: (input: PlacedChatInput) => Promise<RunWire | null> =
+    () => Promise.resolve(null);
+
+  useRemoteStart(start: typeof this.remoteStart): void {
+    this.remoteStart = start;
   }
 
   async createChat(input: {
@@ -3330,6 +3446,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     workplace?: TaskRunPlace;
     /** The autopilot or a schedule opens this chat, not the user. See `Run.startedUnattended`. */
     startedUnattended?: boolean;
+    startedBy?: StartedBy;
     /**
      * Which group to file this chat under, when the caller knows better than
      * the folder rule below.
@@ -3346,6 +3463,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
      * absent leaves it to the card and the folder (`ProjectScopeService`).
      */
     projectId?: string | null;
+    /** Sent with a chat another Geniro of the user's own starts here: used in place of this project's own instructions. */
+    projectInstructions?: string | null;
+    /** Sent with it: whose chat this is, and so whose memory, knowledge and MCP servers it works with. */
+    home?: RunHome;
     /**
      * The message the client is about to send as this chat's first. Read once,
      * to list the memory entries it matches first in the run's index; never
@@ -3395,6 +3516,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       taskId: input.taskId ?? null,
       cwd,
       projectId: input.projectId,
+      home: input.home,
     };
     const placement = await this.projectScope.placeNewRun(scopeFacts);
     // Which sidebar group claims a chat opened in this folder. Resolved HERE
@@ -3426,11 +3548,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       );
     }
     const placed = placedFacts(scopeFacts, placement);
-    const { indexIds, ...memory } = await this.memory.runSnapshot(
+    const shared = this.memory.at(input.home);
+    const { indexIds, ...memory } = await shared.runSnapshot(
       placed,
       input.firstMessage,
     );
-    const knowledge = await this.knowledge.runSnapshot(placed);
+    const knowledge = await this.knowledge.at(input.home).runSnapshot(placed);
     const em = this.em.fork();
     const run = await this.runDao.create(
       {
@@ -3459,9 +3582,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         replyLanguage: input.replyLanguage?.trim() || null,
         projectId: placement.projectId,
         projectSource: placement.source,
-        projectInstructions: placement.instructions,
+        projectInstructions:
+          input.projectInstructions === undefined
+            ? placement.instructions
+            : input.projectInstructions,
         ...memory,
         ...knowledge,
+        home: input.home === undefined ? null : JSON.stringify(input.home),
         taskInstructions: input.taskInstructions?.trim() || null,
         editsTeamSlug: input.editsTeamSlug ?? null,
         editsProjectId: input.editsProjectId ?? null,
@@ -3479,6 +3606,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         taskIdentifier: input.taskIdentifier ?? null,
         workplace: input.workplace ?? null,
         startedUnattended: input.startedUnattended === true ? true : null,
+        startedBy:
+          input.startedBy === undefined
+            ? null
+            : JSON.stringify(input.startedBy),
         analysisSourceRunId: input.analysisSource?.runId ?? null,
         analysisSourceSeq: input.analysisSource?.seq ?? null,
         analysisSourceWorking: input.analysisSource?.working ?? null,
@@ -3507,7 +3638,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       runId: run.id,
       createdAt: run.createdAt.toISOString(),
     });
-    await this.memory.countIndexShows(indexIds);
+    await shared.countIndexShows(indexIds);
     if (input.resumeSessionId !== undefined) {
       await this.adoptSession(em, run.id, input, cwd, configDir);
       // The conversation's last turn ended in the user's terminal, so `pending`
@@ -4313,6 +4444,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     teamId: string | null,
   ): Promise<{ deleted: boolean }> {
+    // One on another machine goes there first, and nowhere while it is silent.
+    await this.machineActs?.done(runId, { kind: 'delete' });
     if (teamId === null) {
       return this.delete(runId);
     }
@@ -5172,6 +5305,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    */
   async archive(runId: string, closeTaskId?: string): Promise<RunWire> {
     await messagesArrived(runId);
+    return this.shelve(runId, closeTaskId);
+  }
+
+  /** `isClaimed`: the caller holds the run's claim, so nothing works in it or begins to. */
+  private async shelve(
+    runId: string,
+    closeTaskId?: string,
+    isClaimed = false,
+  ): Promise<RunWire> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (!run) {
@@ -5191,7 +5333,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         card === null
           ? run
           : ((await this.runDao.getById(runId, this.em.fork())) ?? run);
-      if (current.status === 'running' || this.registry.has(runId)) {
+      if (
+        current.status === 'running' ||
+        (!isClaimed && this.registry.has(runId))
+      ) {
         await this.stopForArchive(current);
       }
       // EVERY process of the run — its CLIs and what their agents left running
@@ -5215,6 +5360,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           em,
         ),
       );
+      if (!isClaimed && run.teamId !== null && this.registry.has(runId)) {
+        await this.stopForArchive(run);
+      }
       // Right behind the write, so no later failure parts the card from its
       // thread; its own failure waits until the archive is finished.
       await card?.close().catch((err: unknown) => {
@@ -5260,6 +5408,34 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     } finally {
       this.archiving.delete(runId);
       await card?.release();
+    }
+  }
+
+  /**
+   * Archives the chat unless `isBusy` says it is at work: false then, and
+   * nothing of it was touched. It holds the claim a turn starts with, a team's
+   * too, so a message that comes meanwhile is refused before any of it is kept.
+   */
+  async archiveIdle(
+    runId: string,
+    isBusy: (run: Run) => boolean,
+  ): Promise<boolean> {
+    await messagesArrived(runId);
+    if (await this.isArchived(runId)) {
+      return true;
+    }
+    if (!this.registry.tryClaim(runId)) {
+      return false;
+    }
+    try {
+      const run = await this.runDao.getById(runId, this.em.fork());
+      if (run !== null && isBusy(run)) {
+        return false;
+      }
+      await this.shelve(runId, undefined, true);
+      return true;
+    } finally {
+      this.registry.release(runId);
     }
   }
 
@@ -5781,6 +5957,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       adapter.getConfig().questionToolName,
       event.toolName,
     );
+    const cardOrigin = cliCardOrigin(event, isQuestion);
     if (!stillKept()) {
       respond(false);
       return true;
@@ -5800,6 +5977,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           {
             ...mapped.payload,
             id: cardId,
+            ...cardOriginField(cardOrigin),
             ...(await threadCardFields(
               this.runDao,
               em,
@@ -5841,6 +6019,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         toolName: event.toolName,
         input: event.input,
         question: isQuestion,
+        origin: cardOrigin,
         agentCall: true,
         respond: (allow, answer, optionId) => {
           const { delivered, record } = deliverApprovalAnswer(
@@ -7745,6 +7924,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        */
       joinOnly?: boolean;
       deliveryId?: string;
+      /** Of a join: what it says in place of `text` and `hostRow`, asked in the tick the turn is given it. */
+      joins?: () => JoinedWords;
       /** What the user's row keeps when it must not hold `text` itself (a card's hidden field). */
       storedText?: string;
       /** A press on a card with a hidden field, which is never sent again. */
@@ -7858,6 +8039,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       onHostRowWritten?: () => void;
       joinOnly?: boolean;
       deliveryId?: string;
+      joins?: () => JoinedWords;
       storedText?: string;
       withheld?: boolean;
       review?: ReviewPayload;
@@ -7991,6 +8173,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           {
             row: options.hostRow,
             deliveryId: options.deliveryId ?? randomUUID(),
+            words: options.joins,
           },
         );
       }
@@ -8301,7 +8484,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const runOptions = readAgentOptions(settings.agentOptions);
       const agentOptions = settings.agentKind
         ? this.agentOptionsLive
-          ? this.agentOptionsLive.forTurn(settings.agentKind, runOptions)
+          ? this.agentOptionsLive.forTurn(settings.agentKind, runOptions, runId)
           : runOptions[settings.agentKind]
         : undefined;
 
@@ -8421,27 +8604,22 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       }
       approvalMode = resolved.mode;
 
-      const threadMessages =
-        options.resumeOnly === true ||
-        geniroCommand !== null ||
-        isSlashCommand(text)
-          ? []
-          : ((await this.threadInbox?.takeForTurn(runId, em)) ?? []);
-      const permissionReminder =
-        options.resumeOnly === true ||
-        geniroCommand !== null ||
-        isSlashCommand(text)
-          ? null
-          : ((await this.threadInbox?.permissionReminder(
-              runId,
-              threadMessages,
-            )) ?? null);
-      const pullRequestNews =
-        options.resumeOnly === true ||
-        geniroCommand !== null ||
-        isSlashCommand(text)
-          ? null
-          : ((await this.pullRequestNews?.takeForTurn(runId)) ?? null);
+      const plainTurn =
+        options.resumeOnly !== true &&
+        geniroCommand === null &&
+        !isSlashCommand(text);
+      let threadMessages = plainTurn
+        ? ((await this.threadInbox?.takeForTurn(runId, em)) ?? [])
+        : [];
+      const permissionReminder = plainTurn
+        ? ((await this.threadInbox?.permissionReminder(
+            runId,
+            threadMessages,
+          )) ?? null)
+        : null;
+      const pullRequestNews = plainTurn
+        ? ((await this.pullRequestNews?.takeForTurn(runId)) ?? null)
+        : null;
       /**
        * What the CLI is actually asked this turn.
        *
@@ -8467,31 +8645,36 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         commandCenterSuffix === null
           ? text
           : `${text}\n\n${commandCenterSuffix}`;
-      const turnPrompt =
-        options.resumeOnly === true
-          ? // Nothing is composed for a turn that sends no prompt, so a carried
-            // summary stays owed to the next real message.
-            ''
-          : withCarriedContext(
-              (carriedContext = await this.runDao.readPendingContext(
-                runId,
-                em,
-              )),
-              geniroCommand
-                ? geniroCommand.prompt
-                : [
-                    promptText,
-                    ...(threadMessages.length === 0
-                      ? []
-                      : [threadMessagesPrompt(threadMessages)]),
-                    ...(permissionReminder === null
-                      ? []
-                      : [permissionReminder]),
-                    ...(pullRequestNews === null
-                      ? []
-                      : [pullRequestNews.prompt]),
-                  ].join('\n\n'),
-            );
+      // Nothing is composed for a turn that sends no prompt, so a carried
+      // summary stays owed to the next real message.
+      if (options.resumeOnly !== true) {
+        carriedContext = await this.runDao.readPendingContext(runId, em);
+      }
+      const carried = carriedContext;
+      const turnPrompt = (): string => {
+        if (options.resumeOnly === true) {
+          return '';
+        }
+        if (geniroCommand) {
+          return withCarriedContext(carried, geniroCommand.prompt);
+        }
+        if (threadMessages.length > 0) {
+          threadMessages = this.threadInbox?.handOver(threadMessages) ?? [];
+        }
+        const allowed =
+          this.threadInbox?.handOverReminder(permissionReminder) ?? null;
+        return withCarriedContext(
+          carried,
+          [
+            promptText,
+            ...(threadMessages.length === 0
+              ? []
+              : [threadMessagesPrompt(threadMessages)]),
+            ...(allowed === null ? [] : [allowed]),
+            ...(pullRequestNews === null ? [] : [pullRequestNews.prompt]),
+          ].join('\n\n'),
+        );
+      };
 
       const node = await this.nodeStateDao.getByRunNode(
         runId,
@@ -8767,10 +8950,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * same turn (measured — 14 seconds later on the reported run), and a map
        * outliving the turn would offer a card the sweep has already closed.
        */
-      const standingQuestions = new StandingQuestions((requestId) => {
-        void this.answerOutbox?.handedOver(runId, [requestId]);
-        heldAnswers.get(requestId)?.();
-      });
+      const standingQuestions = new StandingQuestions(
+        (requestId) => {
+          void this.answerOutbox?.handedOver(runId, [requestId]);
+          heldAnswers.get(requestId)?.();
+        },
+        (outcome) =>
+          outcome.status === 'answered' &&
+          this.threadInbox?.returnEnded(runId, outcome.answer) === true,
+      );
       /** What ends the wait on each answer given while no ask was on the line. */
       const heldAnswers = new Map<string, () => void>();
       /** What each of this turn's own cards asks, by request id, for a hand-over at its end. */
@@ -8940,6 +9128,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   input,
                   questions: hostCardQuestions(questions),
                   ...attached,
+                  ...cardOriginField('question'),
                   ...askedBack,
                   ...originFields(origin),
                 },
@@ -8978,6 +9167,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // asking the user something, not a tool held at a permission
               // gate.
               question: true,
+              origin: 'question',
               respond: (allow, answer) => {
                 if (record.closed) {
                   return false;
@@ -9109,6 +9299,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             toolName: card.toolName,
             input: card.input,
             question: false,
+            origin: 'geniro',
             respond: (allow, answer) => {
               // Liveness is answered SYNCHRONOUSLY, because that is what the
               // registry's contract returns — while the write itself is async,
@@ -9187,7 +9378,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           origin,
           what: 'a project-instructions card',
           outstanding: outstandingProjectChanges,
-          write: () => this.writeProjectInstructions(runId, change),
+          write: (press) =>
+            this.writeProjectInstructions(change, { runId, ...press }),
           verdictOf: projectInstructionsVerdict,
           declined: { status: 'declined' },
           unavailable: (reason) => ({ status: 'unavailable', reason }),
@@ -9213,7 +9405,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           origin,
           what: 'a plugin card',
           outstanding: outstandingPlugins,
-          write: () => this.writePlugin(proposal),
+          write: (press) => this.writePlugin(proposal, { runId, ...press }),
           verdictOf: pluginVerdict,
           declined: { status: 'declined' },
           unavailable: (reason) => ({ status: 'unavailable', reason }),
@@ -9315,6 +9507,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             toolName: HOST_PLAN_TOOL,
             input,
             question: false,
+            origin: 'geniro',
             respond: (allow, answer) => {
               const note =
                 answer !== undefined && answer.trim().length > 0
@@ -9610,7 +9803,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             cwd,
             mcp: adapter.getConfig().mcp,
             isOff: (name) =>
-              this.mcpGateway?.isOffEverywhere(agentKind, name) ?? false,
+              this.mcpGateway?.isOffEverywhere(agentKind, name, runId) ?? false,
           },
           this.agentMcp,
           (message) => this.logger.warn(message),
@@ -9697,7 +9890,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               hostEndpoint: hostEndpointPath(runId, SINGLE_AGENT_NODE, null),
               token: callToken,
               names: gateway.servers,
-              toolsHidden: (this.geniroToolsMode?.mode ?? 'classic') === 'code',
+              toolsHidden:
+                (this.geniroToolsMode?.modeOf(runId) ?? 'classic') === 'code',
               sameServers: gateway.sameServers,
             });
       const mcpDisabled = [
@@ -9708,7 +9902,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       ];
       const sameServers = gatewaySameServerPrompt(
         mcpGateway.length > 0 ? (gateway?.sameServers ?? []) : [],
-        (this.geniroToolsMode?.mode ?? 'classic') === 'code',
+        (this.geniroToolsMode?.modeOf(runId) ?? 'classic') === 'code',
       );
       if (sameServers !== null) {
         this.sessions.oweKeyNote(runId, sameServers);
@@ -9719,6 +9913,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // every message re-booting the user's MCP servers — and whatever one of
       // them owns, up to a browser they are logged into.
       let owningSession: AgentSession | null = null;
+      let promptTaken = false;
       this.turnFolders?.oweMoveNote(runId, runId);
       if (startStop.signal.aborted) {
         throw new WaitAbortedError(STOPPED_BEFORE_LAUNCH);
@@ -9748,8 +9943,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           taskInstructions,
           teamInstructions,
           agentOptions,
-          geniroTools: this.geniroToolsMode?.mode ?? 'classic',
-          codeModeBridges: this.geniroToolsMode?.bridges,
+          geniroTools: this.geniroToolsMode?.modeOf(runId) ?? 'classic',
+          codeModeBridges: this.geniroToolsMode?.bridgesOf(runId),
+          ...(run.home ? { awayFromMac: true } : {}),
           ...(lessonsLane === undefined ? {} : { lessonsLane }),
           resumeSessionId,
           // Only ever set alongside a resume id — `retry` refuses the pairing
@@ -9791,6 +9987,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             const read = carriedContext;
             carriedContext = null;
             enqueue(() => this.runDao.clearPendingContext(runId, read, em));
+          }
+          if (plainTurn && !promptTaken && showsPromptTaken(event)) {
+            promptTaken = true;
+            enqueue(async () => this.threadInbox?.turnStarted(runId));
           }
           // Serialize handling so seq allocation and writes stay ordered even
           // though onEvent is a sync callback firing as stdout arrives.
@@ -10038,6 +10238,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 {
                   allowListed: allowList !== undefined,
                   disabled: mcpDisabled,
+                  ...(gateway?.accountConnectionsOff
+                    ? { connectionsOff: true }
+                    : {}),
                 },
               );
               return;
@@ -10322,6 +10525,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // transcript, so a repeat drew the new card already answered or
               // already expired (`ApprovalRegistry.mintCardId`).
               const cardId = this.approvals.mintCardId(event.id);
+              const cardOrigin = cliCardOrigin(event, isQuestion);
               this.rememberCardId(runId, event.id, cardId);
               try {
                 await this.persist(
@@ -10333,6 +10537,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   {
                     ...mapped.payload,
                     id: cardId,
+                    ...cardOriginField(cardOrigin),
                     ...(await threadCardFields(
                       this.runDao,
                       em,
@@ -10365,6 +10570,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 toolName: event.toolName,
                 input: event.input,
                 question: isQuestion,
+                origin: cardOrigin,
                 agentCall: true,
                 respond: (allow, answer, pickedOptionId) => {
                   // A gateway grant is Geniro's to keep, not the CLI's: the
@@ -10911,12 +11117,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // written but that no durable item covers. Persist it once, flagged,
           // so an afterSeq replay shows the same transcript they saw. The only
           // item row the live plane is ever allowed to create.
-          await this.persistPartialTail(
-            em,
-            runId,
-            this.partials.takeTail(runId, SINGLE_AGENT_NODE, null),
-          );
-          this.partials.clearRun(runId);
+          // Once the next turn has begun, the words being written are its own.
+          if (!this.registry.has(runId)) {
+            await this.persistPartialTail(
+              em,
+              runId,
+              this.partials.takeTail(runId, SINGLE_AGENT_NODE, null),
+            );
+          }
+          if (!this.registry.has(runId)) {
+            this.partials.clearRun(runId);
+          }
           // The turn is over, so nothing is being held for anything. Cleared
           // on EVERY settle path (the finalizer runs for a failure and a cancel
           // too), or a run that was held when it died would keep telling every
@@ -11370,7 +11581,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     text: string,
     images: SendMessageImage[],
     backgroundWork?: FollowUpBackgroundWork,
-    joined?: { row: HostRowWire; deliveryId: string },
+    joined?: {
+      row: HostRowWire;
+      deliveryId: string;
+      words?: () => JoinedWords;
+    },
     storedText?: string,
     {
       withheld,
@@ -11408,8 +11623,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // row's `deliveryId`; rename it on both sides.
     const deliveryId = joined?.deliveryId ?? randomUUID();
     beforeHandOff?.();
+    const words = joined?.words?.();
     const delivered = handle.sendUserMessage({
-      text,
+      text: words?.prompt ?? text,
       images: attachments.map((attachment) => ({
         path: this.attachments.pathOf(runId, attachment.id),
         mediaType: attachment.mediaType,
@@ -11431,7 +11647,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         await this.seqs.reserve(runId),
         'system',
         null,
-        joined.row,
+        words?.row ?? joined.row,
       );
     }
     // The other write that changes no status: a follow-up joins a turn that is

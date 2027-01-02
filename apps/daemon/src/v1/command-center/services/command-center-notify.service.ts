@@ -93,10 +93,21 @@ const RECEIPT_WAIT_MS = 1000;
  */
 type ThreadAnswerOutcome = 'waiting' | 'delivered' | 'unconfirmed' | LostAnswer;
 
-/** The column a thread was last seen to enter, and when that was read. */
+/** The column a thread was last seen to enter, when that was read, and its last finish and activity as they stood then. */
 interface Reading {
   column: CommandCenterColumn;
   at: number;
+  finishedAt: string | null;
+  activeAt: string | null;
+}
+
+function readingOf(run: RunWire, column: CommandCenterColumn): Reading {
+  return {
+    column,
+    at: Date.now(),
+    finishedAt: run.attentionAt ?? null,
+    activeAt: run.lastActivityAt ?? null,
+  };
 }
 
 /** A thread's open request, relayed as a card in the manager chat. */
@@ -211,9 +222,18 @@ function announcedInOldForm(
   );
 }
 
-/** Whether the thread's newest finish came after `at`: a whole turn may pass between two readings that both find it done. */
-function finishedSince(run: RunWire, at: number): boolean {
-  return Date.parse(run.attentionAt ?? '') > at;
+/**
+ * Whether the thread finished again after this reading: a whole turn may pass
+ * between two that both find it done. A finish may be dated a moment after it
+ * was read. One on a server is dated by the clock there and heard of later, so
+ * it is another one when its date changed and the thread worked in between.
+ */
+function finishedSince(run: RunWire, reading: Reading): boolean {
+  const now = readingOf(run, reading.column);
+  return (run.machine ?? null) === null
+    ? Date.parse(now.finishedAt ?? '') > reading.at
+    : now.finishedAt !== reading.finishedAt &&
+        now.activeAt !== reading.activeAt;
 }
 
 function doneRowOf(
@@ -514,11 +534,11 @@ export class CommandCenterNotifyService
       run.status !== 'failed' &&
       column === 'done' &&
       previous?.column === 'done' &&
-      !finishedSince(run, previous.at)
+      !finishedSince(run, previous)
     ) {
       return;
     }
-    this.readings.set(runId, { column, at: Date.now() });
+    this.readings.set(runId, readingOf(run, column));
     if (run.status === 'failed') {
       await this.announceFailure(
         managerRunId,

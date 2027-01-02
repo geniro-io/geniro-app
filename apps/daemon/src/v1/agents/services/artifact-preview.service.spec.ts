@@ -2,6 +2,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { ConflictException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -10,10 +11,12 @@ import type {
   PreviewShot,
 } from '../../browser/browser.types';
 import type { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
+import type { HomeAsks } from '../../machines/services/home-asks.service';
 import { MAX_ARTIFACT_HTML_BYTES } from '../chat.types';
 import {
   ARTIFACT_PREVIEW_TTL_MS,
   ArtifactPreviewService,
+  MAX_PREVIEW_PAGE_BYTES,
 } from './artifact-preview.service';
 import { ArtifactStoreService } from './artifact-store.service';
 
@@ -77,6 +80,7 @@ describe('ArtifactPreviewService', () => {
   let answer: (pages: HeldPages) => BrowserOutcome;
   let requests: number;
   let previews: ArtifactPreviewService;
+  let window: BrowserBridgeService;
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'geniro-artifact-preview-'));
@@ -88,7 +92,7 @@ describe('ArtifactPreviewService', () => {
       text: '',
       shots: [shot('dark'), shot('light')],
     });
-    const bridge = {
+    window = {
       request: (request: Omit<BrowserRequest, 'id'>) => {
         requests += 1;
         if (request.op.kind !== 'artifactPreview') {
@@ -112,7 +116,7 @@ describe('ArtifactPreviewService', () => {
         return Promise.resolve(answer(held));
       },
     } as unknown as BrowserBridgeService;
-    previews = new ArtifactPreviewService(store, bridge);
+    previews = new ArtifactPreviewService(store, window);
   });
 
   afterEach(() => {
@@ -299,6 +303,89 @@ describe('ArtifactPreviewService', () => {
       status: 'unavailable',
       reason: 'No Geniro window on the Mac is connected to the daemon',
     });
+  });
+
+  const homes = (isAway: boolean) => {
+    const asked: { kind: string; html: string }[] = [];
+    let answerAsk: (runId: string, ask: { html: string }) => unknown = () => ({
+      status: 'drawn',
+      shots: [shot('light'), shot('dark')],
+    });
+    const registered = new Map<string, typeof answerAsk>();
+    const home = {
+      isAway: () => isAway,
+      answers: (kind: string, doer: typeof answerAsk) =>
+        registered.set(kind, doer),
+      ask: async (runId: string, ask: { kind: string; html: string }) => {
+        asked.push(ask);
+        return answerAsk(runId, ask);
+      },
+    } as unknown as HomeAsks;
+    return {
+      home,
+      asked,
+      registered,
+      reply: (next: typeof answerAsk) => (answerAsk = next),
+    };
+  };
+  const bridgeless = {
+    request: () => {
+      throw new Error('this computer has no window');
+    },
+  } as unknown as BrowserBridgeService;
+
+  it('has the Mac of a server chat draw the finished page, pictures in it and nothing else asked', async () => {
+    const server = homes(true);
+    const away = new ArtifactPreviewService(store, bridgeless, server.home);
+
+    const outcome = await away.preview(RUN, 'lead', {
+      id: 'totals',
+      title: 'Totals',
+      html: PAGE,
+    });
+
+    expect(outcome).toMatchObject({
+      status: 'previewed',
+      shots: [shot('light'), shot('dark')],
+    });
+    expect(server.asked).toEqual([
+      { kind: 'previewPage', html: expect.stringContaining('<h2>Totals</h2>') },
+    ]);
+  });
+
+  it('tells the agent why, and goes on, where the Mac is not there', async () => {
+    const server = homes(true);
+    server.reply(() => {
+      throw new ConflictException('MAC_AWAY', 'The Mac is not connected now');
+    });
+    const away = new ArtifactPreviewService(store, bridgeless, server.home);
+
+    await expect(
+      away.preview(RUN, 'lead', { title: 'Totals', html: PAGE }),
+    ).resolves.toEqual({
+      status: 'unavailable',
+      reason: 'The Mac is not connected now',
+    });
+  });
+
+  it('draws what a server sent, on this computer, and refuses a page larger than a publish allows', async () => {
+    const mac = homes(false);
+    const here = new ArtifactPreviewService(
+      store,
+      (previews as unknown as { bridge: BrowserBridgeService }).bridge,
+      mac.home,
+    );
+    here.onModuleInit();
+    const draw = mac.registered.get('previewPage')!;
+
+    await expect(draw(RUN, { html: PAGE })).resolves.toMatchObject({
+      status: 'drawn',
+    });
+    expect(requests).toBe(1);
+    await expect(
+      draw(RUN, { html: 'x'.repeat(MAX_PREVIEW_PAGE_BYTES + 1) }),
+    ).resolves.toMatchObject({ status: 'unavailable' });
+    expect(requests).toBe(1);
   });
 
   it('lets a page the window never asked for go after its time', async () => {

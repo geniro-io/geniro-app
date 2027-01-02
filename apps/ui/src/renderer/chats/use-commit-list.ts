@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 
 import type { CommitEntry, PullRequestRef } from '../../shared/contracts';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useWhenBack } from '../components/use-retried-read';
 import { describeMainError } from '../daemon-api';
+import { type FolderHost, FolderHostContext } from '../folder-host';
 import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 
 export type CommitSource =
@@ -41,13 +42,9 @@ function sourceKey(source: CommitSource): string {
     : `pull-request\0${source.ref.url}`;
 }
 
-function ask(source: CommitSource): Promise<Answer> {
+function ask(source: CommitSource, host: FolderHost): Promise<Answer> {
   if (source.kind === 'folder') {
-    return window.geniro.listCommits(
-      source.folder,
-      source.baseSha,
-      source.runId,
-    );
+    return host.listCommits(source.folder, source.baseSha, source.runId);
   }
   return window.geniro.getPullRequestCommits([source.ref]).then(
     ([answer]) =>
@@ -64,6 +61,7 @@ export function useCommitReading(
   enabled: boolean,
   reloadKey = 0,
 ): CommitReading {
+  const host = useContext(FolderHostContext);
   const key = sourceKey(source);
   const [held, setHeld] = useState<Held>({
     key,
@@ -84,7 +82,7 @@ export function useCommitReading(
         : { key, commits: null, truncated: false, error: null }),
       loading: true,
     }));
-    ask(source).then(
+    ask(source, host).then(
       (answer) => {
         if (issued.current !== mine) {
           return;

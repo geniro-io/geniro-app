@@ -3,7 +3,10 @@ import type { GeniroToolsModeService } from '../../../agents/services/geniro-too
 import { ALWAYS_LOADED_TOOL_META } from '../../../teams/teams.types';
 import { apiIndex, offeredFunctions } from '../../code-mode/api-catalog';
 import type { CodeModeService } from '../../code-mode/code-mode.service';
-import { capabilityIndexLine } from '../../code-mode/script-capability';
+import {
+  capabilityIndexLine,
+  functionsOf,
+} from '../../code-mode/script-capability';
 import type {
   McpCallContext,
   McpListContext,
@@ -31,7 +34,7 @@ export class ExecuteTool extends BaseMcpTool {
 
   constructor(
     private readonly codeMode: CodeModeService,
-    private readonly mode: Pick<GeniroToolsModeService, 'mode'>,
+    private readonly mode: Pick<GeniroToolsModeService, 'modeOf'>,
     /** Every other tool, as the classic listing would offer it. */
     private readonly api: () => readonly McpTool[],
   ) {
@@ -40,7 +43,7 @@ export class ExecuteTool extends BaseMcpTool {
 
   protected isOffered(context: McpListContext): boolean {
     return (
-      this.mode.mode === 'code' &&
+      this.mode.modeOf(context.runId) === 'code' &&
       (offeredFunctions(this.api(), context).size > 0 ||
         this.codeMode.offeredCapabilities(context).length > 0)
     );
@@ -52,7 +55,7 @@ export class ExecuteTool extends BaseMcpTool {
     const index = [
       apiIndex(functions),
       ...capabilities.flatMap((capability) =>
-        [...capability.functions.values()].map(capabilityIndexLine),
+        [...functionsOf(capability, context).values()].map(capabilityIndexLine),
       ),
     ]
       .filter((lines) => lines !== '')

@@ -622,6 +622,7 @@ export function ConnectionsWindow({
               sameAs={{
                 rows: rows.filter(
                   (other) =>
+                    actions.onSame !== undefined &&
                     other !== row &&
                     other.group !== 'gone' &&
                     other.group !== 'unseen' &&
@@ -646,10 +647,15 @@ export function ConnectionsWindow({
               }}
               {...actions}
               rowRef={asked ? takeLostFocus : undefined}
-              onSame={(said, same) => {
-                setRegrouped((was) => new Set([...was, ...said.map(partKey)]));
-                actions.onSame(said, same);
-              }}
+              onSame={
+                actions.onSame &&
+                ((said, same) => {
+                  setRegrouped(
+                    (was) => new Set([...was, ...said.map(partKey)]),
+                  );
+                  actions.onSame?.(said, same);
+                })
+              }
               onRetry={(keys) => onRefresh(keys)}
               onOpenServer={openServer}
             />

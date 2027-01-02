@@ -289,6 +289,24 @@ describe('RemoteAccess.revokeDevice', () => {
   });
 });
 
+describe('RemoteAccess.pairOverSsh', () => {
+  it('keeps one session an access and leaves the code a phone is typing', async () => {
+    const { remoteAccess } = makeHarness(true);
+    await remoteAccess.sync();
+    const { pairingCode } = remoteAccess.state();
+
+    remoteAccess.pairOverSsh('Mac', 'key-1');
+    expect(remoteAccess.state().pairingCode).toBe(pairingCode);
+    remoteAccess.pairOverSsh('Mac again', 'key-1');
+    remoteAccess.pairOverSsh('Another', 'key-2');
+
+    expect(remoteAccess.owners()).toEqual([
+      expect.objectContaining({ accessId: 'key-2', label: 'Another' }),
+      expect.objectContaining({ accessId: 'key-1', label: 'Mac again' }),
+    ]);
+  });
+});
+
 describe('RemoteAccess.revokeDevice against a real gateway', () => {
   const HOST_NAME = 'remote-access-test-host';
   const cleanups: (() => Promise<void> | void)[] = [];
@@ -530,6 +548,26 @@ describe('a paired device’s event stream against a real gateway', () => {
     remoteAccess.daemonStarting('started');
     expect(await early.received(STARTED)).toBe(true);
     expect(await late.received(STARTED)).toBe(true);
+  });
+
+  it('tells a paired device that a machine changed, without what changed', async () => {
+    const { remoteAccess, port } = await startGateway();
+    const phone = await openEvents(port, { cookie: 'geniro_remote=phone' });
+
+    remoteAccess.machinesChanged();
+
+    expect(await phone.received('event: machines\ndata: {}\n\n')).toBe(true);
+  });
+
+  it('tells a paired device that the copy of a finished card was kept or went', async () => {
+    const { remoteAccess, port } = await startGateway();
+    const phone = await openEvents(port, { cookie: 'geniro_remote=phone' });
+
+    remoteAccess.keptWorktreesChanged();
+
+    expect(await phone.received('event: kept-worktrees\ndata: {}\n\n')).toBe(
+      true,
+    );
   });
 
   it('opens no stream for an unpaired device or a foreign page, and tells them nothing', async () => {

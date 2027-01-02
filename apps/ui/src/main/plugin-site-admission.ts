@@ -13,15 +13,32 @@ export async function daemonAdmitsSite(
   port: number,
   signal: AbortSignal,
 ): Promise<boolean> {
-  if (handle === null) {
-    return false;
-  }
+  return (
+    handle !== null &&
+    siteAdmitted(
+      `http://${handle.host}:${handle.port}`,
+      { authorization: `Bearer ${handle.token}` },
+      host,
+      port,
+      signal,
+    )
+  );
+}
+
+/** The same question to the daemon behind `origin`, this Mac's or another machine's. */
+export async function siteAdmitted(
+  origin: string,
+  headers: Record<string, string>,
+  host: string,
+  port: number,
+  signal: AbortSignal,
+): Promise<boolean> {
   const query = new URLSearchParams({ host, port: String(port) }).toString();
   try {
-    const res = await fetch(
-      `http://${handle.host}:${handle.port}/v1/plugins/sites/admits?${query}`,
-      { headers: { authorization: `Bearer ${handle.token}` }, signal },
-    );
+    const res = await fetch(`${origin}/v1/plugins/sites/admits?${query}`, {
+      headers,
+      signal,
+    });
     if (!res.ok) {
       return false;
     }

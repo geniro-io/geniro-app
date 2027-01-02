@@ -7,7 +7,7 @@ describe('AgentOptionsService', () => {
     const service = new AgentOptionsService();
 
     expect(
-      service.forTurn('claude', { claude: { browserTools: true } }),
+      service.forTurn('claude', { claude: { browserTools: true } }, 'run-1'),
     ).toEqual({ browserTools: true });
   });
 
@@ -16,7 +16,7 @@ describe('AgentOptionsService', () => {
     service.set({ claude: { browserTools: false } });
 
     expect(
-      service.forTurn('claude', { claude: { browserTools: true } }),
+      service.forTurn('claude', { claude: { browserTools: true } }, 'run-1'),
     ).toEqual({ browserTools: false });
   });
 
@@ -25,7 +25,7 @@ describe('AgentOptionsService', () => {
     service.set({ 'cursor-agent': { maxMode: false } });
 
     expect(
-      service.forTurn('claude', { claude: { browserTools: true } }),
+      service.forTurn('claude', { claude: { browserTools: true } }, 'run-1'),
     ).toBeUndefined();
   });
 
@@ -37,7 +37,7 @@ describe('AgentOptionsService', () => {
 
     expect(service.current).toEqual({});
     expect(
-      service.forTurn('claude', { claude: { browserTools: true } }),
+      service.forTurn('claude', { claude: { browserTools: true } }, 'run-1'),
     ).toBeUndefined();
   });
 });

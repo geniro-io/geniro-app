@@ -14,6 +14,7 @@ const agent = (id: string, name: string, role: string): SavedAgentWire => ({
   agent: { name, role, agent: 'claude', approval: 'ask' },
   changes: null,
   settingsAsleep: false,
+  location: null,
 });
 
 const meta = {

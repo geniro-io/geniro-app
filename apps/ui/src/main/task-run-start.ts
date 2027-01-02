@@ -9,6 +9,7 @@ import {
   type TaskRunStartResult,
   type TaskStartPlace,
 } from '../shared/contracts';
+import { MACHINE_START_TIMEOUT_MS } from '../shared/machines';
 import {
   daemonPost,
   daemonRead,
@@ -71,6 +72,8 @@ export interface RunTask {
    * on the branch that is out there. The daemon decides it.
    */
   checkout: boolean;
+  /** Its agent works on another machine: nothing is cut here. The daemon decides it. */
+  elsewhere?: boolean;
   /** The card's own worktree folder, when it has one. */
   worktreePath: string | null;
 }
@@ -256,7 +259,7 @@ export function changedFilesLine(count: number | null): string {
 export async function startRunIn(
   deps: RunStartDeps,
   handle: DaemonHandle,
-  task: Pick<RunTask, 'taskId' | 'status'>,
+  task: Pick<RunTask, 'taskId' | 'status' | 'elsewhere'>,
   place: RunPlace,
   starter: RunStarter,
   prompt = '',
@@ -284,7 +287,10 @@ export async function startRunIn(
       ...(prompt.trim() === '' ? {} : { prompt: prompt.trim() }),
       ...snapshot,
     },
-    deps.fetchTimeoutMs,
+    // Only a person waits for the clone: a tick would hold every other start.
+    task.elsewhere === true && starter.startedBy === 'user'
+      ? MACHINE_START_TIMEOUT_MS
+      : deps.fetchTimeoutMs,
   );
 }
 
@@ -323,7 +329,7 @@ export async function startCardPress(
     return refusedPress(error);
   }
   let worktree: Worktree | null = null;
-  if (!task.attached && !task.checkout) {
+  if (!task.attached && !task.checkout && task.elsewhere !== true) {
     const prepared = await prepareRunWorktree(deps, task);
     if (!prepared.ok) {
       return { ok: false, error: prepared.gitLine };
@@ -340,7 +346,11 @@ export async function startCardPress(
             folder: task.folder,
             checkout: { confirmed: press.confirmed === true },
           }
-        : { stampDir: task.worktreePath ?? task.folder, branch: null };
+        : {
+            stampDir: task.worktreePath ?? task.folder,
+            branch: null,
+            ...(task.elsewhere === true ? { folder: task.folder } : {}),
+          };
   try {
     await startRunIn(
       deps,
@@ -393,7 +403,9 @@ async function startEpicRun(
         ...(worktree === null ? {} : { worktree: worktree.id, folder }),
         ...(await runSnapshotOf(deps, worktree?.path ?? folder)),
       },
-      deps.fetchTimeoutMs,
+      place === 'machine' && startedBy === 'user'
+        ? MACHINE_START_TIMEOUT_MS
+        : deps.fetchTimeoutMs,
     );
   } catch (error) {
     if (
@@ -531,6 +543,7 @@ async function cardToRun(
     folder,
     attached: place === 'thread',
     checkout: place === 'checkout',
+    elsewhere: place === 'machine',
     worktreePath:
       typeof card.worktreePath === 'string' && card.worktreePath.trim() !== ''
         ? card.worktreePath

@@ -21,6 +21,7 @@ const ROSA: SavedAgentWire = {
   agent: { name: 'Rosa', agent: 'claude', approval: 'auto' },
   changes: null,
   settingsAsleep: false,
+  location: null,
 };
 
 const PROJECTS = [

@@ -1,3 +1,4 @@
+import type { AccessKeysState } from '../../shared/access-keys';
 import type {
   SearchModelState,
   SpeechModelState,
@@ -116,6 +117,13 @@ const NO_GIT: GitInfo = {
 };
 
 /** The switch-off zero state: nothing listening, nothing to show. */
+const NO_ACCESS_KEYS: AccessKeysState = {
+  keys: [],
+  url: null,
+  problem: null,
+  commandFolder: null,
+};
+
 const REMOTE_ACCESS_OFF: RemoteAccessState = {
   enabled: false,
   listening: false,
@@ -461,6 +469,7 @@ export function createPreloadStub(
         ok: true,
         place: {
           place: 'worktree',
+          continues: false,
           folder: '/Users/dev/acme',
           repository: true,
           branch: 'main',
@@ -468,6 +477,7 @@ export function createPreloadStub(
           workingThreads: [],
           changedFiles: 0,
           existing: null,
+          location: null,
         },
       });
     },
@@ -478,6 +488,10 @@ export function createPreloadStub(
     settleTaskWorktree: (): Promise<TaskWorktreeSettleResult> => {
       note('settleTaskWorktree');
       return Promise.resolve({ removed: true, committed: true, kept: null });
+    },
+    readKeptWorktrees: (): Promise<Record<string, string>> => {
+      note('readKeptWorktrees');
+      return Promise.resolve({});
     },
     nudgeSchedules: (): Promise<void> => {
       note('nudgeSchedules');
@@ -707,6 +721,76 @@ export function createPreloadStub(
     },
     onNotificationActivated: () => noSubscription('onNotificationActivated'),
 
+    resolveFolder: (path) => {
+      note('resolveFolder');
+      return Promise.resolve(path);
+    },
+    listMachines: () => {
+      note('listMachines');
+      return Promise.resolve([]);
+    },
+    onKeptWorktreesChanged: () => noSubscription('onKeptWorktreesChanged'),
+    onMachinesChanged: () => noSubscription('onMachinesChanged'),
+    addMachine: () => {
+      note('addMachine');
+      return Promise.resolve({
+        ok: false as const,
+        problem: 'Nothing answers at this address.',
+        fix: null,
+        needsAddress: false,
+      });
+    },
+    renameMachine: () => {
+      note('renameMachine');
+      return Promise.reject(new Error('This machine is not in the list.'));
+    },
+    removeMachine: () => {
+      note('removeMachine');
+      return Promise.resolve({
+        accessCommand: null,
+        keyKept: null,
+        signInsLeft: false,
+        signInsStay: false,
+        signInsProblem: null,
+        notErased: [],
+        unreturned: [],
+      });
+    },
+    openMachine: () => {
+      note('openMachine');
+      return Promise.resolve();
+    },
+    callMachine: (() => {
+      note('callMachine');
+      return Promise.reject(new Error('No machine in this fixture.'));
+    }) as GeniroApi['callMachine'],
+    getMachineFiles: () => {
+      note('getMachineFiles');
+      return Promise.resolve({ files: [], allowed: null });
+    },
+    forgetUnendedSignIn: () => {
+      note('forgetUnendedSignIn');
+      return Promise.resolve();
+    },
+    allowMachineFiles: () => {
+      note('allowMachineFiles');
+      return Promise.resolve();
+    },
+    getAccessKeys: () => {
+      note('getAccessKeys');
+      return Promise.resolve(NO_ACCESS_KEYS);
+    },
+    createAccessKey: () => {
+      note('createAccessKey');
+      return Promise.resolve({
+        secret: 'geniro_sample',
+        state: NO_ACCESS_KEYS,
+      });
+    },
+    revokeAccessKey: () => {
+      note('revokeAccessKey');
+      return Promise.resolve(NO_ACCESS_KEYS);
+    },
     getRemoteAccess: (): Promise<RemoteAccessState> => {
       note('getRemoteAccess');
       return Promise.resolve(REMOTE_ACCESS_OFF);

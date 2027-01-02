@@ -73,6 +73,18 @@ describe('a schedule run in the history', () => {
     expect(row.textContent).not.toContain('Open chat');
   });
 
+  it('says a run is starting, and why, while its server has not said whether it began', async () => {
+    const row = await rowOf({
+      state: ScheduleFireState.Started,
+      reason: 'Dev server did not answer',
+      runId: null,
+    });
+
+    expect(row.textContent).toContain('Starting');
+    expect(row.textContent).not.toContain('Working');
+    expect(row.textContent).toContain('Dev server did not answer');
+  });
+
   it('calls a run the user stopped Stopped, not Done', async () => {
     const row = await rowOf({ reason: 'stopped' });
 

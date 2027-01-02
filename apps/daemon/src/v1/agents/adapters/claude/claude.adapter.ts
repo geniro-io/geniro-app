@@ -8,8 +8,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { lock } from 'proper-lockfile';
 
 import { atomicWrite } from '../../../../utils/atomic-file';
+import type { MachineLogin } from '../../../machines/adapters/machine-login';
 import { AgentKind } from '../../../runs/runs.types';
 import { adapterQuestionOf } from '../../utils/card-questions';
+import { childProcessHandle } from '../../utils/child-handle';
 import { SessionContextDelivery } from '../../utils/host-context';
 import { asRecord, asString } from '../../utils/json-util';
 import {
@@ -88,6 +90,7 @@ import type {
 import { AGENT_OPTION_TIMING, PLAIN_ASK_TIMEOUT_MS } from '../adapter.types';
 import { AgentAdapter } from '../agent-adapter';
 import { readFileSafe } from '../utils/fs-safe.utils';
+import { accountWorks, MACHINE_LOGIN_OFF } from '../utils/machine-login.utils';
 import {
   MCP_CONFIG_MOVED_REASON,
   mcpServerEntries,
@@ -201,6 +204,8 @@ import {
   CLAUDE_SESSION_STATE_EVENTS_ENV,
   CLAUDE_SET_PERMISSION_MODE_SUBTYPE,
   CLAUDE_SETTINGS_FLAG,
+  CLAUDE_SETUP_TOKEN_ARGS,
+  CLAUDE_SETUP_TOKEN_TIMEOUT_MS,
   CLAUDE_SKIP_PERMISSIONS_FLAG,
   CLAUDE_STEP_ARGS,
   CLAUDE_STEP_ENV,
@@ -222,6 +227,11 @@ import {
 } from './claude.const';
 import { CLAUDE_MARK } from './claude.mark';
 import type { ClaudeAdapterOptions, ClaudeModeProbe } from './claude.types';
+import {
+  ClaudeMachineLogin,
+  type SetupTokenRunner,
+} from './claude-machine-login';
+import { CLAUDE_PLUGIN_COMMAND, ClaudeOwnFiles } from './claude-own-files';
 import {
   CLAUDE_UNPROBED_VERDICT,
   ClaudeProbeService,
@@ -347,6 +357,7 @@ import {
   type ClaudeAllowedMcpServer,
   claudeSettingsArgs,
 } from './utils/claude-settings.utils';
+import { SETUP_TOKEN_SCREEN } from './utils/claude-setup-token.utils';
 import { ClaudeCodeModeNotice } from './utils/claude-start-refusal.utils';
 import { ClaudeStepDialogue, stepServerNames } from './utils/claude-step.utils';
 import { recoverClaudeSubagent } from './utils/claude-subagent-recovery.utils';
@@ -888,6 +899,17 @@ export class ClaudeAdapter extends AgentAdapter {
         loginCodePromptMarkers: CLAUDE_LOGIN_CODE_PROMPT_MARKERS,
         // Its authorization URL is the first link it prints.
         loginUrlPattern: null,
+        loginHosts: [
+          'claude.com',
+          'claude.ai',
+          'platform.claude.com',
+          'console.anthropic.com',
+        ],
+        signInPage: {
+          host: 'claude.ai',
+          asks: 'Claude Code wants to use your account',
+          press: 'Authorize',
+        },
         expiredMarkers: CLAUDE_AUTH_EXPIRED_MARKERS,
         /**
          * MEASURED twice, and the two readings are why this is a pattern rather
@@ -1256,6 +1278,8 @@ export class ClaudeAdapter extends AgentAdapter {
 
   constructor(private readonly claudeOptions: ClaudeAdapterOptions = {}) {
     super(claudeOptions);
+    this.login =
+      claudeOptions.login?.((options) => this.runSetupToken(options)) ?? null;
     // In the BODY rather than as a field initializer, which would read the
     // parameter property at a moment that is a compiler detail.
     this.costLedger = new ClaudeSessionCostLedger(
@@ -1303,7 +1327,54 @@ export class ClaudeAdapter extends AgentAdapter {
       prices: deps.prices,
       vocabularyStore: deps.vocabularyStore,
       signIns: deps.signIns,
+      login: (runSetupToken) =>
+        new ClaudeMachineLogin(
+          deps.machineLogins,
+          accountWorks(deps.signIns, AgentKind.Claude),
+          runSetupToken,
+        ),
     });
+  }
+
+  override machineLogin():
+    MachineLogin<unknown> | { unavailableReason: string } {
+    return this.login ?? { unavailableReason: MACHINE_LOGIN_OFF };
+  }
+
+  private own: ClaudeOwnFiles | null = null;
+
+  override ownFiles(): ClaudeOwnFiles {
+    return (this.own ??= new ClaudeOwnFiles(
+      this.profileDir(null),
+      this.claudeOptions.homeDir ?? homedir(),
+      (args) => this.runCommand(args, CLAUDE_PLUGIN_COMMAND),
+    ));
+  }
+
+  /** In a terminal wide enough for the token, for as long as a person needs in the browser. */
+  private async runSetupToken({
+    signal,
+    onOutput,
+  }: Parameters<SetupTokenRunner>[0]): Promise<void> {
+    await this.runCommand([...CLAUDE_SETUP_TOKEN_ARGS], {
+      pty: true,
+      ptySize: SETUP_TOKEN_SCREEN,
+      ownSignIn: true,
+      captureDiagnosis: true,
+      timeoutMs: CLAUDE_SETUP_TOKEN_TIMEOUT_MS,
+      onSpawn: (child, spawnInfo) => {
+        const handle = childProcessHandle(child, spawnInfo);
+        this.claudeOptions.processes?.register(
+          `claude-setup-token:${randomUUID()}`,
+          handle,
+        );
+        signal.addEventListener('abort', () => handle.cancel(), { once: true });
+        child.stdout?.on('data', (chunk: Buffer | string) =>
+          onOutput(String(chunk)),
+        );
+      },
+    });
+    signal.throwIfAborted();
   }
 
   /**
@@ -3516,6 +3587,7 @@ export class ClaudeAdapter extends AgentAdapter {
    * belongs to exactly one process; see {@link ClaudeSessionCostLedger}.
    */
   private readonly costLedger: ClaudeSessionCostLedger;
+  private readonly login: ClaudeMachineLogin | null;
 
   /**
    * Orders this daemon's own rewrites of the needs-auth record: a re-check, a

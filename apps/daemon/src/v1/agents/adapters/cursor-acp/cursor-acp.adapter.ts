@@ -185,6 +185,7 @@ import {
   CURSOR_USAGE_REQUEST_TIMEOUT_MS,
 } from './cursor-acp.const';
 import { CURSOR_MARK } from './cursor-acp.mark';
+import { CursorOwnFiles } from './cursor-own-files';
 import {
   cursorProfileAccountEnv,
   cursorProfileRunEnv,
@@ -987,6 +988,13 @@ export class CursorAcpAdapter extends AgentAdapter {
         loginCodePromptMarkers: [],
         // Its authorization URL is the first link it prints.
         loginUrlPattern: null,
+        loginPageIsPrinted: true,
+        loginHosts: ['cursor.com', 'www.cursor.com'],
+        signInPage: {
+          host: 'cursor.com',
+          asks: 'Log in to Cursor on this computer?',
+          press: 'Log in',
+        },
         /*
          * There is an ELECTRON-SIDE twin of these facts: this CLI's
          * `loginProbe` in `apps/ui/src/main/agents/cursor-agent.ts`, which asks
@@ -2445,6 +2453,22 @@ export class CursorAcpAdapter extends AgentAdapter {
     // assigned relative to it, which is a compiler detail rather than a
     // guarantee.
     this.vocabularyStore = cursorOptions.vocabularyStore;
+  }
+
+  override machineLogin(): { unavailableReason: string } {
+    return {
+      unavailableReason:
+        'Cursor has no sign-in that several machines can share, so each server is signed in to once.',
+    };
+  }
+
+  private own: CursorOwnFiles | null = null;
+
+  override ownFiles(): CursorOwnFiles {
+    return (this.own ??= new CursorOwnFiles(
+      this.cursorHome(),
+      join(this.cursorOptions.homeDir ?? homedir(), '.agents'),
+    ));
   }
 
   /**

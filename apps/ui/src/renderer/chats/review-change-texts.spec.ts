@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { ChangeText, ChangeTextRequest } from '../../shared/contracts';
+import { folderHostOf } from '../folder-host';
 import { ChangeTexts, type TextedFile } from './review-change-texts';
 
 const version = (hash: string): TextedFile => ({
@@ -17,6 +18,36 @@ const version = (hash: string): TextedFile => ({
 });
 
 describe('ChangeTexts', () => {
+  it('asks the machine that holds the folder, never this computer', async () => {
+    const here = vi.fn();
+    const callMachine = vi.fn(async () => [
+      { path: 'src/a.ts', status: 'modified', diff: 'of the server' },
+    ]);
+    vi.stubGlobal('window', { geniro: { getChangeTexts: here, callMachine } });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const texts = new ChangeTexts(
+      'run-1',
+      vi.fn(),
+      folderHostOf({ id: 'dev' }),
+    );
+
+    expect(await texts.textOf(version('one'))).toBe('of the server');
+    expect(callMachine).toHaveBeenCalledExactlyOnceWith(
+      'dev',
+      'getChangeTexts',
+      [
+        {
+          runId: 'run-1',
+          folder: '/repo',
+          files: [{ path: 'src/a.ts', status: 'modified', hash: 'one' }],
+        },
+      ],
+    );
+    expect(here).not.toHaveBeenCalled();
+  });
+
   it('lets a late answer about an earlier version change nothing of the newest one', async () => {
     const answers: ((text: Partial<ChangeText>) => void)[] = [];
     const getChangeTexts = vi.fn(

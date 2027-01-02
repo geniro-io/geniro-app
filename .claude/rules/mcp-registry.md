@@ -20,6 +20,7 @@ paths:
 
 - No write Geniro makes approves a server's file by itself, except Add, a Move from a CLI and Connect of an issue tracker, which approve exactly what they showed. A write made in place (the switch, a CLI copy's switch, the settled sign-in) keeps the state it finds: an approved file stays approved, a `changed` one `changed`. Add to project and a move between the global list and a project approve the file in its new place only when the source was approved.
 - One server in several projects is a project's own copy (user decision). Its OAuth tokens are never copied with it: a refresh token rotates.
+- On a server of the user's a Mac's servers are lists of their own, changed on that Mac alone (`machine-sync.md`).
 
 ## Secrets
 
@@ -53,7 +54,7 @@ paths:
 
 ## What a CLI's account brings
 
-- Claude's connectors and ChatGPT's apps are kept out of every agent from the windows that list them, an agent's and a chat's; no exceptions for one agent (user decision). Switching them writes no CLI config. That switch is stronger than any other switch or list, so a new path that starts a turn asks `McpGatewayDirectory` what is off. Never say that the connections of an app Geniro can neither read nor switch are off.
+- Claude's connectors and ChatGPT's apps are kept out of every agent from the windows that list them, an agent's and a chat's; no exceptions for one agent (user decision). Switching them writes no CLI config. That switch is stronger than any other switch or list, so a new path that starts a turn asks `McpGatewayDirectory` what is off. A run another Geniro of the user's started here is held to what is off there as well (`machine-sync.md`). Never say that the connections of an app Geniro can neither read nor switch are off.
 - **Off means Geniro never starts it, for anything**: a turn, a cache warm-up, a listing, a health check and a plugin's look alike.
 - A reading older than the last switch that turned one on is never served as the answer.
 

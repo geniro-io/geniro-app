@@ -410,6 +410,28 @@ describe('LibraryExchangeService', () => {
     expect(filesIn(join(there.dir, 'agents'))).toEqual([]);
   });
 
+  it('leaves the place an agent runs in at home, and starts it on the Mac it came to', async () => {
+    await here.agents.create({
+      agent: {
+        name: 'Nina',
+        role: 'Builds',
+        agent: 'codex',
+        approval: 'auto',
+      },
+      location: 'machine:box',
+    });
+    await here.exchange.exportTo({
+      kind: 'agent',
+      id: 'nina',
+      path: file,
+      documentIds: [],
+    });
+
+    expect(readFileSync(file, 'utf8')).not.toContain('location');
+    const { id } = await there.exchange.importFrom({ path: file, use: [] });
+    expect((await there.agents.get(id)).location).toBeNull();
+  });
+
   it('starts a new based agent in Ask, called by no other agent, whatever its base here is set to', async () => {
     await here.exchange.exportTo({
       kind: 'agent',

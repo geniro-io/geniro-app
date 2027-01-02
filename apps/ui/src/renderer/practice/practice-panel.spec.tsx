@@ -9,11 +9,8 @@ import {
 } from '../../shared/contracts';
 import { buttonNamed as button } from '../__tests__/buttons';
 import { dispatchClickAsync as click } from '../__tests__/clicks';
-import {
-  PRACTICE_CONFETTI_MS,
-  PracticeColumn,
-  PracticeTitleChip,
-} from './practice-panel';
+import { CONFETTI_MS } from '../components/reward';
+import { PracticeColumn, PracticeTitleChip } from './practice-panel';
 import type { RemovalPlan } from './sample-items';
 import type {
   PracticeController,
@@ -311,9 +308,7 @@ describe('PracticeColumn', () => {
           onShowMe={vi.fn()}
         />,
       );
-      expect(
-        finished.querySelector('[data-slot="practice-confetti"]'),
-      ).toBeNull();
+      expect(finished.querySelector('[data-slot="confetti"]')).toBeNull();
 
       const container = document.createElement('div');
       document.body.appendChild(container);
@@ -325,9 +320,7 @@ describe('PracticeColumn', () => {
           <PracticeColumn controller={controllerOf(open)} onShowMe={vi.fn()} />,
         );
       });
-      expect(
-        container.querySelector('[data-slot="practice-confetti"]'),
-      ).toBeNull();
+      expect(container.querySelector('[data-slot="confetti"]')).toBeNull();
       vi.useFakeTimers();
       try {
         await act(async () => {
@@ -340,18 +333,16 @@ describe('PracticeColumn', () => {
         });
         expect(
           container.querySelectorAll(
-            '[data-slot="practice-confetti"] .practice-confetti-piece',
+            '[data-slot="confetti"] .practice-confetti-piece',
           ).length,
         ).toBeGreaterThan(0);
         expect(
           container.querySelector('[data-slot="practice-badge"]')?.classList,
         ).toContain('practice-check-pop');
         await act(async () => {
-          vi.advanceTimersByTime(PRACTICE_CONFETTI_MS);
+          vi.advanceTimersByTime(CONFETTI_MS);
         });
-        expect(
-          container.querySelector('[data-slot="practice-confetti"]'),
-        ).toBeNull();
+        expect(container.querySelector('[data-slot="confetti"]')).toBeNull();
       } finally {
         vi.useRealTimers();
       }

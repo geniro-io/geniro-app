@@ -115,6 +115,7 @@ export function NewChatPane({
     noticeUseFolder,
     dismissError,
     takeOfferedPrompt,
+    ownNotice,
   } = newChatSetups;
   const {
     skillMenuOpen,
@@ -189,6 +190,7 @@ export function NewChatPane({
                 attachments={attachments.attachments}
                 onRemoveAttachment={attachments.remove}
                 onAttachFiles={fileAttach.attach}
+                onPathsPasted={composerDrafts.keepPasted}
                 add={
                   <ComposerAddButton
                     onFiles={fileAttach.attach}
@@ -394,7 +396,11 @@ export function NewChatPane({
                         />
                       )
                     }
-                    onDismiss={sendWaitsFor === null ? dismissError : undefined}
+                    onDismiss={
+                      sendWaitsFor === null && ownNotice !== null
+                        ? dismissError
+                        : undefined
+                    }
                   />
                 ) : null}
                 {offeredPrompt !== null ? (

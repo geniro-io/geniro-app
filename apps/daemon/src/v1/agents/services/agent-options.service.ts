@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 
+import { RunHomes } from '../../machines/services/run-homes.registry';
 import {
   type AgentOptionsSnapshot,
   sanitizeAgentOptions,
@@ -16,6 +17,8 @@ import {
 export class AgentOptionsService {
   private pushed: AgentOptionsSnapshot | null = null;
 
+  constructor(@Optional() private readonly homes?: RunHomes) {}
+
   set(options: AgentOptionsSnapshot): void {
     this.pushed = sanitizeAgentOptions(options);
   }
@@ -26,13 +29,16 @@ export class AgentOptionsService {
 
   /**
    * One CLI's switches for a turn: the pushed ones once Electron has pushed any,
-   * else the run's own copy. Undefined when the pushed set does not carry that
-   * CLI, which the adapter reads as each option's declared default.
+   * else the run's own copy, and that alone for a run another Geniro started
+   * here, whose user set theirs there. Undefined when the set does not carry
+   * that CLI, which the adapter reads as each option's declared default.
    */
   forTurn(
     agentKind: string,
     runCopy: AgentOptionsSnapshot,
+    runId: string,
   ): Record<string, boolean> | undefined {
-    return (this.pushed ?? runCopy)[agentKind];
+    const isOwn = (this.homes?.of(runId) ?? null) === null;
+    return ((isOwn ? this.pushed : null) ?? runCopy)[agentKind];
   }
 }

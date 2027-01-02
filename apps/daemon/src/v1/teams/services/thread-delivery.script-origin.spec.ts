@@ -20,6 +20,10 @@ import type { ItemCallIndexService } from '../../agents/services/item-call-index
 import type { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import type { ProcessRegistry } from '../../agents/services/process-registry';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import {
+  noHomeAsks,
+  noMachineActs,
+} from '../../machines/__tests__/no-machine-acts';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
 import { runOf, TARGET } from '../__tests__/delivery-run';
@@ -93,6 +97,7 @@ function harness(
   }[] = [];
   let nextId = 0;
   const inbox = {
+    onTurnStarted: () => undefined,
     accept: vi.fn(
       async (draft: {
         text: string;
@@ -292,6 +297,8 @@ function harness(
     {} as ItemDao,
     {} as ItemCallIndexService,
     { reserve: async () => 1 } as unknown as ItemSeqAllocator,
+    noMachineActs(),
+    noHomeAsks(),
   );
   service.onModuleInit();
   return {

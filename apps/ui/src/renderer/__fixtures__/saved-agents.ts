@@ -15,6 +15,7 @@ export function aSavedAgent(
     callable: true,
     changes: null,
     settingsAsleep: false,
+    location: null,
     agent: {
       name: id.charAt(0).toUpperCase() + id.slice(1),
       agent: 'claude',

@@ -44,6 +44,8 @@ Every feature, with a page of its own. Back to the [README](../../README.md).
 - [Search by meaning](search-by-meaning.md): Word search finds an entry only when it shares your words.
 - [Lessons](lessons.md): Agents repeat mistakes from one thread to the next.
 - [Bring your own agents](bring-your-own-agents.md): Geniro drives each agent headlessly through its own CLI.
+- [Your own machines](machines.md) (experimental): Keep Geniro and its agents on a Linux server of yours, run chats there from the Mac, and open it over SSH.
+- [Chats from a program](chats-from-a-program.md) (experimental): Start, follow and answer chats from a console, a script or JavaScript with an access key.
 - [Local-first, for real](local-first.md): Geniro has **no cloud backend, no account and no telemetry**.
 
 Also: [Install and first run](../install.md).

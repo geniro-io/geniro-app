@@ -53,6 +53,7 @@ function makeDeps(): RemoteRoutesDeps & { registryDir: string } {
     ipcRegistry,
     events,
     twelveHourClock: () => true,
+    timeZone: () => new Intl.DateTimeFormat().resolvedOptions().timeZone,
     disconnectDevice: vi.fn(),
     registryDir,
   };
@@ -110,6 +111,23 @@ describe('createRemoteRoutes: session', () => {
     const body = result.body as { paired: boolean; deviceId: string | null };
     expect(body.paired).toBe(true);
     expect(body.deviceId).toBe(before.id);
+  });
+
+  it('tells the owner’s sign-in from a paired phone’s', () => {
+    const session = (owner: boolean) => {
+      const token = deps.pairing.mintSessionToken();
+      const device = deps.deviceRegistry.add({
+        token,
+        label: 'Mac',
+        address: HOME,
+        ...(owner ? { owner: true } : {}),
+      });
+      return createRemoteRoutes(deps).session(
+        makeReq({ signedIn: { token, device } }),
+      ).body;
+    };
+    expect(session(true)).toMatchObject({ paired: true, owner: true });
+    expect(session(false)).not.toHaveProperty('owner');
   });
 });
 

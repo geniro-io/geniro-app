@@ -8,6 +8,8 @@ export interface BrowserPaneControls {
   openUrl(url: string): void;
   /** Whether this chat's browser pane is open now. */
   isOpen(): boolean;
+  /** Whether only this chat's browser reaches the address: a `localhost` of the server the chat works on. */
+  isOnlyHere?(url: string): boolean;
 }
 
 /** Null where no chat browser exists: a paired device, a surface without a run. */

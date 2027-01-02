@@ -21,7 +21,7 @@ paths:
 ## Pull requests
 
 - A thread's pull requests are only those it opened or its CLI recorded it touching, addressed by URL through `use-thread-pull-requests.ts`, the only source for the panel, the sidebar and the shelf. Never a branch-scoped list.
-- A ref whose state is not known never draws a state glyph: Reading…, Status unavailable, or Not found, each with its reason in the row itself, since a touch screen shows no tooltip.
+- A ref whose state is not known never draws a state glyph: Reading…, Status unavailable, or Not found, each with its reason in the row itself, since a touch screen shows no tooltip. The page of a server has no terminal and shows the fixing command as text to copy.
 - Checks are worded as CI, so they never read as the thread's own state.
 - The line under an open pull request and its switches stand in the inspector, the shelf list and a card's result, never in the command center's list, the review screen or the sidebar.
 - The shelf chip never takes a coloured ground: a pull request with failing checks or a conflict adds one warning mark after its words, and the tooltip and accessible name say which and what (user decision).

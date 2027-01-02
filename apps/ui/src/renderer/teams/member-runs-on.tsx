@@ -15,6 +15,8 @@ import {
   changedChoice,
   ChoiceModelSettings,
 } from '../chats/choice-model-settings';
+import { PlaceSelect } from '../chats/place-select';
+import { offersPlace, type RunsOn } from '../chats/runs-on-row';
 import type { PendingTexts } from '../components/committed-text';
 import { OwnValue, ValueRow, ValueRows } from '../components/ui/value-row';
 import type { DaemonApis } from '../daemon-api';
@@ -28,6 +30,14 @@ import { UnofferedApprovalNote } from './unoffered-approval-note';
 import type { MemberProfileSources } from './use-member-profile-sources';
 
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
+
+/** Where a saved agent works. A team's member has none: a team works in one place. */
+export interface MemberPlace extends RunsOn {
+  /** It differs from the agent this one is based on. */
+  own: boolean;
+  /** What the agent apps can do there. */
+  capabilities: CapabilitiesDto | null;
+}
 
 /** Another CLI for the member: its model and profile belong to the one it leaves; what is off stays off. */
 export function agentSwitchPatch(agent: AgentKind): MemberPatch {
@@ -60,6 +70,7 @@ export function MemberRunsOn({
   onOpen,
   onOpenConnections,
   pendingTexts = null,
+  place = null,
 }: {
   agentsApi: DaemonApis['agents'] | null;
   capabilities: CapabilitiesDto | null;
@@ -76,10 +87,12 @@ export function MemberRunsOn({
   /** Opens the window of its connections. */
   onOpenConnections: () => void;
   pendingTexts?: PendingTexts | null;
+  place?: MemberPlace | null;
 }): React.JSX.Element {
+  const { approvals } = (place ?? { capabilities }).capabilities ?? {};
   const approvalCapability = useMemo(
-    () => capabilities?.approvals.find((entry) => entry.agent === member.agent),
-    [capabilities, member.agent],
+    () => approvals?.find((entry) => entry.agent === member.agent),
+    [approvals, member.agent],
   );
   const choice = memberChoice(member);
   const own = ownPartsOf(below, member);
@@ -122,8 +135,19 @@ export function MemberRunsOn({
           onBrowseConfigDir={onBrowseConfigDir}
           allowCustom
           pending={pendingTexts}
+          location={place?.location ?? null}
         />
       </div>
+      {place === null || !offersPlace(place) ? null : (
+        <div data-slot="member-place">
+          <PlaceSelect
+            look="row"
+            runsOn={place}
+            rowLabel="Where"
+            own={place.own}
+          />
+        </div>
+      )}
       <ValueRow
         label="Backups"
         data-view="backups"

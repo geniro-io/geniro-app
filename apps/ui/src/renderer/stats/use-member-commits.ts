@@ -12,13 +12,15 @@ import { namedWorkFolders } from '../chats/use-run-work-folders';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { folderHostOf } from '../folder-host';
+import { isGuestDevice } from '../remote/remote-session';
 import { MEASURE_DEBOUNCE_MS } from './use-line-snapshots';
 
 type MemberRun = Pick<
   RunDto,
   | 'id'
   | 'cwd'
+  | 'machine'
   | 'startSha'
   | 'teamId'
   | 'teamOrigin'
@@ -49,15 +51,22 @@ async function commitFoldersOf(
   chats: DaemonApis['chats'],
   run: MemberRun & { cwd: string; startSha: string },
 ): Promise<CommitFolder[]> {
+  const host = folderHostOf(run.machine);
   const own = { folder: run.cwd, baseSha: run.startSha };
   const startedAtMs = Date.parse(run.createdAt);
   if (Number.isNaN(startedAtMs)) {
     return [own];
   }
   try {
-    const named = await namedWorkFolders(chats, run.id, run.cwd, startedAtMs);
+    const named = await namedWorkFolders(
+      chats,
+      run.id,
+      run.cwd,
+      startedAtMs,
+      host,
+    );
     const bases = await Promise.all(
-      named.map((folder) => window.geniro.getChangesBase(folder, run.startSha)),
+      named.map((folder) => host.getChangesBase(folder, run.startSha)),
     );
     return [
       own,
@@ -89,7 +98,7 @@ export function useMemberCommits({
   runsRef.current = runs;
 
   useEffect(() => {
-    if (!client || !apis || isRemoteRuntime()) {
+    if (!client || !apis || isGuestDevice()) {
       return;
     }
     const { chats, stats, teams } = apis;
@@ -109,7 +118,7 @@ export function useMemberCommits({
         ]);
         const lists = await Promise.all(
           folders.map(({ folder, baseSha }) =>
-            window.geniro.listCommits(folder, baseSha),
+            folderHostOf(run.machine).listCommits(folder, baseSha),
           ),
         );
         const listed = new Map<string, CommitEntry>();

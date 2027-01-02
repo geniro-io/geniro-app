@@ -208,6 +208,7 @@ function fakeChats(approvals: ApprovalRegistry) {
       toolName: card.toolName,
       input: card.input,
       question: false,
+      origin: 'geniro',
       deferred: true,
       respond: (allow, answer) => {
         respond(allow, answer);

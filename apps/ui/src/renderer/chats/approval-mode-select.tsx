@@ -170,6 +170,18 @@ export function ApprovalModeSelect({
   );
 }
 
+/** Why this mode is known not to work on this machine, or null. */
+export function failedModeReason(
+  capability: AgentApprovalCapability | undefined,
+  mode: string | null,
+): string | null {
+  const probe = capability?.probe ?? null;
+  const failed = probe?.modes.some(
+    (row) => row.mode === mode && row.requiresPass && row.status === 'fail',
+  );
+  return failed === true ? (probe?.reason ?? null) : null;
+}
+
 /**
  * Which modes to offer, given what the CLI honours, this surface's own
  * withheld set, and what each mode's probe says.

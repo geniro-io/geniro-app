@@ -4,6 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import type { ItemKind } from '../../runs/runs.types';
 import type { RunAwaiting, VerdictVia } from '../chat.types';
+import type { CardOrigin } from '../utils/card-origin';
 import { cardWaitsForMac } from '../utils/host-resource-card';
 import { asRecord } from '../utils/json-util';
 
@@ -26,6 +27,8 @@ export interface PendingApproval {
    * card the user is looking at.
    */
   question: boolean;
+  /** Named where the card is raised, since its tool name does not tell it; what an access key may answer. */
+  origin: CardOrigin;
   /**
    * The agent asks leave for a call of its own, a script's included. Marked
    * where such a card is raised: any other, a card added later too, is answered
@@ -107,10 +110,15 @@ export interface SpokenFor {
  * pending approval must not leak it — resolve() on a swept entry is a no-op,
  * reported back to the gateway as `false`).
  */
+/** Far more than can still wait for their row; what is older is read from it. */
+const ACCEPTED_KEPT = 200;
+
 @Injectable()
 export class ApprovalRegistry {
   private readonly logger = new Logger(ApprovalRegistry.name);
   private readonly pending = new Map<string, PendingApproval>();
+  /** The answers a card took and handed on, whose row may not be down yet. */
+  private readonly accepted = new Map<string, PendingApproval>();
   private readonly answered = new Set<
     (runId: string, entry: PendingApproval) => void
   >();
@@ -218,6 +226,7 @@ export class ApprovalRegistry {
       ...(answer === undefined ? {} : { answer }),
       ...spoken,
     };
+    this.rememberAccepted(key, entry);
     for (const listener of this.answered) {
       listener(runId, entry);
     }
@@ -242,9 +251,31 @@ export class ApprovalRegistry {
     return { ...record, via: 'manager', ...spoken };
   }
 
+  /** What the user said to the manager that passes this answer on, for whoever writes its row; once. */
+  passedOnWith(runId: string, requestId: string): SpokenFor | undefined {
+    const key = this.key(runId, requestId);
+    const spoken = this.passedOn.get(key);
+    this.passedOn.delete(key);
+    return spoken;
+  }
+
   /** Hear every card a person answered. */
   onAnswered(listener: (runId: string, entry: PendingApproval) => void): void {
     this.answered.add(listener);
+  }
+
+  /** The card an answer was already taken for, in this daemon's life; null once it is long ago. */
+  acceptedOf(runId: string, requestId: string): PendingApproval | null {
+    return this.accepted.get(this.key(runId, requestId)) ?? null;
+  }
+
+  private rememberAccepted(key: string, entry: PendingApproval): void {
+    this.accepted.set(key, entry);
+    const [oldest] = this.accepted.keys();
+    if (this.accepted.size > ACCEPTED_KEPT && oldest !== undefined) {
+      this.accepted.delete(oldest);
+    }
+    entry.handedOver?.catch(() => this.accepted.delete(key));
   }
 
   private respondTo(

@@ -56,6 +56,8 @@ import { useElementSize } from '../components/use-element-size';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { NearPane, useNear } from '../components/when-near';
+import { FolderHostContext } from '../folder-host';
+import { BringButton, type BringCode, BroughtLine } from './bring-code';
 import {
   buildChangesTree,
   type ChangeTreeNode,
@@ -504,9 +506,10 @@ export const ChangesReviewDialog = memo(function ChangesReviewDialog(
 ): React.JSX.Element {
   const { threadId, onRefresh } = props;
   const relist = useLatestCallback((): unknown => onRefresh(), []);
+  const host = useContext(FolderHostContext);
   const texts = useMemo(
-    () => new ChangeTexts(threadId, relist),
-    [threadId, relist],
+    () => new ChangeTexts(threadId, relist, host),
+    [threadId, relist, host],
   );
   return (
     <ReviewThreadContext.Provider value={props.threadId}>
@@ -539,6 +542,7 @@ function ReviewScreen({
   archived = false,
   threadName = null,
   chatTitle = null,
+  code = null,
   onRefresh,
   onClose,
 }: {
@@ -572,6 +576,8 @@ function ReviewScreen({
   threadName?: string | null;
   /** The chat the changes are of, named in the header where the page covers it. */
   chatTitle?: string | null;
+  /** The way of this work into the Mac's own folder, for a chat of another machine. */
+  code?: BringCode | null;
   /** Read the changes again; a promise it returns ends with that read. */
   onRefresh: () => unknown;
   onClose: () => void;
@@ -1359,6 +1365,11 @@ function ReviewScreen({
           : `Send review · ${sendCount}`}
     </Button>
   );
+  const footReview = waitingToSend
+    ? waitingLine
+    : drafts.length > 0 && !archived
+      ? sendButton
+      : null;
   const finishShown =
     finishing && !archived && drafts.length > 0 && review.sending === 'idle';
   const [places, setPlaces] = useState<ReadonlyMap<string, LinePlace>>(
@@ -1497,6 +1508,7 @@ function ReviewScreen({
         items={menu}
         onSelect={onMenu}
       />
+      {narrow || code === null ? null : <BringButton code={code} />}
       {narrow
         ? null
         : waitingToSend
@@ -1553,6 +1565,7 @@ function ReviewScreen({
               : baseLine({ startSha, movedOffStart, upstreamBase })}
           </p>
         ) : null}
+        {code === null ? null : <BroughtLine code={code} />}
         {archived ? (
           <p className="shrink-0 border-b border-border px-5 py-2 text-[12.5px] text-muted-foreground max-sm:px-[16px] max-sm:text-[13px]">
             This chat is archived — unarchive it to comment on its changes.
@@ -1762,13 +1775,21 @@ function ReviewScreen({
             }),
           ]}
         />
-        {narrow &&
-        (waitingToSend || (drafts.length > 0 && !archived)) &&
-        !finishShown ? (
+        {narrow && (footReview !== null || code !== null) && !finishShown ? (
           <div
             data-slot="review-foot"
-            className="flex shrink-0 items-center gap-[8px] border-t border-border px-[16px] py-[8px]">
-            {waitingToSend ? waitingLine : sendButton}
+            className="flex shrink-0 flex-col gap-[6px] border-t border-border px-[16px] py-[8px]">
+            {code === null || code.problem === null || waitingToSend ? null : (
+              <p className="m-0 text-[13px] wrap-anywhere text-muted-foreground">
+                {code.problem}
+              </p>
+            )}
+            <div className="flex items-center gap-[8px]">
+              {code === null || waitingToSend ? null : (
+                <BringButton code={code} touch />
+              )}
+              {footReview}
+            </div>
           </div>
         ) : null}
       </div>

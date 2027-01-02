@@ -14,6 +14,7 @@ import {
 import { idBatches } from '../../agents/utils/id-batches';
 import type { RunPlace } from '../../projects/projects.types';
 import { Memory } from '../entity/memory.entity';
+import { MemoryHandleBlock } from '../entity/memory-handle-block.entity';
 import {
   MEMORY_COLD_DAYS,
   memoryHandle,
@@ -140,14 +141,49 @@ export class MemoryDao extends BaseDao<Memory> {
     super(em, Memory);
   }
 
-  /** One past the highest handle ever given, forgotten entries included. */
+  /**
+   * Gives the next free handles one by one: each past the highest ever given
+   * here, forgotten entries included, and never one put aside for another
+   * machine.
+   */
+  async newHandles(em: EntityManager): Promise<() => number> {
+    const blocks = (
+      await em.find(MemoryHandleBlock, {}, { orderBy: { first: 'asc' } })
+    ).map(({ first, last }) => ({ first, last }));
+    let handle = await this.highestHandle(blocks, em);
+    return () => {
+      handle += 1;
+      for (const { first, last } of blocks) {
+        if (handle >= first && handle <= last) {
+          handle = last + 1;
+        }
+      }
+      return handle;
+    };
+  }
+
   async nextHandle(em: EntityManager): Promise<number> {
+    return (await this.newHandles(em))();
+  }
+
+  /** The highest handle given outside `blocks`, or 0. */
+  async highestHandle(
+    blocks: readonly { first: number; last: number }[],
+    em: EntityManager,
+  ): Promise<number> {
     const highest = await em.findOne(
       Memory,
-      { handle: { $gt: 0 } },
+      {
+        $and: [
+          { handle: { $gt: 0 } },
+          ...blocks.map(({ first, last }) => ({
+            $or: [{ handle: { $lt: first } }, { handle: { $gt: last } }],
+          })),
+        ],
+      },
       { orderBy: { handle: 'desc' }, fields: ['handle'], filters: false },
     );
-    return (highest?.handle ?? 0) + 1;
+    return highest?.handle ?? 0;
   }
 
   /** Every entry's id by its handle (`m12`), forgotten and deleted ones included. */
@@ -442,7 +478,7 @@ export class MemoryDao extends BaseDao<Memory> {
     const there = new Set(
       (await em.find(Memory, { teamSlug: to })).map(textOf),
     );
-    let handle = await this.nextHandle(em);
+    const nextHandle = await this.newHandles(em);
     for (const row of rows.filter((entry) => !there.has(textOf(entry)))) {
       const {
         id: _id,
@@ -453,13 +489,12 @@ export class MemoryDao extends BaseDao<Memory> {
       em.persist(
         em.create(Memory, {
           ...fields,
-          handle,
+          handle: nextHandle(),
           teamSlug: to,
           rev: 1,
           mergedIntoId: null,
         } as never),
       );
-      handle += 1;
     }
     await em.flush();
     return rows.length;

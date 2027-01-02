@@ -29,7 +29,7 @@ import { SavedAgentsContext } from './run-agents-context';
 const remote = vi.hoisted(() => ({ phone: false }));
 vi.mock('../remote/remote-session', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  isRemoteRuntime: () => remote.phone,
+  isGuestDevice: () => remote.phone,
 }));
 
 (
@@ -729,6 +729,7 @@ describe('a save_agent card', () => {
             agent: { name: 'Grace', agent: 'claude', approval: 'ask' },
             changes: null,
             settingsAsleep: false,
+            location: null,
           },
         ]}>
         <ApprovalCard

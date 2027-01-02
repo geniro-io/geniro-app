@@ -26,6 +26,7 @@ const runtime = vi.hoisted(() => ({ remote: false }));
 vi.mock('../remote/remote-session', async (importOriginal) => ({
   ...(await importOriginal<typeof remoteSessionModule>()),
   isRemoteRuntime: () => runtime.remote,
+  isGuestDevice: () => runtime.remote,
 }));
 
 (

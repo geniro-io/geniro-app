@@ -40,10 +40,10 @@ export class BoardTools implements McpTool {
   async call(
     name: string,
     args: Record<string, unknown>,
-    { runId, memberId, conversationId }: McpCallContext,
+    { runId, memberId, conversationId, late, once }: McpCallContext,
   ): Promise<McpToolResult> {
     const answer = await this.board.call(
-      { runId, memberId, conversationId },
+      { runId, memberId, conversationId, late, once },
       name,
       args,
     );

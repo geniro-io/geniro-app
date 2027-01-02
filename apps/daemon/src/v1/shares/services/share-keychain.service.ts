@@ -1,18 +1,23 @@
 import { Inject, Injectable } from '@nestjs/common';
 
-import { KeychainStore } from '../../agents/utils/keychain-store';
-import { SHARE_COMMAND_RUNNER, type ShareCommandRunner } from '../shares.types';
+import type { SecretStore } from '../../agents/utils/keychain-store';
+import {
+  openSecretStore,
+  type SecretsPlace,
+} from '../../agents/utils/secret-file-store';
+import { SHARE_SECRETS_PLACE } from '../shares.types';
 
 /**
- * Share keys in the macOS Keychain — the only place a key is kept on the Mac.
+ * Share keys in the macOS Keychain — the only place a key is kept on the Mac;
+ * on a server, in its 0600 secrets file.
  * Service `geniro.share`, the account is the share id.
  */
 @Injectable()
 export class ShareKeychain {
-  private readonly store: KeychainStore;
+  private readonly store: SecretStore;
 
-  constructor(@Inject(SHARE_COMMAND_RUNNER) run: ShareCommandRunner) {
-    this.store = new KeychainStore(run, {
+  constructor(@Inject(SHARE_SECRETS_PLACE) place: SecretsPlace) {
+    this.store = openSecretStore(place, {
       service: 'geniro.share',
       what: 'share key',
       code: 'SHARE_KEYCHAIN',

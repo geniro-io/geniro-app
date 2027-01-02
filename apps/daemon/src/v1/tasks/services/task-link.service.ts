@@ -28,6 +28,7 @@ import { TaskLinkBroker } from '../../agents/services/task-link.broker';
 import { agentFlagRunKindOf } from '../../agents/utils/agent-flags';
 import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
 import { checkedOutBranchOf } from '../../agents/utils/repository-root';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
@@ -80,7 +81,25 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     private readonly adapters: AgentAdapterRegistry,
     private readonly processes: ProcessRegistry,
     private readonly broker: TaskLinkBroker,
-  ) {}
+    private readonly acts: MachineActs,
+  ) {
+    this.acts.answers('taskInstructions', async (runId, { text }) => {
+      const { cwd } = await this.writeHere(runId, text);
+      return {
+        written: true,
+        branch: cwd === null ? null : await checkedOutBranchOf(cwd),
+      };
+    });
+    this.acts.answers('taskBrief', async (runId, { label, text }) => {
+      const run = await this.runDao.getById(runId, this.em.fork());
+      return {
+        delivery:
+          run === null
+            ? 'not_delivered'
+            : await this.joinHere(run, label, text),
+      };
+    });
+  }
 
   onModuleInit(): void {
     this.uninstall = this.broker.install({
@@ -180,7 +199,16 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
         thread.taskId = null;
         thread.taskIdentifier = null;
       });
-      await this.writeTaskInstructions(run, null);
+      try {
+        await this.writeTaskInstructions(run, null);
+      } catch (error) {
+        if (!this.acts.isElsewhere(run.id)) {
+          throw error;
+        }
+        this.logger.warn(
+          `thread ${run.id} keeps the detached card’s block: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
       this.tasks.announceInPlace(held);
       await this.announceRun(run);
       return {
@@ -213,7 +241,6 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     const label = this.label(task, project);
     await this.refuse(task, project, run, label, em);
 
-    const branch = run.cwd === null ? null : await checkedOutBranchOf(run.cwd);
     const from = task.status;
     const to =
       COLUMNS_KEPT.includes(from) || landsInArmedIntake(project, 'in_progress')
@@ -223,6 +250,33 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     const labels = composeLabelInstructions(
       await this.labelInstructions.forTask(task),
     );
+    const elsewhere = this.acts.isElsewhere(run.id);
+    const writeBlock = () => {
+      const write = (card: Task) =>
+        this.writeTaskInstructions(
+          run,
+          composeTaskInstructions(
+            labels,
+            run.teamId === null ? 'agent' : 'team',
+            { identifier, title: task.title },
+            null,
+            task.parentId !== null,
+            trackerOf(card),
+          ),
+        );
+      return elsewhere
+        ? this.tasks.tellThere(run.id, task.id, write)
+        : this.tasks.withCurrentCard(task.id, write);
+    };
+    // Before anything is linked: a server that does not answer leaves the card as it was.
+    const there = elsewhere ? await writeBlock() : null;
+    // A chat of a server holds its folder there, so it says which branch is out.
+    const branch =
+      there !== null
+        ? there.branch
+        : run.cwd === null
+          ? null
+          : await checkedOutBranchOf(run.cwd);
     await this.em.fork().transactional(async (tx) => {
       const card = await this.taskDao.getById(task.id, tx);
       const thread = await this.runDao.getById(run.id, tx);
@@ -261,19 +315,9 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
       thread.taskIdentifier = identifier;
     });
 
-    await this.tasks.withCurrentCard(task.id, (card) =>
-      this.writeTaskInstructions(
-        run,
-        composeTaskInstructions(
-          labels,
-          run.teamId === null ? 'agent' : 'team',
-          { identifier, title: task.title },
-          null,
-          task.parentId !== null,
-          trackerOf(card),
-        ),
-      ),
-    );
+    if (!elsewhere) {
+      await writeBlock();
+    }
     const landed = await this.moveAttached(task, from, to);
     await this.announceRun(run);
 
@@ -443,23 +487,50 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     return found;
   }
 
+  /** Written on the machine the thread runs on: a copy's row is overwritten by the next one. */
+  private writeTaskInstructions(run: Run, text: string | null) {
+    return this.acts.ask(run.id, { kind: 'taskInstructions', text });
+  }
+
   /** A chat's block through its settings, a team run's on its row, read at the next pass. */
-  private async writeTaskInstructions(
-    run: Run,
-    text: string | null,
-  ): Promise<void> {
+  private async writeHere(runId: string, text: string | null): Promise<Run> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    if (run === null) {
+      throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
+    }
     if (run.teamId === null) {
       await this.chats.updateSettings(run.id, { taskInstructions: text });
     } else {
       await this.runDao.setTaskInstructions(run.id, text);
     }
+    return run;
   }
 
   /**
-   * Join the brief into the thread's running turn; an idle thread is not woken
-   * and reads its card when it next works.
+   * Join the brief into the thread's running turn, where it runs; an idle thread
+   * is not woken and reads its card when it next works.
    */
   private async joinBrief(
+    run: Run,
+    label: string,
+    brief: string,
+  ): Promise<AttachBriefDelivery> {
+    try {
+      const { delivery } = await this.acts.ask(run.id, {
+        kind: 'taskBrief',
+        label,
+        text: brief,
+      });
+      return delivery;
+    } catch (error) {
+      this.logger.warn(
+        `run ${run.id}: the attached card's brief was not delivered: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 'not_delivered';
+    }
+  }
+
+  private async joinHere(
     run: Run,
     label: string,
     brief: string,
@@ -473,8 +544,7 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     try {
       if (run.teamId !== null) {
         const joined = await this.executor.joinThreadMessage(run.id, {
-          prompt,
-          row,
+          words: () => ({ prompt, row }),
           deliveryId: randomUUID(),
           overBudget: false,
           onDropped: () => undefined,
@@ -494,10 +564,7 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
       if (error instanceof ConflictException) {
         return 'not_delivered';
       }
-      this.logger.warn(
-        `run ${run.id}: the attached card's brief was not delivered: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      return 'not_delivered';
+      throw error;
     }
   }
 

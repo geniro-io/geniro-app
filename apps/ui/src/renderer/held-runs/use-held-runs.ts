@@ -18,13 +18,23 @@ export interface HeldRunsController {
   dismiss: () => void;
 }
 
-/** The launch (`DaemonHandle.startedAt`) whose dialog this device put away. */
+/** The launch (`DaemonHandle.startedAt`) whose dialog this device put away, and the runs it listed. */
 const PUT_AWAY_FOR_KEY = 'geniro.heldRunsPutAwayFor';
 
 const NO_LAUNCH = (): Promise<null> => Promise.resolve(null);
 
-function putAwayFor(launch: string | null): boolean {
-  return launch !== null && keptOnDevice(PUT_AWAY_FOR_KEY) === launch;
+function putAwayFor(launch: string | null): readonly string[] {
+  try {
+    const stored = JSON.parse(keptOnDevice(PUT_AWAY_FOR_KEY) ?? 'null') as {
+      launch?: unknown;
+      runIds?: string[];
+    } | null;
+    return launch !== null && stored?.launch === launch
+      ? (stored.runIds ?? [])
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 interface HeldRunsSession {
@@ -34,7 +44,8 @@ interface HeldRunsSession {
   error: string | null;
   /** The daemon's launch the list was read from. */
   launch: string | null;
-  dismissed: boolean;
+  /** Runs put away unanswered: the list opens again only for one not among them. */
+  putAway: readonly string[];
 }
 
 /**
@@ -45,11 +56,15 @@ interface HeldRunsSession {
  * A status change of a listed run — one continued by a message written into
  * it, or stopped — reads the list again, so a run no longer held leaves it. So
  * does a reconnect: a paired device keeps its `apis` over a daemon restart, and
- * a status sent while the connection was down is never sent again.
+ * a status sent while the connection was down is never sent again. A chat of a
+ * server becomes held while the app is open: its row says so (`machine.held`).
  */
 export function useHeldRuns(
   apis: DaemonApis | null,
-  client: Pick<DaemonClient, 'onRunStatus' | 'onReconnect'> | null = null,
+  client: Pick<
+    DaemonClient,
+    'onRunStatus' | 'onRunsChanged' | 'onReconnect'
+  > | null = null,
   readLaunch: () => Promise<string | null> = NO_LAUNCH,
 ): HeldRunsController {
   const [session, setSession] = useState<HeldRunsSession | null>(null);
@@ -78,9 +93,9 @@ export function useHeldRuns(
               answering: false,
               error: known?.error ?? null,
               launch,
-              dismissed:
+              putAway:
                 known !== null && known.launch === launch
-                  ? known.dismissed
+                  ? known.putAway
                   : putAwayFor(launch),
             };
           });
@@ -117,9 +132,21 @@ export function useHeldRuns(
         read(apis);
       }
     });
+    const offRuns = client.onRunsChanged((runs) => {
+      if (
+        runs.some(
+          (run) =>
+            !!run.machine &&
+            (run.machine.held === true) !== listed.current.has(run.id),
+        )
+      ) {
+        read(apis);
+      }
+    });
     const offReconnect = client.onReconnect(() => read(apis));
     return () => {
       offStatus();
+      offRuns();
       offReconnect();
     };
   }, [apis, client, read]);
@@ -150,12 +177,18 @@ export function useHeldRuns(
     if (current === null || current.answering) {
       return;
     }
+    const putAway = [
+      ...new Set([...current.putAway, ...current.runs.map((run) => run.runId)]),
+    ];
     if (current.launch !== null) {
-      keepOnDevice(PUT_AWAY_FOR_KEY, current.launch);
+      keepOnDevice(
+        PUT_AWAY_FOR_KEY,
+        JSON.stringify({ launch: current.launch, runIds: putAway }),
+      );
     }
     setSession((latest) =>
       latest?.apis === apis && !latest.answering
-        ? { ...latest, dismissed: true }
+        ? { ...latest, putAway }
         : latest,
     );
   };
@@ -163,7 +196,9 @@ export function useHeldRuns(
   return {
     runs: current?.runs ?? [],
     runIds,
-    open: (current?.runs.length ?? 0) > 0 && current?.dismissed !== true,
+    open:
+      current?.runs.some((run) => !current.putAway.includes(run.runId)) ??
+      false,
     answering: current?.answering ?? false,
     error: current?.error ?? null,
     answer,

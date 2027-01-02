@@ -98,6 +98,37 @@ describe('captureRunConfig', () => {
   });
 });
 
+describe('where a configuration’s chat runs', () => {
+  const capture = (target: string, location?: string | null) =>
+    captureRunConfig({
+      name: 'Work',
+      target,
+      cwd: '/Users/dev/app',
+      branch: null,
+      configDir: null,
+      models: {},
+      efforts: {},
+      contextWindows: {},
+      modelParameters: {},
+      approval: null,
+      location,
+      projectId: null,
+    });
+
+  it('keeps the place picked, and leaves a saved agent its own when none was', () => {
+    expect(capture('claude', 'machine:dev').location).toBe('machine:dev');
+    expect(capture('claude', null).location).toBeNull();
+    expect(capture('agent:ada')).not.toHaveProperty('location');
+  });
+
+  it('gives the place back when it is applied', () => {
+    expect(applyRunConfig(config({ location: 'machine:dev' }))?.location).toBe(
+      'machine:dev',
+    );
+    expect(applyRunConfig(config())?.location).toBeUndefined();
+  });
+});
+
 describe('applyRunConfig', () => {
   it('passes a fully-specified configuration through', () => {
     const applied = applyRunConfig(

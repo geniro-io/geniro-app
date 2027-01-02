@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   Param,
   Post,
   Put,
@@ -11,6 +12,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
+import { cameViaRemote } from '../../../auth/remote-marker';
 import type {
   ResourceAlertConfig,
   ResourceAlertsWire,
@@ -46,15 +48,19 @@ export class ResourceAlertsController {
   @ZodResponse({ status: 200, type: StoppedResourceAlertCommandDto })
   stop(
     @Param('alertId') alertId: string,
+    @Headers() headers: Record<string, string>,
   ): Promise<StoppedResourceAlertCommand> {
-    return this.watch.stop(alertId);
+    return this.watch.stop(alertId, cameViaRemote(headers));
   }
 
   @Post(':alertId/dismiss')
   @ApiOperation({ operationId: 'dismissResourceAlert' })
   @ZodResponse({ status: 200, type: ResourceAlertsDto })
-  dismiss(@Param('alertId') alertId: string): ResourceAlertsWire {
-    return this.watch.dismiss(alertId);
+  dismiss(
+    @Param('alertId') alertId: string,
+    @Headers() headers: Record<string, string>,
+  ): ResourceAlertsWire {
+    return this.watch.dismiss(alertId, cameViaRemote(headers));
   }
 
   @Put('config')

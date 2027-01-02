@@ -338,6 +338,9 @@ export interface DestinationCommand {
 /** The DI token of the {@link ShareCommandRunner}. */
 export const SHARE_COMMAND_RUNNER = Symbol('SHARE_COMMAND_RUNNER');
 
+/** The DI token of where share keys are kept (`SecretsPlace`). */
+export const SHARE_SECRETS_PLACE = Symbol('SHARE_SECRETS_PLACE');
+
 /** Runs one share-side CLI command (a destination's, or `security`) under the daemon's process rules. */
 export type ShareCommandRunner = (
   command: DestinationCommand & {

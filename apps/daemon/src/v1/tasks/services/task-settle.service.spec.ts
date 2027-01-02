@@ -36,6 +36,8 @@ import {
   RUN_OWNER_ENV,
   type ScannedProcess,
 } from '../../agents/utils/run-process-scan';
+import type { MachineActs } from '../../machines/services/machine-acts.service';
+import type { MachineLinks } from '../../machines/services/machine-links.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import {
@@ -180,6 +182,8 @@ describe('TaskSettleService (in-memory sqlite)', () => {
   const build = (
     withSessions: AgentSessionRegistry,
     withReap: RunIdleReapService,
+    acts?: MachineActs,
+    links?: MachineLinks,
   ): TaskSettleService =>
     new TaskSettleService(
       em,
@@ -195,6 +199,8 @@ describe('TaskSettleService (in-memory sqlite)', () => {
       taskEvents,
       teardown as unknown as RunTeardownService,
       withReap,
+      acts,
+      links,
     );
 
   /** The `processes stopped` warnings written into a run's transcript. */
@@ -1323,6 +1329,52 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     await vi.waitFor(() =>
       expect(sessions.closeFinishedRun).toHaveBeenCalledWith('run-1'),
     );
+  });
+
+  it('tells a server that was silent of a finished card once it answers, and ends nothing of it here', async () => {
+    const task = await working();
+    const run = await runDao.getById('run-1', em);
+    run!.status = 'completed';
+    run!.remoteState = JSON.stringify({
+      machine: { id: 'dev', name: 'Dev server', geniroId: 'g' },
+      wire: {},
+      heardAt: '2026-12-31T00:00:00.000Z',
+    });
+    await em.flush();
+    await tasks.moveStatus(task.id, { from: 'in_progress', to: 'done' });
+    const done = vi.fn().mockResolvedValue(true);
+    let listChanged = (): void => undefined;
+    let isOpen = false;
+    service = build(
+      sessions as unknown as AgentSessionRegistry,
+      idleReap as unknown as RunIdleReapService,
+      {
+        isElsewhere: (runId: string) => runId === 'run-1',
+        done,
+      } as unknown as MachineActs,
+      {
+        onChanged: (listener: () => void) => {
+          listChanged = listener;
+          return () => undefined;
+        },
+        open: () => (isOpen ? { id: 'dev' } : null),
+      } as unknown as MachineLinks,
+    );
+    service.onModuleInit();
+
+    listChanged();
+    await flushSettle();
+    expect(done).not.toHaveBeenCalled();
+
+    isOpen = true;
+    listChanged();
+    await vi.waitFor(() =>
+      expect(done).toHaveBeenCalledWith('run-1', {
+        kind: 'finished',
+        keepFolder: false,
+      }),
+    );
+    expect(sessions.closeFinishedRun).not.toHaveBeenCalled();
   });
 
   it('reaps what a finished card’s agents left running, once its CLIs have gone', async () => {

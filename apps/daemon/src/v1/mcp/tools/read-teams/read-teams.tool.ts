@@ -67,8 +67,7 @@ export class ReadTeamsTool extends BaseMcpTool {
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    // A call is not checked against the listing, so the gate is asked again.
-    if (!this.isOffered(context)) {
+    if (!this.mayRun(context)) {
       return this.text(
         'Not read: the team library is offered to chats and to the lead of a team run in its own conversation, never to another member.',
         true,

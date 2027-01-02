@@ -46,7 +46,7 @@ import { fakeTools, type ToolCall } from '../__tests__/fake-tools';
 import { CodeAccountsService } from './code-accounts.service';
 import { GithubAccountService } from './github-account.service';
 
-const data = vi.hoisted(() => ({ dir: '' }));
+const data = vi.hoisted(() => ({ dir: '', windowless: false }));
 vi.mock('../../../environments', async (importOriginal) => {
   const actual = await importOriginal<typeof environments>();
   return {
@@ -55,6 +55,9 @@ vi.mock('../../../environments', async (importOriginal) => {
       ...actual.environment,
       get userDataDir() {
         return data.dir;
+      },
+      get windowless() {
+        return data.windowless;
       },
     },
   };
@@ -74,6 +77,8 @@ let unanswered: 'keychain' | 'settings' | null;
 let gaveUpAfterMs: number | null;
 /** A `gh` from before tokens were renewed. */
 let oldFlags: boolean;
+/** The account `gh` works as by its own settings. */
+let active: string | null;
 let calls: ToolCall[];
 let service: GithubAccountService;
 let listing: CodeAccountsService;
@@ -88,6 +93,8 @@ beforeEach(async () => {
   version = 'gh version 2.108.0 (2026-12-16)';
   ghPath = '/opt/tools/gh';
   oldFlags = false;
+  active = null;
+  data.windowless = false;
   unanswered = null;
   gaveUpAfterMs = null;
   orm = await MikroORM.init(
@@ -105,6 +112,12 @@ beforeEach(async () => {
   const { em } = orm;
   const fake = fakeTools(
     ({ line }) => (line === '--version' ? { stdout: version } : undefined),
+    ({ line }) =>
+      line === 'config get -h github.com user'
+        ? active === null
+          ? { code: 1 }
+          : { stdout: `${active}\n` }
+        : undefined,
     ({ line, env }) => {
       const login = /^auth token --hostname github\.com --user (\S+)/u.exec(
         line,
@@ -284,6 +297,27 @@ describe('which account an agent of a project acts as', () => {
     expect(await accounts.ofRun(same)).toBeNull();
   });
 
+  it('works on a server as the account gh is signed in to there, and is refused as any other', async () => {
+    data.windowless = true;
+    signedIn.clear();
+    inFile = new Set(['alex-rivera', 'arivera-acme']);
+    active = 'Alex-Rivera';
+    const own = await projectWith('blog', 'alex-rivera');
+    const work = await projectWith('storefront', 'arivera-acme');
+    expect(await accounts.envOfRun(own)).toEqual({});
+    expect(await accounts.isUsable('alex-rivera')).toBe(true);
+    expect(hostsOf(await accounts.envOfRun(work))).toContain(
+      'oauth_token: signed-out',
+    );
+    expect((await accounts.ofRun(work))?.problem).toContain(
+      'run gh auth login on the server as arivera-acme',
+    );
+    expect(await accounts.isUsable('arivera-acme')).toBe(false);
+
+    data.windowless = false;
+    expect((await accounts.ofRun(own))?.problem).toContain('Keychain');
+  });
+
   it('takes a new choice at the next start', async () => {
     const run = await projectWith('storefront', 'arivera-acme');
     await accounts.ofRun(run);
@@ -442,14 +476,14 @@ describe('an account that cannot be used', () => {
   );
 
   it('is looked for without renewing its token, also by a gh that knows no such flag', async () => {
-    expect((await service.prepare('arivera-acme')).problem).toBeNull();
+    expect((await service.prepare('arivera-acme'))?.problem).toBeNull();
     const asked = (): string[] =>
       calls
         .map(({ line }) => line)
         .filter((line) => line.startsWith('auth token'));
     expect(asked().every((line) => line.endsWith('--no-refresh'))).toBe(true);
     oldFlags = true;
-    expect((await service.prepare('arivera-acme')).problem).toBeNull();
+    expect((await service.prepare('arivera-acme'))?.problem).toBeNull();
   });
 
   const afterWaiting = async (ms: number, run: string) => {

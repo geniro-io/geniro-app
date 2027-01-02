@@ -153,6 +153,17 @@ describe('the daemon boots and serves', () => {
     ).toBe(200);
   });
 
+  it('lends a key of a machine to main alone, never to a holder of the launch token', async () => {
+    const agent = `${base()}/v1/machines/keys/agents/6d1f1c1e-3f1e-4c55-9d0e-0f8c5f4c1a11`;
+    const asked = async (headers: Record<string, string>): Promise<number> =>
+      (await fetch(agent, { method: 'DELETE', headers })).status;
+    expect(await asked(auth())).toBe(403);
+    expect(await asked({ ...auth(), 'x-geniro-main': info.token })).toBe(403);
+    expect(await asked({ ...auth(), 'x-geniro-main': info.mainToken })).toBe(
+      204,
+    );
+  });
+
   it('builds the chat search index at boot — a search answers', async () => {
     // A missing table would make this a 500: `ChatTextIndexService.ensure`
     // only logs its own failure.

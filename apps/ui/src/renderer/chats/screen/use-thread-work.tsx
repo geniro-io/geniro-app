@@ -98,7 +98,7 @@ export function useThreadWork({
     activeRunIdRef,
     setError,
   } = openRun;
-  const { activeRun, jumpToSeq } = threadSearch;
+  const { activeRun, jumpToSeq, machine } = threadSearch;
   const { transcriptRows, runState } = requestCards;
   const { nodeReadings, durableEntries } = threadOpen;
   const { runLead, feedIds } = vocabulary;
@@ -236,7 +236,12 @@ export function useThreadWork({
         .map((a) => a.id),
     );
     const daemonStartedAt = Date.parse(handle.startedAt);
+    const listed = new Set(runState.shells.map((shell) => shell.id));
     const stillRunning = (shell: ShellRun): boolean => {
+      // A server's daemon outlives this one: its own word counts, not the age.
+      if (machine !== null) {
+        return shell.trackedSeq !== null || listed.has(shell.id);
+      }
       const startedAt = Date.parse(shell.startedAt);
       // An unparseable stamp on either side proves nothing, so it decides
       // nothing: the row stands on whatever the transcript said.
@@ -293,7 +298,7 @@ export function useThreadWork({
       }
     }
     return byAgent;
-  }, [agents, handle.startedAt, transcriptShells, runState]);
+  }, [agents, handle.startedAt, machine, transcriptShells, runState]);
   /**
    * Worked time and tool count per agent — the pair each card draws under its
    * spend line, keyed like `shellsByAgent` above.
@@ -621,6 +626,14 @@ export function useThreadWork({
     [durableEntries, runState.delegates, jumpToSeq],
   );
 
+  const machineId = machine?.id ?? null;
+  const machineName = machine?.name ?? '';
+  /** Where a terminal of this chat runs; null is this computer. */
+  const terminalMachine = useMemo(
+    () => (machineId === null ? null : { id: machineId, name: machineName }),
+    [machineId, machineName],
+  );
+
   /**
    * Where this thread can be picked up by hand: the CLI invocation that reopens
    * its session, or the reason there is none. Shared by the button's action and
@@ -644,8 +657,13 @@ export function useThreadWork({
     (
       resolve: () => Promise<HandoffTargetDto>,
       fallback: string,
-    ): Promise<void> => openResolvedHandoff(resolve, fallback, setError),
-    [],
+    ): Promise<void> =>
+      openResolvedHandoff(resolve, {
+        fallback,
+        machineId,
+        setError,
+      }),
+    [machineId],
   );
 
   /**
@@ -680,21 +698,26 @@ export function useThreadWork({
       onOpenAgentTerminal?.({
         label: target.label,
         cwd: target.cwd,
+        machine: terminalMachine,
         color: terminalColorOf(target.color),
       });
     },
-    [onOpenAgentTerminal],
+    [onOpenAgentTerminal, terminalMachine],
+  );
+  const folder = activeRun?.cwd ?? null;
+  const terminalPlace = useMemo(
+    () => (folder === null ? null : { cwd: folder, machine: terminalMachine }),
+    [folder, terminalMachine],
   );
   const toggleFolderTerminal = useLatestCallback(() => {
-    const cwd = activeRun?.cwd ?? null;
-    if (cwd !== null) {
-      onToggleTerminal?.(cwd);
+    if (terminalPlace !== null) {
+      onToggleTerminal?.(terminalPlace);
     }
-  }, [activeRun?.cwd, onToggleTerminal]);
+  }, [terminalPlace, onToggleTerminal]);
 
   useEffect(() => {
-    onFolderChange?.(activeRun?.cwd ?? null);
-  }, [activeRun?.cwd, onFolderChange]);
+    onFolderChange?.(terminalPlace);
+  }, [terminalPlace, onFolderChange]);
 
   return {
     shellsByAgent,

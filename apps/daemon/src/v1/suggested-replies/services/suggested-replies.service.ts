@@ -212,7 +212,9 @@ export class SuggestedRepliesService implements OnModuleInit {
   private async readThread(
     runId: string,
   ): Promise<AnsweredThread | SuggestedReplyNoneReason> {
-    return this.config.config.enabled ? this.thread.read(runId) : 'off';
+    return this.config.configFor(runId).enabled
+      ? this.thread.read(runId)
+      : 'off';
   }
 
   private heldFor(thread: AnsweredThread): HeldThread['held'] {

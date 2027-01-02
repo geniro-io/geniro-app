@@ -1,6 +1,8 @@
 import { createContext, useContext } from 'react';
 
+import { useStoredOn } from '../components/stored-on';
 import { ZoomableImage } from '../components/ui/image-viewer';
+import { cn } from '../components/ui/utils';
 import { UnreadPicture } from '../components/unread-picture';
 import { useNearRead } from '../components/use-near-read';
 import type { MessageAttachment } from './attachment-payload';
@@ -33,6 +35,7 @@ function Thumbnail({
   attachment: MessageAttachment;
 }): React.JSX.Element {
   const load = useContext(AttachmentLoaderContext);
+  const storedOn = useStoredOn();
   // A `data:` URL, not a plain `src`: an `<img>` cannot send the daemon's token.
   const {
     value: src,
@@ -59,7 +62,10 @@ function Thumbnail({
         what="The attached picture"
         busy={busy}
         onRetry={retry}
-        className="size-14 rounded-lg"
+        className={cn(
+          'rounded-lg',
+          storedOn === null ? 'size-14' : 'h-14 max-w-full',
+        )}
       />
     );
   }

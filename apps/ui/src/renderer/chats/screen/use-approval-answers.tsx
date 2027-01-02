@@ -46,7 +46,7 @@ export function useApprovalAnswers({
   const { composerOwnerRef, attachmentsRef } = composerDrafts;
   const { clearSent } = unsentParts;
   const { activeRun } = threadSearch;
-  const { sendThroughQueue } = followUps;
+  const { sendThroughQueue, unreachable } = followUps;
 
   const questionAnswers = useQuestionAnswers<ChatItem>(apis, client);
   /** How a closed question's answer goes out as a message: through this run's queue, or to the thread a relayed card stands for. */
@@ -56,7 +56,12 @@ export function useApprovalAnswers({
       if (relay === null) {
         return activeRun === null || (activeRun.archivedAt ?? null) !== null
           ? undefined
-          : (message) => sendThroughQueue(item.runId, message);
+          : (message) => {
+              const reason = unreachable(item.runId);
+              return reason === null
+                ? sendThroughQueue(item.runId, message)
+                : Promise.reject(new Error(reason));
+            };
       }
       const { threadRunId } = relay;
       return async (message) => {

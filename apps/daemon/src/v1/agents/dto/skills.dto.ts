@@ -8,6 +8,7 @@ import {
   AgentSkillWireSchema,
   AgentVocabularyWireSchema,
   ModelPriceAnswerWireSchema,
+  RunLocationSchema,
 } from '../chat.types';
 
 /**
@@ -18,6 +19,7 @@ import {
 export const listSkillsQuerySchema = z.object({
   agent: AgentKindSchema,
   cwd: z.string().min(1),
+  location: RunLocationSchema.optional(),
   /**
    * The run's agent config directory — its ACCOUNT — or absent for the CLI's
    * own. Every answer on these routes is an account fact (which models exist,
@@ -48,6 +50,7 @@ export class AgentSkillDto extends createZodDto(AgentSkillWireSchema) {}
 export const listVocabularyQuerySchema = z.object({
   agent: AgentKindSchema,
   model: z.string().min(1).optional(),
+  location: RunLocationSchema.optional(),
   /**
    * The run's agent config directory — its ACCOUNT — or absent for the CLI's
    * own. Every part of this answer is an account fact (which models exist,

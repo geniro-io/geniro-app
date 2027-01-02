@@ -66,7 +66,12 @@ describe('network lockdown', () => {
   describe('the window’s proxy', () => {
     const start = vi.mocked(startEgressProxy);
     const close = vi.fn(async () => undefined);
-    const PROXY = { port: 4321, tunnelFailure: () => null, close };
+    const PROXY = {
+      port: 4321,
+      tunnelFailure: () => null,
+      leadsElsewhere: () => false,
+      close,
+    };
 
     afterEach(() => {
       vi.clearAllMocks();
@@ -100,7 +105,7 @@ describe('network lockdown', () => {
       start.mockResolvedValue(PROXY);
       const { session, admitsSite, onFallback } = setUp();
       await installSessionProxy(session, { admitsSite, onFallback });
-      const admit = start.mock.calls[0]?.[0];
+      const admit = start.mock.calls[0]?.[0]?.admit;
       const { signal } = new AbortController();
 
       for (const host of ARTIFACT_CDN_HOSTS) {
@@ -152,7 +157,10 @@ describe('network lockdown', () => {
   it('hands no client certificate to a page of the window’s session, and leaves the in-app browser’s', () => {
     const app = new EventEmitter();
     const own = {} as Session;
-    refuseClientCertificates(app as never, () => own);
+    refuseClientCertificates(
+      app as never,
+      (contents) => contents.session === own,
+    );
     const ask = (contents: { session: Session } | null) => {
       const event = { preventDefault: vi.fn() };
       const callback = vi.fn();

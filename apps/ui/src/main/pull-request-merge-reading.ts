@@ -5,6 +5,7 @@ import type {
 } from '../shared/contracts';
 import { checksUnderWay } from '../shared/pull-request-offer';
 import type { PullRequestHostKind } from '../shared/pull-request-ref';
+import { HERE } from './pull-request-fields';
 
 export type MergeRefusal = Extract<
   PullRequestMergeResult,
@@ -73,7 +74,7 @@ export function refusedCommand(text: string): string | null {
 export const signedOut = (cli: 'gh' | 'glab'): MergeReading => ({
   state: 'unread',
   reason: 'signed-out',
-  why: `${cli} is not signed in on this Mac`,
+  why: `${cli} is not signed in on ${HERE}`,
 });
 
 export const noAnswer = (kind: PullRequestHostKind): MergeReading => ({

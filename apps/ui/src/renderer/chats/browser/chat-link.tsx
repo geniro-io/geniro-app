@@ -17,7 +17,7 @@ import { ContextMenu, useContextMenu } from '../../components/ui/context-menu';
 import type { MenuGroup } from '../../components/ui/menu';
 import { POPOVER_PANEL_SELECTOR } from '../../components/ui/popover';
 import { useLatestCallback } from '../../components/use-latest-callback';
-import { isRemoteRuntime } from '../../remote/remote-session';
+import { useFoldersElsewhere, useFoldersOnMachine } from '../../folder-host';
 import { parseRoute } from '../../routing';
 import {
   type FileKind,
@@ -74,15 +74,24 @@ const LINK_MENU: MenuGroup[] = [
   { items: [{ value: 'copy', label: 'Copy link' }] },
 ];
 
+const LINK_MENU_ONLY_HERE: MenuGroup[] = [
+  { items: [{ value: 'pane', label: 'Open in Geniro browser' }] },
+  { items: [{ value: 'copy', label: 'Copy link' }] },
+];
+
 /**
- * Opens a web address in the chat's browser when its pane is open, and returns
- * whether it did; false leaves the link to the system browser.
+ * Opens a web address in the chat's browser when its pane is open or no other
+ * browser reaches it, and returns whether it did; false leaves the link to the
+ * system browser.
  */
 export function openInChatBrowserByDefault(
   pane: BrowserPaneControls | null,
   href: string,
 ): boolean {
-  if (pane === null || !WEB_ADDRESS.test(href) || !pane.isOpen()) {
+  if (pane === null || !WEB_ADDRESS.test(href)) {
+    return false;
+  }
+  if (!pane.isOpen() && pane.isOnlyHere?.(href) !== true) {
     return false;
   }
   pane.openUrl(href);
@@ -101,7 +110,7 @@ function isModifiedClick(event: React.MouseEvent): boolean {
 
 export interface ChatLinkHandlers {
   onClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
-  /** A middle click on an app address, which must not open a window of its own. */
+  /** A middle click on an address no window of its own can show. */
   onAuxClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
   onContextMenu?: (event: React.MouseEvent) => void;
   title?: string;
@@ -130,9 +139,15 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
   const [copyFailed, setCopyFailed] = useState(false);
   const app = appAddressOf(href);
   const web = href !== undefined && WEB_ADDRESS.test(href) ? href : null;
+  const isOnlyHere = web !== null && pane?.isOnlyHere?.(web) === true;
   const fileLink = web === null && app === null ? fileLinkOf(href) : null;
+  // A path of another computer is never opened here: this Mac may hold a file of the same name.
+  const onMachine = useFoldersOnMachine();
+  const elsewhere = useFoldersElsewhere();
   const file =
-    readFile === null || fileLink === null ? null : fileActionOf(fileLink);
+    readFile === null || fileLink === null
+      ? null
+      : fileActionOf(fileLink, elsewhere);
   const localPath = file === null ? (fileLink?.path ?? null) : null;
 
   useEffect(() => {
@@ -218,18 +233,33 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
       if (localPath !== null) {
         event.preventDefault();
         if (!isModifiedClick(event)) {
-          finder.show(localPath);
+          if (onMachine) {
+            actOnFile({ path: localPath, action: 'copy' });
+          } else {
+            finder.show(localPath);
+          }
         }
         return;
       }
-      if (web === null || isModifiedClick(event)) {
+      if (web === null || (isModifiedClick(event) && !isOnlyHere)) {
         return;
       }
       if (openInChatBrowserByDefault(pane, web)) {
         event.preventDefault();
       }
     },
-    [pane, web, file, localPath, app, finder.show, readFile, actOnFile],
+    [
+      pane,
+      web,
+      isOnlyHere,
+      file,
+      localPath,
+      app,
+      finder.show,
+      readFile,
+      actOnFile,
+      onMachine,
+    ],
   );
 
   const choose = useLatestCallback(
@@ -272,8 +302,10 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
               point={contextMenu.point}
               groups={
                 file === null
-                  ? LINK_MENU
-                  : isRemoteRuntime()
+                  ? isOnlyHere
+                    ? LINK_MENU_ONLY_HERE
+                    : LINK_MENU
+                  : elsewhere
                     ? FILE_MENU_REMOTE
                     : FILE_MENU
               }
@@ -325,17 +357,36 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
   if (localPath !== null) {
     return {
       onClick,
-      title: 'Show in Finder',
-      beside:
-        finder.failure === null ? null : (
-          <span role="status" className="ml-1 text-xs text-destructive">
-            Not shown in Finder: {finder.failure}
-          </span>
-        ),
+      title: onMachine ? 'Copy path' : 'Show in Finder',
+      beside: pathCopied ? (
+        <span role="status" className="ml-1 text-xs text-muted-foreground">
+          Path copied
+        </span>
+      ) : copyFailed ? (
+        <span role="status" className="ml-1 text-xs text-destructive">
+          Couldn’t copy the path
+        </span>
+      ) : finder.failure === null ? null : (
+        <span role="status" className="ml-1 text-xs text-destructive">
+          Not shown in Finder: {finder.failure}
+        </span>
+      ),
     };
   }
   if (pane === null || web === null) {
     return { beside: null };
+  }
+  if (isOnlyHere) {
+    return {
+      onClick,
+      onAuxClick: (event) => {
+        if (event.button === 1) {
+          onClick(event);
+        }
+      },
+      onContextMenu,
+      beside: menu,
+    };
   }
   return { onClick, onContextMenu, beside: menu };
 }
@@ -349,13 +400,15 @@ const FILE_ACTION_TITLES: Record<FileAction, string> = {
   copy: 'Copy path',
 };
 
-function fileActionOf(link: FileLink): {
+function fileActionOf(
+  link: FileLink,
+  remote: boolean,
+): {
   path: string;
   kind: FileKind;
   action: FileAction;
   probe: boolean;
 } {
-  const remote = isRemoteRuntime();
   const bare = needsContentProbe(link);
   const action: FileAction =
     opensInApp(link) || (bare && remote) ? 'open' : remote ? 'copy' : 'reveal';

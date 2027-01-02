@@ -12,16 +12,28 @@ export interface StatusLine {
   /** Epoch ms of its last activity, or null. */
   lastActivityAt: number | null;
   awaitingReply: boolean;
+  /** Epoch ms of the last answer of the machine it runs on, while that is silent. */
+  silentSince?: number | null;
   /** Until when the user lets it go on without them, or since when they no longer do. */
-  permission: { until: string } | { endedAt: string } | null;
+  permission:
+    /** `unconfirmed`: nobody knows yet whether it got there. */
+    | { until: string; unconfirmed?: boolean }
+    /** `unheard`: its machine did not take the word yet. */
+    | { endedAt: string; unheard?: boolean }
+    | null;
 }
 
 function permissionWords(permission: StatusLine['permission']): string | null {
   if (permission === null) {
     return null;
   }
-  return 'until' in permission
-    ? `may go on without the user until ${permission.until}`
+  if ('until' in permission) {
+    return permission.unconfirmed === true
+      ? `the user let it go on until ${permission.until}, but its computer has not said that this arrived: it may not go by it`
+      : `may go on without the user until ${permission.until}`;
+  }
+  return permission.unheard === true
+    ? `the user ended its permission at ${permission.endedAt}, but its computer has not heard yet: it may still go by it`
     : `the user's permission ended at ${permission.endedAt}`;
 }
 
@@ -70,7 +82,10 @@ export function composeStatusSuffix(
       capped(
         [
           line.handle,
-          COLUMN_WORDS[line.column],
+          // Nothing says a thread works while its machine does not answer.
+          line.column === 'working' && (line.silentSince ?? null) !== null
+            ? `no answer since ${ago(now - line.silentSince!)}`
+            : COLUMN_WORDS[line.column],
           line.pullRequest === null ? null : `PR #${line.pullRequest}`,
           line.lastActivityAt === null
             ? 'no activity yet'

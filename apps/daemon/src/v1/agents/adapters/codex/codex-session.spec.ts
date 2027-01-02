@@ -921,6 +921,7 @@ describe('approvals and questions', () => {
     expect(card).toEqual({
       type: 'approval_request',
       id: 'n:41',
+      ownCommand: true,
       toolName: 'shell',
       input: { command: 'npm test', cwd: '/repo' },
       options: [

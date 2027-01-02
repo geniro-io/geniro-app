@@ -55,6 +55,9 @@ export const environment = () => {
     userDataDir,
     dbPath: join(userDataDir, 'geniro.db'),
     pidfilePath: join(userDataDir, DAEMON_PIDFILE_NAME),
+    // NOT `getEnv`: a path. The file a server keeps its agents' tokens in, as
+    // `apps/ui/src/server/config.ts` found it; null on a Mac, which has none.
+    serverEnvFile: process.env.GENIRO_SERVER_ENV_FILE?.trim() || null,
 
     // lifecycle
     //
@@ -86,6 +89,16 @@ export const environment = () => {
     // JSON of the fake issue trackers a stand reads instead of Linear and Jira;
     // read only in stand mode (`issue-trackers.ts`).
     standTrackers: process.env.GENIRO_STAND_TRACKERS ?? null,
+
+    // NOT `getEnv`: a path. The folder a stand's fakes of `gh`, a browser and
+    // OpenAI are in; without one a stand reaches none of the three.
+    standVendors: process.env.GENIRO_STAND_VENDORS?.trim() || null,
+
+    // machines
+    //
+    // This daemon belongs to a Geniro without a window: it takes the sign-ins
+    // its owner's Mac gives, and a Mac never does (`v1/machine-setup`).
+    windowless: getEnv('GENIRO_WINDOWLESS', false),
 
     // slack
     //

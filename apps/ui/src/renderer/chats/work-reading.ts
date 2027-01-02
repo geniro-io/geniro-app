@@ -5,13 +5,22 @@ import {
   decisionTextOf,
   outcomeOutdatedOf,
 } from '../command-center/board-attention';
-import { type BoardThread, stillWorkingOf } from '../command-center/card-view';
+import {
+  type BoardThread,
+  isSilentThread,
+  stillWorkingOf,
+} from '../command-center/card-view';
 import { stillLineOf } from '../command-center/still-working';
 import { type AgentStanding, threadStanding } from './agent-standing';
 import { plainPreview } from './brief-text';
 import { agentRowSays } from './chat-row-agents';
 import type { ClaimedFinish } from './claimed-finishes';
-import { isSettledRunStatus, type RunStatusKind } from './run-status';
+import {
+  isSettledRunStatus,
+  rowStateOf,
+  type RunStatusKind,
+  threadWaitsOf,
+} from './run-status';
 import { startFailureOf } from './start-failures';
 import { doneRowKey, type ThreadBoard } from './thread-done-context';
 import { rowFateOf, rowFateWords } from './thread-row-fate';
@@ -32,6 +41,8 @@ export interface WorkReading {
   status: RunStatusKind;
   /** The state in words, always said to a screen reader. */
   words: string;
+  /** Its server does not answer, so nobody knows that it still works. */
+  silent: boolean;
   /** The glyph alone says it: at work, or done. */
   plain: boolean;
   /** What waits on the user here, with the board's card it is acted on. */
@@ -57,6 +68,7 @@ const bare = (
   state,
   status,
   words,
+  silent: false,
   plain: false,
   attention: null,
   card: null,
@@ -186,11 +198,13 @@ export function workReadingOf(
   board: ThreadBoard | null,
   claimed: ClaimedFinish | undefined,
   where: string,
+  /** What holds an approved start back, in a sentence. */
+  held: string | null = null,
 ): WorkReading {
   switch (work.state) {
     case 'waiting':
     case 'starting':
-      return bare('starting', 'pending', 'Starting', where);
+      return bare('starting', 'pending', 'Starting', held ?? where);
     case 'declined':
       return bare('not-started', 'cancelled', 'Not started');
     case 'failed': {
@@ -248,17 +262,28 @@ export function workReadingOf(
   // Its finish was answered: it waits on nothing until the chat has news again.
   const attention = replied && waits === 'finished' ? null : waits;
   const over = isSettledRunStatus(standing.status) || card.column === 'done';
+  const silent = isSilentThread(card)
+    ? rowStateOf({
+        ...threadWaitsOf(card.run, card.silentSince),
+        status: standing.status,
+        awaiting: card.run.awaiting,
+      })
+    : null;
   const base = {
     status: standing.status,
-    words: standing.words,
+    words: silent?.word ?? standing.words,
+    silent: silent !== null,
     plain:
+      silent === null &&
       !standing.waiting &&
       (standing.status === 'running' || standing.status === 'completed'),
     card,
     detail: null,
     later: null,
     clock:
-      standing.status === 'needs-input' ? null : clockOf(work, over, claimed),
+      standing.status === 'needs-input' || silent !== null
+        ? null
+        : clockOf(work, over, claimed),
   };
   if (over || attention === 'decision') {
     const line = endedLineOf(work, card, board, claimed, attention, standing);
@@ -287,7 +312,8 @@ export function workReadingOf(
     attention: null,
     line: asks
       ? null
-      : (trace ??
+      : (silent?.text ??
+        trace ??
         (reported
           ? preview(claimed.done.summary)
           : (agentRowSays(

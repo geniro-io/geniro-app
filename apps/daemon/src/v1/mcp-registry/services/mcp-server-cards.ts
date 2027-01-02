@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
+import { HOST_NOUN, SECRETS_NOUN } from '../../../utils/host-noun';
 import {
   HOST_DELETE_MCP_SERVER_TOOL,
   HOST_MOVE_MCP_SERVERS_TOOL,
@@ -50,8 +51,7 @@ import {
   McpServerStoreService,
 } from './mcp-server-store.service';
 
-const KEYS_NOTICE =
-  'The agent never sees a key: you type each one on the MCP servers page, where it goes to the macOS Keychain.';
+const KEYS_NOTICE = `The agent never sees a key: you type each one on the MCP servers page, where it goes to ${SECRETS_NOUN}.`;
 
 function whereOf(projectName: string | null): string {
   return projectName === null ? 'Every project' : `Project ${projectName}`;
@@ -59,7 +59,7 @@ function whereOf(projectName: string | null): string {
 
 function runsNotice(server: Pick<McpServerFile, 'kind'>): string {
   return server.kind === 'command'
-    ? 'Approving lets agents start this command on your Mac, with your files and logins, whenever they use the server.'
+    ? `Approving lets agents start this command on your ${HOST_NOUN}, with your files and logins, whenever they use the server.`
     : 'Approving lets agents send requests to this address, with the keys and sign-in you give it.';
 }
 
@@ -303,7 +303,7 @@ export class DeleteMcpServerCard
       keys
         ? {
             kind: 'deleted',
-            label: 'Its keys and sign-in, from the macOS Keychain',
+            label: `Its keys and sign-in, from ${SECRETS_NOUN}`,
           }
         : { kind: 'none', label: 'No keys or sign-in to delete' },
     ];
@@ -718,7 +718,7 @@ export class MoveMcpServersCard
     }
     const notices = [
       commands
-        ? 'Approving lets agents start these commands on your Mac, with your files and logins, whenever they use them.'
+        ? `Approving lets agents start these commands on your ${HOST_NOUN}, with your files and logins, whenever they use them.`
         : 'Approving lets agents send requests to these addresses.',
     ];
     if (copies.length > 0) {
@@ -749,8 +749,7 @@ export class MoveMcpServersCard
                 option: {
                   answer: MCP_MOVE_COPY_KEYS_ANSWER,
                   label: 'Copy keys from the CLI config',
-                  detail:
-                    'Geniro reads them from the CLI config straight into the macOS Keychain; the agent never sees them.',
+                  detail: `Geniro reads them from the CLI config straight into ${SECRETS_NOUN}; the agent never sees them.`,
                 },
               }
             : {}),

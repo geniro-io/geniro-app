@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
 
+import { environment } from '../../../environments';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import {
   firstUrlIn,
@@ -32,9 +33,16 @@ const ACTIVE_POLL_MS = 2_000;
 const ENDED_KEPT_MS = 10 * 60_000;
 const OUTPUT_KEPT_CHARS = 16_384;
 
-const ONE_TIME_CODE =
+/** Git reaches the server by what `glab` holds, for this server alone. */
+export const GLAB_FOR_GIT = [
+  '--git-protocol',
+  'https',
+  '--setup-git-credential-helper',
+] as const;
+
+export const ONE_TIME_CODE =
   /one-time code\W+(?<code>[A-Z0-9]{3,}(?:-[A-Z0-9]{3,})*)/iu;
-const SIGNED_IN_AS = /Logged in as (?<login>\S+)/u;
+export const SIGNED_IN_AS = /Logged in as (?<login>\S+)/u;
 
 /** `glab` naming the server as what cannot give a code: it is older than 17.9, or knows no `glab` application. */
 const SERVER_GIVES_NO_CODE = /17\.9|client[ _]?id|device grant|administrator/iu;
@@ -60,12 +68,18 @@ export class CodeSignInService {
   private readonly runs = new Map<string, SignInRun>();
   /** By server, the last token sign-in there: the next one starts from what it left. */
   private readonly tokenSignIns = new KeyedChain();
+  private readonly gitlabListeners = new Set<(server: string) => void>();
 
   constructor(
     private readonly tools: CodeToolsService,
     private readonly accounts: CodeAccountsService,
     private readonly github: GithubAccountService,
   ) {}
+
+  /** Told each GitLab server `glab` of this computer was signed in to here. */
+  onGitlabSignedIn(listener: (server: string) => void): void {
+    this.gitlabListeners.add(listener);
+  }
 
   async start(target: StartCodeSignIn): Promise<CodeSignInSession> {
     const server = target.host === 'github' ? GITHUB_HOST : target.server;
@@ -175,6 +189,7 @@ export class CodeSignInService {
       ? servers.find(({ host }) => host === server)?.state
       : undefined;
     if (state === 'signed-in') {
+      this.tellGitlab(server);
       return { ok: true, message: null };
     }
     if (state === 'signed-out') {
@@ -201,7 +216,18 @@ export class CodeSignInService {
               'workflow',
             ],
           ]
-        : ['glab', ['auth', 'login', '--hostname', server, '--device']];
+        : [
+            'glab',
+            [
+              'auth',
+              'login',
+              '--hostname',
+              server,
+              '--device',
+              // On a server nobody is asked whether git goes by it too.
+              ...(environment.windowless ? GLAB_FOR_GIT : []),
+            ],
+          ];
     if (host === 'github') {
       run.activeBefore = await this.activeAccount();
       void this.followActiveAccount(run);
@@ -237,7 +263,14 @@ export class CodeSignInService {
       this.end(run, 'done', left);
       return;
     }
+    this.tellGitlab(server);
     this.end(run, 'done', null);
+  }
+
+  private tellGitlab(server: string): void {
+    for (const listener of this.gitlabListeners) {
+      listener(server);
+    }
   }
 
   /**

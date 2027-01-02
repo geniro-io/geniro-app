@@ -913,6 +913,7 @@ describe('S8: Geniro stops between an answer and its record', () => {
         toolName: 'AskUserQuestion',
         input: {},
         question: true,
+        origin: 'question',
         respond,
       });
       again.connection.onApplicationBootstrap();

@@ -11,6 +11,7 @@ import { SearchField } from '../components/search-panel';
 import { SideColumnToggle } from '../components/side-column';
 import { cn } from '../components/ui/utils';
 import { joinNames } from '../onboarding/tour-content';
+import { IN_GENIRO_ON_YOUR_MAC } from '../remote/on-your-mac';
 import { MacOnlySections } from './mac-only-sections';
 import type { CatalogEntry } from './settings-catalog';
 import {
@@ -36,6 +37,8 @@ export interface SettingsNavProps {
   notes: Partial<Record<SettingsSection, string>>;
   /** The phone list's value at the right ("3 ready", "On"). */
   values: Partial<Record<SettingsSection, string>>;
+  /** Sections of what is switched off. */
+  hidden: readonly SettingsSection[];
   query: LiveValue<string>;
   /** The settings a search text finds; the list reads it as the text is typed. */
   resultsOf: (query: string) => readonly CatalogEntry[];
@@ -115,6 +118,7 @@ function SectionList({
   countTitles,
   notes,
   values,
+  hidden,
 }: SettingsNavProps): React.JSX.Element {
   return (
     <>
@@ -122,7 +126,7 @@ function SectionList({
         <div key={group.title} className="flex flex-col">
           <h2 className={GROUP_HEADING}>{group.title}</h2>
           <ul className={cn('m-0 flex list-none flex-col p-0', PHONE_BLOCK)}>
-            {sectionsOf(group.sections, remote).map((key) => {
+            {sectionsOf(group.sections, remote, hidden).map((key) => {
               const Icon = SECTION_ICON[key];
               const current = section === key && (sectionOpen || !narrow);
               const count = counts[key] ?? 0;
@@ -197,10 +201,13 @@ function SectionList({
 function sectionsOf(
   sections: readonly SettingsSection[],
   remote: boolean,
+  hidden: readonly SettingsSection[],
 ): readonly SettingsSection[] {
-  return remote
-    ? sections.filter((section) => !MAC_ONLY_SECTIONS.includes(section))
-    : sections;
+  return sections.filter(
+    (section) =>
+      !hidden.includes(section) &&
+      !(remote && MAC_ONLY_SECTIONS.includes(section)),
+  );
 }
 
 function SearchResults({
@@ -221,7 +228,7 @@ function SearchResults({
         data-slot="settings-search-empty"
         className="px-[16px] pt-[12px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
         {onTheMac.length > 0
-          ? `You set this up in Geniro on your Mac, in Settings → ${joinNames(onTheMac)}.`
+          ? `You set this up ${IN_GENIRO_ON_YOUR_MAC}, in Settings → ${joinNames(onTheMac)}.`
           : 'No setting matches.'}
       </p>
     );

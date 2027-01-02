@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import { app, BrowserWindow } from 'electron';
+import { app } from 'electron';
 
 import {
   IPC,
@@ -17,6 +17,7 @@ import {
   UpdateFailureError,
 } from '../shared/update-failure';
 import { isNewerVersion, isPrerelease } from '../shared/version';
+import { ownWindows } from './machines/own-windows';
 import {
   applyStagedUpdate,
   bundleWriteProblem,
@@ -1157,7 +1158,7 @@ export function createUpdateService(
       app.quit();
     },
     broadcast: (state) => {
-      for (const win of BrowserWindow.getAllWindows()) {
+      for (const win of ownWindows()) {
         if (!win.isDestroyed()) {
           win.webContents.send(IPC.onUpdateState, state);
         }

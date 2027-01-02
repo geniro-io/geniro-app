@@ -22,11 +22,14 @@ import { MEASURE_DEBOUNCE_MS, useLineSnapshots } from './use-line-snapshots';
 
 const mocks = vi.hoisted(() => ({
   remote: { on: false },
+  /** A remote window that is its owner's, as a server's own is. */
+  owner: { on: false },
   report: vi.fn(),
 }));
 
 vi.mock('../remote/remote-session', () => ({
   isRemoteRuntime: () => mocks.remote.on,
+  isGuestDevice: () => mocks.remote.on && !mocks.owner.on,
 }));
 
 vi.mock('../debug/report-ui-errors', () => ({
@@ -37,11 +40,11 @@ vi.mock('../debug/report-ui-errors', () => ({
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-type Thread = Pick<RunDto, 'id' | 'cwd'>;
+type Thread = Pick<RunDto, 'id' | 'cwd' | 'machine'>;
 
 /** The folder's baseline, which every thread in it is measured against. */
 const SHA = 'a'.repeat(40);
-const THREAD: Thread = { id: 'run-a', cwd: '/work/app' };
+const THREAD: Thread = { id: 'run-a', cwd: '/work/app', machine: null };
 
 const getChangesTotals =
   vi.fn<
@@ -137,6 +140,7 @@ function postedBodies(): unknown[] {
 beforeEach(() => {
   vi.useFakeTimers();
   mocks.remote.on = false;
+  mocks.owner.on = false;
   mocks.report.mockReset();
   getChangesTotals.mockReset();
   getGitHead.mockReset();
@@ -425,7 +429,7 @@ describe('useLineSnapshots', () => {
       linesRemoved: 1,
       partial: false,
     });
-    await mount([THREAD, { id: 'run-b', cwd: '/work/lib' }]);
+    await mount([THREAD, { id: 'run-b', cwd: '/work/lib', machine: null }]);
 
     await turnEnds('run-a');
     await elapse(MEASURE_DEBOUNCE_MS);
@@ -449,7 +453,7 @@ describe('useLineSnapshots', () => {
       linesRemoved: 0,
       partial: false,
     });
-    await mount([THREAD, { id: 'run-b', cwd: '/work/app' }]);
+    await mount([THREAD, { id: 'run-b', cwd: '/work/app', machine: null }]);
 
     await turnEnds('run-a');
     await turnEnds('run-b');
@@ -512,6 +516,22 @@ describe('useLineSnapshots', () => {
 
     expect(onUsageRecorded).not.toHaveBeenCalled();
     expect(getChangesTotals).not.toHaveBeenCalled();
+  });
+
+  it('measures in a server’s own window, which only its owner opens', async () => {
+    mocks.remote.on = true;
+    mocks.owner.on = true;
+    getChangesTotals.mockResolvedValue({
+      linesAdded: 1,
+      linesRemoved: 0,
+      partial: false,
+    });
+    await mount([THREAD]);
+
+    await turnEnds('run-a');
+    await elapse(MEASURE_DEBOUNCE_MS);
+
+    expect(recordLineSnapshot).toHaveBeenCalledTimes(1);
   });
 
   it('reports a failed post to the daemon log', async () => {

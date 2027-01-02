@@ -16,7 +16,7 @@ function nameOf(card: CommandCenterCard, identities: Identities): string {
 
 function statusReadingOf(card: BoardThread): ThreadStatusReading {
   return {
-    ...threadWaitsOf(card.run),
+    ...threadWaitsOf(card.run, card.silentSince),
     status: threadStatusOf(card),
     awaiting: card.held === true ? 'continue' : card.run.awaiting,
     activity: card.run.activity,
@@ -59,6 +59,7 @@ export function rosterPullRequestGroupsOf(
       : [
           {
             id: card.run.id,
+            machine: card.run.machine,
             name: nameOf(card, identities),
             status: statusReadingOf(card),
             results,

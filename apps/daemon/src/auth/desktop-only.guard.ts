@@ -6,6 +6,7 @@ import {
 import { ForbiddenException } from '@packages/common';
 import type { FastifyRequest } from 'fastify';
 
+import { HOST_NOUN } from '../utils/host-noun';
 import { cameViaRemote } from './remote-marker';
 
 /**
@@ -22,7 +23,7 @@ export class DesktopOnlyGuard implements CanActivate {
     if (cameViaRemote(request.headers)) {
       throw new ForbiddenException(
         'DESKTOP_ONLY',
-        'this is only available on the Mac, not from a paired device',
+        `this is only available on the ${HOST_NOUN}, not from a paired device`,
       );
     }
     return true;

@@ -785,6 +785,12 @@ export type PluginBlock = z.infer<typeof PluginBlockSchema>;
 
 export const PluginBlockListSchema = z.object({
   blocks: z.array(PluginBlockSchema),
+  noFolder: z
+    .object({ folder: z.string().nullable() })
+    .optional()
+    .describe(
+      'For a chat of a server whose folder of this Mac is gone, or that never had one, and which plugins would stand by: none of them runs. Absent otherwise',
+    ),
 });
 export type PluginBlockList = z.infer<typeof PluginBlockListSchema>;
 

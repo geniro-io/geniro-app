@@ -62,6 +62,28 @@ export function readRestartContinuation(
   return isEmptyContinuation(continuation) ? null : continuation;
 }
 
+/** What a run's record waits for the user's choice on, null where nothing does. */
+export function heldCauseOf({
+  teamId,
+  archivedAt,
+  status,
+  restartContinuation,
+}: {
+  teamId: string | null | undefined;
+  archivedAt: unknown;
+  status: string;
+  restartContinuation: string | null | undefined;
+}): InterruptCause | null {
+  const record = readRestartContinuation(restartContinuation ?? null);
+  return (teamId ?? null) === null ||
+    record === null ||
+    !record.held ||
+    (archivedAt ?? null) !== null ||
+    status === 'cancelled'
+    ? null
+    : record.cause;
+}
+
 /** The column value for a record — null once nothing in it is owed. */
 export function restartContinuationColumn(
   continuation: RestartContinuation | null,

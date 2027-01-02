@@ -246,6 +246,7 @@ export function writeBoardCard(
     startRequestWatch: false,
     startApprovedAt: null,
     startRequestKind: null,
+    startRequestLocation: null,
     createdAt: at,
     updatedAt: at,
   });

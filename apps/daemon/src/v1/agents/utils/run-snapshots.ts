@@ -1,11 +1,21 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 
+import { readMachineState } from '../../machines/utils/machine-state';
 import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import type { AnalysedRun } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
 import { eventLoopSlicer } from './event-loop-slices';
+
+/** The folder of this Mac a run worked in: its own, or the one a chat of a server was started in. */
+export function folderHereOf(
+  run: Pick<Run, 'cwd' | 'remoteState'>,
+): string | null {
+  return (
+    run.cwd ?? readMachineState(run.remoteState ?? null)?.source?.folder ?? null
+  );
+}
 
 /** What reading a run's snapshot needs. */
 export interface RunSnapshotReaders {
@@ -71,7 +81,7 @@ export async function teamRunSnapshots(
         runId: candidate.id,
         snapshotSeq,
         working,
-        cwd: candidate.cwd,
+        cwd: folderHereOf(candidate),
       });
     }
     await slice();

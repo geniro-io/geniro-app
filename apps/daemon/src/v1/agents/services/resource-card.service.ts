@@ -5,6 +5,11 @@ import {
   Optional,
 } from '@nestjs/common';
 
+import {
+  type CardRefusal,
+  HomeCards,
+  notWrittenThere,
+} from '../../machines/services/home-cards.service';
 import { ProjectResourceCards } from '../../projects/services/project-resource-cards';
 import type { AgentKind } from '../../runs/runs.types';
 import type {
@@ -41,8 +46,12 @@ export interface ResourceCardPress {
  * the card, so the user is never asked to approve a write that would fail.
  */
 export type ResourceCardPrepared =
-  | { ok: true; card: HostResourceCard }
-  | { ok: false; code: string; message: string };
+  { ok: true; card: HostResourceCard } | CardRefusal;
+
+interface ResourceAsk {
+  toolName: HostResourceCardTool;
+  args: unknown;
+}
 
 /**
  * One resource tool's card and write, provided by the module that owns the
@@ -80,10 +89,28 @@ export class ResourceCardService implements OnModuleInit {
 
   constructor(
     @Optional() private readonly projectCards?: ProjectResourceCards,
+    @Optional() private readonly home?: HomeCards,
   ) {}
 
   /** The project cards register here, since `v1/projects` is imported by `v1/agents`, not the other way round. */
   onModuleInit(): void {
+    this.home?.keeps<ResourceAsk, HostResourceCard, HostResourceOutcome>(
+      'resource',
+      {
+        prepare: async ({ toolName, args }, asker) => {
+          const prepared = await this.prepare(toolName, args, asker);
+          return prepared.ok
+            ? {
+                ok: true,
+                toolName,
+                input: prepared.card.input,
+                card: prepared.card,
+              }
+            : prepared;
+        },
+        write: (card, press) => this.write(card, press),
+      },
+    );
     if (this.projectCards === undefined) {
       return;
     }
@@ -122,6 +149,14 @@ export class ResourceCardService implements OnModuleInit {
     args: unknown,
     context: ResourceCardContext,
   ): Promise<ResourceCardPrepared> {
+    if (this.home?.isAway(context.runId) === true) {
+      const there = await this.home.prepareThere<HostResourceCard>(
+        'resource',
+        context,
+        { toolName, args } satisfies ResourceAsk,
+      );
+      return there.ok ? { ok: true, card: there.card } : there;
+    }
     const adapter = this.adapters.get(toolName);
     if (adapter === undefined) {
       return {
@@ -138,6 +173,11 @@ export class ResourceCardService implements OnModuleInit {
     card: HostResourceCard,
     press: ResourceCardPress,
   ): Promise<HostResourceOutcome> {
+    if (this.home?.isAway(press.runId) === true) {
+      return this.home
+        .writeThere<HostResourceOutcome>('resource', press)
+        .catch(notWrittenThere);
+    }
     const adapter = this.adapters.get(card.toolName);
     if (adapter === undefined) {
       return {

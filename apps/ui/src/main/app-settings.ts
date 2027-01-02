@@ -41,6 +41,8 @@ export const REMOTE_REFUSED_SETTINGS_KEYS = [
   'cliPaths',
   'daemonInspect',
   'lessons',
+  'machineFiles',
+  'machines',
   'mcpMigrationDismissed',
   'mcpMigrationOffered',
   'memoryAutoForgetAfterDays',
@@ -51,6 +53,7 @@ export const REMOTE_REFUSED_SETTINGS_KEYS = [
   'sharing',
   'suggestedReplies',
   'toolCallLogRetentionDays',
+  'unendedSignIns',
   'updateChannel',
   'voiceInput',
 ] as const;

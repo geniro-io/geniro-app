@@ -763,6 +763,23 @@ export const CODEX_MODEL_NOT_FOUND_ERROR = 'modelNotFound';
 export const CODEX_SCRIPT_PERMISSION_RULES_REASON =
   'Geniro reads no permission rules of Codex: the turn sends Codex only its approval policy and sandbox for the mode (codexTurnPolicy, utils/codex-policy.utils.ts), so Codex keeps its own rules.';
 
+/** `bwrap`'s words when the machine withholds what codex's Linux sandbox needs. */
+export const CODEX_SANDBOX_REFUSED =
+  /^bwrap: .*(?:namespace|RTM_NEWADDR|Operation not permitted)/m;
+const CODEX_SANDBOX_WORKS = 'geniro-sandbox-works';
+/** Runs one harmless command in codex's own sandbox: no account, no model, no cost. */
+export const CODEX_SANDBOX_CHECK = {
+  args: ['sandbox', '--', 'echo', CODEX_SANDBOX_WORKS],
+  works: CODEX_SANDBOX_WORKS,
+  timeoutMs: 15_000,
+  /** How soon a refusal, or no answer, is asked about again. */
+  againAfterMs: 60_000,
+} as const;
+
+/** Said before a chat starts in a mode that needs the sandbox, and once a turn when a command failed for want of it. */
+export const CODEX_SANDBOX_NOTICE =
+  'This computer does not let Codex start its sandbox, so the commands Codex runs inside it fail. On Ubuntu, install its AppArmor profile (docs/own-server.md, “Codex and its sandbox”), or switch this chat to Auto, where Codex runs without a sandbox.';
+
 /** Why a script may not run a shell command under codex outside auto (codexTurnPolicy). */
 export const CODEX_SCRIPT_SHELL_REFUSAL =
   "outside auto, Codex runs commands in its own sandbox, which Geniro cannot reproduce for a script's command: run it with your own shell tool";

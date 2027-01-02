@@ -434,6 +434,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.settleTaskWorktree, taskId) as ReturnType<
       GeniroApi['settleTaskWorktree']
     >,
+  readKeptWorktrees: () =>
+    ipcRenderer.invoke(IPC.readKeptWorktrees) as ReturnType<
+      GeniroApi['readKeptWorktrees']
+    >,
   nudgeSchedules: () =>
     ipcRenderer.invoke(IPC.nudgeSchedules) as ReturnType<
       GeniroApi['nudgeSchedules']
@@ -534,6 +538,69 @@ const api: GeniroApi = {
     return () =>
       ipcRenderer.removeListener(IPC.onNotificationActivated, handler);
   },
+  resolveFolder: (path) =>
+    ipcRenderer.invoke(IPC.resolveFolder, path) as ReturnType<
+      GeniroApi['resolveFolder']
+    >,
+  listMachines: () =>
+    ipcRenderer.invoke(IPC.listMachines) as ReturnType<
+      GeniroApi['listMachines']
+    >,
+  onKeptWorktreesChanged: (listener) => {
+    const handler = (): void => listener();
+    ipcRenderer.on(IPC.onKeptWorktreesChanged, handler);
+    return () =>
+      ipcRenderer.removeListener(IPC.onKeptWorktreesChanged, handler);
+  },
+  onMachinesChanged: (listener) => {
+    const handler = (): void => listener();
+    ipcRenderer.on(IPC.onMachinesChanged, handler);
+    return () => ipcRenderer.removeListener(IPC.onMachinesChanged, handler);
+  },
+  addMachine: (input) =>
+    ipcRenderer.invoke(IPC.addMachine, input) as ReturnType<
+      GeniroApi['addMachine']
+    >,
+  removeMachine: (id) =>
+    ipcRenderer.invoke(IPC.removeMachine, id) as ReturnType<
+      GeniroApi['removeMachine']
+    >,
+  renameMachine: (id, name) =>
+    ipcRenderer.invoke(IPC.renameMachine, id, name) as ReturnType<
+      GeniroApi['renameMachine']
+    >,
+  forgetUnendedSignIn: (id) =>
+    ipcRenderer.invoke(IPC.forgetUnendedSignIn, id) as ReturnType<
+      GeniroApi['forgetUnendedSignIn']
+    >,
+  openMachine: (id) =>
+    ipcRenderer.invoke(IPC.openMachine, id) as ReturnType<
+      GeniroApi['openMachine']
+    >,
+  callMachine: (id, method, args) =>
+    ipcRenderer.invoke(IPC.callMachine, id, method, args) as ReturnType<
+      GeniroApi[typeof method]
+    >,
+  getMachineFiles: (dir) =>
+    ipcRenderer.invoke(IPC.getMachineFiles, dir) as ReturnType<
+      GeniroApi['getMachineFiles']
+    >,
+  allowMachineFiles: (dir, allowed) =>
+    ipcRenderer.invoke(IPC.allowMachineFiles, dir, allowed) as ReturnType<
+      GeniroApi['allowMachineFiles']
+    >,
+  getAccessKeys: () =>
+    ipcRenderer.invoke(IPC.getAccessKeys) as ReturnType<
+      GeniroApi['getAccessKeys']
+    >,
+  createAccessKey: (name, right) =>
+    ipcRenderer.invoke(IPC.createAccessKey, name, right) as ReturnType<
+      GeniroApi['createAccessKey']
+    >,
+  revokeAccessKey: (id) =>
+    ipcRenderer.invoke(IPC.revokeAccessKey, id) as ReturnType<
+      GeniroApi['revokeAccessKey']
+    >,
   getRemoteAccess: () =>
     ipcRenderer.invoke(IPC.getRemoteAccess) as ReturnType<
       GeniroApi['getRemoteAccess']

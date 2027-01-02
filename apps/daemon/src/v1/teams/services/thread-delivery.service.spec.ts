@@ -2,10 +2,12 @@ import { ConflictException, NotFoundException } from '@packages/common';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { threadInboxDb } from '../../agents/__tests__/thread-inbox-db';
 import type {
   HostRowWire,
   HostWake,
   HostWakeOwner,
+  JoinedWords,
   RunStatusEvent,
   ThreadListFilter,
   ThreadPermission,
@@ -26,8 +28,13 @@ import {
   THREAD_WAKE_PROMPT,
   THREAD_WAKES_PER_HOUR,
 } from '../../agents/utils/thread-message-text';
+import { noHomeAsks } from '../../machines/__tests__/no-machine-acts';
+import type { ChatAsk } from '../../machines/machines.types';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
+import type { ThreadMessage } from '../../runs/entity/thread-message.entity';
 import { runOf, TARGET } from '../__tests__/delivery-run';
 import type { HostWord } from '../teams.types';
 import type {
@@ -79,6 +86,8 @@ interface Row {
   permissionEnded?: 'user' | 'time';
 }
 
+const ENDED_AT = '2026-12-31T22:28:01.000Z';
+
 function harness(
   target: Partial<Run> = {},
   opts: {
@@ -86,8 +95,12 @@ function harness(
     running?: boolean;
     wakes?: number;
     joins?: number;
+    /** What the server the target runs on does with what it is asked. */
+    there?: (ask: ChatAsk) => Promise<unknown>;
     /** The runs this profile started, when a test copies one in. */
     ownRuns?: readonly string[];
+    /** The mailbox itself, for what hangs on when a row is read. */
+    mailbox?: ThreadInboxService;
   } = {},
 ) {
   const runs = new Map<string, Run>([
@@ -95,6 +108,7 @@ function harness(
     [SENDER, runOf({ id: SENDER, title: 'Sender' })],
   ]);
   const messages: Row[] = [];
+  const held: ThreadPermission[] = [];
   const credits: {
     fromRunId: string;
     toRunId: string;
@@ -151,12 +165,12 @@ function harness(
     ),
     markDelivered: vi.fn(
       async (_run: string, ids: string[], deliveryId: string | null) => {
-        for (const row of messages) {
-          if (ids.includes(row.id)) {
-            row.status = 'delivered';
-            row.deliveryId = deliveryId;
-          }
+        const delivered = messages.filter((row) => ids.includes(row.id));
+        for (const row of delivered) {
+          row.status = 'delivered';
+          row.deliveryId = deliveryId;
         }
+        return delivered;
       },
     ),
     returnDropped: vi.fn(async (ids: string[]) => {
@@ -225,7 +239,28 @@ function harness(
             .map((row) => row.toRunId),
         ),
     ),
-    permissionEnded: vi.fn(async (): Promise<Row | null> => null),
+    onTurnStarted: () => undefined,
+    handOver: <Message>(given: Message[]): Message[] => given,
+    sendElsewhere: vi.fn(
+      async (_draft: unknown, send: () => Promise<unknown>) => send(),
+    ),
+    heldPermissions: vi.fn(
+      async (which: (held: ThreadPermission) => boolean): Promise<unknown[]> =>
+        held.filter(which).map((permission) => ({
+          runId: TARGET,
+          managerRunId: 'manager',
+          permission,
+        })),
+    ),
+    endPermission: vi.fn(
+      async (
+        _runId: string,
+        _over: { ended: string },
+      ): Promise<{ endedAt: string; word: Row | null }> => {
+        held.length = 0;
+        return { endedAt: ENDED_AT, word: null };
+      },
+    ),
     listWaitingEnds: vi.fn(async () =>
       messages.filter(
         (row) => row.status === 'waiting' && row.permissionEnded !== undefined,
@@ -278,6 +313,17 @@ function harness(
     next: filter.limit < runs.size - 1 ? { rank: 1, sortAt: 7, id: 'x' } : null,
   }));
   const published: HostWake[] = [];
+  const copies = new MachineRuns();
+  const acts = new MachineActs(copies);
+  if (opts.there !== undefined) {
+    const there = opts.there;
+    copies.add(TARGET, 'machine');
+    acts.use({
+      ask: (_runId, ask) => there(ask),
+      act: async () => undefined,
+      file: async (_runId, path) => ({ path, release: async () => undefined }),
+    });
+  }
   const statuses = new Subject<RunStatusEvent>();
   const service = new ThreadDeliveryService(
     { fork: () => ({}) } as never,
@@ -288,7 +334,7 @@ function harness(
     {
       listAll: async () => [{ id: 'p1', name: 'One' }],
     } as unknown as ProjectDao,
-    inbox as unknown as ThreadInboxService,
+    opts.mailbox ?? (inbox as unknown as ThreadInboxService),
     chats as unknown as ChatService,
     approvals as unknown as ApprovalRegistry,
     executor as unknown as TeamExecutorService,
@@ -318,6 +364,8 @@ function harness(
     {} as ItemDao,
     {} as ItemCallIndexService,
     { reserve: async () => 1 } as unknown as ItemSeqAllocator,
+    acts,
+    noHomeAsks(),
     opts.ownRuns === undefined
       ? undefined
       : ({
@@ -333,6 +381,7 @@ function harness(
     credits,
     listThreads,
     messages,
+    held,
     inbox,
     chats,
     approvals,
@@ -390,13 +439,60 @@ describe('ThreadDeliveryService: a permission of the user', () => {
   };
 
   const endNote = (h: ReturnType<typeof harness>) =>
-    Object.assign(h.storeQuiet(), { permissionEnded: 'user' as const });
+    Object.assign(h.storeQuiet(), {
+      permission: JSON.stringify(permission),
+      permissionEnded: 'user' as const,
+      createdAt: new Date(ENDED_AT),
+    }) as unknown as ThreadMessage;
+
+  it('ends at its time by the clock here, with no word from whoever gave it', async () => {
+    const h = harness();
+    h.held.push({
+      ...permission,
+      until: new Date(Date.now() + 30).toISOString(),
+    });
+    await h.service.endRunOutPermissions();
+    expect(h.inbox.endPermission).not.toHaveBeenCalled();
+
+    await vi.waitFor(() =>
+      expect(h.inbox.endPermission).toHaveBeenCalledWith(
+        TARGET,
+        expect.objectContaining({ ended: 'time' }),
+      ),
+    );
+    h.service.onModuleDestroy();
+  });
+
+  it('asked for again once its message was read opens no second turn', async () => {
+    const h = harness();
+    h.inbox.accept.mockResolvedValue(
+      Object.assign(h.storeQuiet(), { status: 'delivered' as const }),
+    );
+    await expect(
+      h.service.send({ from, toRunId: TARGET, text: 'go on', permission }),
+    ).resolves.toMatchObject({ outcome: 'joined' });
+    expect(h.published).toEqual([]);
+  });
+
+  it('goes to a thread on a server with the message', async () => {
+    const asked: ChatAsk[] = [];
+    const h = harness(
+      {},
+      {
+        there: async (ask) => {
+          asked.push(ask);
+          return { outcome: 'woken', title: 'Target' };
+        },
+      },
+    );
+    await h.service.send({ from, toRunId: TARGET, text: 'go on', permission });
+    expect(asked).toMatchObject([{ kind: 'threadMessage', permission }]);
+  });
 
   it('once ended while the thread stands on a question reaches it right behind the answer', async () => {
     const h = harness({ status: 'running' }, { running: true });
     h.approvals.awaitingFor.mockReturnValue('question');
-    h.inbox.permissionEnded.mockImplementation(async () => endNote(h));
-    await h.service.tellPermissionEnded(from, TARGET, permission, 'user');
+    await h.service.tellPermissionEnded(TARGET, endNote(h));
     expect(h.chats.sendMessage).not.toHaveBeenCalled();
 
     h.approvals.awaitingFor.mockReturnValue(null);
@@ -411,22 +507,28 @@ describe('ThreadDeliveryService: a permission of the user', () => {
     );
   });
 
+  it('once ended while an answer is on its way to the thread goes behind it', async () => {
+    const h = harness({ status: 'running' }, { running: true });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    h.answerCard(promise);
+    await h.service.tellPermissionEnded(TARGET, endNote(h));
+    expect(h.chats.sendMessage).not.toHaveBeenCalled();
+
+    resolve();
+    await vi.waitFor(() =>
+      expect(h.chats.sendMessage).toHaveBeenCalledTimes(1),
+    );
+  });
+
   it('once ended reaches the members at work while their lead has no turn to pass it on in', async () => {
     const h = harness({ teamId: 'dev-team', status: 'running' });
-    h.inbox.permissionEnded.mockImplementation(async () =>
-      Object.assign(endNote(h), {
-        permission: JSON.stringify(permission),
-        createdAt: new Date('2026-12-31T22:28:01.000Z'),
-      }),
-    );
-
-    await h.service.tellPermissionEnded(from, TARGET, permission, 'user');
+    await h.service.tellPermissionEnded(TARGET, endNote(h));
 
     const [run, word] = h.executor.tellWorkingMembers.mock.calls[0]!;
     expect(run).toBe(TARGET);
     expect(word.text).toContain(permission.words);
     expect(word.row.threadMessages).toMatchObject([
-      { permission: { ended: 'user', endedAt: '2026-12-31T22:28:01.000Z' } },
+      { permission: { ended: 'user', endedAt: ENDED_AT } },
     ]);
     expect(h.published).toEqual([]);
   });
@@ -434,7 +536,7 @@ describe('ThreadDeliveryService: a permission of the user', () => {
   it('tells no member of a permission its thread never heard of', async () => {
     const h = harness({ teamId: 'dev-team', status: 'running' });
 
-    await h.service.tellPermissionEnded(from, TARGET, permission, 'user');
+    await h.service.tellPermissionEnded(TARGET, null);
 
     expect(h.executor.tellWorkingMembers).not.toHaveBeenCalled();
   });
@@ -466,14 +568,124 @@ describe('ThreadDeliveryService: a permission of the user', () => {
         { status: running ? 'running' : 'completed' },
         { running },
       );
-      h.inbox.permissionEnded.mockImplementation(async () => endNote(h));
-
-      await h.service.tellPermissionEnded(from, TARGET, permission, 'user');
+      await h.service.tellPermissionEnded(TARGET, endNote(h));
 
       expect(h.chats.sendMessage).toHaveBeenCalledTimes(joined);
       expect(h.published).toEqual([]);
     },
   );
+});
+
+describe('ThreadDeliveryService: a permission that ends while it is handed over', () => {
+  const permission: ThreadPermission = {
+    from: 'this-mac',
+    words: 'вливайте сами',
+    handle: 't1',
+    givenAt: '2026-12-31T21:19:00.000Z',
+    until: '2999-01-01T00:00:00.000Z',
+  };
+
+  /** A thread whose turn is given what it is told only after `meanwhile`. */
+  async function started(target: Partial<Run>, running: boolean) {
+    const { service: mailbox, seedRun } = await threadInboxDb();
+    await seedRun(TARGET);
+    const opts = { mailbox, running };
+    const h = harness({ status: 'running', ...target }, opts);
+    const given: string[] = [];
+    const told = {
+      given,
+      meanwhile: async (): Promise<void> => undefined,
+      end: async () => {
+        const { word } = await mailbox.endPermission(TARGET, {
+          managerRunId: 'manager',
+          permission,
+          ended: 'user',
+        });
+        void h.service.tellPermissionEnded(TARGET, word);
+        return word;
+      },
+    };
+    const take = async (words: () => JoinedWords): Promise<void> => {
+      const { meanwhile } = told;
+      told.meanwhile = async () => undefined;
+      await meanwhile();
+      given.push(words().prompt);
+    };
+    h.chats.sendMessage.mockImplementation((async (
+      _run: string,
+      _text: string,
+      _images: unknown[],
+      { joins }: { joins: () => JoinedWords },
+    ) => {
+      await take(joins);
+      return {};
+    }) as never);
+    h.executor.joinThreadMessage.mockImplementation(async (_run, { words }) => {
+      await take(words);
+      return 'joined';
+    });
+    return { h, mailbox, opts, told };
+  }
+  const go = (h: ReturnType<typeof harness>) =>
+    h.service.send({ from, toRunId: TARGET, text: 'go on', permission });
+
+  describe.each([
+    ['a chat at work', {}],
+    ['a team at work', { teamId: 'dev-team' }],
+  ])('%s', (_what, target) => {
+    it('is given no permission whose end was written before, and is told of none', async () => {
+      const { h, told } = await started(target, true);
+      let word: unknown;
+      told.meanwhile = async () => {
+        word = await told.end();
+      };
+      await go(h);
+
+      expect(told.given).toHaveLength(1);
+      expect(told.given[0]).toContain('go on');
+      expect(told.given[0]).not.toContain(permission.words);
+      expect(word).toBeNull();
+    });
+
+    it('is told of the end written after it was given the permission', async () => {
+      const { h, told } = await started(target, true);
+      await go(h);
+      await told.end();
+
+      await vi.waitFor(() => expect(told.given).toHaveLength(2));
+      expect(told.given[0]).toContain(permission.words);
+      expect(told.given[1]).toContain('the user ended');
+    });
+  });
+
+  it('is called over in the turn that took it while it was starting', async () => {
+    const { mailbox, opts, told } = await started({}, false);
+    await mailbox.accept({
+      from,
+      fromMember: null,
+      toRunId: TARGET,
+      text: 'go on',
+      permission,
+    });
+    const taken = await mailbox.takeForTurn(TARGET);
+    expect(mailbox.handOver(taken)).toMatchObject([
+      { permission: { words: permission.words } },
+    ]);
+    await told.end();
+    expect(told.given).toEqual([]);
+
+    opts.running = true;
+    await mailbox.markDelivered(
+      TARGET,
+      taken.map(({ id }) => id),
+    );
+    mailbox.turnStarted(TARGET);
+    await vi.waitFor(() =>
+      expect(told.given).toMatchObject([
+        expect.stringContaining('the user ended'),
+      ]),
+    );
+  });
 });
 
 describe('ThreadDeliveryService: an idle chat', () => {
@@ -579,6 +791,16 @@ describe('ThreadDeliveryService: an idle chat', () => {
     const h = harness({}, { wakes: 5 });
 
     await expect(h.send()).resolves.toMatchObject({ outcome: 'woken' });
+  });
+
+  it('calls a message that is in the mailbox waiting, whatever broke after that', async () => {
+    const h = harness({}, { running: true });
+    h.inbox.markDelivered.mockRejectedValueOnce(new Error('disk full'));
+
+    await expect(h.send()).resolves.toMatchObject({
+      outcome: 'waiting',
+      reason: 'not_started',
+    });
   });
 
   it('never wakes for a message the inbox refused', async () => {
@@ -1276,6 +1498,7 @@ describe('ThreadDeliveryService: a team', () => {
 
   it('names the sending member', async () => {
     const h = harness();
+    h.runs.set(SENDER, runOf({ teamId: 'team-1' }));
 
     await h.service.send({
       from: { ...from, target: 'team', memberId: 'lead' },

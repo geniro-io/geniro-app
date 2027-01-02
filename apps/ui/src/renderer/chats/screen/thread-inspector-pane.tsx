@@ -15,8 +15,10 @@ import { agentWithoutCommands } from '../named-by-process';
 import { RunMemberConnections } from '../run-member-connections';
 import { isWorkingRunStatus } from '../run-status';
 import { isSplitLayout, PANE_PLACE } from '../split-pane';
+import { repositoryOf } from '../thread-details';
 import { ThreadInspector } from '../thread-inspector';
 import type { Span } from '../turn-duration';
+import type { AgentMcpScope } from '../use-agent-mcp';
 import { failedRead } from '../use-run-daemon-read';
 import { BrowserAwareActions } from './browser-aware-header';
 import type { ChatsScreen } from './chats-screen';
@@ -144,7 +146,7 @@ export function ThreadInspectorPane({
   const { handleSetRunNotes } = runGroups;
   const { terminalReasons } = agentFacts;
   const { revealWorkflow } = transcriptScroll;
-  const { openChatChanges, setCallPopup } = threadSearch;
+  const { openChatChanges, setCallPopup, machine } = threadSearch;
   const { chatAgentName, runState } = requestCards;
   const { taskWorktreeOf, setOwnPoolMember } = threadOpen;
   const {
@@ -372,7 +374,11 @@ export function ThreadInspectorPane({
         onOpenTimeAndCost: () => openRunPopup('waterfall'),
         place: {
           cwd: hosted?.hideHeaderFolder === true ? null : activeRun.cwd,
-          worktreeOf: taskWorktreeOf,
+          worktreeOf: repositoryOf(
+            machine,
+            Boolean(activeRun.taskId),
+            taskWorktreeOf,
+          ),
           project: activeRun.project
             ? {
                 name: activeRun.project.name,
@@ -383,6 +389,7 @@ export function ThreadInspectorPane({
               }
             : null,
           workplace: activeRun.workplace ?? null,
+          machine,
         },
         card:
           activeRun.taskId && activeRun.project
@@ -393,6 +400,7 @@ export function ThreadInspectorPane({
               }
             : null,
         scheduleId: activeRun.scheduleId ?? null,
+        startedWith: activeRun.startedWith ?? null,
         startedFrom: activeRun.startedFrom,
       }}
       agents={{
@@ -435,7 +443,8 @@ export function ThreadInspectorPane({
             onClose={onClose}
           />
         ),
-        mcpRegistryFor: (scope) =>
+        // Geniro's own list is this Mac's and is kept in step on a server; a CLI's switch is made where the chat runs.
+        mcpRegistryFor: (scope: AgentMcpScope) =>
           chatRegistryOf({
             agent: scope.agent,
             signIn: apis.mcpRegistry,
@@ -443,14 +452,19 @@ export function ThreadInspectorPane({
             profile: scope.configDir,
             onTurnedOn: mcp.refresh,
           }),
+        onSetMcpEnabled: mcp.setEnabled,
+        ...(machine === null
+          ? {
+              onAddMcpPluginServer: mcp.addPluginServer,
+              mcpConfigActionsFor: (scope: AgentMcpScope) =>
+                mcpConfigActions(agentsApi, scope),
+              onSignInMcp: (scope: AgentMcpScope, server: string) => {
+                void signInToMcpServer(scope, server);
+              },
+            }
+          : {}),
         mcpLoading: mcp.loading,
         onRefreshMcp: mcp.refresh,
-        onSetMcpEnabled: mcp.setEnabled,
-        onAddMcpPluginServer: mcp.addPluginServer,
-        mcpConfigActionsFor: (scope) => mcpConfigActions(agentsApi, scope),
-        onSignInMcp: (scope, server) => {
-          void signInToMcpServer(scope, server);
-        },
         mcpSigningIn: login.starting?.server ?? login.login?.server ?? null,
         mcpLoginServer:
           login.login?.server ??

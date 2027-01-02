@@ -37,7 +37,7 @@ Never wake a node in a fresh process with no session.
 
 ## Slots and waits
 
-- The active-turn cap is one number for every team, read live from the pushed settings and never above `MAX_PARALLEL_AGENTS` (user decision). A turn that unblocks is counted again without waiting: making it queue for a slot deadlocks the run.
+- The active-turn cap is one number for every team, read live from the pushed settings and never above `MAX_PARALLEL_AGENTS` (user decision). A run a Mac started on this server goes by the limit of that Mac (`agentsAtOnceOf`). A turn that unblocks is counted again without waiting: making it queue for a slot deadlocks the run.
 - A question its caller was woken with stays open while anything else will still start that caller again (`CallBroker.willWake`; user decision). With nothing left it is released, and the callee is told that no answer is not permission.
 
 ## What an open call is doing

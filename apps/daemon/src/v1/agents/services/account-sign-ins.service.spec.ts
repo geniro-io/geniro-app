@@ -176,6 +176,17 @@ describe('AccountSignIns', () => {
     await expect(signIns.holdOf('claude', null)).resolves.toBeNull();
   });
 
+  it('takes the word of a turn, not of the CLI, for an account its owner signed in from their Mac', () => {
+    const signIns = new AccountSignIns();
+    signIns.useGivenLogins((agent) => agent === 'claude');
+    read(signIns, NOW, { '': 'signed-out', '/cfg/work': 'signed-out' });
+    expect(signIns.isSignedIn('claude', null)).toBe(true);
+    expect(signIns.isSignedOut('claude', '/cfg/work')).toBe(true);
+    signIns.lapsedOn('claude', null);
+    read(signIns, Date.now() + 1, { '': 'signed-out' });
+    expect(signIns.isSignedOut('claude', null)).toBe(true);
+  });
+
   it('calls no account working before the first reading after a start', async () => {
     const signIns = new AccountSignIns();
     const changed = vi.fn();

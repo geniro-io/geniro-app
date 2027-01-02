@@ -43,7 +43,7 @@ export function PermissionGivenRow({
 
 /** The manager's chat: what the user allowed chats is over. */
 export function PermissionEndedRow({
-  ended: { threads, title, by },
+  ended: { threads, title, by, unheard },
   at,
 }: {
   ended: PermissionEnded;
@@ -61,6 +61,7 @@ export function PermissionEndedRow({
           ? `You ended your permission for ${whose}`
           : `Your permission for ${whose} ran out`}
       </b>
+      {unheard ? ' before the server heard that you had ended it' : null}
     </EventRow>
   );
 }

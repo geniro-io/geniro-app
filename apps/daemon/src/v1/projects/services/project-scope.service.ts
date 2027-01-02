@@ -25,7 +25,7 @@ export type RunProjectColumns = Pick<
 >;
 
 /** The columns a run's place is read from. */
-export type RunPlaceColumns = RunProjectColumns & Pick<Run, 'teamId'>;
+export type RunPlaceColumns = RunProjectColumns & Pick<Run, 'teamId' | 'home'>;
 
 /**
  * Which project a run belongs to — the one resolution its shared memory, its

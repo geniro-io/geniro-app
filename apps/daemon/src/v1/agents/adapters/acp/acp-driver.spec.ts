@@ -4969,6 +4969,28 @@ describe('AcpSession permissions', () => {
     };
   }
 
+  it.each([
+    ['its own command', { kind: 'execute' }, true],
+    ['its own file change', { kind: 'edit' }, undefined],
+    ['a file it reads', { kind: 'read' }, undefined],
+    ['something it does not name', { kind: 'other' }, undefined],
+    ['a web page', { kind: 'fetch' }, undefined],
+  ])(
+    'tells a program it may answer a request for %s: %j → %s',
+    (_what, toolCall, ownCommand) => {
+      const h = harness({ autoDecide: () => null });
+      expect(
+        h
+          .feed(permissionRequest(5, toolCall))
+          .filter(({ type }) => type === 'approval_request'),
+      ).toEqual([expect.objectContaining({ type: 'approval_request' })]);
+      const [asked] = h
+        .feed(permissionRequest(6, { ...toolCall, toolCallId: 't-2' }))
+        .filter(({ type }) => type === 'approval_request');
+      expect((asked as { ownCommand?: true }).ownCommand).toBe(ownCommand);
+    },
+  );
+
   it('answers without the user when the policy decides, emitting nothing', () => {
     const h = harness({ autoDecide: () => 'allow' });
     expect(h.feed(permissionRequest(5))).toEqual([]);

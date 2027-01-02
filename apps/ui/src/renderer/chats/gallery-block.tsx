@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Images } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
 
+import { useStoredOn } from '../components/stored-on';
 import {
   TranscriptCard,
   TranscriptCardHeader,
@@ -283,6 +284,7 @@ export function GalleryCard({
 }): React.JSX.Element {
   const [open, setOpen] = useThreadFlag(memoryKey, true);
   const [viewing, setViewing] = useState<number | null>(null);
+  const storedOn = useStoredOn();
   const paths = gallery.images.map((image) => image.path);
   const {
     tiles: resolved,
@@ -379,7 +381,9 @@ export function GalleryCard({
                       disabled={tile?.kind !== 'ready' && failed === null}
                       aria-label={
                         failed !== null
-                          ? `${name} could not be read. Retry`
+                          ? storedOn === null
+                            ? `${name} could not be read. Retry`
+                            : `${name}: ${storedOn}. Retry`
                           : image.caption
                             ? `View ${image.caption}`
                             : `View image ${index + 1} of ${count}`
@@ -414,7 +418,8 @@ export function GalleryCard({
                           // Clear of the strip's arrows, which stand over a tile's edges.
                           className="px-[33px]"
                           busy={failed?.busy}
-                          retry={failed !== null}>
+                          retry={failed !== null}
+                          stored={failed !== null && storedOn !== null}>
                           {image.caption === null ? (
                             <span className="max-w-full truncate">
                               {image.source ??
@@ -423,10 +428,12 @@ export function GalleryCard({
                                 )}
                             </span>
                           ) : null}
-                          <span data-slot="gallery-failure">
+                          <span
+                            data-slot="gallery-failure"
+                            className="max-w-full truncate">
                             {tile?.kind === 'refused'
                               ? tile.reason
-                              : 'Could not be read'}
+                              : (storedOn ?? 'Could not be read')}
                           </span>
                         </UnreadPictureFace>
                       ) : (

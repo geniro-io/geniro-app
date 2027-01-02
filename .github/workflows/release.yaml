@@ -192,8 +192,9 @@ jobs:
           draft: true
           prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
 
-  # Build the macOS app and attach the .dmg, .zip and SHA256SUMS.txt to the
-  # release, so it can be installed via Homebrew or the install script.
+  # Build the macOS app and Geniro for a Linux server, and attach them with
+  # SHA256SUMS.txt to the release, so they can be installed via Homebrew or the
+  # install script.
   #
   # Signed with Geniro's own SELF-SIGNED certificate — not an Apple Developer
   # ID, so it is still not notarized and the cask/install script still strip the
@@ -344,6 +345,15 @@ jobs:
           GENIRO_SIGN_IDENTITY: Geniro Code Signing
         run: pnpm --filter @geniro/ui build:mac
 
+      # Geniro without a window, for a Linux server. scripts/install.sh takes
+      # these there; Node's own Linux build is inside, so nothing is compiled.
+      - name: Build the Linux server archives
+        run: |
+          set -euo pipefail
+          node scripts/build-server.mjs --arch x64
+          node scripts/build-server.mjs --arch arm64 --no-build
+          mv release/server/geniro-server-*-linux-*.tar.gz release/dist/
+
       # The integrity check for a build Gatekeeper validates nothing about.
       # BOTH consumers require it: the in-app updater REFUSES to install a
       # release that publishes no SHA256SUMS.txt, and install.sh degrades to
@@ -356,7 +366,9 @@ jobs:
         run: |
           shasum -a 256 \
             "Geniro-${V}-arm64.dmg" \
-            "Geniro-${V}-arm64-mac.zip" > SHA256SUMS.txt
+            "Geniro-${V}-arm64-mac.zip" \
+            "geniro-server-${V}-linux-x64.tar.gz" \
+            "geniro-server-${V}-linux-arm64.tar.gz" > SHA256SUMS.txt
           cat SHA256SUMS.txt
           # The zip's digest again on its own, for the Homebrew cask stanza.
           SHA="$(awk -v f="Geniro-${V}-arm64-mac.zip" '$2 == f || $2 == "*" f {print $1}' SHA256SUMS.txt)"
@@ -388,6 +400,8 @@ jobs:
           FILES=(
             "release/dist/Geniro-${V}-arm64.dmg"
             "release/dist/Geniro-${V}-arm64-mac.zip"
+            "release/dist/geniro-server-${V}-linux-x64.tar.gz"
+            "release/dist/geniro-server-${V}-linux-arm64.tar.gz"
             "release/dist/SHA256SUMS.txt"
           )
           if [[ -f release/dist/release.json ]]; then

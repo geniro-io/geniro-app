@@ -9,6 +9,7 @@ import {
   type ReadFileLinesRequest,
 } from '../shared/contracts';
 import { git, openRepository } from './git-changes';
+import { keyFilesOf } from './key-files';
 
 const BINARY_PROBE_BYTES = 8_000;
 
@@ -29,6 +30,10 @@ function isRepositoryPath(path: string): boolean {
   );
 }
 
+const TOKEN_FILE: Content = {
+  refusal: 'This file holds keys of this machine and is never shown.',
+};
+
 async function readWorktreeFile(root: string, path: string): Promise<Content> {
   let realRoot: string;
   let file: string;
@@ -45,6 +50,9 @@ async function readWorktreeFile(root: string, path: string): Promise<Content> {
     file.startsWith(gitDir + sep)
   ) {
     return { refusal: 'That path is outside the repository’s files.' };
+  }
+  if (keyFilesOf(realRoot)(file)) {
+    return TOKEN_FILE;
   }
   let handle;
   try {
@@ -77,6 +85,9 @@ async function readCommitFile(
   sha: string,
   path: string,
 ): Promise<Content> {
+  if (keyFilesOf(root)(join(root, path))) {
+    return TOKEN_FILE;
+  }
   const text = await git(root, ['cat-file', 'blob', `${sha}:${path}`], config);
   if (text === null) {
     return {

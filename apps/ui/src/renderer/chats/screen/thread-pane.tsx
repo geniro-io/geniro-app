@@ -129,8 +129,14 @@ export function ThreadPane({
   const { phoneViewport, narrowViewport, pane } = shell;
   const { phoneDetailPage } = openRun;
   const { heldRunIds } = runGroups;
-  const { activeRun, searchOpen, chatSearch, closeChatSearch, jumpToSeq } =
-    threadSearch;
+  const {
+    activeRun,
+    searchOpen,
+    chatSearch,
+    closeChatSearch,
+    jumpToSeq,
+    machineSilentSince,
+  } = threadSearch;
   const { handleUnarchiveOpenRun } = lifecycle;
   const { activeRunStatus } = threadActivity;
   const { awaitingRequests } = entries;
@@ -206,7 +212,7 @@ export function ThreadPane({
                 )
           }
           half={half ?? hostedChrome.half}
-          waits={threadWaitsOf(activeRun)}
+          waits={threadWaitsOf(activeRun, machineSilentSince)}
           activity={activeActivity}
           deciding={decidingRuns.has(activeRun.id)}
           awaitingReply={awaitingReplyRunIds.has(activeRun.id)}

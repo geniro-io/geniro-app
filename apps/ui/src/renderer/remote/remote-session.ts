@@ -1,3 +1,4 @@
+import { OWNER_META } from '../../shared/machines';
 import {
   type PairingRefusal,
   REMOTE_CSRF_HEADER,
@@ -9,6 +10,8 @@ import {
   type RemoteSessionState,
 } from '../../shared/remote';
 import { setTwelveHourClock } from '../clock';
+// Under a name of its own: the build adds an import called hostText to this file.
+import { hostText as namingHost } from './host-name';
 
 /**
  * Is this browser allowed in?
@@ -50,6 +53,19 @@ const HAS_PRELOAD_BRIDGE =
  */
 export function isRemoteRuntime(): boolean {
   return !HAS_PRELOAD_BRIDGE;
+}
+
+const OWNER_SESSION =
+  typeof document !== 'undefined' &&
+  document.querySelector(`meta[name="${OWNER_META}"]`) !== null;
+
+/**
+ * A device paired with a code, held to what a paired phone may do. The window
+ * a machine's owner opened over SSH is remote too, but no guest: only what
+ * needs this computer's own dialogs or screen is closed to it.
+ */
+export function isGuestDevice(): boolean {
+  return isRemoteRuntime() && !OWNER_SESSION;
 }
 
 /**
@@ -180,7 +196,7 @@ export async function submitPairing(
       .catch(() => null)) as Partial<PairingRefusal> | null;
     return {
       ok: false,
-      message: body?.message ?? PAIRING_TRANSPORT_FAILURE_MESSAGE,
+      message: namingHost(body?.message ?? PAIRING_TRANSPORT_FAILURE_MESSAGE),
       retryAfterMs: body?.retryAfterMs,
     };
   } catch {
@@ -209,7 +225,7 @@ export async function answerSameDevice(
     return {
       ok: false,
       final: response.status < 500,
-      message: body?.message ?? 'Your Mac did not take the answer.',
+      message: namingHost(body?.message ?? 'Your Mac did not take the answer.'),
     };
   } catch {
     return {

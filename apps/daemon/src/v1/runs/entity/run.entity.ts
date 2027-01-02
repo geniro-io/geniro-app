@@ -52,6 +52,14 @@ export class Run extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   cwd: string | null = null;
 
+  /** Where the run works: null this Mac, `machine:<id>` another machine, whose copy this row is. Set once, when it is made. */
+  @Property({ type: 'text', nullable: true })
+  location: string | null = null;
+
+  /** What the machine it runs on last said of it (`MachineState`). No secrets. */
+  @Property({ type: 'text', nullable: true })
+  remoteState: string | null = null;
+
   /**
    * The commit {@link cwd} had checked out when this chat was created — the
    * fixed point "what has changed since this conversation started" is measured
@@ -389,6 +397,10 @@ export class Run extends TimestampsEntity {
   @Property({ type: 'boolean', nullable: true })
   nativeMemoryOff: boolean | null = null;
 
+  /** Whose chat this is when another Geniro of the user's started it here (`RunHome`, JSON); null for one of this Geniro's own. */
+  @Property({ type: 'text', nullable: true })
+  home: string | null = null;
+
   /**
    * How this team run's members mark their commits, resolved when it was
    * created (`CommitAttributionService.snapshot`: the project's, team's and
@@ -663,6 +675,10 @@ export class Run extends TimestampsEntity {
    */
   @Property({ type: 'boolean', nullable: true })
   startedUnattended: boolean | null = null;
+
+  /** The access key this chat was started with (`readStartedBy`), as JSON; null for a chat started in Geniro. */
+  @Property({ type: 'text', nullable: true })
+  startedBy: string | null = null;
 
   /**
    * Who had the last word here: true once the user wrote into a chat they did

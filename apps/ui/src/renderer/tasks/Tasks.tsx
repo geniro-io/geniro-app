@@ -1218,6 +1218,7 @@ export function Tasks({
       target: project === null ? null : targetOf(project),
       folder: project?.folder ?? null,
       createWorktree: project?.createWorktree ?? true,
+      location: project?.location ?? null,
     },
     teams,
     agents,
@@ -1511,6 +1512,8 @@ export function Tasks({
           projectTaskKey={taskKeyOf(openTaskRow)}
           projectFolder={openProject?.folder ?? null}
           projectCreatesWorktree={openProject?.createWorktree ?? true}
+          projectLocation={openProject?.location ?? null}
+          keptCopy={board.keptCopies[openTaskRow.id] ?? null}
           startDetails={startDetailsOf(openTaskRow.id)}
           projectTarget={projectTargetOf(openTaskRow.projectId)}
           epic={epicById.get(openTaskRow.parent?.id ?? '') ?? null}
@@ -1730,6 +1733,11 @@ export function Tasks({
         }
         projectCreatesWorktree={runProject?.createWorktree ?? true}
         projectFolder={runProject?.folder ?? null}
+        projectLocation={runProject?.location ?? null}
+        epicLocation={epicById.get(runTask?.parent?.id ?? '')?.location ?? null}
+        onChooseLocation={async (location) =>
+          runTask === null ? null : board.updateTask(runTask.id, { location })
+        }
         codeAccounts={apis?.codeAccounts ?? null}
         projectGithubAccount={runProject?.githubAccount ?? null}
         onChooseAccount={async (login) =>

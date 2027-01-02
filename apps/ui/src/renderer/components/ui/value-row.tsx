@@ -42,14 +42,21 @@ export interface ValueRowContent {
 export function OwnValue({
   own,
   below,
+  oneLine = false,
   children,
 }: {
   own: boolean;
   below?: React.ReactNode;
+  /** A name that breaks nowhere, such as a machine's: cut at the end of its line on a phone too. */
+  oneLine?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <span className="min-w-0 truncate tabular-nums max-sm:line-clamp-2 max-sm:whitespace-normal">
+    <span
+      className={cn(
+        'min-w-0 truncate tabular-nums',
+        !oneLine && 'max-sm:line-clamp-2 max-sm:whitespace-normal',
+      )}>
       {own && below !== undefined ? (
         <>
           <s className="text-hint">{below}</s>{' '}
@@ -76,7 +83,11 @@ export function ValueRowBody({
       <span className="flex min-w-0 items-center gap-[12px]">
         <ValueRowLine {...content} />
       </span>
-      <span className="text-[12px] leading-[18px] break-words text-muted-foreground max-sm:text-[13px]">
+      <span
+        className={cn(
+          'text-[12px] leading-[18px] break-words text-muted-foreground max-sm:text-[13px]',
+          content.icon !== undefined && 'pl-[28px]',
+        )}>
         {under}
       </span>
     </span>

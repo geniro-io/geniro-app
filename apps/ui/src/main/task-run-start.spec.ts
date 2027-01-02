@@ -450,6 +450,28 @@ describe('startCardPress', () => {
     });
   });
 
+  it('makes no worktree for a card whose agent works on another machine', async () => {
+    const { starts } = daemon({
+      card: card(),
+      projectFolder: '/repo',
+      workplace: { place: 'machine' },
+      start: { status: 201 },
+    });
+    const d = deps();
+
+    const result = await startCardPress(
+      d,
+      handle,
+      { taskId: 't1', from: 'todo' },
+      () => undefined,
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(d.prepareWorktree).not.toHaveBeenCalled();
+    expect(starts).toHaveLength(1);
+    expect(starts[0]).not.toHaveProperty('branch');
+  });
+
   it('gives nothing back when the start of an attached card is refused', async () => {
     const { reads } = daemon({
       card: card({

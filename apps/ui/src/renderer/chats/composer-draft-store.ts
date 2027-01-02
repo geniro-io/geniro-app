@@ -16,6 +16,12 @@ import type { StagedAttachment } from './use-attachments';
 export interface ParkedDraft {
   text: string;
   images: StagedAttachment[];
+  /**
+   * Files of this Mac the user attached, by the path that stands for each in the
+   * text. Left out, the box keeps those it has; one whose path is gone from the
+   * text is attached no more, and typing the path attaches nothing.
+   */
+  files?: readonly string[];
   /** Pictures a reload could not bring back, since they were too large to store. */
   lostImages?: number;
   /** The id of the refused message whose text the box took back. */
@@ -82,11 +88,16 @@ interface StoredDraft {
   text: string;
   imageCount: number;
   took?: string;
+  files?: readonly string[];
 }
 
 const isStoredDraft = (value: unknown): value is StoredDraft => {
   const draft = value as Partial<StoredDraft> | null;
-  return typeof draft?.text === 'string' && Number.isInteger(draft.imageCount);
+  return (
+    typeof draft?.text === 'string' &&
+    Number.isInteger(draft.imageCount) &&
+    (draft.files === undefined || isTexts(draft.files))
+  );
 };
 
 const isTexts = (value: unknown): value is string[] =>
@@ -166,7 +177,9 @@ class StoredDrafts extends Map<string, ParkedDraft> {
   constructor(private readonly scope: string | null) {
     super();
     const stored = readRunRecords(scoped(DRAFTS_KEY, scope), isStoredDraft);
-    for (const [box, { text, imageCount, took }] of Object.entries(stored)) {
+    for (const [box, { text, imageCount, took, files }] of Object.entries(
+      stored,
+    )) {
       const images =
         imageCount === 0 ? [] : readDraftImages(imagesKeyOf(scope, box));
       this.pictures.set(box, images);
@@ -175,6 +188,7 @@ class StoredDrafts extends Map<string, ParkedDraft> {
         images,
         lostImages: imageCount - images.length,
         ...(took === undefined ? {} : { took }),
+        ...(files === undefined ? {} : { files }),
       });
     }
   }
@@ -187,11 +201,15 @@ class StoredDrafts extends Map<string, ParkedDraft> {
       this.delete(box);
       return this;
     }
-    super.set(box, draft);
+    const files = [
+      ...new Set(draft.files ?? this.get(box)?.files ?? []),
+    ].filter((path) => draft.text.includes(path));
+    super.set(box, { ...draft, files });
     const kept = writeBox(scoped(DRAFTS_KEY, this.scope), box, isStoredDraft, {
       text: draft.text,
       imageCount: draft.images.length,
       ...(draft.took === undefined ? {} : { took: draft.took }),
+      ...(files.length === 0 ? {} : { files }),
     });
     if (kept) {
       this.unsaved.delete(box);
@@ -342,6 +360,7 @@ export function moveStoredComposerDrafts(prefix: string): void {
           .filter((text) => text.trim() !== '')
           .join('\n\n'),
         images: [...(held?.images ?? []), ...draft.images],
+        files: [...(held?.files ?? []), ...(draft.files ?? [])],
       });
       if (into.unsaved(box)) {
         writeDraftImages(pictures, draft.images);

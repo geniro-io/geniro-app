@@ -11,7 +11,13 @@ import {
   AgentMcpConfigWireSchema,
   AgentMcpListingWireSchema,
   AgentMcpServerDefinitionsWireSchema,
+  RunLocationSchema,
 } from '../chat.types';
+
+/** Where the folder a change is about stands, when not on this computer. */
+export class McpPlaceQueryDto extends createZodDto(
+  z.object({ location: RunLocationSchema.optional() }),
+) {}
 
 /**
  * Query for the MCP-server listing — which agent, and the folder whose servers
@@ -36,6 +42,7 @@ import {
 export const listMcpServersQuerySchema = z.object({
   agent: AgentKindSchema,
   cwd: z.string().min(1).optional(),
+  location: RunLocationSchema.optional(),
   configDir: z.string().min(1).optional(),
   refresh: z.stringbool().optional(),
   listed: z.stringbool().optional(),

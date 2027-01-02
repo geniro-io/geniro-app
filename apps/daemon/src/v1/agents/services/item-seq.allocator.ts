@@ -1,6 +1,8 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConflictException } from '@packages/common';
 
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ItemDao } from '../dao/item.dao';
 
 /**
@@ -64,6 +66,7 @@ export class ItemSeqAllocator {
   constructor(
     private readonly em: EntityManager,
     private readonly itemDao: ItemDao,
+    @Optional() private readonly machineRuns?: MachineRuns,
   ) {}
 
   /**
@@ -79,6 +82,13 @@ export class ItemSeqAllocator {
   async reserve(runId: string, count = 1): Promise<number> {
     if (count < 1) {
       throw new RangeError(`seq reserve count must be >= 1, got ${count}`);
+    }
+    // A row numbered here would take the place of one its machine writes.
+    if (this.machineRuns?.has(runId) === true) {
+      throw new ConflictException(
+        'RUN_ON_ANOTHER_MACHINE',
+        'This chat runs on another machine, and only that machine writes into it',
+      );
     }
     // Chained off the previous reserve for this run WHATEVER its outcome: a
     // failed seed (a transient DB read error) must not wedge the run's
@@ -139,6 +149,12 @@ export class ItemSeqAllocator {
       }
     }
     return through;
+  }
+
+  /** Whether some row of the run was given its number and is still being written. */
+  isWriting(runId: string): boolean {
+    const tail = this.reservedThrough(runId);
+    return this.writtenThrough(runId, tail) < tail;
   }
 
   private async allocate(runId: string, count: number): Promise<number> {

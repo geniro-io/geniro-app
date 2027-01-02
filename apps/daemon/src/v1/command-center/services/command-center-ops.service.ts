@@ -33,6 +33,8 @@ import { isCommandCenterChat } from '../../agents/utils/host-command-center';
 import { isProjectChat } from '../../agents/utils/project-chat';
 import { UNTITLED_THREAD } from '../../agents/utils/thread-message-text';
 import { isMessageableThread } from '../../agents/utils/thread-runs';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineAnswerLost } from '../../machines/services/machine-client.service';
 import { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
 import {
   type CommandCenterCard,
@@ -129,6 +131,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     private readonly board: CommandCenterService,
     private readonly userItems: UserItemsService,
     private readonly answers: AnswerForUserService,
+    private readonly machineActs: MachineActs,
     private readonly permissions: StandingPermissionsService,
   ) {}
 
@@ -181,11 +184,12 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         permission: { status: 'refused', ...permission },
       };
     }
-    if (permission !== null && 'end' in permission) {
-      await this.permissions.endForThreads(
-        resolved.map(({ thread }) => thread.runId),
-      );
-    }
+    const untold =
+      permission !== null && 'end' in permission
+        ? await this.permissions.endForThreads(
+            resolved.map(({ thread }) => thread.runId),
+          )
+        : null;
     const given =
       permission !== null && 'words' in permission ? permission : null;
     const replyCreditUntil = input.expect_reply
@@ -202,6 +206,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       ]),
     );
     const sent: TellThreadsAnswer['sent'] = [];
+    let standing = 0;
     const seen = new Set<string>();
     for (const { to, thread } of resolved) {
       if (seen.has(thread.runId)) {
@@ -210,10 +215,17 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       seen.add(thread.runId);
       const newsSince = new Date();
       await this.roster.clearAnnounced(managerRunId, [thread.runId], newsSince);
-      if (watch !== undefined) {
-        await this.roster.setWatch(managerRunId, [thread.runId], watch);
+      // A thread on another machine may answer while this Mac is away, so what it
+      // says is heard at its next finish too.
+      const watched =
+        watch ??
+        (input.expect_reply && this.machineActs.isElsewhere(thread.runId)
+          ? true
+          : undefined);
+      if (watched !== undefined) {
+        await this.roster.setWatch(managerRunId, [thread.runId], watched);
       }
-      const row = await this.sendOne(
+      const { stands, ...row } = await this.sendOne(
         managerRunId,
         to,
         thread,
@@ -222,6 +234,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         given,
       );
       sent.push(row);
+      standing += stands ? 1 : 0;
       const before = marksBefore.get(thread.runId);
       if (row.outcome === 'refused' && before !== undefined) {
         await this.roster.replaceMarks(
@@ -229,17 +242,16 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
           thread.runId,
           {
             announcedFinish: null,
-            watch: watch ?? before.watch,
+            watch: watched ?? before.watch,
             finishNewsSince: newsSince,
           },
           before,
         );
       }
     }
-    const reached = sent.filter((row) => row.outcome !== 'refused').length;
-    const reachedAny = reached > 0;
-    if (given !== null && reachedAny) {
-      await this.permissions.announce(managerRunId, given, reached);
+    const reachedAny = sent.some((row) => row.outcome !== 'refused');
+    if (given !== null && standing > 0) {
+      await this.permissions.announce(managerRunId, given, standing);
     }
     return {
       sent,
@@ -248,7 +260,14 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       ...(permission === null
         ? {}
         : given === null
-          ? { permission: { status: 'ended' } }
+          ? {
+              permission: {
+                status: 'ended',
+                waiting: resolved.flatMap(({ to, thread }) =>
+                  untold?.has(thread.runId) === true ? [to] : [],
+                ),
+              },
+            }
           : reachedAny
             ? {
                 permission: {
@@ -288,7 +307,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     text: string,
     replyCreditUntil: Date | null,
     permission: CheckedPermission | null,
-  ): Promise<TellThreadsAnswer['sent'][number]> {
+  ): Promise<TellThreadsAnswer['sent'][number] & { stands: boolean }> {
     const given =
       permission === null
         ? null
@@ -307,10 +326,8 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         replyCreditUntil,
         ...(given === null ? {} : { permission: given.permission }),
       });
-      if (given !== null) {
-        await this.permissions.settle(given);
-      }
       return {
+        stands: given !== null && (await this.permissions.settle(given)),
         to,
         runId: thread.runId,
         title: answer.title,
@@ -318,14 +335,18 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         code: answer.reason ?? null,
       };
     } catch (error) {
+      const mayHaveIt = error instanceof MachineAnswerLost;
       if (given !== null) {
-        await this.permissions.withdraw(given);
+        await (mayHaveIt
+          ? this.permissions.leaveUnconfirmed(given)
+          : this.permissions.withdraw(given));
       }
       return {
+        stands: false,
         to,
         runId: thread.runId,
         title: thread.title,
-        outcome: 'refused',
+        outcome: mayHaveIt ? 'unknown' : 'refused',
         code:
           error instanceof BaseException ? error.errorCode : 'DELIVERY_FAILED',
       };
@@ -485,6 +506,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       try {
+        await this.machineActs.done(thread.runId, { kind: 'archive' });
         await this.chats.archive(thread.runId);
         left.push(thread.runId);
         archived.push({ ...row, outcome: 'archived', code: null });
@@ -573,6 +595,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       try {
+        await this.machineActs.done(thread.runId, { kind: 'unarchive' });
         await this.chats.unarchive(thread.runId);
         back.push(thread.runId);
         restored.push({ ...row, outcome: 'restored', code: null });

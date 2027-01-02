@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 
 import { environment } from '../../../environments';
+import { isMachineRun } from '../../machines/utils/machine-location';
 import type { NodeState } from '../../runs/entity/node-state.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import type { AgentKind } from '../../runs/runs.types';
@@ -133,6 +134,7 @@ const RUN_READ = {
     'agentKind',
     'configDir',
     'cwd',
+    'location',
     'polledCostCents',
     'polledCostEvents',
     'polledSpendBuckets',
@@ -746,7 +748,7 @@ export class PolledSpendService implements OnModuleInit {
         ? []
         : await this.runDao.getAll({ id: { $in: [...runIds] } }, RUN_READ, em);
     const calls: { target: NodeTarget; sessionId: string }[] = [];
-    const rows = [...runs, ...withNodes];
+    const rows = [...runs, ...withNodes].filter((row) => !isMachineRun(row));
     const profiles = await this.profilesOf(
       rows.map((row) => row.id),
       em,

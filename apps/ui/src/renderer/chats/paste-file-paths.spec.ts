@@ -30,9 +30,9 @@ describe('paste-file-paths', () => {
   });
 
   it('answers a pasted file with its FULL path, never its name', () => {
-    expect(insertPastedFilePaths(clipboard([doc('CLAUDE.md')]), resolve)).toBe(
-      true,
-    );
+    expect(
+      insertPastedFilePaths(clipboard([doc('CLAUDE.md')]), resolve),
+    ).toEqual(['/Users/me/proj/apps/daemon/CLAUDE.md']);
     expect(execCommand).toHaveBeenCalledWith(
       'insertText',
       false,
@@ -53,8 +53,8 @@ describe('paste-file-paths', () => {
 
   it('keeps its hands off a paste that carried no file', () => {
     // The ordinary case — text — must still paste itself.
-    expect(insertPastedFilePaths(clipboard([]), resolve)).toBe(false);
-    expect(insertPastedFilePaths(null, resolve)).toBe(false);
+    expect(insertPastedFilePaths(clipboard([]), resolve)).toEqual([]);
+    expect(insertPastedFilePaths(null, resolve)).toEqual([]);
     expect(execCommand).not.toHaveBeenCalled();
   });
 
@@ -64,14 +64,14 @@ describe('paste-file-paths', () => {
     // bare name the browser would have written.
     expect(
       insertPastedFilePaths(clipboard([doc('made-up.txt')]), resolve),
-    ).toBe(false);
+    ).toEqual([]);
     expect(execCommand).not.toHaveBeenCalled();
   });
 
   it('gives the paste back when the field refused the insertion', () => {
     execCommand.mockReturnValue(false);
-    expect(insertPastedFilePaths(clipboard([doc('notes.txt')]), resolve)).toBe(
-      false,
-    );
+    expect(
+      insertPastedFilePaths(clipboard([doc('notes.txt')]), resolve),
+    ).toEqual([]);
   });
 });

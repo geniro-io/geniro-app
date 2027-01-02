@@ -23,6 +23,7 @@ import { EpicToolsBroker } from '../../agents/services/epic-tools.broker';
 import { NotifyBroker } from '../../agents/services/notify.broker';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { readUserFlag } from '../../agents/utils/user-flag';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { limitHoldUntil } from '../../projects/utils/breaker';
@@ -129,6 +130,7 @@ export class EpicsService
     private readonly notify: NotifyBroker,
     private readonly bus: AgentEventBus,
     private readonly broker: EpicToolsBroker,
+    private readonly acts: MachineActs,
   ) {}
 
   onModuleInit(): void {
@@ -143,14 +145,16 @@ export class EpicsService
       );
     });
     this.labelInstructions.useEpicBrief((task) => this.briefFor(task));
-    this.statuses = this.bus.allStatuses().subscribe(({ runId, status }) => {
-      if (status === null || status === undefined) {
-        return;
-      }
-      this.quietly(`run ${runId} not followed for its epic`, () =>
-        this.followRun(runId, isTerminalRunStatus(status)),
-      );
-    });
+    this.statuses = this.bus
+      .allStatuses({ copies: true })
+      .subscribe(({ runId, status }) => {
+        if (status === null || status === undefined) {
+          return;
+        }
+        this.quietly(`run ${runId} not followed for its epic`, () =>
+          this.followRun(runId, isTerminalRunStatus(status)),
+        );
+      });
   }
 
   onApplicationBootstrap(): void {
@@ -665,6 +669,7 @@ export class EpicsService
         asked: latest?.state === 'declined' ? latest.answer : null,
       }),
       target: epic,
+      location: epic.location,
       startedBy: 'user',
     });
     return this.tasks.update(epicId, { runId });
@@ -723,6 +728,7 @@ export class EpicsService
         ownWorktree: input.worktree !== undefined,
       }),
       target: epic,
+      location: epic.location,
       startedBy: input.startedBy ?? 'user',
     });
     check.runId = runId;
@@ -906,7 +912,7 @@ export class EpicsService
    * A thread has one flag, and a later plan takes it: once that one is
    * answered, the thread asks about the plan that has waited longest.
    */
-  private async askNext(runId: string): Promise<void> {
+  private async askNext(runId: string, answered: number | null): Promise<void> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (run === null || run.archivedAt !== null) {
@@ -917,6 +923,10 @@ export class EpicsService
       { orderBy: { createdAt: 'asc' } },
       em,
     );
+    if (waiting.length > 0 && answered !== null) {
+      // Where the chat runs the answered flag may still stand, and would refuse the next.
+      await this.acts.ask(runId, { kind: 'lowerFlag', seq: answered });
+    }
     for (const { id, epicId } of waiting) {
       if (await this.turns.run(epicId, () => this.askAgain(id))) {
         return;
@@ -945,7 +955,9 @@ export class EpicsService
     keep: (flagSeq: number) => Promise<unknown>,
     replaces = true,
   ): Promise<void> {
-    const seq = await this.notify.raiseByGeniro(runId, message, {
+    const { seq } = await this.acts.ask(runId, {
+      kind: 'raiseFlag',
+      message,
       action,
       replaces,
     });
@@ -976,7 +988,7 @@ export class EpicsService
     if (flagSeq !== null) {
       await this.notify.clear(runId, flagSeq, 'resolved');
     }
-    this.askNextSoon(runId);
+    this.askNextSoon(runId, flagSeq);
   }
 
   /** Something other than an answer ended what is held: only a flag it takes down leaves room for the next plan. */
@@ -990,13 +1002,13 @@ export class EpicsService
     const wasAsking = await this.isAsking(held);
     await this.notify.clear(runId, flagSeq, 'resolved');
     if (wasAsking) {
-      this.askNextSoon(runId);
+      this.askNextSoon(runId, flagSeq);
     }
   }
 
-  private askNextSoon(runId: string): void {
+  private askNextSoon(runId: string, answered: number | null): void {
     this.quietly(`run ${runId} not asked about its next plan`, () =>
-      this.askNext(runId),
+      this.askNext(runId, answered),
     );
   }
 
@@ -1008,6 +1020,15 @@ export class EpicsService
   ): Promise<void> {
     const run = await this.runDao.getById(runId, em);
     if (run === null || run.archivedAt !== null) {
+      return;
+    }
+    if (this.acts.isElsewhere(run.id)) {
+      await this.acts.ask(run.id, {
+        kind: 'message',
+        text,
+        messageId: randomUUID(),
+        byPerson: true,
+      });
       return;
     }
     await (run.teamId === null

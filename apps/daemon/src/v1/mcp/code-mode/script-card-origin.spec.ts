@@ -106,6 +106,7 @@ const CASES: Case[] = [
       const changes = {
         saveForChat: (
           _change: unknown,
+          _memberId: string,
           raise: (card: unknown) => Promise<unknown>,
         ) => raise({ projectId: 'p1' }),
       } as unknown as ProjectInstructionsChangeService;

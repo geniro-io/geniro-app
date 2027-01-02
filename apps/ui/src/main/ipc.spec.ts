@@ -1,8 +1,15 @@
-import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { dialog } from 'electron';
+import { dialog, type WebContents } from 'electron';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ZodError } from 'zod';
 
@@ -12,13 +19,16 @@ import {
   type Settings,
 } from '../shared/contracts';
 import { type RemoteAccessState, TUNNEL_OFF } from '../shared/remote';
+import { SERVICE_UNREACHABLE } from '../shared/service-words';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import type * as gitChangesModule from './git-changes';
 import { lineMeasurementFlush } from './line-measurement-flush';
+import { markMachineContents } from './machines/own-windows';
 import { appPermissionAnswer } from './notifications/notification-permission';
 import type { PullRequestMerger } from './pull-request-merge';
 import { answerRemotely, REMOTE_ANSWER_GRACE_MS } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
+import { asRemoteCaller } from './remote/remote-caller';
 import type * as taskRunStartModule from './task-run-start';
 import type { RunStartDeps } from './task-run-start';
 import { unsavedEdits } from './unsaved-edits';
@@ -70,6 +80,9 @@ const mocks = vi.hoisted(() => {
     runConfigs: [],
     fastActions: [],
     configProfiles: [],
+    machines: [],
+    machineFiles: {},
+    unendedSignIns: [],
     lastChatTarget: null,
     lastApprovalMode: null,
     lastModels: {},
@@ -235,6 +248,7 @@ vi.mock('./task-run-start', async (importOriginal) => ({
 }));
 
 import { registerIpc } from './ipc';
+import type { MachinesService } from './machines/machines.service';
 import type { SearchModelService } from './search-model/search-model.service';
 import type { TerminalSessions } from './terminal-sessions';
 import type { UpdateService } from './update-service';
@@ -305,12 +319,12 @@ describe('registerIpc daemon configuration refresh', () => {
         });
       }
     });
-    registerIpc(
+    registerIpc({
       supervisor,
       updates,
-      searchModel as unknown as SearchModelService,
-      noTerminals,
-    );
+      searchModel: searchModel as unknown as SearchModelService,
+      terminals: noTerminals,
+    });
   });
 
   it('asks every window to post its line measurements before it restarts the daemon', async () => {
@@ -563,14 +577,13 @@ describe('registerIpc daemon configuration refresh', () => {
     // them must hear about this restart too.
     const afterRestart = vi.fn();
     mocks.handlers.clear();
-    registerIpc(
+    registerIpc({
       supervisor,
       updates,
-      {} as SearchModelService,
-      noTerminals,
-      undefined,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
       afterRestart,
-    );
+    });
 
     await handler(IPC.updateSettings)(event, {
       cliPaths: { claude: '/bin/sh' },
@@ -781,6 +794,31 @@ describe('registerIpc daemon configuration refresh', () => {
     expect(restarted).toHaveLength(2);
   });
 
+  it('never tells a window of another machine the restarted daemon’s token', async () => {
+    const own = { id: 1, send: mocks.sendToWindow };
+    const machine = { id: 2, send: vi.fn() };
+    markMachineContents(machine as unknown as WebContents);
+    mocks.getAllWindows.mockReturnValue(
+      [own, machine].map((webContents) => ({
+        isDestroyed: () => false,
+        webContents,
+      })),
+    );
+    onTestFinished(() => {
+      mocks.getAllWindows.mockReset();
+    });
+
+    await handler(IPC.completeOnboarding)(event, {
+      cliPaths: { 'cursor-agent': '/opt/cursor-agent' },
+    });
+
+    expect(mocks.sendToWindow).toHaveBeenCalledWith(
+      IPC.onDaemonRestarted,
+      expect.objectContaining({ token: 'token' }),
+    );
+    expect(machine.send).not.toHaveBeenCalled();
+  });
+
   it('restarts only after onboarding settings are committed', async () => {
     const result = await handler(IPC.completeOnboarding)(event, {
       cliPaths: { 'cursor-agent': '/opt/cursor-agent' },
@@ -893,12 +931,12 @@ describe('registerIpc terminal channels', () => {
     vi.clearAllMocks();
     listeners.clear();
     mocks.handlers.clear();
-    registerIpc(
-      {} as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      terminals as unknown as TerminalSessions,
-    );
+    registerIpc({
+      supervisor: {} as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals,
+    });
   });
 
   it('starts a shell for the SENDER, validated, and watches that window once', async () => {
@@ -912,6 +950,24 @@ describe('registerIpc terminal channels', () => {
     expect(terminals.create).toHaveBeenCalledWith(sender, input);
     expect(listeners.get('destroyed')).toHaveLength(1);
     expect(listeners.get('did-navigate')).toHaveLength(1);
+  });
+
+  it('starts it on the machine named, by the way in that machine has', async () => {
+    const program = { file: '/usr/bin/ssh', args: ['-t', 'box'] };
+    const terminal = vi.fn(async () => program);
+    mocks.handlers.clear();
+    registerIpc({
+      supervisor: {} as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals,
+      machines: () => ({ terminal }) as unknown as MachinesService,
+    });
+    const asked = { id: ID, cwd: '/srv/shop', cols: 80, rows: 24 };
+
+    await handler(IPC.terminalCreate)(event, { ...asked, machine: ID });
+    expect(terminal).toHaveBeenCalledWith(ID, { cwd: '/srv/shop' });
+    expect(terminals.create).toHaveBeenCalledWith(sender, asked, program);
   });
 
   it('refuses a relative folder, an unknown key and a malformed id before anything spawns', () => {
@@ -989,12 +1045,12 @@ describe('registerIpc terminal channels', () => {
 describe('registerIpc line-measurement flush', () => {
   beforeEach(() => {
     mocks.handlers.clear();
-    registerIpc(
-      {} as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-    );
+    registerIpc({
+      supervisor: {} as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+    });
   });
 
   it('takes the answer of the window that was asked, and no other answer for that request', async () => {
@@ -1090,6 +1146,7 @@ describe('registerIpc remote-access channels', () => {
     state: vi.fn(() => rawState),
     regenerateCode: vi.fn(() => rawState),
     revokeDevice: vi.fn(() => rawState),
+    isOwnerDevice: (id: string) => id === 'the-owner',
     removeOldDevices: vi.fn(() => rawState),
     sync: vi.fn(async () => undefined),
   };
@@ -1098,13 +1155,13 @@ describe('registerIpc remote-access channels', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    registry = registerIpc(
-      {} as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-      () => remoteAccess as unknown as RemoteAccess,
-    );
+    registry = registerIpc({
+      supervisor: {} as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+      remoteAccess: () => remoteAccess as unknown as RemoteAccess,
+    });
   });
 
   it('turns remote access off at once for the Mac, and only after the answer for a paired device', async () => {
@@ -1124,6 +1181,32 @@ describe('registerIpc remote-access channels', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('shows a server’s owner the code for their phone, and never the key of the QR code', () => {
+    const { policy } = registry.get(IPC.getRemoteAccess)!;
+    const shown = (
+      policy.remote === 'allow'
+        ? policy.redactForRemote?.(rawState, { owner: true })
+        : null
+    ) as typeof rawState;
+
+    expect(shown.pairingCode).toBe(rawState.pairingCode);
+    expect(shown.pairingCodeExpiresAt).toBe(rawState.pairingCodeExpiresAt);
+    expect(shown.pairingKey).toBeNull();
+  });
+
+  it('refuses a paired phone the end of the owner’s session, not of another phone’s', () => {
+    const { policy } = registry.get(IPC.revokeRemoteDevice)!;
+    const refusal = (id: string) =>
+      policy.remote === 'allow' ? policy.refuseRemoteArgs?.([id]) : undefined;
+
+    expect(refusal('the-owner')).toContain('owner');
+    expect(refusal('device-1')).toBeNull();
+  });
+
+  it('keeps the folder question of a server’s page from a phone paired with a Mac', () => {
+    expect(registry.get(IPC.resolveFolder)?.policy.remote).toBe('deny');
   });
 
   // The DESKTOP call — through the plain handler, as `ipc.ts` itself invokes
@@ -1160,9 +1243,9 @@ describe('registerIpc remote-access channels', () => {
       ) {
         throw new Error(`${channel} carries no redactForRemote`);
       }
-      const redacted = entry.policy.redactForRemote(
-        rawState,
-      ) as typeof rawState;
+      const redacted = entry.policy.redactForRemote(rawState, {
+        owner: false,
+      }) as typeof rawState;
       expect(redacted.pairingCode).toBeNull();
       expect(redacted.pairingKey).toBeNull();
       expect(redacted.pairingCodeExpiresAt).toBeNull();
@@ -1170,6 +1253,139 @@ describe('registerIpc remote-access channels', () => {
       // And nothing else about the state is withheld.
       expect(redacted.hostUrl).toBe(rawState.hostUrl);
     }
+  });
+
+  describe('the settings files of a folder', () => {
+    let work: string;
+    let channels: ReturnType<typeof registerIpc>;
+    const asked = (channel: string, ...args: unknown[]) =>
+      asRemoteCaller({ owner: false }, async () => {
+        const policy = channels.get(channel)?.policy;
+        const refusal =
+          policy?.remote === 'allow'
+            ? await policy.refuseRemoteArgs?.(args)
+            : null;
+        if (typeof refusal === 'string') {
+          throw new Error(refusal);
+        }
+        return handler(channel)({}, ...args);
+      });
+
+    beforeEach(() => {
+      work = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-guest-')));
+      for (const name of ['shop', 'sent', 'saved', 'private']) {
+        mkdirSync(join(work, name));
+        writeFileSync(join(work, name, '.env'), 'KEY=synthetic');
+      }
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string) =>
+          Response.json(
+            {
+              '/v1/projects': [{ folder: join(work, 'saved') }],
+              '/v1/chats': [
+                { id: 'a', createdAt: '', cwd: join(work, 'shop') },
+                {
+                  id: 'b',
+                  createdAt: '',
+                  cwd: join(work, 'private'),
+                  location: 'machine:dev',
+                  machine: { folder: join(work, 'sent') },
+                },
+              ],
+            }[new URL(input).pathname] ?? [],
+          ),
+        ),
+      );
+      channels = registerIpc({
+        supervisor: {
+          getHandle: () => ({ host: '127.0.0.1', port: 1, token: 't' }),
+        } as unknown as DaemonSupervisor,
+        updates: {} as UpdateService,
+        searchModel: {} as SearchModelService,
+        terminals: noTerminals,
+      });
+      return () => {
+        vi.unstubAllGlobals();
+        mocks.readSettings.mockImplementation(() => mocks.settings);
+        rmSync(work, { recursive: true });
+      };
+    });
+
+    it.each(['shop', 'sent'])(
+      'are named to a paired phone where a chat was started, here or for a server (%s)',
+      async (name) => {
+        expect(await asked(IPC.getMachineFiles, join(work, name))).toEqual({
+          files: ['.env'],
+          allowed: null,
+        });
+      },
+    );
+
+    it.each([
+      ['a project was saved with, which a phone can do', 'saved'],
+      ['only a server’s chat has at the same path there', 'private'],
+    ])('stay unnamed to a paired phone in a folder %s', async (_why, name) => {
+      mocks.readSettings.mockReturnValue({
+        ...mocks.settings,
+        projectFolder: join(work, name),
+        recentFolders: [join(work, name)],
+      });
+      await expect(
+        asked(IPC.getMachineFiles, join(work, name)),
+      ).rejects.toThrow('reads a folder no thread works in');
+      await expect(
+        asked(IPC.allowMachineFiles, join(work, name), true),
+      ).rejects.toThrow('No chat of Geniro works in that folder');
+      expect(mocks.updateSettings).not.toHaveBeenCalled();
+    });
+
+    it('are named to the Mac’s own window in any folder', async () => {
+      expect(
+        await handler(IPC.getMachineFiles)({}, join(work, 'private')),
+      ).toEqual({ files: ['.env'], allowed: null });
+    });
+
+    it('take a paired phone’s answer for a folder with a chat, or for a project answered before', async () => {
+      await asked(IPC.allowMachineFiles, join(work, 'shop'), true);
+      expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+        machineFiles: { [join(work, 'shop')]: true },
+      });
+
+      mocks.readSettings.mockReturnValue({
+        ...mocks.settings,
+        machineFiles: { '/gone/since': true },
+      });
+      await asked(IPC.allowMachineFiles, '/gone/since', false);
+      expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+        machineFiles: { '/gone/since': false },
+      });
+    });
+
+    it('let a phone pick a folder of a project or a chat for new chats, and no other', async () => {
+      for (const patch of [
+        { recentFolders: [join(work, 'saved'), join(work, 'private')] },
+        { projectFolder: join(work, 'private') },
+      ]) {
+        await expect(asked(IPC.updateSettings, patch)).rejects.toThrow(
+          'does not work in that folder',
+        );
+      }
+      expect(mocks.updateSettings).not.toHaveBeenCalled();
+      const known = { projectFolder: join(work, 'saved') };
+      await asked(IPC.updateSettings, known);
+      expect(mocks.updateSettings).toHaveBeenLastCalledWith(known);
+    });
+
+    it('stay unnamed to a paired phone while the daemon cannot say where it works', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response('no', { status: 500 })),
+      );
+      await expect(
+        asked(IPC.getMachineFiles, join(work, 'shop')),
+      ).rejects.toThrow(SERVICE_UNREACHABLE);
+    });
   });
 
   it('removes several old devices for the Mac’s own window alone', async () => {
@@ -1412,20 +1628,13 @@ describe('registerIpc mergePullRequest', () => {
     vi.clearAllMocks();
     mocks.handlers.clear();
     const merge = vi.fn();
-    const registry = registerIpc(
-      {} as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      () => ({ merge }) as unknown as PullRequestMerger,
-    );
+    const registry = registerIpc({
+      supervisor: {} as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+      merger: () => ({ merge }) as unknown as PullRequestMerger,
+    });
 
     void handler(IPC.mergePullRequest)({}, request);
     expect(merge).toHaveBeenCalledExactlyOnceWith(request);
@@ -1447,12 +1656,12 @@ describe('registerIpc listWorktrees', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    registerIpc(
-      {} as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-    );
+    registerIpc({
+      supervisor: {} as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+    });
   });
 
   it('narrows the listing to worktrees made since the thread started, never geniro’s task worktrees', async () => {
@@ -1511,16 +1720,13 @@ describe('registerIpc startTaskRun', () => {
   const register = (handle: typeof daemonHandle | null): void => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    registerIpc(
-      { getHandle: () => handle } as unknown as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-      undefined,
-      undefined,
-      undefined,
+    registerIpc({
+      supervisor: { getHandle: () => handle } as unknown as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
       cardRuns,
-    );
+    });
   };
 
   it('starts the card main reads, never a folder the press names', async () => {
@@ -1584,12 +1790,12 @@ describe('registerIpc practice folder', () => {
       mkdtempSync(join(tmpdir(), 'geniro-ipc-practice-')),
     );
     mocks.getPath.mockReturnValue(userData);
-    registerIpc(
-      { getHandle: () => handle } as unknown as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-    );
+    registerIpc({
+      supervisor: { getHandle: () => handle } as unknown as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+    });
   };
 
   const practiceNaming = (folder: string): Settings['practice'] => ({
@@ -1711,15 +1917,13 @@ describe('registerIpc browser channels', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    registerIpc(
-      {} as unknown as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-      undefined,
-      undefined,
-      () => browser as never,
-    );
+    registerIpc({
+      supervisor: {} as unknown as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+      browser: () => browser as never,
+    });
   });
 
   it('refuses bounds that are negative or not finite before the service hears of them', () => {
@@ -1837,18 +2041,17 @@ describe('registerIpc daemon start and the autopilot', () => {
   ): ReturnType<typeof registerIpc> => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    return registerIpc(
-      { start, getHandle: () => null } as unknown as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
+    return registerIpc({
+      supervisor: {
+        start,
+        getHandle: () => null,
+      } as unknown as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
       remoteAccess,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
       nudgeAutopilot,
-    );
+    });
   };
 
   const startPhases = (): unknown[] =>

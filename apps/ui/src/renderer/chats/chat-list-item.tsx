@@ -60,6 +60,7 @@ import { RelativeAge } from './relative-age';
 import { runDatesTitle } from './relative-time';
 import { GROUP_ROW_TINT_CLASS } from './run-group';
 import {
+  isSilent,
   isWorkingFilterStatus,
   type RowAwaiting,
   rowStateOf,
@@ -75,6 +76,7 @@ import {
   QUIET_TITLE_CLASS,
   RunStatusGlyph,
   ScheduledRunMark,
+  StartedWithMark,
 } from './thread-row-parts';
 import { AWAITING_REPLY_TEXT, threadStateOf } from './thread-state';
 import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
@@ -134,9 +136,11 @@ export const ChatListItem = memo(function ChatListItem({
   waitsFor = null,
   unit = null,
   scripts = null,
+  silentSince = null,
   turnOver = false,
   systemKind = null,
   scheduleId = null,
+  startedWith = null,
   startedFrom = null,
   onOpenSchedule = openSchedule,
   pullRequest = null,
@@ -224,6 +228,8 @@ export const ChatListItem = memo(function ChatListItem({
   systemKind?: string | null;
   /** The schedule that started this thread, or null; draws a clock that opens it. */
   scheduleId?: string | null;
+  /** The access key a program started it with. */
+  startedWith?: string | null;
   /** The messenger a message started this thread from, or null. */
   startedFrom?: TriggerSource | null;
   onOpenSchedule?: (scheduleId: string) => void;
@@ -367,6 +373,7 @@ export const ChatListItem = memo(function ChatListItem({
           waitsFor,
           unit,
           scripts,
+          silentSince,
           turnOver,
         });
   const badgeWord = deciding
@@ -700,7 +707,10 @@ export const ChatListItem = memo(function ChatListItem({
               <Circle className="size-[12px] text-hint" />
             </span>
           ) : (
-            <RunStatusGlyph status={status} />
+            <RunStatusGlyph
+              status={status}
+              silent={isSilent({ status, silentSince })}
+            />
           )}
         </span>
         {editing ? (
@@ -894,6 +904,9 @@ export const ChatListItem = memo(function ChatListItem({
           <span data-slot="system-kind" className="shrink-0 text-hint">
             {systemKind}
           </span>
+        )}
+        {startedWith === null ? null : (
+          <StartedWithMark keyName={startedWith} />
         )}
         {scheduleId === null ? null : (
           <ScheduledRunMark onOpen={() => onOpenSchedule(scheduleId)} />

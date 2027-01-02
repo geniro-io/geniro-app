@@ -10,6 +10,7 @@ import {
 import { BadRequestException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import { SECRETS_NOUN } from '../../../utils/host-noun';
 import { buildChildEnv } from '../../agents/utils/child-env';
 import { registerSecret } from '../../diagnostics/utils/redact';
 import { allTools } from '../../mcp/utils/gateway-tool-names';
@@ -43,6 +44,7 @@ import {
   McpServerListsStore,
 } from './mcp-server-lists.store';
 import {
+  isForEveryProject,
   mcpServerId,
   mcpServerPlaceOf,
   mcpServerScopeOf,
@@ -253,7 +255,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     if (missing.length > 0) {
       return this.state(
         'keys_missing',
-        `${missing.length} ${missing.length === 1 ? 'key is' : 'keys are'} not in the Keychain`,
+        `${missing.length} ${missing.length === 1 ? 'key is' : 'keys are'} not in ${SECRETS_NOUN}`,
         missing,
         null,
         null,
@@ -428,7 +430,17 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     }
     const id = mcpServerId(projectId, name);
     const server = stored.value;
-    const { bundle, unreadable } = await this.bundleOf(id, server);
+    const { bundle, unreadable } = await this.store
+      .files(projectId)
+      .whileSteady(name, (now) => {
+        if (now?.hash !== stored.hash) {
+          throw new BadRequestException(
+            'MCP_SERVER_NOT_READY',
+            `${name} was changed meanwhile`,
+          );
+        }
+        return this.bundleOf(id, server);
+      });
     if (unreadable) {
       throw new BadRequestException(
         'MCP_SERVER_NOT_READY',
@@ -453,7 +465,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       let key = revision;
       if (server.auth === 'oauth') {
         const token = await this.oauth
-          .accessToken(id, server, bundle, reading?.signal)
+          .accessToken(id, server, bundle, { signal: reading?.signal })
           .catch((error: unknown) => {
             if (this.oauth.renewalMayPass(id)) {
               this.silentRetries.start(
@@ -494,8 +506,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       definition: stored.hash,
       key: `${revision}\u0000${folder}`,
       secrets,
-      command:
-        projectId === null ? inOwnFolder(command, this.store.npxDir) : command,
+      command: isForEveryProject(projectId)
+        ? inOwnFolder(command, this.store.npxDir)
+        : command,
     };
   }
 
@@ -556,13 +569,19 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
    * began earlier, so its deadline would end before the press's own wait, and
    * its error would be shown as the press's. A press connects on its own.
    * `whileSilent` is one of {@link SilentServerRetries}: it sends nothing once
-   * its series has ended, however far it was in preparing.
+   * its series has ended, however far it was in preparing. `chatFolder` is
+   * where the agent that asked works: a list another Geniro of the user's gave
+   * is no project here to take a folder from.
    */
   check(
     projectId: string | null,
     name: string,
     folder?: string,
-    options: { press?: boolean; whileSilent?: boolean } = {},
+    options: {
+      press?: boolean;
+      whileSilent?: boolean;
+      chatFolder?: string;
+    } = {},
   ): Promise<void> {
     const id = mcpServerId(projectId, name);
     const press = options.press === true;
@@ -578,7 +597,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       }
     }
     const own = (): Promise<void> =>
-      this.runCheck(projectId, name, folder, press, options.whileSilent);
+      this.runCheck(projectId, name, folder, press, options);
     const next =
       running === undefined
         ? own()
@@ -625,10 +644,14 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     name: string,
     turnFolder: string | undefined,
     press: boolean,
-    whileSilent = false,
+    {
+      whileSilent = false,
+      chatFolder,
+    }: { whileSilent?: boolean; chatFolder?: string },
   ): Promise<void> {
     const folder =
       turnFolder ??
+      chatFolder ??
       (projectId === null
         ? homedir()
         : ((await this.projects.get(projectId)).folder ?? homedir()));

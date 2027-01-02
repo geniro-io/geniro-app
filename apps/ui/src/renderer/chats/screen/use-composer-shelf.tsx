@@ -17,6 +17,7 @@ import {
 } from '../conversation-work';
 import type { ConversationWorkSource } from '../conversation-work-chips';
 import { followUpDelivery } from '../follow-up-delivery';
+import { MachineLine } from '../machine-line';
 import type { MonitorGroup } from '../monitor-list';
 import { ManagerPermissionChip } from '../permission-chip';
 import { PluginStrip } from '../plugin-strip';
@@ -95,8 +96,14 @@ export function useComposerShelf({
   const { chatApi, isHosted } = shell;
   const { pausedQueues, postingIds, steerOutcomes, messageQueue } = unsentParts;
   const { activeRunId, streaming, parkedFactsOf } = openRun;
-  const { activeRun, callPopup, activeTeamId, setCallPopup, openChatChanges } =
-    threadSearch;
+  const {
+    activeRun,
+    machineLine,
+    callPopup,
+    activeTeamId,
+    setCallPopup,
+    openChatChanges,
+  } = threadSearch;
   const { cancellingResetWakes, cancelResetWakes } = followUps;
   const { runState, managerChat, cardWaits } = requestCards;
   const { durableEntries, callClocks } = threadOpen;
@@ -409,10 +416,12 @@ export function useComposerShelf({
     );
   const waitingWakes = resetWakes ?? [];
   const composerLine =
+    machineLine === null &&
     chatActions.actions.length === 0 &&
     waitingWakes.length === 0 &&
     queueRows.length === 0 ? null : (
       <ComposerLine>
+        {machineLine === null ? null : <MachineLine>{machineLine}</MachineLine>}
         <ResetWakeChip
           wakes={waitingWakes}
           cancelling={cancellingResetWakes}

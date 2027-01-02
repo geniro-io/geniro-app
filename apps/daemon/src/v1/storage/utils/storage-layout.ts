@@ -19,6 +19,7 @@ import { WALL_WORK_MARKER_FILE } from '../../agents/services/wall-work.service';
 import { CHILD_JOURNAL_FILE_NAME } from '../../agents/utils/child-journal';
 import { KILL_GUARD_DIR_NAME } from '../../agents/utils/child-kill-guard';
 import { FOLDERLESS_DIR_NAME } from '../../agents/utils/folderless-dir';
+import { SECRETS_FILE_NAME } from '../../agents/utils/secret-file-store';
 import { MANAGER_DIR_NAME } from '../../command-center/utils/manager-folder';
 import { DEBUG_LOG_DIR_NAME } from '../../diagnostics/utils/debug-sink';
 import { MCP_SERVERS_DIR_NAME } from '../../mcp-registry/mcp-registry.types';
@@ -90,6 +91,7 @@ const NAMED: Readonly<Record<string, StorageGroupId>> = {
   [DAEMON_LOCK_FILE_NAME]: 'appState',
   [CHILD_JOURNAL_FILE_NAME]: 'appState',
   [KILL_GUARD_DIR_NAME]: 'appState',
+  [SECRETS_FILE_NAME]: 'appState',
   [CALL_MEMBERSHIP_MARKER_FILE]: 'appState',
   [WALL_WORK_MARKER_FILE]: 'appState',
   [MEMORY_USAGE_MARKER_FILE]: 'appState',

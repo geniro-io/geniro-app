@@ -26,7 +26,7 @@ const ROUTE_VIEWS: Record<Route['view'], boolean> = {
 };
 
 const PREAMBLE_START =
-  'function classicPreamble(lane: AnswerLane): string {\n  return `';
+  'function classicPreamble(lane: AnswerLane, away = false): string {\n  return `';
 
 /**
  * The daemon's host preamble, read from its source: the UI imports no daemon

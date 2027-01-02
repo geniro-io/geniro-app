@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { createServer, request as httpRequest } from 'node:http';
 import type { Socket } from 'node:net';
@@ -7,6 +7,12 @@ import { join, resolve as resolvePath, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import type { DaemonHandle } from '../../shared/contracts';
+import {
+  HOST_NAME_META,
+  MACHINE_ROUTE_IDENTITY,
+  type MachineIdentity,
+  OWNER_META,
+} from '../../shared/machines';
 import {
   type PairingRefusal,
   REMOTE_ROUTE_BRIDGE,
@@ -21,6 +27,7 @@ import {
 } from '../../shared/remote';
 import type { IpcRegistry } from '../ipc-registry';
 import { answerRemotely } from './after-answer';
+import { API_PREFIX, ApiGate, refuse } from './api-gate';
 import {
   isArtifactMediaRequest,
   isPluginPageRequest,
@@ -33,14 +40,21 @@ import {
   negotiateEncoding,
 } from './compression';
 import {
+  asksAsOwner,
   type DaemonResponseTimeouts,
+  headersOf,
   type ProxiedUpgrade,
   proxyHttp,
   proxyUpgrade,
   responseTimeoutFor,
 } from './daemon-proxy';
 import type { DeviceRegistry, SignInAddress } from './device-registry';
-import { hostnameOf, isAllowedHost } from './host-guard';
+import {
+  hostnameOf,
+  isAllowedHost,
+  isServerHost,
+  sameOriginAsHost,
+} from './host-guard';
 import { buildRemoteLinks, readBonjourName } from './net-links';
 import type { Pairing } from './pairing';
 import { REMOTE_PREFERRED_PORT } from './remote.types';
@@ -124,6 +138,23 @@ function requestUrl(req: IncomingMessage): URL | null {
   }
 }
 
+/** The page with what the renderer must know before its first frame: this machine's name, and whether its owner asks. */
+function withServerFacts(
+  html: string,
+  hostName: string,
+  owner: boolean,
+): string {
+  const name = hostName
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;');
+  const ownerMeta = owner ? `<meta name="${OWNER_META}" content="yes">` : '';
+  return html.replace(
+    '<head>',
+    () => `<head><meta name="${HOST_NAME_META}" content="${name}">${ownerMeta}`,
+  );
+}
+
 function isoOrNull(epochMs: number | null): string | null {
   return epochMs === null ? null : new Date(epochMs).toISOString();
 }
@@ -171,6 +202,24 @@ export interface GatewayOptions {
   twelveHourClock?: () => boolean;
   /** Told of a request the gateway could not finish, and of a use it could not write down. */
   onError?: (message: string, error: unknown) => void;
+  /** Set when this gateway is a server's own, never on the Mac: see {@link ServerGateway}. */
+  server?: ServerGateway;
+}
+
+/**
+ * A gateway on a machine of the user's with no window. Nobody on its network
+ * reaches it: it listens on the loopback address alone, on a port that never
+ * moves, and is reached through an SSH tunnel or a proxy the user put there.
+ */
+export interface ServerGateway {
+  /** What the page calls this machine instead of "your Mac". */
+  hostName: string;
+  /** Host headers of the user's own proxy, `name` or `name:port`, admitted exactly. */
+  proxyHosts: readonly string[];
+  /** Which Geniro answers here; null until its daemon has said. */
+  identity: () => MachineIdentity | null;
+  /** Lets in programs with an access key. The Mac has a door of its own for them (`local-api.ts`), never this one. */
+  api?: ApiGate;
 }
 
 /**
@@ -200,6 +249,8 @@ export class RemoteGateway {
     Socket,
     { deviceId: string; upgrade: ProxiedUpgrade }
   >();
+  /** The launch of the daemon each connection was told of, by its token. */
+  private readonly toldOf = new WeakMap<Socket, string>();
   private readonly routes: ReturnType<typeof createRemoteRoutes>;
   private readonly events: RemoteEvents;
   private bonjourName: string | null = null;
@@ -212,6 +263,10 @@ export class RemoteGateway {
       ipcRegistry: options.ipcRegistry,
       events: this.events,
       twelveHourClock: options.twelveHourClock ?? (() => false),
+      timeZone: () =>
+        options.server === undefined
+          ? new Intl.DateTimeFormat().resolvedOptions().timeZone
+          : undefined,
       disconnectDevice: (deviceId) => this.disconnectDevice(deviceId),
     });
   }
@@ -348,6 +403,15 @@ export class RemoteGateway {
   }
 
   private listen(server: Server, preferredPort: number): Promise<void> {
+    if (this.options.server !== undefined) {
+      return new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(preferredPort, '127.0.0.1', () => {
+          server.removeListener('error', reject);
+          resolve();
+        });
+      });
+    }
     return new Promise((resolve, reject) => {
       const onError = (err: NodeJS.ErrnoException): void => {
         if (err.code === 'EADDRINUSE' && preferredPort !== 0) {
@@ -400,19 +464,35 @@ export class RemoteGateway {
     if (port === null) {
       return false;
     }
+    if (this.options.server !== undefined) {
+      return isServerHost(req.headers.host, this.options.server.proxyHosts);
+    }
     return isAllowedHost(req.headers.host, this.guardOptions(port));
   }
 
   private handleRequest(req: IncomingMessage, res: ServerResponse): void {
+    const url = requestUrl(req);
     if (!this.hostAllowed(req)) {
+      if (url !== null && this.isForPrograms(url)) {
+        refuse(
+          res,
+          403,
+          'FORBIDDEN_HOST',
+          'This Geniro does not answer under this name. Add it to GENIRO_SERVER_PROXY_HOSTS',
+        );
+        return;
+      }
       res.writeHead(403, { 'content-type': 'text/plain' });
       res.end('forbidden host');
       return;
     }
-    const url = requestUrl(req);
     if (url === null) {
       res.writeHead(400, { 'content-type': 'text/plain' });
       res.end('bad request');
+      return;
+    }
+    if (this.toldOfAnother(req.socket)) {
+      req.socket.destroy();
       return;
     }
     void this.route(req, res, url).catch((error: unknown) => {
@@ -428,6 +508,23 @@ export class RemoteGateway {
     });
   }
 
+  /**
+   * Whether this connection was told of a daemon that runs no more. A Mac's
+   * window checks who answers once a connection, so what it sends on this one
+   * is meant for that Geniro and never reaches the one that runs now.
+   */
+  private toldOfAnother(socket: Socket): boolean {
+    const told = this.toldOf.get(socket);
+    return told !== undefined && told !== this.options.daemonHandle()?.token;
+  }
+
+  /** Asked by a program, which reads every refusal in one form; the Mac has a door of its own for them. */
+  private isForPrograms(url: URL): boolean {
+    return this.options.server === undefined
+      ? url.pathname.startsWith(API_PREFIX)
+      : ApiGate.owns(url);
+  }
+
   private handleUpgrade(
     req: IncomingMessage,
     socket: Socket,
@@ -436,7 +533,7 @@ export class RemoteGateway {
     // The Host guard applies to the upgrade path too — an upgrade that
     // skipped it would be exactly the DNS-rebinding hole the guard exists
     // to close, just reached over `/ws` instead of an ordinary fetch.
-    if (!this.hostAllowed(req)) {
+    if (!this.hostAllowed(req) || this.toldOfAnother(socket)) {
       socket.destroy();
       return;
     }
@@ -485,7 +582,9 @@ export class RemoteGateway {
       socket.destroy();
       return;
     }
-    const upgrade = proxyUpgrade(req, socket, head, handle);
+    const upgrade = proxyUpgrade(req, socket, head, handle, {
+      owner: asksAsOwner(device, req.headers),
+    });
     // Tagged with the DEVICE rather than the cookie, because a revoke names a
     // device id. The pair's own teardown destroys this socket on every path,
     // so its `close` is the one place the record can be retired.
@@ -533,6 +632,11 @@ export class RemoteGateway {
     if (host === null || port === null) {
       return null;
     }
+    if (this.options.server !== undefined) {
+      return isServerHost(req.headers.host, this.options.server.proxyHosts)
+        ? { host, home: true }
+        : null;
+    }
     const allowedHostNames = this.homeHostNames();
     if (isAllowedHost(req.headers.host, { port, allowedHostNames })) {
       return { host, home: true };
@@ -559,6 +663,9 @@ export class RemoteGateway {
     const origin = req.headers.origin;
     if (origin === undefined) {
       return true;
+    }
+    if (this.options.server !== undefined) {
+      return sameOriginAsHost(origin, req.headers.host);
     }
     try {
       const url = new URL(origin);
@@ -615,13 +722,27 @@ export class RemoteGateway {
     // request with no Origin is the page's own same-origin GET and passes as
     // it always has; a same-origin POST names this gateway (or the tunnel's
     // public origin), which the check admits exactly as it does for `/ws`.
-    if ((own || proxied) && !this.originAllowed(req)) {
+    const api = this.isForPrograms(url);
+    if ((own || proxied || api) && !this.originAllowed(req)) {
+      if (api) {
+        refuse(res, 403, 'FORBIDDEN_ORIGIN', 'A web page cannot use this API');
+        return;
+      }
       res.writeHead(403, { 'content-type': 'text/plain' });
       res.end('forbidden origin');
       return;
     }
     if (own) {
       await this.routeOwn(req, res, url);
+      return;
+    }
+    if (api) {
+      const gate = this.options.server?.api;
+      if (gate === undefined) {
+        refuse(res, 404, 'NOT_FOUND', 'There is no such address');
+      } else {
+        await gate.handle(req, res, url);
+      }
       return;
     }
     // `/ws` over plain HTTP is engine.io's POLLING transport, which it falls
@@ -639,7 +760,8 @@ export class RemoteGateway {
       // published page's own audio or video (`isArtifactMediaRequest`) and a
       // plugin's page (`isPluginPageRequest`), reach the daemon without the
       // token and are gated by the page's own key there.
-      const paired = this.signedIn(req) !== null;
+      const device = this.signedIn(req)?.device ?? null;
+      const paired = device !== null;
       if (
         !paired &&
         !isArtifactMediaRequest(req.method, url) &&
@@ -657,6 +779,8 @@ export class RemoteGateway {
       }
       proxyHttp(req, res, handle, {
         withToken: paired,
+        owner: asksAsOwner(device, req.headers),
+        headers: headersOf(device, req.headers),
         responseTimeoutMs: responseTimeoutFor(
           req.method,
           url.pathname,
@@ -674,6 +798,30 @@ export class RemoteGateway {
     url: URL,
   ): Promise<void> {
     const routeReq = await this.buildRouteRequest(req);
+    if (this.toldOfAnother(req.socket)) {
+      req.socket.destroy();
+      return;
+    }
+    const server = this.options.server;
+    if (
+      server !== undefined &&
+      url.pathname === MACHINE_ROUTE_IDENTITY &&
+      req.method === 'GET'
+    ) {
+      const identity = server.identity();
+      const launch = this.options.daemonHandle()?.token;
+      if (identity !== null && launch !== undefined) {
+        this.toldOf.set(req.socket, launch);
+      }
+      const body = JSON.stringify(identity ?? { error: 'starting' });
+      // With a length: the app on a Mac goes on using this connection (`machine-relay.ts`).
+      res.writeHead(identity === null ? 503 : 200, {
+        'content-type': 'application/json',
+        'content-length': Buffer.byteLength(body),
+      });
+      res.end(body);
+      return;
+    }
     if (url.pathname === REMOTE_ROUTE_SESSION && req.method === 'GET') {
       this.writeResult(res, this.routes.session(routeReq));
       return;
@@ -808,6 +956,21 @@ export class RemoteGateway {
     if (!existsSync(filePath)) {
       res.writeHead(404, { 'content-type': 'text/plain' });
       res.end('not found');
+      return;
+    }
+    const { server } = this.options;
+    if (server !== undefined && filePath.endsWith('index.html')) {
+      res.writeHead(200, {
+        'content-type': contentTypeFor(filePath),
+        'cache-control': 'no-store',
+      });
+      res.end(
+        withServerFacts(
+          readFileSync(filePath, 'utf8'),
+          server.hostName,
+          this.signedIn(req)?.device.owner === true,
+        ),
+      );
       return;
     }
     const headers = {

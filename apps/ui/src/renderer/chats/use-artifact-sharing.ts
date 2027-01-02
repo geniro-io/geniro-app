@@ -9,7 +9,7 @@ import type {
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useReadAgain } from '../components/use-retried-read';
 import type { DaemonClient } from '../daemon-client';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { isGuestDevice } from '../remote/remote-session';
 import type { ShareSignInClient } from '../use-share-sign-in';
 import { themeVars } from './artifact-theme';
 import { geniroToolOf } from './geniro-tool';
@@ -285,7 +285,7 @@ export function useArtifactSharing(
             panelOf,
             patchPanel,
             refresh,
-            signIn: isRemoteRuntime() ? null : api,
+            signIn: isGuestDevice() ? null : api,
           },
     [
       api,

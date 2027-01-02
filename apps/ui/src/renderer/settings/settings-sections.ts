@@ -8,10 +8,12 @@ import {
   ChartColumn,
   GitCommitHorizontal,
   HardDrive,
+  KeyRound,
   Mic,
   Puzzle,
   ScanSearch,
   ScrollText,
+  Server,
   Share2,
   SlidersHorizontal,
   Smartphone,
@@ -32,6 +34,8 @@ export type SettingsSection =
   | 'memory'
   | 'knowledge'
   | 'remote-access'
+  | 'machines'
+  | 'access-keys'
   | 'sharing'
   | 'integrations'
   | 'general'
@@ -71,7 +75,16 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
     ],
   },
   { title: 'What agents know', sections: ['memory', 'knowledge'] },
-  { title: 'Access', sections: ['remote-access', 'integrations', 'sharing'] },
+  {
+    title: 'Access',
+    sections: [
+      'remote-access',
+      'machines',
+      'access-keys',
+      'integrations',
+      'sharing',
+    ],
+  },
 ];
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] =
@@ -86,6 +99,8 @@ export const SECTION_LABEL: Record<SettingsSection, string> = {
   memory: 'Memory',
   knowledge: 'Knowledge and search',
   'remote-access': 'Phone access',
+  machines: 'Machines',
+  'access-keys': 'Access keys',
   sharing: 'Sharing',
   integrations: 'Integrations',
   general: 'General',
@@ -106,6 +121,8 @@ export const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   memory: Brain,
   knowledge: BookOpen,
   'remote-access': Smartphone,
+  machines: Server,
+  'access-keys': KeyRound,
   sharing: Share2,
   integrations: Blocks,
   general: SlidersHorizontal,

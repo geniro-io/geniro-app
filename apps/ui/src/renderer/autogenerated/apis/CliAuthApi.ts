@@ -20,6 +20,7 @@ import type {
   CliAccount,
   KnownAccountsDto,
   LoginCodeBodyDto,
+  LoginReturnBodyDto,
   LoginSessionDto,
   LogoutResultDto,
   NeededSignInsDto,
@@ -52,9 +53,15 @@ export interface CliAuthApiReportAccountReadingsRequest {
     accountReadingsDto: AccountReadingsDto;
 }
 
+export interface CliAuthApiReturnToCliLoginRequest {
+    id: string;
+    loginReturnBodyDto: LoginReturnBodyDto;
+}
+
 export interface CliAuthApiStartCliLoginRequest {
     agent: AgentKind;
     configDir?: string;
+    browser?: StartCliLoginBrowserEnum;
 }
 
 export interface CliAuthApiStartMcpLoginRequest {
@@ -360,6 +367,61 @@ export class CliAuthApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async returnToCliLoginRaw(requestParameters: CliAuthApiReturnToCliLoginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<LoginSessionDto>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling returnToCliLogin().'
+            );
+        }
+
+        if (requestParameters['loginReturnBodyDto'] == null) {
+            throw new runtime.RequiredError(
+                'loginReturnBodyDto',
+                'Required parameter "loginReturnBodyDto" was null or undefined when calling returnToCliLogin().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/auth/login/{id}/return`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['loginReturnBodyDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async returnToCliLogin(requestParameters: CliAuthApiReturnToCliLoginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<LoginSessionDto> {
+        const response = await this.returnToCliLoginRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async startCliLoginRaw(requestParameters: CliAuthApiStartCliLoginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<LoginSessionDto>> {
         if (requestParameters['agent'] == null) {
             throw new runtime.RequiredError(
@@ -376,6 +438,10 @@ export class CliAuthApi extends runtime.BaseAPI {
 
         if (requestParameters['configDir'] != null) {
             queryParameters['configDir'] = requestParameters['configDir'];
+        }
+
+        if (requestParameters['browser'] != null) {
+            queryParameters['browser'] = requestParameters['browser'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};
@@ -532,3 +598,12 @@ export class CliAuthApi extends runtime.BaseAPI {
     }
 
 }
+
+/**
+ * @export
+ */
+export const StartCliLoginBrowserEnum = {
+    Here: 'here',
+    Elsewhere: 'elsewhere'
+} as const;
+export type StartCliLoginBrowserEnum = typeof StartCliLoginBrowserEnum[keyof typeof StartCliLoginBrowserEnum];

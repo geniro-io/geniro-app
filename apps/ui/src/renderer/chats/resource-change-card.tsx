@@ -30,7 +30,7 @@ import { Row, RowText } from '../components/ui/row';
 import { Tag, type TagHue } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import type { CardReportSent, DaemonClient } from '../daemon-client';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { isGuestDevice } from '../remote/remote-session';
 import {
   COMMIT_MARKING_OPTIONS,
   KNOWLEDGE_AGENT_WRITES,
@@ -614,14 +614,14 @@ export function resourceVerbOf(
 export function settingsWaitForMac(
   settings: ResourceCardSettingsApply | null,
 ): boolean {
-  return settings !== null && settings.macOnly.length > 0 && isRemoteRuntime();
+  return settings !== null && settings.macOnly.length > 0 && isGuestDevice();
 }
 
 /** Whether a card's primary button is withheld here: a phone cannot make a write only the Mac may make. */
 export function resourceWaitsForMac(card: ResourceCard | null): boolean {
   return (
     card !== null &&
-    ((card.macOnly && isRemoteRuntime()) || settingsWaitForMac(card.settings))
+    ((card.macOnly && isGuestDevice()) || settingsWaitForMac(card.settings))
   );
 }
 

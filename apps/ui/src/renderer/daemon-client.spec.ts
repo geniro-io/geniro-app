@@ -1760,6 +1760,18 @@ describe('parseProjectsChanged — the projects_changed twin', () => {
     expect(seen).toEqual(['p1']);
   });
 
+  it('hands a rows_missed event to its listeners, and drops a malformed one', () => {
+    const client = new DaemonClient(handle, {});
+    const seen: unknown[] = [];
+    client.onRowsMissed((event) => seen.push(event));
+    client.connect();
+
+    mocks.ref.any?.('rows_missed', { runId: 'r-otter', afterSeq: 4 });
+    mocks.ref.any?.('rows_missed', { runId: 'r-otter' });
+
+    expect(seen).toEqual([{ runId: 'r-otter', afterSeq: 4 }]);
+  });
+
   it('hands a thread_messages_changed event to every thread-messages listener, and drops a malformed one', () => {
     const client = new DaemonClient(handle, {});
     const seen: string[] = [];

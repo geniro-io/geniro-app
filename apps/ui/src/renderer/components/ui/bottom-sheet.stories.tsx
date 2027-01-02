@@ -107,6 +107,33 @@ export const WithHints: Story = {
   ),
 };
 
+/** A list whose rows say more on a second line, a withheld one why it is withheld. */
+export const WithSecondLines: Story = {
+  args: { title: 'Runs on' },
+  render: (args) => (
+    <BottomSheet {...args}>
+      <BottomSheetOptions
+        options={[
+          { value: 'mac', label: 'This Mac' },
+          {
+            value: 'dev',
+            label: 'dev-server-with-a-name-of-more-than-one-line',
+            subLabel: 'No answer since 4:13 AM',
+          },
+          {
+            value: 'old',
+            label: 'old-server',
+            subLabel: 'Needs an update',
+            disabled: true,
+          },
+        ]}
+        value="dev"
+        onSelect={() => undefined}
+      />
+    </BottomSheet>
+  ),
+};
+
 /** A sheet whose picks leave it open: Done in its title row closes it. */
 export const WithDone: Story = {
   args: { title: 'Model and its settings', done: true },

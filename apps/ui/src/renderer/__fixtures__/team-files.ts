@@ -72,6 +72,7 @@ export function savedAgentWire(
     agent,
     changes: null,
     settingsAsleep: false,
+    location: null,
     ...fields,
   };
 }

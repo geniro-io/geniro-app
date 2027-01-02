@@ -19,9 +19,12 @@ import {
   targetAgentKind,
   teamSlugOf,
 } from '../composer-values';
+import { useMachinePlaces } from '../machine-places';
 import type { SendFailure } from '../send-failure';
 import type { MergedSessions } from '../session-search';
+import { agentAppsOf } from '../target-options';
 import { useAnsweredRequests } from '../use-answered-requests';
+import { useNewChatPlacing } from '../use-new-chat-place';
 import type { ChatsScreen } from './chats-screen';
 import type { ChatsShellPart } from './use-chats-shell';
 import type { ComposerDraftsPart } from './use-composer-drafts';
@@ -65,7 +68,7 @@ export function useNewChatChoices({
   composerDrafts: ComposerDraftsPart;
 }) {
   const { active, boardWaits } = screen;
-  const { teamApi, apis } = shell;
+  const { teamApi, apis, projects } = shell;
   const { composerMemory } = composerDrafts;
 
   const {
@@ -84,6 +87,8 @@ export function useNewChatChoices({
     setAppliedConfig,
     composerProject,
     setComposerProject,
+    chosenPlace,
+    setChosenPlace,
   } = shell.sends.newChat;
   // The team library is editable on the Teams page while this tab stays
   // mounted (hidden), so it is read every time the tab becomes visible.
@@ -137,6 +142,17 @@ export function useNewChatChoices({
     savedAgents.agents.find((entry) => entry.id === savedAgentId) ?? null;
   const agentKind =
     savedAgent === null ? targetAgentKind(target) : savedAgent.agent.agent;
+  const places = useMachinePlaces();
+  const placing = useNewChatPlacing({
+    target,
+    chosen: chosenPlace,
+    onChosen: setChosenPlace,
+    savedAgent,
+    project:
+      projects.find(({ id }) => id === composerProject.projectId)?.location ??
+      null,
+    agents: agentAppsOf(target, { agents: savedAgents.agents, teams }),
+  });
   const ownPicks =
     agentPicks !== null && agentPicks.id === savedAgentId ? agentPicks : null;
   /**
@@ -307,6 +323,8 @@ export function useNewChatChoices({
     sessionsError,
     resumingSessionId,
     setSessionsAsk,
+    places,
+    placing,
   };
 }
 

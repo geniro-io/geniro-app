@@ -10,6 +10,8 @@ import {
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import { MachineStartDao } from '../../machines/dao/machine-start.dao';
+import { MachineStartRecord } from '../../machines/entity/machine-start.entity';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { Item } from '../../runs/entity/item.entity';
@@ -26,7 +28,14 @@ export async function schedulesDb() {
     defineConfig({
       ...GENIRO_ORM_RUNTIME,
       dbName: ':memory:',
-      entities: [Project, Run, Item, Schedule, ScheduleFire],
+      entities: [
+        Project,
+        Run,
+        Item,
+        Schedule,
+        ScheduleFire,
+        MachineStartRecord,
+      ],
       ignoreUndefinedInQuery: true,
       allowGlobalContext: true,
       namingStrategy: UnderscoreNamingStrategy,
@@ -40,6 +49,7 @@ export async function schedulesDb() {
   const itemDao = new ItemDao(em);
   const scheduleDao = new ScheduleDao(em);
   const fireDao = new ScheduleFireDao(em);
+  const machineStartDao = new MachineStartDao(em);
 
   const seedProject = (over: Partial<Project> = {}): Promise<Project> =>
     projectDao.create({
@@ -140,6 +150,7 @@ export async function schedulesDb() {
     itemDao,
     scheduleDao,
     fireDao,
+    machineStartDao,
     seedProject,
     seedSchedule,
     seedFire,

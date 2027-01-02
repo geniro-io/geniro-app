@@ -33,13 +33,19 @@ import type { UsageSignal } from '../../agents/chat.types';
 import { type RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { ChatService } from '../../agents/services/chat.service';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
+import type { ProcessRegistry } from '../../agents/services/process-registry';
 import type { RunGroupsService } from '../../agents/services/run-groups.service';
+import type { TaskLinkBroker } from '../../agents/services/task-link.broker';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
+import { MachineActs } from '../../machines/services/machine-acts.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../projects/projects.types';
@@ -51,6 +57,7 @@ import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { RunGroup } from '../../runs/entity/run-group.entity';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
+import { RunMessagesService } from '../../teams/services/run-messages.service';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
@@ -77,9 +84,11 @@ import type { CardTracker } from '../utils/task-tracker';
 import type { LabelInstructionsService } from './label-instructions.service';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
+import { TaskLinkService } from './task-link.service';
 import { TaskRunsService } from './task-runs.service';
 import { TaskWorkplaceService } from './task-workplace.service';
 import { TasksService } from './tasks.service';
+import { UnlinksThereService } from './unlinks-there.service';
 
 const stand = vi.hoisted(() => ({ on: false }));
 vi.mock('../../../environments', async (importOriginal) => {
@@ -132,6 +141,8 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let projectId: string;
   let library: TeamStoreService;
   let live: ReturnType<typeof fakeLiveWork>;
+  let machineRuns: MachineRuns;
+  let machineActs: MachineActs;
   /**
    * Canonical, because `TasksService.update` puts `worktreePath` through
    * `resolveValidDirectory` — see the note in `tasks.service.spec.ts` for why
@@ -148,7 +159,9 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let updateSettings: ReturnType<typeof vi.fn>;
   let offeredApproval: ReturnType<typeof vi.fn>;
   let startTeamRun: Mock;
-  let startAgentRun: ReturnType<typeof vi.fn>;
+  let startAgentRun: Mock<
+    (agentId: string, input: Partial<Run>) => Promise<unknown>
+  >;
   let deleteTeamRun: ReturnType<typeof vi.fn>;
   let sendTeamMessage: ReturnType<typeof vi.fn>;
   let putMembersInAuto: ReturnType<typeof vi.fn>;
@@ -251,6 +264,8 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     outcome: null,
     flag: null,
     pullRequestFix: { on: true, from: 'app' },
+    location: null,
+    machine: null,
   });
 
   const start = (over: Partial<StartTaskRun> = {}): StartTaskRun => ({
@@ -394,7 +409,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         return runWire(id);
       },
     );
-    startAgentRun = vi.fn(async (agentId: string) => {
+    startAgentRun = vi.fn(async (agentId: string, input: Partial<Run>) => {
       const id = `agent-run-${(runSeq += 1)}`;
       await runDao.create({
         id,
@@ -404,6 +419,9 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         status: 'running',
         agentKind: null,
         cwd: worktree,
+        location: input.location ?? null,
+        taskId: input.taskId ?? null,
+        taskInstructions: input.taskInstructions ?? null,
       });
       return runWire(id);
     });
@@ -458,6 +476,23 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     library = new TeamStoreService({
       teamsDir: mkdtempSync(join(tmpdir(), 'geniro-task-runs-teams-')),
     });
+    machineRuns = new MachineRuns();
+    machineActs = new MachineActs(machineRuns);
+    // What writes a card's block where its thread runs, for both of its callers.
+    new TaskLinkService(
+      em,
+      runDao,
+      taskDao,
+      projectDao,
+      tasks,
+      labelInstructions,
+      chats,
+      executor,
+      {} as AgentAdapterRegistry,
+      {} as ProcessRegistry,
+      {} as TaskLinkBroker,
+      machineActs,
+    );
     service = new TaskRunsService(
       em,
       taskDao,
@@ -489,9 +524,12 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         projectDao,
         runDao,
         live.liveWork,
+        new TeamOverlayService(library, projectDao, em),
         worktreesRoot,
       ),
       new TeamOverlayService(library, projectDao, em),
+      machineActs,
+      new RunMessagesService(em, runDao, chats, executor, machineActs),
       worktreesRoot,
     );
     const project = await projectDao.create({
@@ -768,6 +806,116 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       await service.start(task.id, start());
 
       expect(startAgentRun).toHaveBeenCalledWith('grace', expect.anything());
+    });
+
+    it('writes the card’s block on the server a thread goes on on, before the message', async () => {
+      await library.agents.create({
+        agent: {
+          name: 'Rosa',
+          role: 'Builds',
+          agent: 'claude',
+          approval: 'auto',
+        },
+        location: 'machine:a',
+      });
+      const task = await seed({ agentKind: null });
+      await taskDao.updateById(task.id, { agentId: 'rosa' }, em);
+      await em.flush();
+      const press = start({ branch: undefined });
+      await service.start(task.id, press);
+      await settled(task.id, 'agent-run-1', { location: 'machine:a' });
+      machineRuns.add('agent-run-1', 'a');
+      const ask = vi.fn(async (_runId: string, _ask: unknown) => undefined);
+      machineActs.use({ file: vi.fn(), act: vi.fn(), ask });
+      forTask.mockResolvedValueOnce(
+        instructionParts([aLabelInstruction({ instructions: 'New wording.' })]),
+      );
+
+      await service.start(task.id, press);
+
+      expect(ask.mock.calls.map(([, asked]) => asked)).toEqual([
+        { kind: 'cardSettings', settings: {}, membersInAuto: true },
+        {
+          kind: 'taskInstructions',
+          text: expect.stringContaining('New wording.'),
+        },
+        expect.objectContaining({ kind: 'message' }),
+      ]);
+    });
+
+    it.each([
+      ['a server', 'machine:a', 'machine:b'],
+      ['this Mac', null, 'machine:b'],
+    ])(
+      'starts a card of the manager’s on %s its Start card said, and one the user runs where the project is now',
+      async (_, said, moved) => {
+        const em = orm.em.fork();
+        await library.agents.create({
+          agent: {
+            name: 'Rosa',
+            role: 'Builds',
+            agent: 'claude',
+            approval: 'auto',
+          },
+        });
+        await projectDao.updateById(projectId, { location: moved });
+        const startOne = async (press: StartTaskRun): Promise<unknown> => {
+          const task = await seed({ agentKind: null });
+          await taskDao.updateById(task.id, { agentId: 'rosa' }, em);
+          await taskDao.setStartRequest(task.id, {
+            requestedAt: new Date(),
+            byRunId: 'manager',
+            approvedAt: new Date(),
+            location: said,
+          });
+          startAgentRun.mockClear();
+          await service.start(task.id, press);
+          return startAgentRun.mock.calls[0]?.[1];
+        };
+
+        expect(
+          await startOne(
+            start({
+              startedBy: 'manager',
+              ...(said === null ? {} : { branch: undefined }),
+            }),
+          ),
+        ).toMatchObject({ location: said });
+        expect(await startOne(start({ branch: undefined }))).toMatchObject({
+          location: moved,
+        });
+      },
+    );
+
+    it('goes on in a thread on a server only while the agent still works there', async () => {
+      service.onModuleInit();
+      await library.agents.create({
+        agent: {
+          name: 'Rosa',
+          role: 'Builds',
+          agent: 'claude',
+          approval: 'auto',
+        },
+        location: 'machine:a',
+      });
+      const task = await seed({ agentKind: null });
+      await taskDao.updateById(task.id, { agentId: 'rosa' }, em);
+      await em.flush();
+      const press = start({ branch: undefined });
+      await service.start(task.id, press);
+      await settled(task.id, 'agent-run-1', { location: 'machine:a' });
+      startAgentRun.mockClear();
+
+      await service.start(task.id, press);
+      expect(startAgentRun).not.toHaveBeenCalled();
+      expect(sendTeamMessage).toHaveBeenCalledTimes(1);
+
+      await settled(task.id, 'agent-run-1');
+      await library.agents.save('rosa', { location: 'machine:b' });
+      await service.start(task.id, press);
+
+      expect(startAgentRun).toHaveBeenCalledWith('rosa', expect.anything());
+      expect(sendTeamMessage).toHaveBeenCalledTimes(1);
     });
 
     it('continues a CLI chat that has since called agents in, as the chat on its lead’s CLI', async () => {
@@ -1575,6 +1723,175 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         expect(await leaveOf(runId)).toBe(false);
       },
     );
+  });
+
+  describe('a card whose agent works on a server', () => {
+    let links: MachineLinks;
+    let unlinks: UnlinksThereService;
+    const ask = vi.fn(async (_runId: string, _ask: unknown) => undefined);
+    const told = (): unknown[] => ask.mock.calls.map(([, asked]) => asked);
+    const reach = (state: 'ready' | 'no-answer'): void =>
+      links.set({
+        machines: [
+          {
+            id: 'a',
+            name: 'A',
+            geniroId: 'a-geniro',
+            state,
+            silentSince: null,
+            port: 4000,
+            session: 'a-session-of-twenty-characters',
+          },
+        ],
+      });
+    const TAKEN_BACK = {
+      kind: 'taskInstructions',
+      text: expect.stringContaining('The user unlinked this card'),
+    };
+    let task: { id: string };
+
+    beforeEach(async () => {
+      ask.mockReset();
+      links = new MachineLinks();
+      reach('ready');
+      unlinks = new UnlinksThereService(
+        em,
+        tasks,
+        taskDao,
+        runDao,
+        machineActs,
+        links,
+      );
+      unlinks.onApplicationBootstrap();
+      await library.agents.create({
+        agent: {
+          name: 'Rosa',
+          role: 'Builds',
+          agent: 'claude',
+          approval: 'auto',
+        },
+        location: 'machine:a',
+      });
+      task = await seed({ agentKind: null });
+      await taskDao.updateById(task.id, { agentId: 'rosa' }, em);
+      await linkCard(task.id, linkedToLinear());
+      machineRuns.add('agent-run-1', 'a');
+      machineActs.use({ file: vi.fn(), act: vi.fn(), ask });
+    });
+
+    afterEach(() => unlinks.onModuleDestroy());
+
+    it('starts nothing there from a folder its project has no more', async () => {
+      await expect(
+        service.start(
+          task.id,
+          start({ branch: undefined, folder: '/tmp/where-it-was' }),
+        ),
+      ).rejects.toMatchObject({ errorCode: 'RUN_PROJECT_MOVED' });
+      expect(startAgentRun).not.toHaveBeenCalled();
+    });
+
+    it('has its leave taken back there by an Unlink, once', async () => {
+      await service.start(task.id, start({ branch: undefined }));
+      expect(told()).toEqual([]);
+
+      await tasks.unlinkTracker(task.id);
+      await unlinks.tell();
+      await unlinks.tell();
+
+      expect(told()).toEqual([TAKEN_BACK]);
+    });
+
+    it('holds up nothing on the board while the server keeps it waiting', async () => {
+      await service.start(task.id, start({ branch: undefined }));
+      const answer = Promise.withResolvers<undefined>();
+      ask.mockReturnValueOnce(answer.promise);
+
+      await tasks.unlinkTracker(task.id);
+      await vi.waitFor(() => expect(told()).toHaveLength(1));
+      await tasks.withCurrentCard(task.id, async (card) =>
+        expect(card.trackerKind).toBeNull(),
+      );
+      answer.resolve(undefined);
+    });
+
+    it.each(['it was silent', 'it failed to take it'])(
+      'is told once the server is back, when %s',
+      async (what) => {
+        await service.start(task.id, start({ branch: undefined }));
+        if (what === 'it was silent') {
+          reach('no-answer');
+        } else {
+          ask.mockRejectedValue(new Error('no answer'));
+        }
+        await tasks.unlinkTracker(task.id);
+        await unlinks.tell();
+        expect(told()).toHaveLength(what === 'it was silent' ? 0 : 2);
+        ask.mockReset();
+
+        reach('no-answer');
+        reach('ready');
+        await vi.waitFor(() => expect(told()).toEqual([TAKEN_BACK]));
+      },
+    );
+
+    /** The server's next start stays under way, as while it clones, until let go. */
+    const holdServerStart = (): (() => void) => {
+      const create = startAgentRun.getMockImplementation()!;
+      const clone = Promise.withResolvers<undefined>();
+      startAgentRun.mockImplementationOnce(async (agentId, input) => {
+        await clone.promise;
+        return create(agentId, input);
+      });
+      return () => clone.resolve(undefined);
+    };
+
+    it('starts the next card while the server still clones for the first', async () => {
+      const letGo = holdServerStart();
+      const first = service.start(task.id, start({ branch: undefined }));
+      await vi.waitFor(() => expect(startAgentRun).toHaveBeenCalledOnce());
+      const second = await seed({ title: 'second' });
+
+      await service.start(second.id, start());
+
+      expect(createChat).toHaveBeenCalledOnce();
+      letGo();
+      await first;
+    });
+
+    it('counts a card against the autopilot cap from the moment it was picked', async () => {
+      await arm({ cap: 1 });
+      const letGo = holdServerStart();
+      const first = service.start(task.id, {
+        ...start({ branch: undefined }),
+        startedBy: 'autopilot',
+      });
+      await vi.waitFor(() => expect(startAgentRun).toHaveBeenCalledOnce());
+      const second = await seed({ title: 'second' });
+      const next = (): Promise<unknown> =>
+        service.start(second.id, { ...start(), startedBy: 'autopilot' });
+      const atCap = {
+        message: expect.stringContaining('is already running 1 of 1'),
+      };
+
+      await expect(next()).rejects.toMatchObject(atCap);
+      letGo();
+      await first;
+      await expect(next()).rejects.toMatchObject(atCap);
+      expect(createChat).not.toHaveBeenCalled();
+    });
+
+    it('goes through while the start still waits for the server, and is told to it after', async () => {
+      const create = startAgentRun.getMockImplementation()!;
+      startAgentRun.mockImplementationOnce(async (agentId, input) => {
+        await tasks.unlinkTracker(task.id);
+        return create(agentId, input);
+      });
+
+      await service.start(task.id, start({ branch: undefined }));
+
+      await vi.waitFor(() => expect(told()).toEqual([TAKEN_BACK]));
+    });
   });
 
   it('drops the label block from a continued thread whose labels were ALL removed', async () => {
@@ -2752,6 +3069,40 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           'This thread was attached to the board card',
         ),
       });
+    });
+
+    it('writes the card’s block on the server an attached thread works on, and puts the card back while it is silent', async () => {
+      const task = await linkedAndFinished();
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+      machineRuns.add('run-1', 'dev');
+      const ask = vi.fn(
+        async (_runId: string, _ask: unknown): Promise<undefined> => {
+          throw new Error('not answering');
+        },
+      );
+      machineActs.use({ file: vi.fn(), act: vi.fn(), ask });
+
+      await expect(
+        service.start(task.id, start({ from: 'todo' })),
+      ).rejects.toThrow('not answering');
+      expect((await taskDao.getById(task.id, orm.em.fork()))?.status).toBe(
+        'todo',
+      );
+
+      ask.mockReset();
+      ask.mockImplementation(async () => undefined);
+      await service.start(task.id, start({ from: 'todo' }));
+
+      expect(ask.mock.calls.map(([, asked]) => asked)).toEqual([
+        {
+          kind: 'taskInstructions',
+          text: expect.stringContaining(
+            'This thread was attached to the board card',
+          ),
+        },
+        expect.objectContaining({ kind: 'message' }),
+      ]);
+      expect(updateSettings).not.toHaveBeenCalled();
     });
 
     it('tells the attached thread of the issue tracker its card is linked to', async () => {

@@ -32,6 +32,7 @@ import { createHash } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -47,11 +48,13 @@ import { dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { betterSqliteUnderElectron } from './check-native.mjs';
+import { addClient } from './client-package.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const release = join(root, 'release');
 const appDir = join(release, 'app');
 const daemonDir = join(release, 'daemon');
+const cliDir = join(release, 'cli');
 const icnsPath = join(root, 'apps', 'ui', 'build', 'icon.icns');
 const iconPng = join(root, 'apps', 'ui', 'resources', 'icon.png');
 
@@ -293,6 +296,16 @@ async function assertSpeechWorkerLoads(app) {
   console.log('\nThe packaged speech worker loads its library.');
 }
 
+function assertCommandRuns(app) {
+  const said = execFileSync(join(app, 'Contents', 'Resources', 'cli', 'bin', 'geniro'), ['--help'], {
+    encoding: 'utf8',
+  });
+  if (!said.includes('geniro login')) {
+    throw new Error(`the packaged geniro command does not run: ${said}`);
+  }
+  console.log('\nThe packaged geniro command runs.');
+}
+
 /** macOS gives the microphone to no app that lacks either of these, and asks nobody. */
 function assertMicrophoneDeclared(app) {
   const entitlements = execFileSync('/usr/bin/codesign', ['-d', '--entitlements', '-', '--xml', app], {
@@ -333,6 +346,10 @@ try {
       'deploy', '--prod', dir]);
   deploy('@geniro/ui', appDir);
   deploy('@geniro/daemon', daemonDir);
+  addClient(cliDir);
+  mkdirSync(join(cliDir, 'bin'));
+  cpSync(join(root, 'scripts', 'mac', 'geniro'), join(cliDir, 'bin', 'geniro'));
+  chmodSync(join(cliDir, 'bin', 'geniro'), 0o755);
 
   // 4. Prune what the artifact must not carry: sources/config scaffolding, and
   // the app's @geniro/daemon workspace-dep copy (the real daemon ships under
@@ -458,6 +475,7 @@ try {
   assertDaemonSqliteLoads(packagedApp());
   await assertSpeechWorkerLoads(packagedApp());
   assertMicrophoneDeclared(packagedApp());
+  assertCommandRuns(packagedApp());
 
   // 7. Checksums. The app is ad-hoc signed (no notarization ticket), so
   // Gatekeeper provides zero integrity between the GitHub release and an

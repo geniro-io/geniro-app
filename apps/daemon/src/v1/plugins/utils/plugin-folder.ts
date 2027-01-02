@@ -4,13 +4,17 @@ import {
   chmod,
   lstat,
   mkdir,
+  mkdtemp,
   open,
   readdir,
   readlink,
   rename,
   rm,
 } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+
+import { z } from 'zod';
 
 import { atomicWrite } from '../../../utils/atomic-file';
 import {
@@ -192,6 +196,65 @@ export function comparePluginFiles(
 }
 
 /** Write `files` into `dir`, which may hold others already. */
+/** A plugin's files on their way between two Geniros. */
+export type PackedPluginFiles = {
+  path: string;
+  executable: boolean;
+  data: string;
+}[];
+
+export function packedFiles(files: PluginFiles): PackedPluginFiles {
+  return [...files].map(([path, { bytes, executable }]) => ({
+    path,
+    executable,
+    data: bytes.toString('base64'),
+  }));
+}
+
+const PackedPluginFilesSchema = z.array(
+  z.object({
+    path: z
+      .string()
+      .refine(
+        (path) =>
+          !path.includes('\\') &&
+          !path.includes('\u0000') &&
+          path
+            .split('/')
+            .every((name) => name !== '' && name !== '.' && name !== '..'),
+        'leads out of its folder',
+      ),
+    executable: z.boolean(),
+    data: z.base64(),
+  }),
+);
+
+/** Read as a folder is, by the same limits: the other side is not taken at its word. */
+export async function unpackedFiles(
+  packed: PackedPluginFiles,
+): Promise<PluginFolderReading> {
+  const files = PackedPluginFilesSchema.parse(packed);
+  const dir = await mkdtemp(join(tmpdir(), 'geniro-plugin-in-'));
+  try {
+    await copyPluginFiles(
+      dir,
+      new Map(
+        files.map(({ path, executable, data }) => [
+          path,
+          { bytes: Buffer.from(data, 'base64'), executable },
+        ]),
+      ),
+    );
+    const read = await readPluginFolder(dir);
+    if (read === null) {
+      throw new Error('the files of a plugin were not written');
+    }
+    return read;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 export async function copyPluginFiles(
   dir: string,
   files: PluginFiles,

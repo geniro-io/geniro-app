@@ -16,6 +16,7 @@ function pending(over: Partial<PendingApproval> = {}): PendingApproval {
     toolName: 'Bash',
     input: {},
     question: false,
+    origin: 'geniro',
     respond: vi.fn(() => true),
     ...over,
   };

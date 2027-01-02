@@ -40,6 +40,7 @@ export function startWork(
     project: 'Shop',
     brief: `Do ${id}`,
     runsAs: GRACE,
+    location: null,
     state: 'started',
     reason: null,
     runId: `run-${id}`,

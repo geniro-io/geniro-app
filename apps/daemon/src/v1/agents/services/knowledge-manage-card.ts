@@ -25,7 +25,9 @@ import {
 } from '../utils/knowledge-step-card';
 import {
   type ResourceCardAdapter,
+  type ResourceCardContext,
   type ResourceCardPrepared,
+  type ResourceCardPress,
   ResourceCardService,
 } from './resource-card.service';
 
@@ -107,8 +109,14 @@ export class KnowledgeManageCard
     this.resources.register(this);
   }
 
-  async prepare(args: KnowledgeManageArgs): Promise<ResourceCardPrepared> {
-    if (!this.knowledge.enabled || !this.knowledge.agentsMayWrite) {
+  async prepare(
+    args: KnowledgeManageArgs,
+    { runId }: ResourceCardContext,
+  ): Promise<ResourceCardPrepared> {
+    if (
+      !this.knowledge.isOnFor(runId) ||
+      !this.knowledge.ofRun(runId).agentsMayWrite
+    ) {
       return refusal(
         'KNOWLEDGE_READ_ONLY',
         'the user lets agents read knowledge, not change it — tell the user what should change',
@@ -125,7 +133,8 @@ export class KnowledgeManageCard
       ...(args.version === undefined ? {} : { version: args.version }),
       ...(args.action === 'delete' ? { archiveFirst: true as const } : {}),
     };
-    const plan = await this.knowledge.planNamed(
+    const knowledge = this.knowledge.ofRun(runId);
+    const plan = await knowledge.planNamed(
       scope,
       args.documents.map(({ handle, rev, archived }) => ({
         handle: handle.trim(),
@@ -150,7 +159,12 @@ export class KnowledgeManageCard
       );
     }
     const heads = acting.map(({ head }) => head);
-    const replacedBy = await this.replacementOf(scope, args.replacedBy, heads);
+    const replacedBy = await this.replacementOf(
+      knowledge,
+      scope,
+      args.replacedBy,
+      heads,
+    );
     if (replacedBy !== null && 'ok' in replacedBy) {
       return replacedBy;
     }
@@ -174,13 +188,13 @@ export class KnowledgeManageCard
           resource: 'knowledge',
           action: args.action === 'delete' ? 'delete' : 'change',
           name: documentsWords(heads),
-          summary: await this.summaryOf(args, heads),
+          summary: await this.summaryOf(knowledge, args, heads),
           primary: knowledgePrimaryOf(args.action, heads.length),
           knowledge: await knowledgeStepCard({
             args,
             steps: acting,
             seen,
-            label: (key) => this.knowledge.placeLabel(key),
+            label: (key) => knowledge.placeLabel(key),
             replacedBy,
             alreadyDone: plan.steps.length - acting.length,
           }),
@@ -189,14 +203,18 @@ export class KnowledgeManageCard
     };
   }
 
-  async write(plan: Record<string, unknown>): Promise<HostResourceOutcome> {
+  async write(
+    plan: Record<string, unknown>,
+    { runId }: ResourceCardPress,
+  ): Promise<HostResourceOutcome> {
+    const knowledge = this.knowledge.ofRun(runId);
     const pressed = readPlan(plan);
     if (pressed === null) {
       return notSaved('the card no longer reads as a knowledge step');
     }
     const { step, pins, reach } = pressed;
     return outcomeOf(
-      await this.knowledge.manage({
+      await knowledge.manage({
         ...step,
         documents: pins.map(({ id, rev, consent }) => ({ id, rev, consent })),
         byAgent: true,
@@ -204,17 +222,18 @@ export class KnowledgeManageCard
       pressed,
       async (key) =>
         reach.includes(key)
-          ? `${await this.knowledge.placeLabel(key)} (${key})`
+          ? `${await knowledge.placeLabel(key)} (${key})`
           : key,
     );
   }
 
   /** One line for the log, the agent's result and a text search: the handles and places as they stand. */
   private async summaryOf(
+    knowledge: KnowledgeService,
     args: KnowledgeManageArgs,
     heads: readonly KnowledgeHead[],
   ): Promise<string> {
-    const label: Label = (key) => this.knowledge.placeLabel(key);
+    const label: Label = (key) => knowledge.placeLabel(key);
     const [first] = heads as [KnowledgeHead, ...KnowledgeHead[]];
     const name = documentsWords(heads);
     const places = [...new Set(heads.map((head) => head.placeKey))];
@@ -248,6 +267,7 @@ export class KnowledgeManageCard
    * cannot stand in.
    */
   private async replacementOf(
+    knowledge: KnowledgeService,
     scope: RunPlace,
     named: string | undefined,
     leaving: readonly KnowledgeHead[],
@@ -255,7 +275,7 @@ export class KnowledgeManageCard
     if (named === undefined || !KNOWLEDGE_HANDLE_PATTERN.test(named)) {
       return null;
     }
-    const found = await this.knowledge.reachable(scope, named, 'active');
+    const found = await knowledge.reachable(scope, named, 'active');
     if (found === null) {
       return refusal(
         'NOT_FOUND',

@@ -54,7 +54,9 @@ describe('reapFinishedWorktrees', () => {
     async () => {
       const made = await prepareWorktree({ taskId: 't1', folder: repo });
 
-      const { removed, kept } = await reapFinishedWorktrees(allFinished);
+      const { removed, kept } = await reapFinishedWorktrees({
+        task: allFinished,
+      });
 
       expect(removed).toEqual([made.path]);
       expect(kept).toEqual([]);
@@ -73,7 +75,9 @@ describe('reapFinishedWorktrees', () => {
       // condemned it before.
       const made = await prepareWorktree({ taskId: 't1', folder: repo });
 
-      const { removed, kept } = await reapFinishedWorktrees(noneFinished);
+      const { removed, kept } = await reapFinishedWorktrees({
+        task: noneFinished,
+      });
 
       expect(removed).toEqual([]);
       expect(kept).toEqual([made.path]);
@@ -89,7 +93,7 @@ describe('reapFinishedWorktrees', () => {
       const made = await prepareWorktree({ taskId: 't1', folder: repo });
       writeFileSync(join(made.path, 'half-done.txt'), 'not committed\n');
 
-      const { removed } = await reapFinishedWorktrees(allFinished);
+      const { removed } = await reapFinishedWorktrees({ task: allFinished });
 
       expect(removed).toEqual([made.path]);
       expect(git(repo, 'show', 'geniro/task-t1:half-done.txt')).toBe(
@@ -109,7 +113,9 @@ describe('reapFinishedWorktrees', () => {
       writeFileSync(hook, '#!/bin/sh\nexit 1\n');
       chmodSync(hook, 0o755);
 
-      const { removed, kept } = await reapFinishedWorktrees(allFinished);
+      const { removed, kept } = await reapFinishedWorktrees({
+        task: allFinished,
+      });
 
       expect(removed).toEqual([]);
       expect(kept).toEqual([made.path]);
@@ -128,7 +134,9 @@ describe('reapFinishedWorktrees', () => {
       git(made.path, 'commit', '-q', '-m', 'reachable from HEAD alone');
 
       // With nobody watching: the reaper is the path the board never sees.
-      const { removed, kept } = await reapFinishedWorktrees(allFinished);
+      const { removed, kept } = await reapFinishedWorktrees({
+        task: allFinished,
+      });
 
       expect(removed).toEqual([]);
       expect(kept).toEqual([made.path]);
@@ -142,14 +150,14 @@ describe('reapFinishedWorktrees', () => {
     async () => {
       const made = await prepareWorktree({ taskId: 't1', folder: repo });
 
-      const unanswered = await reapFinishedWorktrees(() =>
-        Promise.resolve(null),
-      );
+      const unanswered = await reapFinishedWorktrees({
+        task: () => Promise.resolve(null),
+      });
       // A question that THROWS is the same absence of an answer, not a reason
       // to fail the pass.
-      const failed = await reapFinishedWorktrees(() =>
-        Promise.reject(new Error('daemon unreachable')),
-      );
+      const failed = await reapFinishedWorktrees({
+        task: () => Promise.reject(new Error('daemon unreachable')),
+      });
 
       expect(unanswered).toEqual({ removed: [], kept: [made.path] });
       expect(failed).toEqual({ removed: [], kept: [made.path] });
@@ -166,7 +174,7 @@ describe('reapFinishedWorktrees', () => {
       rmSync(gone.path, { recursive: true, force: true });
       const isFinished = vi.fn(noneFinished);
 
-      await reapFinishedWorktrees(isFinished);
+      await reapFinishedWorktrees({ task: isFinished });
 
       expect(isFinished).toHaveBeenCalledWith(['t1']);
     },
@@ -180,7 +188,9 @@ describe('reapFinishedWorktrees', () => {
       // The project folder is gone, so git can answer nothing about the path.
       rmSync(repo, { recursive: true, force: true });
 
-      const { removed, kept } = await reapFinishedWorktrees(allFinished);
+      const { removed, kept } = await reapFinishedWorktrees({
+        task: allFinished,
+      });
 
       expect(removed).toEqual([]);
       expect(kept).toEqual([made.path]);
@@ -200,7 +210,7 @@ describe('reapFinishedWorktrees', () => {
       git(slot, 'switch', '-q', '-c', 'b');
       registerRow(slot);
 
-      const { removed } = await reapFinishedWorktrees(allFinished);
+      const { removed } = await reapFinishedWorktrees({ task: allFinished });
 
       expect(removed).toEqual([]);
       expect(existsSync(join(slot, 'own.txt'))).toBe(true);
@@ -215,7 +225,9 @@ describe('reapFinishedWorktrees', () => {
       mkdirSync(stranger, { recursive: true });
       writeFileSync(join(stranger, 'keep.txt'), 'mine\n');
 
-      const { removed, kept } = await reapFinishedWorktrees(allFinished);
+      const { removed, kept } = await reapFinishedWorktrees({
+        task: allFinished,
+      });
 
       expect(removed).toEqual([]);
       expect(kept).toEqual([]);
@@ -235,7 +247,7 @@ describe('reapFinishedWorktrees', () => {
       mkdirSync(stranger, { recursive: true });
       writeFileSync(join(stranger, 'keep.txt'), 'mine\n');
 
-      const { removed } = await reapFinishedWorktrees(allFinished);
+      const { removed } = await reapFinishedWorktrees({ task: allFinished });
 
       expect(removed).toEqual([made.path]);
       expect(existsSync(join(stranger, 'keep.txt'))).toBe(true);
@@ -255,7 +267,9 @@ describe('reapFinishedWorktrees', () => {
       git(repo, 'worktree', 'add', '-b', 'stray', outside);
       registerRow(outside);
 
-      const { removed, kept } = await reapFinishedWorktrees(allFinished);
+      const { removed, kept } = await reapFinishedWorktrees({
+        task: allFinished,
+      });
 
       expect(removed).toEqual([]);
       expect(kept).toEqual([outside]);
@@ -272,7 +286,7 @@ describe('reapFinishedWorktrees', () => {
     rmSync(made.path, { recursive: true, force: true });
     const isFinished = vi.fn(noneFinished);
 
-    const { removed } = await reapFinishedWorktrees(isFinished);
+    const { removed } = await reapFinishedWorktrees({ task: isFinished });
 
     expect(removed).toEqual([made.path]);
     expect(readRegistry()).toEqual([]);
@@ -283,10 +297,12 @@ describe('reapFinishedWorktrees', () => {
   it('reads an unreadable registry as empty, so it can authorize no delete', async () => {
     writeFileSync(join(mocks.userData, 'worktrees.json'), 'not json at all');
 
-    await expect(reapFinishedWorktrees(allFinished)).resolves.toEqual({
-      removed: [],
-      kept: [],
-    });
+    await expect(reapFinishedWorktrees({ task: allFinished })).resolves.toEqual(
+      {
+        removed: [],
+        kept: [],
+      },
+    );
     expect(readRegistry()).toEqual([]);
   });
 
@@ -327,7 +343,9 @@ describe('removeWorktreeOnRequest', () => {
       git(made.path, 'add', '.');
       git(made.path, 'commit', '-m', 'work');
 
-      const outcome = await removeWorktreeOnRequest('t1', allFinished);
+      const outcome = await removeWorktreeOnRequest('t1', {
+        task: allFinished,
+      });
 
       expect(outcome).toEqual({ removed: true, reason: null });
       expect(existsSync(made.path)).toBe(false);
@@ -344,7 +362,9 @@ describe('removeWorktreeOnRequest', () => {
     async () => {
       const made = await prepareWorktree({ taskId: 't1', folder: repo });
 
-      const outcome = await removeWorktreeOnRequest('t1', noneFinished);
+      const outcome = await removeWorktreeOnRequest('t1', {
+        task: noneFinished,
+      });
 
       expect(outcome.removed).toBe(false);
       expect(outcome.reason).toMatch(/card is still open/);
@@ -359,7 +379,9 @@ describe('removeWorktreeOnRequest', () => {
       const made = await prepareWorktree({ taskId: 't1', folder: repo });
       writeFileSync(join(made.path, 'left.txt'), 'unsaved\n');
 
-      const outcome = await removeWorktreeOnRequest('t1', allFinished);
+      const outcome = await removeWorktreeOnRequest('t1', {
+        task: allFinished,
+      });
 
       expect(outcome.removed).toBe(true);
       expect(
@@ -380,7 +402,9 @@ describe('removeWorktreeOnRequest', () => {
     async () => {
       const path = strayAt('stray', 'feat/stray');
 
-      const outcome = await removeWorktreeOnRequest('stray', noneFinished);
+      const outcome = await removeWorktreeOnRequest('stray', {
+        task: noneFinished,
+      });
 
       expect(outcome).toEqual({ removed: true, reason: null });
       expect(existsSync(path)).toBe(false);
@@ -398,7 +422,9 @@ describe('removeWorktreeOnRequest', () => {
       const path = strayAt('stray', 'feat/stray');
       writeFileSync(join(path, 'draft.txt'), 'unsaved\n');
 
-      const outcome = await removeWorktreeOnRequest('stray', allFinished);
+      const outcome = await removeWorktreeOnRequest('stray', {
+        task: allFinished,
+      });
 
       expect(outcome.removed).toBe(false);
       expect(outcome.reason).toMatch(/unsaved changes/);
@@ -413,7 +439,9 @@ describe('removeWorktreeOnRequest', () => {
       const made = await prepareWorktree({ taskId: 't1', folder: repo });
       cleanRepoAt(join(made.path, 'new-service'), 'server.txt');
 
-      const outcome = await removeWorktreeOnRequest('t1', allFinished);
+      const outcome = await removeWorktreeOnRequest('t1', {
+        task: allFinished,
+      });
 
       expect(outcome.removed).toBe(false);
       expect(outcome.reason).toMatch(/another git repository/);
@@ -430,7 +458,9 @@ describe('removeWorktreeOnRequest', () => {
       const path = strayAt('stray', 'feat/stray');
       git(repo, 'worktree', 'lock', '--reason', 'on a shared disk', path);
 
-      const outcome = await removeWorktreeOnRequest('stray', allFinished);
+      const outcome = await removeWorktreeOnRequest('stray', {
+        task: allFinished,
+      });
 
       expect(outcome.removed).toBe(false);
       expect(outcome.reason).toContain('on a shared disk');
@@ -446,7 +476,9 @@ describe('removeWorktreeOnRequest', () => {
       const path = strayAt('stray', 'feat/stray');
       git(path, 'switch', '--detach');
 
-      const outcome = await removeWorktreeOnRequest('stray', allFinished);
+      const outcome = await removeWorktreeOnRequest('stray', {
+        task: allFinished,
+      });
 
       expect(outcome.removed).toBe(false);
       expect(outcome.reason).toMatch(/not on a branch/);
@@ -464,7 +496,9 @@ describe('removeWorktreeOnRequest', () => {
         () => Promise.resolve(null),
         () => Promise.reject(new Error('daemon down')),
       ]) {
-        const outcome = await removeWorktreeOnRequest('t1', unanswered);
+        const outcome = await removeWorktreeOnRequest('t1', {
+          task: unanswered,
+        });
         expect(outcome.removed).toBe(false);
         expect(existsSync(made.path)).toBe(true);
       }
@@ -479,7 +513,9 @@ describe('removeWorktreeOnRequest', () => {
       writeFileSync(join(made.path, 'draft.txt'), 'unsaved\n');
       rmSync(repo, { recursive: true, force: true });
 
-      const outcome = await removeWorktreeOnRequest('t1', allFinished);
+      const outcome = await removeWorktreeOnRequest('t1', {
+        task: allFinished,
+      });
 
       expect(outcome.removed).toBe(false);
       expect(outcome.reason).toMatch(/repository is not where it was/);
@@ -495,7 +531,9 @@ describe('removeWorktreeOnRequest', () => {
     mkdirSync(path, { recursive: true });
     writeFileSync(join(path, 'keep.txt'), 'mine\n');
 
-    const outcome = await removeWorktreeOnRequest('notes', allFinished);
+    const outcome = await removeWorktreeOnRequest('notes', {
+      task: allFinished,
+    });
 
     expect(outcome.removed).toBe(false);
     expect(readFileSync(join(path, 'keep.txt'), 'utf8')).toBe('mine\n');

@@ -101,6 +101,9 @@ export class PullRequestNewsService {
   private readonly logger = new Logger(PullRequestNewsService.name);
   private readonly writes = new KeyedChain();
   private config: PullRequestFixConfig | null = null;
+  private homeOf: (runId: string) => PullRequestFixConfig | null = () => null;
+  private readonly configListeners = new Set<() => void>();
+  private readonly homeListeners = new Set<() => void>();
   private readonly pending = new Map<string, PendingNews>();
   private opened: Promise<Map<string, Set<string>>> | null = null;
 
@@ -126,21 +129,51 @@ export class PullRequestNewsService {
 
   setFixConfig(config: PullRequestFixConfig): void {
     this.config = config;
+    for (const listener of this.configListeners) {
+      listener();
+    }
+  }
+
+  onFixConfig(listener: () => void): () => void {
+    this.configListeners.add(listener);
+    return () => {
+      this.configListeners.delete(listener);
+    };
+  }
+
+  /** A chat of a Mac goes by that Mac's switch, not by this Geniro's. */
+  useHomes(homeOf: (runId: string) => PullRequestFixConfig | null): void {
+    this.homeOf = homeOf;
+  }
+
+  homesSwitched(): void {
+    for (const listener of this.homeListeners) {
+      listener();
+    }
+  }
+
+  onHomesSwitched(listener: () => void): void {
+    this.homeListeners.add(listener);
+  }
+
+  /** The general switch a chat goes by. */
+  fixConfigOf(runId: string): PullRequestFixConfig | null {
+    return this.homeOf(runId) ?? this.config;
   }
 
   /** What a thread's own switch shows; before the first push the general one reads as on, its default. */
   chatFix(
-    run: Pick<Run, 'pullRequestFix' | 'pullRequestFixAt'>,
+    run: Pick<Run, 'id' | 'pullRequestFix' | 'pullRequestFixAt'>,
   ): RunPullRequestFix {
     return chatFixOf(
       chatChoiceOf(run),
-      this.config ?? { autoFix: true, offSince: null },
+      this.fixConfigOf(run.id) ?? { autoFix: true, offSince: null },
     );
   }
 
   fixOf(
     follow: Pick<PullRequestFollow, 'fix' | 'fixAt' | 'openedAt'> | null,
-    run: Pick<Run, 'pullRequestFix' | 'pullRequestFixAt'>,
+    run: Pick<Run, 'id' | 'pullRequestFix' | 'pullRequestFixAt'>,
   ): PullRequestFixState {
     return fixStateOf(
       {
@@ -149,7 +182,7 @@ export class PullRequestNewsService {
         openedAt: follow?.openedAt ?? UNKNOWN_TIME,
       },
       chatChoiceOf(run),
-      this.config ?? {
+      this.fixConfigOf(run.id) ?? {
         autoFix: true,
         offSince: null,
         followSince: UNKNOWN_TIME,

@@ -274,10 +274,10 @@ export type TaskExistingFolder = z.infer<typeof TaskExistingFolderSchema>;
  */
 export const TaskWorkplaceSchema = z.object({
   place: z
-    .enum(['worktree', 'checkout', 'thread'])
+    .enum(['worktree', 'checkout', 'thread', 'machine'])
     .meta({ id: 'TaskWorkplaceKind' })
     .describe(
-      "A git worktree of the card's own; the checkout its folder already is; or, for an attached card, the folder of its thread",
+      "A git worktree of the card's own; the checkout its folder already is; for an attached card, the folder of its thread; or another machine, which cuts one there",
     ),
   folder: z
     .string()
@@ -299,6 +299,11 @@ export const TaskWorkplaceSchema = z.object({
     .describe(
       'Whether that branch is a main one, where the agent leaves its changes uncommitted',
     ),
+  continues: z
+    .boolean()
+    .describe(
+      'Whether a Run now goes on in the chat the card already has, rather than starting a new one',
+    ),
   workingThreads: z
     .array(WorkingThreadSchema)
     .describe(
@@ -307,6 +312,12 @@ export const TaskWorkplaceSchema = z.object({
   existing: TaskExistingFolderSchema.nullable().describe(
     "The folder the card's next run already has: its standing copy, or the folder of the thread it is attached to; null where a run cuts a new copy or works in the folder itself, and for an attached thread whose folder is gone",
   ),
+  location: z
+    .string()
+    .nullable()
+    .describe(
+      'The server a `machine` run goes to, as `machine:<id>`; null for this Mac',
+    ),
 });
 export type TaskWorkplaceWire = z.infer<typeof TaskWorkplaceSchema>;
 
@@ -586,6 +597,12 @@ export const TaskWireSchema = z.object({
     .describe(
       "Whether this card's run gets a git worktree of its own; false works in the folder's current checkout; null means take the project's",
     ),
+  location: z
+    .string()
+    .nullable()
+    .describe(
+      "Where this card's runs work: `mac`, or a server's `machine:<id>`; null is where its agent does, else its project",
+    ),
   branch: z
     .string()
     .nullable()
@@ -807,6 +824,9 @@ export interface RunTargetLevel {
   agentId?: string | null;
 }
 
+/** A run made ready for this Mac whose agent works on another machine by now, or the other way round. */
+export const RUN_PLACE_CHANGED = 'RUN_PLACE_CHANGED';
+
 /** A thread started in a project's folder with no board card (`TaskRunsService.startProjectRun`). */
 export interface ProjectRunStart extends Pick<
   StartTaskRun,
@@ -819,6 +839,8 @@ export interface ProjectRunStart extends Pick<
   projectId: string;
   /** The folder the caller read, the project's or {@link ownFolder}: refused once it is another. */
   folder?: string;
+  /** Whether the caller made it ready for another machine: refused once it goes to the other kind of place. */
+  elsewhere?: boolean;
   /** The folder the epic of this run names for itself, which stands in for the project's. */
   ownFolder?: string | null;
   /** The id main cut this run's own worktree under; absent works in the project's folder. */
@@ -831,6 +853,8 @@ export interface ProjectRunStart extends Pick<
   storedPrompt?: string;
   /** The agent or team the request named and its settings, read before the project's. */
   target: RunTargetLevel;
+  /** Where the request says it runs (`RunPlaceSchema`); absent is its agent's own place, else the project's. */
+  location?: string | null;
   startedBy: TaskRunStarter;
   /** The messenger the prompt was written in, for a team's run. */
   startedFrom?: TriggerSource;

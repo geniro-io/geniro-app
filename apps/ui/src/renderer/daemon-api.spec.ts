@@ -297,7 +297,7 @@ describe('createDaemonApis', () => {
     await expect(
       createDaemonApis(handle).handoff.resolveHandoff({ runId: 'r1' }),
     ).rejects.toThrow(
-      'daemon GET /v1/handoff?runId=r1 failed (400): HANDOFF_NODE_REQUIRED',
+      'daemon GET /v1/handoff/runs/r1 failed (400): HANDOFF_NODE_REQUIRED',
     );
   });
 
@@ -712,6 +712,34 @@ describe('a message whose answer is lost on a slow link', () => {
 
       expect(daemonAnswerLost(err)).toBe(true);
       expect(sendFailureOf(err).message).toBe(SEND_UNREACHABLE.box);
+    },
+  );
+
+  it.each([
+    ['MACHINE_ANSWER_LOST', true],
+    ['MACHINE_UNREACHABLE', false],
+  ])(
+    'tells a server’s lost answer from a request that never left (%s)',
+    async (code, lost) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() =>
+          Promise.resolve(
+            new Response(JSON.stringify({ code, message: 'Dev server' }), {
+              status: 409,
+            }),
+          ),
+        ),
+      );
+
+      const err = await createDaemonApis(handle)
+        .chats.sendChatMessage({
+          runId: 'r1',
+          sendMessageDto: { text: 'hi', clientMessageId: 'm1' },
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(daemonAnswerLost(err)).toBe(lost);
     },
   );
 

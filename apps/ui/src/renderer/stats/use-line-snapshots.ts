@@ -9,7 +9,8 @@ import { isSettledRunStatus } from '../chats/run-status';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { type FolderHost, folderHostOf } from '../folder-host';
+import { isGuestDevice } from '../remote/remote-session';
 import { registerLineFlush } from './line-flush';
 
 /**
@@ -18,6 +19,17 @@ import { registerLineFlush } from './line-flush';
  * the measurement belongs after the last of them, not after each.
  */
 export const MEASURE_DEBOUNCE_MS = 2_000;
+
+interface MeasuredFolder {
+  cwd: string;
+  host: FolderHost;
+}
+
+interface WaitingFolder {
+  folder: MeasuredFolder;
+  runIds: string[];
+  timer: ReturnType<typeof setTimeout>;
+}
 
 function isUnreachable(
   reading: ChangesTotals | ChangesBaseUnreachable | null,
@@ -65,7 +77,7 @@ export function useLineSnapshots({
   apis: DaemonApis | null;
   client: DaemonClient | null;
   /** The thread rows this window holds — the folder comes from them. */
-  runs: readonly Pick<RunDto, 'id' | 'cwd'>[];
+  runs: readonly Pick<RunDto, 'id' | 'cwd' | 'machine'>[];
 }): void {
   // Read through a ref so a run list that refreshes on every sidebar update does
   // not re-subscribe the listener, and the measurement always sees the latest row.
@@ -73,7 +85,7 @@ export function useLineSnapshots({
   runsRef.current = runs;
 
   useEffect(() => {
-    if (!client || !apis || isRemoteRuntime()) {
+    if (!client || !apis || isGuestDevice()) {
       return;
     }
     // Captured here, past the guard, so the measurement below does not have to
@@ -83,22 +95,19 @@ export function useLineSnapshots({
     // changed nothing posts nothing, whichever of the folder's threads it was.
     const posted = new Map<string, ChangesTotals>();
     // Per folder: the threads whose turns ended in the window, newest last, and the window.
-    const timers = new Map<
-      string,
-      { runIds: string[]; timer: ReturnType<typeof setTimeout> }
-    >();
+    const timers = new Map<string, WaitingFolder>();
     // Every measurement under way, so a quit can wait on each one rather than on
     // the timers alone: a read a settle window already handed off is in neither.
     const inFlight = new Set<Promise<void>>();
 
     /**
-     * Measures the folder `cwd` on behalf of one of `runIds`, the threads whose turns ended
+     * Measures `folder` on behalf of one of `runIds`, the threads whose turns ended
      * there. The newest is asked for the baseline first; a thread that cannot set one (it has
      * no start commit) hands the question to the next, so the others' work is not left
      * waiting for their next turn.
      */
     async function measure(
-      cwd: string,
+      { cwd, host }: MeasuredFolder,
       runIds: readonly string[],
     ): Promise<void> {
       let runId = runIds[runIds.length - 1] ?? '';
@@ -111,7 +120,7 @@ export function useLineSnapshots({
       let baseSha: string | null;
       let reading: ChangesTotals | ChangesBaseUnreachable | null;
       try {
-        const head = await window.geniro.getGitHead(cwd);
+        const head = await host.getGitHead(cwd);
         // Not a repository, or one with no commit: nothing to measure against.
         if (head === null) {
           return;
@@ -145,7 +154,7 @@ export function useLineSnapshots({
           }
           return;
         }
-        reading = await window.geniro.getChangesTotals(cwd, baseSha);
+        reading = await host.getChangesTotals(cwd, baseSha);
         if (isUnreachable(reading)) {
           baseSha = (
             await stats.resolveLineBaseline({
@@ -160,7 +169,7 @@ export function useLineSnapshots({
           if (baseSha === null) {
             return;
           }
-          reading = await window.geniro.getChangesTotals(cwd, baseSha);
+          reading = await host.getChangesTotals(cwd, baseSha);
         }
       } catch (error) {
         reportLineFailure('could not measure a thread', runId, error);
@@ -205,8 +214,8 @@ export function useLineSnapshots({
     }
 
     /** Starts a measurement nothing waits on, and keeps it tracked until it has finished. */
-    function start(cwd: string, runIds: readonly string[]): void {
-      const pending = measure(cwd, runIds);
+    function start(folder: MeasuredFolder, runIds: readonly string[]): void {
+      const pending = measure(folder, runIds);
       inFlight.add(pending);
       void pending.finally(() => {
         inFlight.delete(pending);
@@ -219,13 +228,13 @@ export function useLineSnapshots({
      * the folder's threads it is read for, so several threads ending together measure once.
      */
     function schedule(runId: string): void {
-      const cwd = runsRef.current.find(
-        (candidate) => candidate.id === runId,
-      )?.cwd;
-      if (!cwd) {
+      const run = runsRef.current.find((candidate) => candidate.id === runId);
+      if (!run?.cwd) {
         return;
       }
-      const pending = timers.get(cwd);
+      const folder = { cwd: run.cwd, host: folderHostOf(run.machine) };
+      const key = `${run.machine?.id ?? ''}\0${run.cwd}`;
+      const pending = timers.get(key);
       if (pending !== undefined) {
         clearTimeout(pending.timer);
       }
@@ -233,11 +242,12 @@ export function useLineSnapshots({
         ...(pending?.runIds ?? []).filter((id) => id !== runId),
         runId,
       ];
-      timers.set(cwd, {
+      timers.set(key, {
+        folder,
         runIds,
         timer: setTimeout(() => {
-          timers.delete(cwd);
-          start(cwd, runIds);
+          timers.delete(key);
+          start(folder, runIds);
         }, MEASURE_DEBOUNCE_MS),
       });
     }
@@ -248,11 +258,11 @@ export function useLineSnapshots({
      * it stops the daemon (see `answerLineFlush`), so a turn that ended a moment before the quit is counted.
      */
     async function flushPending(): Promise<void> {
-      const waiting = [...timers.entries()];
+      const waiting = [...timers.values()];
       timers.clear();
-      for (const [cwd, { runIds, timer }] of waiting) {
+      for (const { folder, runIds, timer } of waiting) {
         clearTimeout(timer);
-        start(cwd, runIds);
+        start(folder, runIds);
       }
       while (inFlight.size > 0) {
         await Promise.all(inFlight);
@@ -283,9 +293,9 @@ export function useLineSnapshots({
       // A turn still waiting out its settle window is measured now, not dropped: a
       // folder's totals move only when a later turn measures them again, so a dropped
       // last turn would leave its lines out until then.
-      for (const [cwd, { runIds, timer }] of timers) {
+      for (const { folder, runIds, timer } of timers.values()) {
         clearTimeout(timer);
-        start(cwd, runIds);
+        start(folder, runIds);
       }
       timers.clear();
     };

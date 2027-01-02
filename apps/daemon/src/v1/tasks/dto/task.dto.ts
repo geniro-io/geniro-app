@@ -7,6 +7,7 @@ import {
   ChatApprovalModeSchema,
   hasControlCharacters,
 } from '../../agents/chat.types';
+import { RunPlaceSchema } from '../../machines/machines.types';
 import { AgentKindSchema } from '../../runs/runs.types';
 import {
   TASK_BLOCKED_BY_MAX,
@@ -123,6 +124,7 @@ export const createTaskSchema = z.object({
   teamSlug: z.string().min(1).optional(),
   agentId: z.string().min(1).optional(),
   createWorktree: z.boolean().optional(),
+  location: RunPlaceSchema.optional(),
   source: TaskSourceSchema.optional(),
   sourceRef: z.string().min(1).max(TASK_SOURCE_REF_MAX).optional(),
 });
@@ -194,6 +196,7 @@ export const updateTaskSchema = z
     teamSlug: z.string().min(1).nullable().optional(),
     agentId: z.string().min(1).nullable().optional(),
     createWorktree: z.boolean().nullable().optional(),
+    location: RunPlaceSchema.nullable().optional(),
   })
   .refine(
     ({ expectedDescription: _, ...fields }) =>

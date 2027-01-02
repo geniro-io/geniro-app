@@ -26,6 +26,7 @@ paths:
 - A trigger belongs to a team, and Slack is one kind of it (user decision): never to a saved agent, a bare CLI or a project's default. It is kept in the database, never in the team's file: the file's own `triggers` key only says who takes the first message.
 - The question before a team with a Slack trigger is deleted never names the channel: a phone reads it too.
 - The team works with its own permissions, as a scheduled run does (user decision): nothing about them is asked or changed for a message, and the trigger's window says that agents set to work without asking act on it without confirmation.
+- The team works on this Mac: a team has no place of its own, and a server is picked for one chat alone (`machine-chats.md`). Slack is connected on a Mac, never on a server of the user's.
 - Switching a place off or deleting it keeps its chats in Geniro.
 - `msg-` in a fire id is what tells a message's start from a schedule's.
 

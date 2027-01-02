@@ -40,6 +40,12 @@ export const REMOTE_ROUTE_EVENTS = `${REMOTE_ROUTE_PREFIX}/events`;
 /** The `REMOTE_ROUTE_EVENTS` event carrying `{phase}`, what `onDaemonStarting` tells a Mac window. */
 export const REMOTE_EVENT_DAEMON_STARTING = 'daemon-starting';
 
+/** The `REMOTE_ROUTE_EVENTS` event with no payload, what `onMachinesChanged` tells a Mac window. */
+export const REMOTE_EVENT_MACHINES = 'machines';
+
+/** The `REMOTE_ROUTE_EVENTS` event with no payload, what `onKeptWorktreesChanged` tells a Mac window. */
+export const REMOTE_EVENT_KEPT_WORKTREES = 'kept-worktrees';
+
 /** One device that has paired, as every screen sees it. Its sign-ins stay in main's registry. */
 export interface RemoteDevice {
   /** Opaque id, minted when the device first paired. */
@@ -48,6 +54,13 @@ export interface RemoteDevice {
   label: string;
   pairedAt: string;
   lastSeenAt: string;
+  /**
+   * Present on a session handed out over SSH, whose holder could already do
+   * anything as this machine's user: it is not held to a paired phone's limits.
+   */
+  owner?: true;
+  /** The key its holder came in by over SSH: removed together. */
+  accessId?: string;
 }
 
 /** How long a paired device goes unused before Settings offers to remove it with the other old ones. */
@@ -57,7 +70,10 @@ export function isOldRemoteDevice(
   device: RemoteDevice,
   now: number = Date.now(),
 ): boolean {
-  return now - Date.parse(device.lastSeenAt) >= REMOTE_DEVICE_OLD_AFTER_MS;
+  return (
+    device.owner !== true &&
+    now - Date.parse(device.lastSeenAt) >= REMOTE_DEVICE_OLD_AFTER_MS
+  );
 }
 
 const PAIR_KEY_HASH = '#pair=';
@@ -178,6 +194,8 @@ export type RemoteGatewayState = Omit<RemoteAccessState, 'tunnel'>;
 export interface RemoteSessionState {
   paired: boolean;
   deviceId: string | null;
+  /** The owner of this server, let in over SSH: more than a paired phone. */
+  owner?: true;
 }
 
 /** The answer to a pairing that succeeded. */
@@ -187,7 +205,7 @@ export interface RemotePairedState extends RemoteSessionState {
   /** Whether the Mac's clock reads 12 hours, so the times shown beside those devices read as they do on the Mac. */
   twelveHourClock: boolean;
   /** The Mac's time zone, for the same reason: a phone may be in another. */
-  timeZone: string;
+  timeZone?: string;
 }
 
 /**

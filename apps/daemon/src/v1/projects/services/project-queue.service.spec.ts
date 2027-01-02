@@ -209,7 +209,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
 
     beforeEach(() => {
       held = new Set();
-      service.useSlotHoldsBetweenTurns((runId) => held.has(runId));
+      service.useSlotHoldsBetweenTurns(({ id }) => held.has(id));
     });
 
     async function working(

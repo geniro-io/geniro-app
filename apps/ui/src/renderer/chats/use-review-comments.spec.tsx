@@ -243,6 +243,35 @@ describe('useReviewComments', () => {
     expect(seen!.sending).toBe('idle');
   });
 
+  it('takes no review for a working thread whose machine does not answer, and sends none once it does', async () => {
+    const api = chatApi();
+    const props: Props = {
+      api,
+      teamApi: TEAMS,
+      client: EVENTS,
+      runId: 'run-1',
+      isTeam: false,
+      agentWorking: true,
+    };
+    await render({ ...props, unreachable: 'Dev server is not answering.' });
+    seen!.note.set('please');
+    await act(async () => {
+      await seen!.send('please');
+    });
+
+    expect(seen!.sending).toBe('idle');
+    expect(seen!.error).toBe('Dev server is not answering.');
+    expect(seen!.note.get()).toBe('please');
+
+    await render({ ...props, agentWorking: false });
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(api.sendChatReview).not.toHaveBeenCalled();
+  });
+
   it('hides the request at the press for a review sent at once, and only once taken for one that waited', async () => {
     const hide = vi.fn();
     const restore = vi.fn();

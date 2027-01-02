@@ -130,6 +130,16 @@ export function offByAccount(member: SwitchedMember): McpAccountSwitches[] {
   return out;
 }
 
+/** The member as it runs on a server of the user's, which knows no account of this Mac: each app once, on the account that server has. */
+export function onServerAccounts<Of extends SwitchedMember>(member: Of): Of {
+  return {
+    ...member,
+    configDir: undefined,
+    mcpByAccount: offByAccount(member),
+    pool: member.pool?.map(({ agent }) => ({ agent })),
+  };
+}
+
 /** One connection as one account has it: its name there, or for a Geniro server its id. */
 export interface ConnectionPlace {
   account: ConnectionAccount;

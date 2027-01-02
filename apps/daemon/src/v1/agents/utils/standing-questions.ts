@@ -32,8 +32,15 @@ export type HostQuestionResolver = (outcome: HostQuestionOutcome) => void;
 export class StandingQuestions {
   private readonly cards = new Map<string, StandingHostQuestion>();
 
-  /** `onCollected` hears of each held answer a later ask took. */
-  constructor(private readonly onCollected?: (requestId: string) => void) {}
+  /**
+   * `onCollected` hears of each held answer a later ask took, or asked past:
+   * one that is `void` by then answers nothing, and the question is put again.
+   */
+  constructor(
+    private readonly onCollected?: (requestId: string) => void,
+    private readonly isVoid: (outcome: HostQuestionOutcome) => boolean = () =>
+      false,
+  ) {}
 
   /**
    * What IDENTIFIES an ask. A retry after the client's deadline re-sends
@@ -60,7 +67,7 @@ export class StandingQuestions {
     }
     this.cards.delete(key);
     this.onCollected?.(card.requestId);
-    return card.held;
+    return this.isVoid(card.held) ? null : card.held;
   }
 
   /** Take the answers no ask came back for, once none can: the turn is over. */
@@ -276,12 +283,12 @@ export async function askThroughStanding(
     }
     signal.addEventListener('abort', detach, { once: true });
   };
+  const held = standing.collectHeld(key);
+  if (held !== null) {
+    return held;
+  }
   const up = standing.peek(key);
   if (up !== undefined) {
-    const held = standing.collectHeld(key);
-    if (held !== null) {
-      return held;
-    }
     return await new Promise<HostQuestionOutcome>((resolve) => {
       standing.adopt(up, resolve);
       detachOnAbort(up, resolve);

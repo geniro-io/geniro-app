@@ -63,12 +63,18 @@ export function GuideScene({
   guide,
   label,
   cue,
+  dots = false,
+  stageClassName,
 }: {
   guide: Guide;
   /** What it shows, for assistive tech: the captions follow it. */
   label: string;
   /** It plays from the start whenever this changes to something else than null. */
   cue: string | number | null;
+  /** Dots tell how many pictures there are, for a film whose pictures are no steps of the reader's. */
+  dots?: boolean;
+  /** The size and the ground of the stage, in place of the small one beside a list of steps. */
+  stageClassName?: string;
 }): React.JSX.Element {
   const { steps, screens } = guide;
   const reduced = usePrefersReducedMotion();
@@ -163,7 +169,10 @@ export function GuideScene({
       <div
         ref={stage}
         aria-hidden="true"
-        className="relative h-[172px] overflow-hidden rounded-lg border border-border bg-background text-[11.5px] leading-[16px] select-none">
+        className={cn(
+          'relative h-[172px] overflow-hidden rounded-lg border border-border bg-background text-[11.5px] leading-[16px] select-none',
+          stageClassName,
+        )}>
         {Object.entries(screens).map(([name, screen]) => (
           <div
             key={name}
@@ -191,23 +200,38 @@ export function GuideScene({
         </span>
       </div>
       <div className="flex min-h-[28px] items-center gap-[6px] text-[12px] text-muted-foreground @max-[600px]:min-h-[44px] @max-[600px]:items-start">
+        {dots ? (
+          <span aria-hidden="true" className="mr-[4px] flex gap-[4px]">
+            {steps.map((_, index) => (
+              <span
+                key={index}
+                className={cn(
+                  'size-[6px] rounded-full',
+                  index === step ? 'bg-foreground' : 'bg-border-strong/45',
+                )}
+              />
+            ))}
+          </span>
+        ) : null}
         <span
           title={current.caption}
           className="min-w-0 flex-1 truncate @max-[600px]:pt-[4px] @max-[600px]:whitespace-normal">
-          <span className="mr-[6px] text-hint tabular-nums">
-            {step + 1}/{steps.length}
-          </span>
+          {dots ? null : (
+            <span className="mr-[6px] text-hint tabular-nums">
+              {step + 1}/{steps.length}
+            </span>
+          )}
           {current.caption}
         </span>
         <span className="flex shrink-0">
           <SceneButton
-            label="Previous step"
+            label="Previous picture"
             disabled={step === 0}
             onClick={() => stepTo(step - 1)}>
             <ChevronLeft aria-hidden="true" />
           </SceneButton>
           <SceneButton
-            label="Next step"
+            label="Next picture"
             disabled={step === steps.length - 1}
             onClick={() => stepTo(step + 1)}>
             <ChevronRight aria-hidden="true" />

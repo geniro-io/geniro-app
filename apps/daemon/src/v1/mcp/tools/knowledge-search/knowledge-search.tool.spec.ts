@@ -6,6 +6,7 @@ import {
 } from '../../../diagnostics/utils/redact';
 import type { KnowledgeSearchResult } from '../../../knowledge/knowledge.types';
 import type { KnowledgeService } from '../../../knowledge/services/knowledge.service';
+import { ownStore } from '../../../machines/__tests__/own-store';
 import type { RunPlace } from '../../../projects/projects.types';
 import {
   AGENT_SCOPE,
@@ -38,7 +39,7 @@ function fakeKnowledge(
     query: string | undefined;
     limit: number;
   }[] = [];
-  const service = {
+  const service = ownStore({
     enabled,
     callScope: async (runId: string, memberId: string) => {
       scopes.push({ runId, memberId });
@@ -53,7 +54,7 @@ function fakeKnowledge(
       return result;
     },
     meaningNote: () => meaningNote,
-  } as unknown as KnowledgeService;
+  }) as unknown as KnowledgeService;
   return { service, scopes, searches };
 }
 

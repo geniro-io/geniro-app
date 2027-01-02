@@ -50,7 +50,9 @@ export interface FireStart {
   /** The refusal that means another pass took it. */
   takenCode: string;
   /** What its start says beside the branch and the run settings. */
-  body?: (worktree: FireWorktree) => Record<string, unknown>;
+  body?: (cutFrom: Pick<FireWorktree, 'folder'>) => Record<string, unknown>;
+  /** Its agent works on another machine, so no worktree is cut here. */
+  elsewhere?: boolean;
 }
 
 /**
@@ -63,15 +65,18 @@ export async function startFire(
   handle: DaemonHandle,
   fire: FireStart,
 ): Promise<void> {
-  let worktree: FireWorktree;
+  let worktree: FireWorktree | null;
   try {
-    worktree = await deps.prepareFireWorktree({
-      fireId: fire.fireId,
-      scheduleId: fire.ownerId,
-      folder: fire.folder,
-      branch: fire.branch,
-      projectId: fire.projectId,
-    });
+    worktree =
+      fire.elsewhere === true
+        ? null
+        : await deps.prepareFireWorktree({
+            fireId: fire.fireId,
+            scheduleId: fire.ownerId,
+            folder: fire.folder,
+            branch: fire.branch,
+            projectId: fire.projectId,
+          });
   } catch (error) {
     const line = messageOf(error).trim() || 'git failed without saying why';
     deps.log(`${fire.label} could not prepare a worktree: ${line}`);
@@ -84,13 +89,15 @@ export async function startFire(
       handle,
       `${fire.route}/runs`,
       {
-        branch: worktree.branch,
-        ...fire.body?.(worktree),
-        ...(await runSnapshotOf(deps, worktree.path)),
+        branch: worktree?.branch ?? null,
+        ...fire.body?.(worktree ?? fire),
+        ...(await runSnapshotOf(deps, worktree?.path ?? fire.folder)),
       },
       deps.fetchTimeoutMs,
     );
-    deps.log(`${fire.label} began ${workPlaceOf(worktree)}`);
+    deps.log(
+      `${fire.label} began ${worktree === null ? 'on another machine' : workPlaceOf(worktree)}`,
+    );
   } catch (error) {
     if (error instanceof DaemonRefusal && error.code === fire.takenCode) {
       return;
@@ -100,6 +107,9 @@ export async function startFire(
       return;
     }
     await reportFailed(deps, handle, fire, refusalLineOf(error));
+    if (worktree === null) {
+      return;
+    }
     await deps
       .discardFireWorktree(fire.fireId)
       .catch((cleanupError: unknown) => {

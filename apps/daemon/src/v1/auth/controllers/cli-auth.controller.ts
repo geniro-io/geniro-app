@@ -26,6 +26,7 @@ import {
   CliAuthQueryDto,
   KnownAccountsDto,
   LoginCodeBodyDto,
+  LoginReturnBodyDto,
   LoginSessionDto,
   LogoutResultDto,
   McpLoginQueryDto,
@@ -33,6 +34,7 @@ import {
   NeededSignInsQueryDto,
   SavedLoginCheckBodyDto,
   SavedLoginCheckDto,
+  StartLoginQueryDto,
 } from '../dto/cli-auth.dto';
 import { CliAuthService } from '../services/cli-auth.service';
 import { NeededSignInsService } from '../services/needed-sign-ins.service';
@@ -117,8 +119,20 @@ export class CliAuthController {
   @Post('login')
   @ApiOperation({ operationId: 'startCliLogin' })
   @ZodResponse({ status: 200, type: LoginSessionDto })
-  startLogin(@Query() query: CliAuthQueryDto): Promise<LoginSession> {
+  startLogin(@Query() query: StartLoginQueryDto): Promise<LoginSession> {
     return this.auth.startLogin(query);
+  }
+
+  /** What the browser of the owner's other computer brought back, for the CLI that waits for it here. */
+  @Post('login/:id/return')
+  @UseGuards(DesktopOnlyGuard)
+  @ApiOperation({ operationId: 'returnToCliLogin' })
+  @ZodResponse({ status: 200, type: LoginSessionDto })
+  returned(
+    @Param('id') id: string,
+    @Body() { query }: LoginReturnBodyDto,
+  ): Promise<LoginSession> {
+    return this.auth.returned(id, query);
   }
 
   /**

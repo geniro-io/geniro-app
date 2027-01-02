@@ -32,6 +32,7 @@ import { type ProofCount, proofHeadline } from './goal-state';
 import { type HeaderActionProps, useHeaderActions } from './header-actions';
 import { formatAgo, formatRelativeTime } from './relative-time';
 import {
+  isSilent,
   isWorkingFilterStatus,
   type RowAwaiting,
   RUN_STATUS_META,
@@ -129,6 +130,16 @@ export function pillReadingOf({
     };
   }
   const label = threadStatusPhrase({ ...waits, status, awaiting, activity });
+  if (isSilent({ ...waits, status })) {
+    return {
+      label,
+      icon: Circle,
+      glyphClass: 'text-hint',
+      spin: false,
+      ground: null,
+      settled: false,
+    };
+  }
   const meta = RUN_STATUS_META[status];
   return {
     label,
@@ -584,6 +595,7 @@ function PhoneStatusLine({
     ...pill,
     icon:
       saysStanding &&
+      !isSilent(standing) &&
       standing.status === 'needs-input' &&
       standing.awaiting === 'approval'
         ? ShieldQuestion

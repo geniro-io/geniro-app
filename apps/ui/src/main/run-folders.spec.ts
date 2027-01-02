@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  isThreadFolder,
   readFoldersInUse,
   readProjectFolders,
   readRunFolders,
@@ -145,5 +146,35 @@ describe('readFoldersInUse', () => {
     );
 
     expect(await readFoldersInUse(handle, fetchAll)).toBeNull();
+  });
+});
+
+describe('isThreadFolder', () => {
+  it('knows the folder here a chat of a server was started from, never the path it has there', async () => {
+    const chats = [
+      run('a', '/work/a'),
+      {
+        ...run('b', '/there/copy'),
+        location: 'machine:dev',
+        machine: { folder: '/work/b' },
+      },
+      { ...run('c', '/there/own'), location: 'machine:dev', machine: null },
+    ];
+    const daemon = vi.fn<typeof fetch>(async (input) => {
+      const { pathname, searchParams } = new URL(String(input));
+      const cwd = searchParams.get('cwd');
+      return Response.json(
+        pathname === '/v1/chats'
+          ? chats.filter((chat) => cwd === null || chat.cwd === cwd)
+          : [],
+      );
+    });
+    const held = (folder: string) => isThreadFolder(handle, folder, daemon);
+
+    expect(await held('/work/a')).toBe(true);
+    expect(await held('/work/b')).toBe(true);
+    for (const folder of ['/there/copy', '/there/own', '/work/saved']) {
+      expect(await held(folder)).toBe(false);
+    }
   });
 });

@@ -29,6 +29,13 @@ import {
 } from '../utils/usage-dimensions';
 import { UsageEventBus } from './usage-events.bus';
 
+const LEDGER_TABLES = [
+  'usage_events',
+  'usage_activity',
+  'tool_call_events',
+  'member_commits',
+];
+
 /**
  * Copies every finished turn's usage into the ledger as it happens — and every
  * change to a run's POLLED spend, which no turn reports.
@@ -87,6 +94,17 @@ export class UsageRecorderService implements OnModuleInit {
           }`,
         );
       });
+    });
+    // The machine recorded these: the copy only says there is more to read.
+    this.bus.allCopiedRows().subscribe(({ runId, tables }) => {
+      if (tables.some((table) => LEDGER_TABLES.includes(table))) {
+        this.usageBus.publish({
+          runId,
+          memberId: null,
+          occurredAt: new Date().toISOString(),
+          turn: false,
+        });
+      }
     });
     this.bus.allStatuses().subscribe((event) => {
       if (event.spendUpdatedAt === undefined) {

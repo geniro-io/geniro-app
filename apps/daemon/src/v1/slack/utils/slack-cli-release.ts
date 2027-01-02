@@ -1,3 +1,5 @@
+import type { ReleasedArchive } from '../../../utils/released-archive';
+
 const VERSION = '4.17.0';
 
 /** The one release of Slack's own command-line tool Geniro runs, from its project's GitHub releases, by the hash it was published with. */
@@ -16,15 +18,9 @@ const ARCHIVES: Partial<
   },
 };
 
-export interface SlackCliArchive {
-  url: string;
-  bytes: number;
-  sha256: string;
-}
-
 /** Where the tool comes from: its archive, or on a stand a program already there; null on a machine it is not made for. */
 export type SlackCliSource =
-  { archive: SlackCliArchive } | { program: string } | null;
+  { archive: ReleasedArchive } | { program: string } | null;
 
 export function slackCliRelease(arch: string): SlackCliSource {
   const archive = ARCHIVES[arch];

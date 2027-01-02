@@ -20,8 +20,15 @@ export interface CodeAccountSource {
   chosenFor: (projectId: string | null) => Promise<string | null>;
   /** Whether any is chosen, in Settings or for a project. */
   anyChosen: () => Promise<boolean>;
-  /** Its folder, written for its login as it stands now. */
-  prepare: (login: string) => Promise<CodeAccount>;
+  /** Its folder, written for its login as it stands now; null when `gh` works as it already. */
+  prepare: (login: string) => Promise<CodeAccount | null>;
+}
+
+/** The choices of the Macs whose threads run here. */
+export interface HomeCodeAccounts {
+  /** Undefined for a thread of this Geniro; throws when its Mac's choice is not known. */
+  chosenFor: (runId: string) => string | null | undefined;
+  anyChosen: () => boolean;
 }
 
 /** Threads of projects with different accounts opened it, or none is left to say. */
@@ -37,6 +44,8 @@ export const LOGIN_UNKNOWN = Symbol('LOGIN_UNKNOWN');
 @Injectable()
 export class CodeAccountService {
   private source: CodeAccountSource | null = null;
+  private homes: HomeCodeAccounts | null = null;
+  private readonly listeners = new Set<() => void>();
   /** What each run was last told of its account, so one trouble is one line. */
   private readonly told = new Map<string, string>();
   /** By run and conversation, the account its newest turn was started as. */
@@ -54,11 +63,35 @@ export class CodeAccountService {
     this.source = source;
   }
 
+  useHomes(homes: HomeCodeAccounts): void {
+    this.homes = homes;
+  }
+
+  /** Told when the account of Settings is chosen anew; a project tells of its own. */
+  onChanged(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  defaultChanged(): void {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+
   async loginOfProject(projectId: string | null): Promise<string | null> {
     return (await this.source?.chosenFor(projectId)) ?? null;
   }
 
-  async loginOfRun(run: RunProjectColumns): Promise<string | null> {
+  async loginOfRun(
+    run: RunProjectColumns & Pick<Run, 'id'>,
+  ): Promise<string | null> {
+    const ofHome = this.homes?.chosenFor(run.id);
+    if (ofHome !== undefined) {
+      return ofHome;
+    }
     return this.loginOfProject(
       (await this.projects.projectOfRun(run))?.id ?? null,
     );
@@ -111,7 +144,7 @@ export class CodeAccountService {
         return follow.account;
       }
     }
-    if (!(await this.source?.anyChosen())) {
+    if (this.homes?.anyChosen() !== true && !(await this.source?.anyChosen())) {
       return null;
     }
     const runs = await this.runs.openersOfPullRequest(
@@ -133,8 +166,11 @@ export class CodeAccountService {
 
   /** Whether `login` is an account that works here; asked before a pull request is followed as its author. */
   async isUsable(login: string): Promise<boolean> {
-    const account = await this.ofLogin(login).catch(() => null);
-    return account !== null && account.problem === null;
+    try {
+      return ((await this.ofLogin(login))?.problem ?? null) === null;
+    } catch {
+      return false;
+    }
   }
 
   /** The account a turn starts as, kept for what that turn starts itself: a choice made meanwhile counts from the next one. */

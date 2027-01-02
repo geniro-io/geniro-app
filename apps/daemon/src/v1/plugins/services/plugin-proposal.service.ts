@@ -2,13 +2,27 @@ import { mkdtemp, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleInit, Optional } from '@nestjs/common';
+import { ConflictException } from '@packages/common';
 
-import type { HostPluginProposal } from '../../agents/chat.types';
+import {
+  HOST_PLUGIN_TOOL,
+  type HostPluginOutcome,
+  type HostPluginProposal,
+  SINGLE_AGENT_NODE,
+} from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
+import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
+import { pluginCardInput } from '../../agents/utils/host-plugin';
 import { localMediaRoots } from '../../agents/utils/local-media-roots';
 import { isWithinDirectory } from '../../agents/utils/path-within';
 import { existingDirectory } from '../../agents/utils/resolve-directory';
+import {
+  type CardRefusal,
+  HomeCards,
+  type PreparedCard,
+} from '../../machines/services/home-cards.service';
+import { folderHere } from '../../machines/utils/machine-state';
 import { ProjectRootsService } from '../../projects/services/project-roots.service';
 import {
   type Plugin,
@@ -32,9 +46,12 @@ import {
 } from '../utils/plugin-file';
 import {
   copyPluginFiles,
+  packedFiles,
+  type PackedPluginFiles,
   type PluginFiles,
   pluginFilesHash,
   readPluginFolder,
+  unpackedFiles,
 } from '../utils/plugin-folder';
 import {
   describePluginFiles,
@@ -55,13 +72,23 @@ interface Refusal {
   ok: false;
   error: string;
   /** The code the call is refused with; `INVALID_ARGS` when absent. */
-  code?: 'PLUGIN_CHANGED';
+  code?: string;
 }
 
 export type PluginProposalRead =
   { ok: true; proposal: HostPluginProposal & { id: string } } | Refusal;
 
 type FilesRead = { ok: true; files: PluginFiles } | Refusal;
+
+/** What a chat on another machine asks of the Geniro that keeps its plugins: a card, or a read. */
+type PluginAsk =
+  | { how: 'save'; input: SavePluginInput; files: PackedPluginFiles | null }
+  | { how: 'list' }
+  | { how: 'copy'; slug: string };
+
+type PackedCopy = Omit<PluginCopy, 'dir' | 'files'> & {
+  files: PackedPluginFiles;
+};
 
 /** A plugin of this chat, as `read_plugin` lists it. */
 export interface PluginListing {
@@ -111,14 +138,110 @@ const FIELDS = [
  * agent step the CLI is asked what its servers' tools are, and no model.
  */
 @Injectable()
-export class PluginProposalService {
+export class PluginProposalService implements OnModuleInit {
   constructor(
     private readonly store: PluginStoreService,
     private readonly runs: RunDao,
     private readonly roots: ProjectRootsService,
     private readonly copies: PluginProposalFilesService,
     private readonly steps: PluginStepsService,
+    @Optional() private readonly home?: HomeCards,
+    @Optional() private readonly broker?: PluginProposalBroker,
   ) {}
+
+  onModuleInit(): void {
+    this.home?.keeps<PluginAsk, HostPluginProposal, HostPluginOutcome>(
+      'plugin',
+      {
+        prepare: (ask, { runId }) => this.answerThere(runId, ask),
+        write: (proposal, press) => this.broker!.write(proposal, press),
+      },
+    );
+  }
+
+  /** Asked by a chat of this Geniro that works on another machine. */
+  private async answerThere(
+    runId: string,
+    ask: PluginAsk,
+  ): Promise<PreparedCard<HostPluginProposal>> {
+    const answered = (answer: unknown): CardRefusal => ({
+      ok: false,
+      code: 'ANSWERED',
+      message: '',
+      answer,
+    });
+    if (ask.how === 'list') {
+      return answered(await this.listFor(runId));
+    }
+    if (ask.how === 'copy') {
+      const copy = await this.copyOf(runId, ask.slug);
+      return answered(
+        copy === null ? null : { ...copy, files: packedFiles(copy.files) },
+      );
+    }
+    const given = ask.files === null ? null : await unpackedFiles(ask.files);
+    if (given !== null && given.error !== null) {
+      return answered(refuse(`/dir: ${given.error}`));
+    }
+    const prepared = await this.prepare(runId, ask.input, given?.files);
+    return prepared.ok
+      ? {
+          ok: true,
+          toolName: HOST_PLUGIN_TOOL,
+          input: pluginCardInput(prepared.proposal),
+          card: prepared.proposal,
+        }
+      : answered(prepared);
+  }
+
+  private async askHome<Answer>(
+    asker: { runId: string; memberId: string },
+    ask: PluginAsk,
+  ): Promise<Answer> {
+    const there = await this.home!.prepareThere<HostPluginProposal>(
+      'plugin',
+      asker,
+      ask,
+    );
+    if (there.ok || there.answer === undefined) {
+      throw new ConflictException(
+        there.ok ? 'PLUGINS_UNREADABLE' : there.code,
+        there.ok ? 'the plugins could not be read' : there.message,
+      );
+    }
+    return there.answer as Answer;
+  }
+
+  /** A card for a chat whose plugins another Geniro keeps: the files go there, and are checked there. */
+  private async prepareThere(
+    asker: { runId: string; memberId: string },
+    input: SavePluginInput,
+  ): Promise<PluginProposalRead> {
+    const brought =
+      input.dir === undefined
+        ? null
+        : await this.folderOf(input.dir, await this.chatFolder(asker.runId));
+    if (brought !== null && !brought.ok) {
+      return brought;
+    }
+    const there = await this.home!.prepareThere<
+      HostPluginProposal & { id: string }
+    >('plugin', asker, {
+      how: 'save',
+      input,
+      files: brought === null ? null : packedFiles(brought.files),
+    } satisfies PluginAsk);
+    if (there.ok) {
+      return { ok: true, proposal: there.card };
+    }
+    return (
+      (there.answer as Refusal | undefined) ?? {
+        ok: false,
+        code: there.code,
+        error: there.message,
+      }
+    );
+  }
 
   /** The call that raised a prepared card is over; see {@link PluginProposalFilesService.settled}. */
   settled(id: string, standing: boolean): Promise<void> {
@@ -128,14 +251,20 @@ export class PluginProposalService {
   async prepare(
     runId: string,
     input: SavePluginInput,
+    /** The files of its folder, for a chat whose folder is on another machine. */
+    given?: PluginFiles,
+    memberId = SINGLE_AGENT_NODE,
   ): Promise<PluginProposalRead> {
+    if (this.home?.isAway(runId) === true) {
+      return this.prepareThere({ runId, memberId }, input);
+    }
     if (input.slug !== undefined && !PLUGIN_SLUG_RE.test(input.slug)) {
       return refuse('/slug: lowercase letters, digits, - and _ only');
     }
-    const given = FIELDS.find((field) => input[field] !== undefined);
-    if (input.dir !== undefined && given !== undefined) {
+    const extra = FIELDS.find((field) => input[field] !== undefined);
+    if (input.dir !== undefined && extra !== undefined) {
       return refuse(
-        `/dir: the folder brings its own plugin.yaml, so leave out ${given}; pass either dir or the fields`,
+        `/dir: the folder brings its own plugin.yaml, so leave out ${extra}; pass either dir or the fields`,
       );
     }
     if (
@@ -152,7 +281,7 @@ export class PluginProposalService {
     const brought =
       input.dir === undefined
         ? this.filesOfFields(input, existing)
-        : await this.filesOfFolder(input.dir, input, existing, folder);
+        : await this.filesOfFolder(input.dir, input, existing, folder, given);
     if (!brought.ok) {
       return brought;
     }
@@ -264,7 +393,13 @@ export class PluginProposalService {
   }
 
   /** The plugins whose blocks this chat shows, or would once they are switched on. */
-  async listFor(runId: string): Promise<PluginListing[]> {
+  async listFor(
+    runId: string,
+    memberId = SINGLE_AGENT_NODE,
+  ): Promise<PluginListing[]> {
+    if (this.home?.isAway(runId) === true) {
+      return this.askHome({ runId, memberId }, { how: 'list' });
+    }
     const place = await this.chatPlace(runId);
     return (await this.store.list()).flatMap((stored) => {
       const plugin = stored.plugin ?? stored.approved?.plugin ?? null;
@@ -284,7 +419,39 @@ export class PluginProposalService {
   }
 
   /** The plugin's files as they stand, copied into a fresh temporary folder. */
-  async copyFor(runId: string, slug: string): Promise<PluginCopy | null> {
+  async copyFor(
+    runId: string,
+    slug: string,
+    memberId = SINGLE_AGENT_NODE,
+  ): Promise<PluginCopy | null> {
+    let copy: Omit<PluginCopy, 'dir' | 'files'> & { files: PluginFiles };
+    if (this.home?.isAway(runId) === true) {
+      const there = await this.askHome<PackedCopy | null>(
+        { runId, memberId },
+        { how: 'copy', slug },
+      );
+      if (there === null) {
+        return null;
+      }
+      copy = { ...there, files: (await unpackedFiles(there.files)).files };
+    } else {
+      const here = await this.copyOf(runId, slug);
+      if (here === null) {
+        return null;
+      }
+      copy = here;
+    }
+    const dir = await mkdtemp(join(tmpdir(), `geniro-plugin-${slug}-`));
+    await copyPluginFiles(dir, copy.files);
+    return { ...copy, dir, files: [...copy.files.keys()].sort() };
+  }
+
+  private async copyOf(
+    runId: string,
+    slug: string,
+  ): Promise<
+    (Omit<PluginCopy, 'dir' | 'files'> & { files: PluginFiles }) | null
+  > {
     const listed = await this.listFor(runId);
     const stored = listed.some((plugin) => plugin.slug === slug)
       ? await this.store.get(slug)
@@ -292,15 +459,12 @@ export class PluginProposalService {
     if (stored === null) {
       return null;
     }
-    const dir = await mkdtemp(join(tmpdir(), `geniro-plugin-${slug}-`));
-    await copyPluginFiles(dir, stored.files);
     return {
       slug,
-      dir,
       state: stored.state,
       error: stored.error,
       base: stored.hash,
-      files: [...stored.files.keys()].sort(),
+      files: stored.files,
       sample:
         stored.approved === null
           ? null
@@ -354,6 +518,34 @@ export class PluginProposalService {
     { slug, base }: SavePluginInput,
     existing: StoredPlugin | null,
     chatFolder: string | null,
+    given: PluginFiles | undefined,
+  ): Promise<FilesRead> {
+    const brought =
+      given === undefined
+        ? await this.folderOf(dir, chatFolder)
+        : ({ ok: true, files: given } as const);
+    if (!brought.ok) {
+      return brought;
+    }
+    if (slug !== undefined && base === undefined && existing !== null) {
+      return refuse(
+        '/base: pass the base read_plugin answered with these files',
+      );
+    }
+    if (base !== undefined && base !== existing?.hash) {
+      return {
+        ok: false,
+        code: 'PLUGIN_CHANGED',
+        error: `plugin ${slug ?? ''} is not what you read any more; call read_plugin again and make your change on its files`,
+      };
+    }
+    return brought;
+  }
+
+  /** The files of a folder the chat may name. */
+  private async folderOf(
+    dir: string,
+    chatFolder: string | null,
   ): Promise<FilesRead> {
     const real = isAbsolute(dir) ? await realpath(dir).catch(() => null) : null;
     if (real === null) {
@@ -368,18 +560,6 @@ export class PluginProposalService {
       return refuse(
         "/dir: must be inside this chat's folder or a temporary folder",
       );
-    }
-    if (slug !== undefined && base === undefined && existing !== null) {
-      return refuse(
-        '/base: pass the base read_plugin answered with these files',
-      );
-    }
-    if (base !== undefined && base !== existing?.hash) {
-      return {
-        ok: false,
-        code: 'PLUGIN_CHANGED',
-        error: `plugin ${slug ?? ''} is not what you read any more; call read_plugin again and make your change on its files`,
-      };
     }
     const folder = await readPluginFolder(real);
     return folder === null || folder.error !== null
@@ -460,7 +640,8 @@ export class PluginProposalService {
 
   private async chatFolder(runId: string): Promise<string | null> {
     const run = await this.runs.getById(runId);
-    return run?.cwd ? existingDirectory(run.cwd) : null;
+    const folder = run === null ? null : folderHere(run);
+    return folder === null ? null : existingDirectory(folder);
   }
 
   private async repositoryOf(folder: string): Promise<string> {

@@ -138,6 +138,7 @@ function valid(overrides: Partial<DaemonInfo> = {}): DaemonInfo {
     host: DAEMON_LOOPBACK_HOST,
     port: 4823,
     token: 'token',
+    mainToken: 'main-token',
     version: '1.0.0',
     entry: { path: '/x/main.js', mtimeMs: 1, size: 2 },
     pidStartedAtMs: 5_000,

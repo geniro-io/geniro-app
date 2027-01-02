@@ -1,0 +1,3 @@
+#!/bin/sh
+here=$(dirname "$(readlink -f "$0")")
+ELECTRON_RUN_AS_NODE=1 exec "$here/../../../MacOS/Geniro" "$here/../dist/cli/main.js" "$@"

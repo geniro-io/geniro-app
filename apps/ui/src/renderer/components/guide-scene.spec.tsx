@@ -66,11 +66,11 @@ describe('a guide’s scene', () => {
 
   it('stops playing once the reader steps by hand', () => {
     mount()('now');
-    act(() => button('Next step')!.click());
-    act(() => button('Previous step')!.click());
+    act(() => button('Next picture')!.click());
+    act(() => button('Previous picture')!.click());
     after(10_000);
     expect(shown()).toContain('1/2Type it');
-    expect(button('Previous step')!.disabled).toBe(true);
+    expect(button('Previous picture')!.disabled).toBe(true);
   });
 
   it('plays nothing where the system asks for less motion, and still steps', () => {
@@ -83,7 +83,7 @@ describe('a guide’s scene', () => {
     after(10_000);
     expect(shown()).toContain('1/2Type it');
     expect(button('Replay')).toBeNull();
-    act(() => button('Next step')!.click());
+    act(() => button('Next picture')!.click());
     expect(shown()).toContain('2/2Press OK');
   });
 });

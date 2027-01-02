@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@packages/common';
 
+import { HOST_NOUN } from '../../../utils/host-noun';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
@@ -99,7 +100,7 @@ export class RunMemberSettingsService {
     if ((await this.health.missingClis(next)).includes(request.agent)) {
       throw new BadRequestException(
         'CLI_NOT_INSTALLED',
-        `${request.agent} is not installed on this Mac`,
+        `${request.agent} is not installed on this ${HOST_NOUN}`,
       );
     }
     return {

@@ -5,6 +5,7 @@ import { NotFoundException } from '@packages/common';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ResourceCardService } from '../../agents/services/resource-card.service';
 import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
+import { RunHomes } from '../../machines/services/run-homes.registry';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import { ProjectsService } from '../../projects/services/projects.service';
 import type {
@@ -23,6 +24,7 @@ import {
 import { McpDiscoveryService } from './mcp-discovery.service';
 import { McpRegistryService } from './mcp-registry.service';
 import {
+  listOfMac,
   McpServerStoreService,
   type StoredMcpServer,
 } from './mcp-server-store.service';
@@ -64,7 +66,24 @@ export class McpAgentToolsService {
     private readonly runs: RunDao,
     private readonly settings: AppSettingsSnapshotService,
     private readonly resources: ResourceCardService,
+    private readonly homes: RunHomes,
   ) {}
+
+  /** The lists a chat of another Geniro's has here, its project's own first. */
+  private listsFromElsewhere(
+    runId: string,
+    scope?: McpAgentPlaceArgs['scope'],
+  ): string[] | null {
+    const home = this.homes.of(runId);
+    return (
+      home && [
+        ...(home.projectId === null || scope === 'global'
+          ? []
+          : [home.projectId]),
+        ...(scope === 'project' ? [] : [listOfMac(home.geniroId)]),
+      ]
+    );
+  }
 
   /** The run's own project, the one its memory and instructions follow; null for none. */
   async runProjectId(runId: string): Promise<string | null> {
@@ -139,7 +158,12 @@ export class McpAgentToolsService {
       projectId: string | null;
       projectName: string | null;
     }[] = [];
-    if (place.scope === undefined && place.project === undefined) {
+    const elsewhere = this.listsFromElsewhere(runId, place.scope);
+    if (elsewhere !== null) {
+      candidates.push(
+        ...elsewhere.map((projectId) => ({ projectId, projectName: null })),
+      );
+    } else if (place.scope === undefined && place.project === undefined) {
       const own = await this.runProjectId(runId);
       if (own !== null) {
         const named = await this.projectName(own);
@@ -166,13 +190,15 @@ export class McpAgentToolsService {
     return {
       ok: false,
       code: 'MCP_SERVER_NOT_FOUND',
-      message: `no MCP server named ${place.name} in ${candidates
-        .map((c) =>
-          c.projectName === null
-            ? 'the global list'
-            : `project ${c.projectName}`,
-        )
-        .join(' or ')} — read_mcp_servers lists them`,
+      message: `no MCP server named ${place.name} in ${[
+        ...new Set(
+          candidates.map((c) =>
+            c.projectName === null
+              ? 'the global list'
+              : `project ${c.projectName}`,
+          ),
+        ),
+      ].join(' or ')} — read_mcp_servers lists them`,
     };
   }
 
@@ -199,6 +225,13 @@ export class McpAgentToolsService {
     runId: string,
     args: McpAgentReadArgs,
   ): Promise<{ ok: true; list: McpAgentList } | McpAgentRefusal> {
+    const elsewhere = this.listsFromElsewhere(runId);
+    if (elsewhere !== null) {
+      return {
+        ok: true,
+        list: { project: null, servers: await this.readLists(elsewhere) },
+      };
+    }
     const projectId = args.project ?? (await this.runProjectId(runId));
     let projectName: string | null = null;
     if (projectId !== null) {
@@ -248,8 +281,28 @@ export class McpAgentToolsService {
         message: `${place.name} is ${stored.state === 'changed' ? 'changed since the user approved it' : 'not approved'}: nothing of it runs until the user approves it (save_mcp_server, or Review on the MCP servers page)`,
       };
     }
-    const checked = await this.registry.check(projectId, place.name);
+    const chatFolder =
+      this.homes.of(runId) === null
+        ? undefined
+        : (await this.runs.getById(runId, this.em.fork()))?.cwd;
+    const checked = await this.registry.check(projectId, place.name, {
+      ...(chatFolder ? { chatFolder } : {}),
+    });
     return { ok: true, server: this.viewOf(checked, projectName, null) };
+  }
+
+  private async readLists(lists: readonly string[]) {
+    const views: McpAgentServerView[] = [];
+    for (const list of lists) {
+      for (const { key } of await this.store.files(list).list()) {
+        if (!views.some(({ name }) => name === key)) {
+          views.push(
+            this.viewOf(await this.registry.get(list, key), null, null),
+          );
+        }
+      }
+    }
+    return views;
   }
 
   private viewOf(

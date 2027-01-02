@@ -633,7 +633,7 @@ describe('removing devices on the Mac', () => {
     expect(await other.waysIn(HOME)).toEqual(EVERY_WAY);
   });
 
-  it('removes the old devices it was asked to, keeping one used since and one it was not', async () => {
+  it('removes the old devices it was asked to, keeping one used since, one it was not and an owner’s', async () => {
     const day = (age: number): string =>
       new Date(Date.now() - age).toISOString();
     const row = (id: string, age: number) => ({
@@ -646,12 +646,17 @@ describe('removing devices on the Mac', () => {
     const old = REMOTE_DEVICE_OLD_AFTER_MS + 60_000;
     writeFileSync(
       mac.filePath,
-      JSON.stringify([row('a', old), row('b', 60_000), row('c', old)]),
+      JSON.stringify([
+        row('a', old),
+        row('b', 60_000),
+        row('c', old),
+        { ...row('d', old), owner: true },
+      ]),
     );
 
-    const { devices } = mac.access.removeOldDevices(['a', 'b']);
+    const { devices } = mac.access.removeOldDevices(['a', 'b', 'd']);
 
-    expect(devices.map(({ id }) => id).sort()).toEqual(['b', 'c']);
+    expect(devices.map(({ id }) => id).sort()).toEqual(['b', 'c', 'd']);
   });
 });
 

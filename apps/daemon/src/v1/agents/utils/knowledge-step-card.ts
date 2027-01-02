@@ -25,7 +25,7 @@ type CheckItem = ResourceCardCheck['items'][number];
 
 /** What no reference search reads, so a clean answer never claims it. */
 const UNSEEN =
-  'Not checked: project files, board cards, saved and scheduled prompts, Manager instructions, open chats';
+  'Not checked: project files, memory notes, board cards, saved and scheduled prompts, Manager instructions, open chats';
 
 const PRIMARY: Readonly<Record<KnowledgeManageAction, string>> = {
   move: 'Move',

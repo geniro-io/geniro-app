@@ -593,6 +593,55 @@ describe('TeamChatService', () => {
     }
   });
 
+  it('finds a handle in any text of a team, a stage and a line of its own included', async () => {
+    service.onModuleInit();
+    const { slug } = await store.create({
+      ...WF,
+      stages: [
+        {
+          id: 'build',
+          title: 'Build',
+          howToWork: 'Work in order.\nbuild-guide says how.',
+          goal: 'Everything in done-guide holds.',
+        },
+      ],
+      instructionBlocks: [
+        {
+          id: 'all',
+          title: 'Rules',
+          text: 'Keep it small.\n\tblock-guide',
+          audience: 'everyone',
+        },
+      ],
+    });
+    const { referencesTo } = knowledge.useTeamTexts.mock.calls[0]![0] as {
+      referencesTo(handles: string[]): Promise<{
+        sources: { kind: string; id: string; handle: string }[];
+      }>;
+    };
+
+    await writeFile(
+      join(store.directory, 'dev-web.team.yaml'),
+      `name: Dev web\nproject: p1\nbasedOn: ${slug}\nchanges:\n  instructionBlocks:\n    - id: web\n      title: Web\n      audience: everyone\n      text: "On the web:\\n\\tweb-guide"\n`,
+    );
+
+    const { sources } = await referencesTo([
+      'build-guide',
+      'done-guide',
+      'block-guide',
+      'web-guide',
+    ]);
+
+    expect(sources.map(({ kind, id, handle }) => [kind, id, handle])).toEqual(
+      expect.arrayContaining([
+        ['team', slug, 'build-guide'],
+        ['team', slug, 'done-guide'],
+        ['team', slug, 'block-guide'],
+        ['overlay', 'dev-web', 'web-guide'],
+      ]),
+    );
+  });
+
   it('tells it which saved agents of no team name a handle, each with the runs that read it, and that some could not be read', async () => {
     service.onModuleInit();
     const made = (name: string, projectId: string | null) =>
@@ -600,7 +649,7 @@ describe('TeamChatService', () => {
         agent: {
           name,
           role: 'Writes',
-          instructions: 'Read release-guide before shipping.',
+          instructions: 'Before shipping:\nrelease-guide says how.',
           agent: 'claude',
           approval: 'ask',
         },

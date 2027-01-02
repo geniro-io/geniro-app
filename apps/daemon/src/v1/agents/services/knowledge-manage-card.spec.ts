@@ -248,6 +248,16 @@ describe('KnowledgeManageCard', () => {
     expect(clean?.items).toEqual([
       { text: 'No instructions or other documents' },
     ]);
+    for (const unread of [
+      'project files',
+      'memory notes',
+      'board cards',
+      'saved and scheduled prompts',
+      'Manager instructions',
+      'open chats',
+    ]) {
+      expect(clean?.unseen).toContain(unread);
+    }
     expect(unread?.items).toEqual([
       { text: expect.stringMatching(/^Not checked: /), warn: true },
     ]);

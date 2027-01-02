@@ -31,7 +31,7 @@ export const KNOWLEDGE_ARCHIVE_INPUT = {
           },
         ],
         unseen:
-          'Not checked: project files, board cards, saved and scheduled prompts, Manager instructions, open chats',
+          'Not checked: project files, memory notes, board cards, saved and scheduled prompts, Manager instructions, open chats',
       },
     ],
     after: 'Agents stop finding it. You can restore it in Knowledge.',

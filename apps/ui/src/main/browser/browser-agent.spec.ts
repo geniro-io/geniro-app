@@ -173,7 +173,7 @@ function rig(): Rig {
     activeTabId: () => 't1',
     chatSession: async () => session as never,
     openTab: vi.fn(),
-    restore: async () => undefined,
+    restoreTabs: async () => undefined,
     wake: vi.fn(),
     setPageWidth,
     loadUrl,
@@ -613,7 +613,7 @@ describe('runBrowserAgentRequest', () => {
   it('starts no operation the daemon gave up on while the tabs were being brought back', async () => {
     const { host, debug } = rig();
     let back = (): void => undefined;
-    host.restore = () =>
+    host.restoreTabs = () =>
       new Promise<void>((resolve) => {
         back = resolve;
       });

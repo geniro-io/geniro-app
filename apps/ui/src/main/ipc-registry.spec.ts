@@ -218,6 +218,10 @@ const BROWSER_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'browserLabelTab',
   'browserAgentRequest',
   'browserAgentCancel',
+  'browserSetPageWidth',
+  'browserPick',
+  'browserShotToMessage',
+  'browserFind',
 ];
 
 const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [

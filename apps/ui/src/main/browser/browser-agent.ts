@@ -75,7 +75,7 @@ export interface BrowserAgentHost {
   listTabs(runId: string): BrowserTab[];
   activeTabId(runId: string): string | null;
   /** Brings back the tabs the chat had when Geniro last quit, before anything asks for one. */
-  restore(runId: string): Promise<void>;
+  restoreTabs(runId: string): Promise<void>;
   /** Loads a tab brought back that way. */
   wake(tab: BrowserTab): void;
   setPageWidth(
@@ -2112,7 +2112,7 @@ async function bringTabsBack(
     },
   });
   try {
-    await host.restore(runId);
+    await host.restoreTabs(runId);
   } finally {
     operations.delete(id);
   }

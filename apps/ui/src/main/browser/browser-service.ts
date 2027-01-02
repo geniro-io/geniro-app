@@ -420,7 +420,7 @@ export class BrowserService {
     url: string | null,
     options: OpenTabOptions = {},
   ): Promise<string> {
-    await this.restore(runId);
+    await this.restoreTabs(runId);
     const chat = this.chatOf(runId);
     const id = this.nextTabId(chat);
     await this.options.ready;
@@ -554,7 +554,7 @@ export class BrowserService {
    * before anything else of its browser. None loads here: a page goes to the
    * network when its tab is shown or an agent works in it.
    */
-  restore(runId: string): Promise<void> {
+  restoreTabs(runId: string): Promise<void> {
     const store = this.options.tabStore;
     const before = this.restored.get(runId);
     if (before !== undefined || store === undefined) {

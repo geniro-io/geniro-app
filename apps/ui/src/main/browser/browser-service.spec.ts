@@ -367,7 +367,7 @@ describe('the tabs of a chat after Geniro quits', () => {
     await earlierLaunch();
     const { service } = makeService({ tabStore: store, tabPrefix: 'u' });
 
-    await service.restore('run-1');
+    await service.restoreTabs('run-1');
 
     const { tabs, activeTabId } = service.state('run-1');
     expect(
@@ -407,7 +407,7 @@ describe('the tabs of a chat after Geniro quits', () => {
   it('go to the network only once shown', async () => {
     await earlierLaunch();
     const { service, main } = makeService({ tabStore: store });
-    await service.restore('run-1');
+    await service.restoreTabs('run-1');
     const loads = () =>
       h.views.flatMap(({ webContents }) => webContents.loadURL.mock.calls);
     expect(loads()).toEqual([]);
@@ -421,7 +421,7 @@ describe('the tabs of a chat after Geniro quits', () => {
     await earlierLaunch();
     const { service } = makeService({ tabStore: store });
 
-    await service.restore('run-1');
+    await service.restoreTabs('run-1');
 
     expect(service.userHosts('run-1')).toEqual([]);
   });
@@ -433,7 +433,7 @@ describe('the tabs of a chat after Geniro quits', () => {
     await service.forgetRun('run-1');
 
     expect(await store.read('run-1')).toBeNull();
-    await service.restore('run-1');
+    await service.restoreTabs('run-1');
     expect(service.state('run-1').tabs).toEqual([]);
   });
 });

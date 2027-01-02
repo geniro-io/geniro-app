@@ -1573,7 +1573,7 @@ export function registerIpc(
     denyRemotely(browserDenial),
     async (_event, runId: unknown) => {
       const run = browserRunIdSchema.parse(runId);
-      await getBrowser().restore(run);
+      await getBrowser().restoreTabs(run);
       return getBrowser().state(run);
     },
   );

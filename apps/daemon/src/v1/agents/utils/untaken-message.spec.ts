@@ -107,7 +107,7 @@ describe('untakenMessage', () => {
       said('rename it', { images: [{ id: 'pic' }, { id: 'gone' }] }),
       cutOff,
     ]);
-    expect(await answer).toEqual({
+    expect(await answer).toMatchObject({
       id: 'row-3',
       text: 'rename it',
       images: [

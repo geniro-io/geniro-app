@@ -485,8 +485,10 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
-   * A message that opened a turn its agent never got: a "not sent" row names it
-   * by its `deliveryId`, which is then the row's own id.
+   * A message its agent never got: marked so on its own row, for a reader that
+   * holds no "not sent" row beside it. That row names it by its `deliveryId`,
+   * which is the row's own id where it had none.
+   * TWIN PARSER: the renderer reads `notSent` (`userMessageNotSent`).
    */
   async markUndelivered(runId: string, itemId: string): Promise<void> {
     await this.em
@@ -495,9 +497,13 @@ export class ItemDao extends BaseDao<Item> {
       .updateTable('items')
       .set((eb) => ({
         payload: eb.fn<string>('json_set', [
-          eb.ref('payload'),
-          eb.val('$.deliveryId'),
-          eb.val(itemId),
+          eb.fn<string>('json_insert', [
+            eb.ref('payload'),
+            eb.val('$.deliveryId'),
+            eb.val(itemId),
+          ]),
+          eb.val('$.notSent'),
+          eb.fn('json', [eb.val('true')]),
         ]),
       }))
       .where('id', '=', itemId)

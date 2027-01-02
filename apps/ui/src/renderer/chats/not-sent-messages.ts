@@ -64,6 +64,23 @@ export function userDeliveryId(item: ChatItem): string | null {
 }
 
 /**
+ * Whether no agent got this user message: a "not sent" row names it, or its own
+ * row says so where that row is not loaded.
+ * TWIN PARSER: the daemon's `ItemDao.markUndelivered` writes `notSent`.
+ */
+export function userMessageNotSent(
+  item: ChatItem,
+  unsent: ReadonlyMap<string, string | null> | undefined,
+): boolean {
+  const id = userDeliveryId(item);
+  return (
+    id !== null &&
+    ((item.payload as { notSent?: unknown }).notSent === true ||
+      unsent?.has(id) === true)
+  );
+}
+
+/**
  * What the line under a user message says of its delivery into a running turn;
  * null for one that opened a turn, or whose daemon did not report reads yet.
  * TWIN PARSER: the daemon writes `readReported` beside `deliveryId`.

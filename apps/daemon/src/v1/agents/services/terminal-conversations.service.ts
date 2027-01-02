@@ -207,6 +207,16 @@ export class TerminalConversations implements BeforeApplicationShutdown {
     this.sizes.set(key, size);
   }
 
+  /** A message the user sent to the waiting turn of `key`, which gives it too. */
+  async alsoGives(runId: string, key: string, seq: number): Promise<void> {
+    await this.rewrite(runId, (waits) => {
+      const turn = waits.get(key);
+      if (turn !== undefined) {
+        waits.set(key, { ...turn, messageSeqs: [...turn.messageSeqs, seq] });
+      }
+    });
+  }
+
   /** The agent of `key` read its prompt: nothing of that turn is given again. */
   taken(runId: string, key: string): void {
     if (this.owed.delete(key)) {

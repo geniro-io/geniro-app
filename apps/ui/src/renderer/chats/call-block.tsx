@@ -555,6 +555,9 @@ function CallMessageFooter({
       caller={caller}
       running={block.status === 'running'}
       turnOver={block.waiting !== undefined}
+      awaitsTerminal={block.daemonWait?.waitsFor.some(
+        ({ kind }) => kind === 'terminal',
+      )}
       stoppable={block.status === 'running' && block.stalled === null}
       figures={figures}
     />

@@ -81,6 +81,7 @@ import {
   SINGLE_AGENT_NODE,
   type StandingHostQuestion,
   type TeamRunFacts,
+  type TerminalWait,
   type UnanswerableWire,
 } from '../../agents/chat.types';
 import {
@@ -412,7 +413,10 @@ import {
 import { readMemberQuestions } from '../../agents/utils/team-member-questions';
 import { teamNotesBriefText } from '../../agents/utils/team-note-text';
 import { teamProjectCardId } from '../../agents/utils/team-project-card';
-import { readTerminalWaits } from '../../agents/utils/terminal-waits';
+import {
+  readTerminalWaits,
+  terminalWaitsColumn,
+} from '../../agents/utils/terminal-waits';
 import {
   threadMessagesPrompt,
   threadMessagesRow,
@@ -597,14 +601,34 @@ type NodeOutcome = 'completed' | 'failed' | 'cancelled' | 'skipped';
 
 const STOPPED_BEFORE_LAUNCH = 'Team stopped before the agent could launch.';
 
-/** How a turn opened for a message fared, told once: did its CLI get the message. */
 /** The user's message a turn of a member's own conversation opens with, once its row is written. */
-interface UserOpening {
-  seq: number;
-  /** What a "not sent" row names it by. */
+type UserOpening = Pick<UntakenMessage, 'id' | 'seq' | 'deliveryId'>;
+
+/** A user's row as a "not sent" row names it. */
+type UserRow = Pick<UntakenMessage, 'id' | 'deliveryId'>;
+
+/** A user's message to a callee that has no turn to take it yet: given to its turn as soon as that starts. */
+interface HeldCallMessage {
+  text: string;
+  /** What the callee's history shows of it. */
+  storedText: string;
+  images: TurnImage[];
   deliveryId: string;
+  row: Promise<UserRow>;
+  /** Null until its row is written. */
+  seq: number | null;
 }
 
+/** What a call whose turn has not started holds for it. */
+interface HeldCall {
+  calleeId: string;
+  sessionKey: string;
+  messages: HeldCallMessage[];
+  /** The rows of the messages its prompt already holds. */
+  inPrompt: readonly Promise<UserRow>[];
+}
+
+/** How a turn opened for a message fared, told once: did its CLI get the message. */
 interface TurnOpening {
   /** The CLI was handed the message. */
   onStarted: () => void;
@@ -997,6 +1021,8 @@ interface RunContext {
   seedPersisted: boolean;
   /** {@link AgentTurnInput.messageId} of the seed; absent when no message of the user's opens the pass. */
   seedMessageId?: string;
+  /** Every user message the seed gives the lead, oldest first. */
+  seedMessages?: readonly UserOpening[];
   /** Pictures that came with the seed — for the agents a trigger feeds. */
   seedImages: TurnImage[];
   /** The same pictures as the seed row's attachments, when this pass writes it. */
@@ -1023,8 +1049,10 @@ interface RestartPass {
   trustedFolder?: string;
   /** {@link TurnOpening} of the lead's turn. */
   opening?: TurnOpening;
-  /** A message given to the lead again, its pictures kept off the pass's own row. */
-  again?: Pick<UntakenMessage, 'id' | 'images'> | null;
+  /** Messages given to the lead again, their pictures kept off the pass's own row. */
+  again?: readonly UntakenMessage[];
+  /** Geniro's own words the seed gives the lead beside them, which waited for a terminal. */
+  unsent?: string | null;
 }
 
 /** A user's message into a run a crash holds, carried by the pass that continues it. */
@@ -1786,6 +1814,15 @@ export class TeamExecutorService
    */
   private readonly carriedSummaries = new Map<string, string>();
 
+  /**
+   * By session key, the user's messages a call waiting for a terminal held as
+   * the last daemon stopped, until the call goes on here.
+   */
+  private readonly callMessagesAgain = new Map<
+    string,
+    readonly UntakenMessage[]
+  >();
+
   /** Per run, the callers whose conversation a carried compaction is summarising. */
   private readonly compactingCallers = new Map<string, Set<string>>();
 
@@ -2395,10 +2432,8 @@ export class TeamExecutorService
     const waits = readTerminalWaits(run.terminalWaits ?? null);
     const leadWait =
       lead === null ? undefined : waits.get(nodeSessionKey(runId, lead));
-    const waitedRow =
-      leadWait === undefined || leadWait.messageSeq === null
-        ? null
-        : await this.itemDao.rowAtSeq(runId, leadWait.messageSeq, em);
+    const messagesOf = (wait: TerminalWait | undefined) =>
+      this.messagesAtSeqs(runId, wait?.messageSeqs ?? [], em);
     const unsentOf = (key: string): string | null =>
       waits.get(key)?.prompt ?? null;
     const sessionOf = new Map(
@@ -2408,17 +2443,13 @@ export class TeamExecutorService
       ]),
     );
     const leadMember = team.members.find(({ id }) => id === lead);
-    const waited =
-      waitedRow === null
-        ? null
-        : messageGivenAgain(this.attachments, runId, waitedRow);
-    const notProven =
+    const waited = await messagesOf(leadWait);
+    const untaken =
       leadMember !== undefined &&
       cutOff.has(leadMember.id) &&
       !this.liveRuns.has(runId)
-        ? await this.untakenByLead(run, leadMember, sessionOf, em)
-        : null;
-    const untaken = waited ?? notProven;
+        ? await this.untakenByLead(run, leadMember, waited, sessionOf, em)
+        : waited;
     const ownPrompt = async (memberId: string): Promise<string> => {
       const prompt = restartContinuationPrompt(record.cause, {
         working: cutOff.has(memberId) ? 'turn' : 'idle',
@@ -2427,7 +2458,10 @@ export class TeamExecutorService
         monitors: monitorsOf(memberId, null),
         commands: commandsOf(memberId, null),
         fresh: !sessionOf.get(memberId),
-        userMessage: memberId === lead ? untaken : null,
+        userMessage:
+          memberId === lead && untaken.length > 0
+            ? { text: untaken.map(({ text }) => text).join('\n\n') }
+            : null,
         unsent: unsentOf(nodeSessionKey(runId, memberId)),
       });
       return sessionOf.get(memberId)
@@ -2464,7 +2498,8 @@ export class TeamExecutorService
             briefsOf.get(recorded.callId) ?? [],
           );
           const call = { ...recorded, sessionId: resumable.sessionId };
-          const unsent = unsentOf(callSessionKey(runId, call.conversationId));
+          const sessionKey = callSessionKey(runId, call.conversationId);
+          const unsent = unsentOf(sessionKey);
           const prompt = restartContinuationPrompt(record.cause, {
             working: 'call',
             calls: callsOf(call.calleeMemberId, call.conversationId),
@@ -2478,6 +2513,8 @@ export class TeamExecutorService
           });
           return {
             call,
+            sessionKey,
+            said: await messagesOf(waits.get(sessionKey)),
             message:
               call.sessionId !== null
                 ? prompt
@@ -2574,7 +2611,10 @@ export class TeamExecutorService
           owedNews(owner.memberId, owner.conversationId);
         }
       }
-      for (const { call, message } of calls) {
+      for (const { call, sessionKey, said, message } of calls) {
+        if (said.length > 0) {
+          this.callMessagesAgain.set(sessionKey, said);
+        }
         const opened = this.callBroker.resumeCall(
           runId,
           {
@@ -2590,6 +2630,7 @@ export class TeamExecutorService
           message,
         );
         if ('refused' in opened) {
+          this.callMessagesAgain.delete(sessionKey);
           this.logger.warn(
             `run ${runId}: could not continue ${call.callId} after the restart: ${opened.refused}`,
           );
@@ -2615,8 +2656,18 @@ export class TeamExecutorService
     };
     // A turn started below may wait again, and keeps what it has to give anew.
     await this.runDao.setTerminalWaits(runId, null, em);
+    const goesOn = new Set([
+      ...calls.map(({ sessionKey }) => sessionKey),
+      ...(leadTurn && lead !== null ? [nodeSessionKey(runId, lead)] : []),
+    ]);
+    for (const [key, { messageSeqs }] of [...waits]) {
+      if (!goesOn.has(key)) {
+        waits.delete(key);
+        await this.noteNotSent(runId, messageSeqs, em);
+      }
+    }
     const stillBusy = async (): Promise<RestartContinued> => {
-      await this.runDao.setTerminalWaits(runId, run.terminalWaits ?? null, em);
+      await this.runDao.setTerminalWaits(runId, terminalWaitsColumn(waits), em);
       return { outcome: 'busy', item: null };
     };
     if (alreadyLive) {
@@ -2633,10 +2684,10 @@ export class TeamExecutorService
             }),
           );
         }
-        if (untaken !== null) {
+        for (const message of untaken) {
           this.sessions.oweKeyNote(
             nodeSessionKey(runId, lead),
-            untakenMessageNote(record.cause, untaken),
+            untakenMessageNote(record.cause, message),
           );
         }
         owedNews(lead, null);
@@ -2661,6 +2712,7 @@ export class TeamExecutorService
           leadTurn,
           afterRegister,
           again: untaken,
+          unsent: leadWait?.prompt,
         });
         return { outcome: 'continued', item: null };
       }
@@ -2686,6 +2738,7 @@ export class TeamExecutorService
           leadTurn: true,
           afterRegister,
           again: untaken,
+          unsent: leadWait?.prompt,
         },
         message.storedText ?? message.text,
         message.review,
@@ -2700,17 +2753,71 @@ export class TeamExecutorService
     }
   }
 
+  /** Say of each user message at `seqs` that no agent got it, where it was sent. */
+  private async noteNotSent(
+    runId: string,
+    seqs: readonly number[],
+    em: EntityManager,
+  ): Promise<void> {
+    for (const seq of seqs) {
+      const message = await this.itemDao.rowAtSeq(runId, seq, em);
+      if (message === null) {
+        continue;
+      }
+      const fields = asRecord(parseJsonColumn(message.payload));
+      const deliveryId = asString(fields?.deliveryId);
+      const callId = asString(fields?.callId);
+      await this.itemDao.markUndelivered(runId, message.id);
+      const row = mapEventToItem({
+        type: 'follow_up_dropped',
+        deliveryIds: [deliveryId ?? message.id],
+      })!;
+      await this.persist(
+        em,
+        runId,
+        message.memberId,
+        await this.seqs.reserve(runId),
+        row.kind,
+        row.role,
+        {
+          ...row.payload,
+          ...(callId === null ? {} : { callId, nodeId: message.memberId }),
+        },
+      );
+    }
+  }
+
+  /** The user's messages at `seqs`, as their agent is given them once more. */
+  private async messagesAtSeqs(
+    runId: string,
+    seqs: readonly number[],
+    em: EntityManager,
+  ): Promise<UntakenMessage[]> {
+    const messages: UntakenMessage[] = [];
+    for (const seq of seqs) {
+      const row = await this.itemDao.rowAtSeq(runId, seq, em);
+      const message =
+        row === null ? null : messageGivenAgain(this.attachments, runId, row);
+      if (message !== null) {
+        messages.push(message);
+      }
+    }
+    return messages;
+  }
+
   /**
-   * The user's message a stop cut off before the lead read it, if any. A
+   * The user's messages a stop cut off before the lead read them: `waited`,
+   * those its turn held for a terminal, else the one it opened with. A
    * session of the lead's its CLI never saved is dropped on the way, from the
    * run and from `sessionOf`, so the lead continues in a fresh one.
    */
   private async untakenByLead(
     run: TeamRun,
     lead: TeamMember,
+    waited: UntakenMessage[],
     sessionOf: Map<string, string | null>,
     em: EntityManager,
-  ): Promise<UntakenMessage | null> {
+  ): Promise<UntakenMessage[]> {
     const runner = await this.ownRunner(run.id, lead);
     const stored = sessionOf.get(lead.id) ?? null;
     const sessionId = await this.reopenableByLead(run, lead, stored, em);
@@ -2718,16 +2825,26 @@ export class TeamExecutorService
       await this.nodeStateDao.clearSessionId(run.id, lead.id, em);
       sessionOf.set(lead.id, null);
     }
-    return untakenMessage(
-      {
-        itemDao: this.itemDao,
-        attachments: this.attachments,
-        adapter: this.adapterFor(runner.agent),
-      },
+    const adapter = this.adapterFor(runner.agent);
+    const session = { configDir: runner.configDir ?? null, cwd: run.cwd };
+    const newest = waited.at(-1);
+    if (newest !== undefined) {
+      const held =
+        sessionId !== null &&
+        (await adapter.sessionHoldsMessage({
+          ...session,
+          sessionId,
+          messageId: newest.id,
+        }));
+      return held ? [] : waited;
+    }
+    const opening = await untakenMessage(
+      { itemDao: this.itemDao, attachments: this.attachments, adapter },
       { runId: run.id, memberId: lead.id },
-      { sessionId, configDir: runner.configDir ?? null, cwd: run.cwd },
+      { sessionId, ...session },
       em,
     );
+    return opening === null ? [] : [opening];
   }
 
   /** {@link reopenableSession} of the lead's own conversation. */
@@ -2771,7 +2888,13 @@ export class TeamExecutorService
       return;
     }
     const em = this.em.fork();
+    const waits = readTerminalWaits(
+      await this.runDao.terminalWaitsOf(runId, em),
+    );
     await this.runDao.setTerminalWaits(runId, null, em);
+    for (const { messageSeqs } of waits.values()) {
+      await this.noteNotSent(runId, messageSeqs, em);
+    }
     const clause = interruptCauseClause(cause);
     const lastActivity = (
       await this.itemDao.latestItemAtPerRun([runId], em)
@@ -4854,6 +4977,7 @@ export class TeamExecutorService
     }
     const nodeWindows = new Map<string, number>();
     const sessionMoves = new Map<string, MemberAccount>();
+    const again = restart?.again ?? [];
     const states = await this.nodeStateDao.listByRun(run.id, em);
     for (const state of states) {
       const movedFrom = readMemberAccount(state.sessionMovedFrom);
@@ -4962,9 +5086,16 @@ export class TeamExecutorService
         nodeWindows,
         callSeed,
         seedPersisted: true,
-        seedMessageId: seedRow === null ? item.id : restart?.again?.id,
+        seedMessageId: seedRow === null ? item.id : again.at(-1)?.id,
+        seedMessages:
+          seedRow === null
+            ? [...again, { id: item.id, seq: item.seq, deliveryId: null }]
+            : again,
         seedImages: [
-          ...this.storeImages(run.id, restart?.again?.images ?? []).turnImages,
+          ...this.storeImages(
+            run.id,
+            again.flatMap(({ images }) => images),
+          ).turnImages,
           ...turnImages,
         ],
         seedAttachments: [],
@@ -7499,7 +7630,7 @@ export class TeamExecutorService
      */
     const waitingCalls = new Map<
       string,
-      { node: TeamMember; messages: string[] }
+      { node: TeamMember; messages: string[]; rows: Promise<UserRow>[] }
     >();
     /**
      * The member a callee CONVERSATION last ran as, keyed by its caller key —
@@ -7667,9 +7798,10 @@ export class TeamExecutorService
       {
         ready: Promise<void>;
         release: () => void;
-        /** Settles once the turn waits for a terminal, which its start may outlast. */
-        held: Promise<void>;
+        /** Settles once the turn waits for a terminal, which its start may outlast; a new one each time such a wait ends. */
+        held: () => Promise<void>;
         hold: () => void;
+        unhold: () => void;
       }
     >();
     const reserveStart = (memberId: string) => {
@@ -7681,12 +7813,15 @@ export class TeamExecutorService
       const ready = new Promise<void>((resolve) => {
         release = resolve;
       });
-      const held = Promise.withResolvers<void>();
+      let held = Promise.withResolvers<void>();
       const starting = {
         ready,
         release,
-        held: held.promise,
-        hold: held.resolve,
+        held: () => held.promise,
+        hold: () => held.resolve(),
+        unhold: () => {
+          held = Promise.withResolvers<void>();
+        },
       };
       startingTurns.set(memberId, starting);
       return starting;
@@ -7823,6 +7958,77 @@ export class TeamExecutorService
       } else {
         blockedConversations.delete(caller);
         turnSlots.get(caller)?.unblock();
+      }
+    };
+    /** The user's messages a turn that waited for a terminal opens with, by member, until its CLI is started. */
+    const waitedOpenings = new Map<string, readonly UserOpening[]>();
+    /** By call: see {@link HeldCall}. */
+    const heldCalls = new Map<string, HeldCall>();
+    /** Say that no agent got these, in the team's feed or in the call they were sent into. */
+    const sayNotSent = (
+      messages: readonly (UserRow | Promise<UserRow>)[],
+      call: { callId: string; nodeId: string } | null = null,
+    ): void => {
+      if (messages.length === 0 || this.shuttingDown) {
+        return;
+      }
+      enqueue(async () => {
+        const written = (await Promise.allSettled(messages)).flatMap(
+          (settled) => (settled.status === 'fulfilled' ? [settled.value] : []),
+        );
+        for (const { id } of written) {
+          await this.itemDao.markUndelivered(runId, id);
+        }
+        const row = mapEventToItem({
+          type: 'follow_up_dropped',
+          deliveryIds: written.map(({ id, deliveryId }) => deliveryId ?? id),
+        });
+        if (row !== null && written.length > 0) {
+          await persistItem(call?.nodeId ?? null, row.kind, row.role, {
+            ...row.payload,
+            ...call,
+          });
+        }
+      });
+    };
+    /** The member's turn never started: a message it waited with was taken back by the Stop. */
+    const dropWaitedOpening = (memberId: string): void => {
+      const said = waitedOpenings.get(memberId) ?? [];
+      waitedOpenings.delete(memberId);
+      if (cancelRequested) {
+        sayNotSent(said);
+      }
+    };
+    /** The call's turn has started: it takes what the user sent meanwhile. */
+    const giveHeldMessages = (
+      callId: string,
+      callee: TeamMember,
+      handle: AgentTurnHandle,
+    ): void => {
+      const held = heldCalls.get(callId);
+      heldCalls.delete(callId);
+      const refused: Promise<UserRow>[] = [];
+      for (const message of held?.messages ?? []) {
+        const { text, images, deliveryId } = message;
+        if (
+          handle.sendUserMessage({ text, images, deliveryId, fromUser: true })
+        ) {
+          noteCallMessage(callId, message.storedText);
+        } else {
+          refused.push(message.row);
+        }
+      }
+      sayNotSent(refused, { callId, nodeId: callee.id });
+    };
+    /** The call is over and no turn of it took these. */
+    const dropHeldMessages = (callId: string): void => {
+      const held = heldCalls.get(callId);
+      heldCalls.delete(callId);
+      if (held !== undefined) {
+        sayNotSent([...held.inPrompt, ...held.messages.map(({ row }) => row)], {
+          callId,
+          nodeId: held.calleeId,
+        });
       }
     };
     let liveSubTurns = 0;
@@ -9096,8 +9302,10 @@ export class TeamExecutorService
         images?: TurnImage[];
         /** {@link AgentTurnInput.messageId} of the user's message it opens with. */
         messageId?: string;
-        /** The user's message it opens with, where {@link messageId} is not given. */
-        said?: UserOpening;
+        /** The user's messages it opens with, oldest first. */
+        said?: readonly UserOpening[];
+        /** {@link RestartPass.unsent}. */
+        unsent?: string | null;
         poolMember?: number;
         compaction?: boolean;
         /** The user's own `/compact`, when `compaction` carries it out. */
@@ -9928,6 +10136,8 @@ export class TeamExecutorService
         );
       }
       if (this.terminals !== undefined) {
+        const said = extras.said ?? [];
+        const heldCall = callContext && heldCalls.get(callContext.callId);
         await preparing(
           this.terminals.beforeTurn({
             runId,
@@ -9941,17 +10151,23 @@ export class TeamExecutorService
                     configDir: node.configDir ?? null,
                     cwd: turnCwd,
                   },
-            // The message a pass opens with is found again by its row.
             turn:
-              extras.compaction || extras.messageId !== undefined
+              extras.compaction ||
+              (said.length === 0 && extras.messageId !== undefined)
                 ? null
-                : extras.said !== undefined
+                : said.length > 0
                   ? {
                       openerSeq: null,
-                      prompt: null,
-                      messageSeq: extras.said.seq,
+                      prompt: extras.unsent ?? null,
+                      messageSeqs: said.map(({ seq }) => seq),
                     }
-                  : { openerSeq: null, prompt, messageSeq: null },
+                  : {
+                      openerSeq: null,
+                      prompt,
+                      messageSeqs:
+                        heldCall?.messages.flatMap(({ seq }) => seq ?? []) ??
+                        [],
+                    },
             signal: startSignal,
             onWait: (waiting) => {
               const blockerId = `${sessionKey}#terminal`;
@@ -9964,8 +10180,18 @@ export class TeamExecutorService
                   );
                 }
                 this.callBroker.noteCallerBlocked(runId, caller, blockerId);
-                if (!callContext) {
+                if (callContext) {
+                  if (!heldCalls.has(callContext.callId)) {
+                    heldCalls.set(callContext.callId, {
+                      calleeId: node.id,
+                      sessionKey,
+                      messages: [],
+                      inPrompt: [],
+                    });
+                  }
+                } else {
                   startingTurns.get(node.id)?.hold();
+                  waitedOpenings.set(node.id, said);
                 }
                 void this.noteOnRun(runId, node.id, {
                   message: WAITS_FOR_TERMINAL,
@@ -9981,22 +10207,8 @@ export class TeamExecutorService
                   );
                 }
                 this.callBroker.noteCallerUnblocked(runId, caller, blockerId);
-                const unsent = extras.messageId ?? extras.said?.deliveryId;
-                if (
-                  unsent !== undefined &&
-                  startSignal.aborted &&
-                  !this.shuttingDown
-                ) {
-                  const row = mapEventToItem({
-                    type: 'follow_up_dropped',
-                    deliveryIds: [unsent],
-                  })!;
-                  enqueue(async () => {
-                    if (unsent === extras.messageId) {
-                      await this.itemDao.markUndelivered(runId, unsent);
-                    }
-                    await persistItem(null, row.kind, row.role, row.payload);
-                  });
+                if (!callContext) {
+                  startingTurns.get(node.id)?.unhold();
                 }
               }
               this.announceAwaiting(runId);
@@ -12427,7 +12639,8 @@ export class TeamExecutorService
         resumeSessionId?: string | null;
         images?: TurnImage[];
         messageId?: string;
-        said?: UserOpening;
+        said?: readonly UserOpening[];
+        unsent?: string | null;
         trustedFolder?: string;
         carried?: ReadonlySet<string>;
       },
@@ -12499,7 +12712,8 @@ export class TeamExecutorService
         resumeSessionId?: string | null;
         images?: TurnImage[];
         messageId?: string;
-        said?: UserOpening;
+        said?: readonly UserOpening[];
+        unsent?: string | null;
         trustedFolder?: string;
         onPromptTaken?: () => void;
         onPromptSent?: () => void;
@@ -12911,7 +13125,12 @@ export class TeamExecutorService
           // follow-up's pass carries it on rather than starting it over.
           resumeSessionId: resumeSessions.get(node.id) ?? null,
           ...(node.id === run.lead
-            ? { images: run.seedImages, messageId: run.seedMessageId }
+            ? {
+                images: run.seedImages,
+                messageId: run.seedMessageId,
+                said: run.seedMessages,
+                unsent: run.restart?.unsent,
+              }
             : {}),
           onPromptTaken: opening?.onStarted,
           onPromptSent: opening?.onStarted,
@@ -12920,6 +13139,7 @@ export class TeamExecutorService
             : {}),
         }));
       } catch (err) {
+        dropWaitedOpening(node.id);
         startingPassMembers.delete(node.id);
         markRootWorking(node.id, false);
         opening?.onNotStarted(startFailure(err));
@@ -12937,29 +13157,32 @@ export class TeamExecutorService
         endStart(node.id);
         enqueue(async () => {
           await recordSwept?.();
-          await this.nodeStateDao
-            .setStatus(
-              runId,
-              node.id,
-              {
-                status: outcome,
-                endedAt: Date.now(),
-                error:
-                  outcome === 'failed'
-                    ? `turn start failed: ${err instanceof Error ? err.message : String(err)}`
-                    : null,
-              },
-              em,
-            )
-            .catch(() => {});
-          await persistItem(node.id, 'status', null, {
-            nodeId: node.id,
-            status: outcome,
-          }).catch(() => {});
+          if (!leftForBoot()) {
+            await this.nodeStateDao
+              .setStatus(
+                runId,
+                node.id,
+                {
+                  status: outcome,
+                  endedAt: Date.now(),
+                  error:
+                    outcome === 'failed'
+                      ? `turn start failed: ${err instanceof Error ? err.message : String(err)}`
+                      : null,
+                },
+                em,
+              )
+              .catch(() => {});
+            await persistItem(node.id, 'status', null, {
+              nodeId: node.id,
+              status: outcome,
+            }).catch(() => {});
+          }
           schedule();
         });
         return;
       }
+      waitedOpenings.delete(node.id);
       startingPassMembers.delete(node.id);
       runningHandles.set(node.id, handle);
       endStart(node.id);
@@ -13375,6 +13598,7 @@ export class TeamExecutorService
           startingCalls.delete(callId);
         }
         subTurns.set(callId, { handle, callee, conversationId });
+        giveHeldMessages(callId, callee, handle);
         conversationNodes.set(calleeCaller, callee);
         await handle.done;
         // The result EXISTS from here on, while everything below — draining,
@@ -13626,6 +13850,23 @@ export class TeamExecutorService
         });
       };
 
+      const sessionKey = callSessionKey(runId, conversationId);
+      const saidBefore = this.callMessagesAgain.get(sessionKey) ?? [];
+      if (this.callMessagesAgain.delete(sessionKey)) {
+        heldCalls.set(callId, {
+          calleeId: callee.id,
+          sessionKey,
+          inPrompt: [],
+          messages: saidBefore.map(({ id, seq, deliveryId, text, images }) => ({
+            text,
+            storedText: text,
+            images: this.storeImages(runId, images).turnImages,
+            deliveryId: deliveryId ?? id,
+            row: Promise.resolve({ id, deliveryId }),
+            seq,
+          })),
+        });
+      }
       liveSubTurns += 1;
       try {
         const message =
@@ -13705,7 +13946,11 @@ export class TeamExecutorService
           let reported = first;
           let pending = firstHold;
           while (pending !== null) {
-            const waiting = { node, messages: [] as string[] };
+            const waiting = {
+              node,
+              messages: [] as string[],
+              rows: [] as Promise<UserRow>[],
+            };
             waitingCalls.set(callId, waiting);
             if (slot !== null) {
               dropTurnSlot(conversation, slot);
@@ -13777,6 +14022,14 @@ export class TeamExecutorService
               ...waiting.messages,
               release.note,
             ].join('\n\n');
+            if (waiting.rows.length > 0) {
+              heldCalls.set(callId, {
+                calleeId: node.id,
+                sessionKey,
+                messages: [],
+                inPrompt: waiting.rows,
+              });
+            }
             const woken = await runAttempt(
               node,
               member,
@@ -14067,6 +14320,7 @@ export class TeamExecutorService
           }
         }
       } finally {
+        dropHeldMessages(callId);
         liveSubTurns -= 1;
         enqueue(() => finishRunIfSettled());
       }
@@ -14091,7 +14345,7 @@ export class TeamExecutorService
       monitorProgress = false,
       results?: WakeResults,
       opening?: TurnOpening,
-      said?: UserOpening,
+      said?: readonly UserOpening[],
     ): Promise<void> => {
       if (!monitorProgress) {
         wokenOnlyByMonitors = false;
@@ -14120,6 +14374,7 @@ export class TeamExecutorService
               }),
         }));
       } catch (err) {
+        dropWaitedOpening(node.id);
         endStart(node.id);
         markRootWorking(node.id, false, monitorProgress);
         const lastTurn = releaseNodeTurn(node.id);
@@ -14133,30 +14388,33 @@ export class TeamExecutorService
         }
         enqueue(async () => {
           await recordSwept?.();
-          await this.nodeStateDao
-            .setStatus(
-              runId,
-              node.id,
-              {
-                status: outcome,
-                endedAt: Date.now(),
-                error:
-                  outcome === 'failed'
-                    ? `turn start failed: ${err instanceof Error ? err.message : String(err)}`
-                    : null,
-              },
-              em,
-            )
-            .catch(() => {});
-          await persistItem(node.id, 'status', null, {
-            nodeId: node.id,
-            status: outcome,
-          }).catch(() => {});
+          if (!leftForBoot()) {
+            await this.nodeStateDao
+              .setStatus(
+                runId,
+                node.id,
+                {
+                  status: outcome,
+                  endedAt: Date.now(),
+                  error:
+                    outcome === 'failed'
+                      ? `turn start failed: ${err instanceof Error ? err.message : String(err)}`
+                      : null,
+                },
+                em,
+              )
+              .catch(() => {});
+            await persistItem(node.id, 'status', null, {
+              nodeId: node.id,
+              status: outcome,
+            }).catch(() => {});
+          }
           liveSubTurns -= 1;
           await finishRunIfSettled();
         });
         return;
       }
+      waitedOpenings.delete(node.id);
       continuationHandles.set(node.id, handle);
       endStart(node.id);
       void handle.done.then(async () => {
@@ -14434,7 +14692,7 @@ export class TeamExecutorService
         if (starting === undefined) {
           break;
         }
-        await Promise.race([starting.ready, starting.held]);
+        await Promise.race([starting.ready, starting.held()]);
       }
       const notReady = whyRootsNotReady(roots);
       if (notReady !== null) {
@@ -14566,7 +14824,7 @@ export class TeamExecutorService
             false,
             undefined,
             undefined,
-            { seq: item.seq, deliveryId },
+            [{ id: item.id, seq: item.seq, deliveryId }],
           );
         } else {
           releaseWaitsFor(conversationNodes.get(root.id) ?? root);
@@ -14624,11 +14882,46 @@ export class TeamExecutorService
           waiting.messages.push(text);
         }
         noteCallMessage(callId, storedText ?? text);
-        return persistUserMessage(node.id, {
+        const row = persistUserMessage(node.id, {
           ...messagePayload({ text, storedText }, [], undefined, resends),
           nodeId: node.id,
           callId,
         });
+        waiting.rows.push(row.then(({ id }) => ({ id, deliveryId: null })));
+        return row;
+      }
+      // A call whose turn has not started, as one that waits for a terminal.
+      const held = heldCalls.get(callId);
+      if (
+        subTurn === undefined &&
+        held?.calleeId === memberId &&
+        !cancelRequested &&
+        !cancelledCalls.has(callId)
+      ) {
+        const { stored, turnImages } = this.storeImages(runId, images);
+        const deliveryId = randomUUID();
+        const written = persistUserMessage(memberId, {
+          ...messagePayload({ text, storedText }, stored, undefined, resends),
+          nodeId: memberId,
+          callId,
+          deliveryId,
+        });
+        const message: HeldCallMessage = {
+          text,
+          storedText: storedText ?? text,
+          images: turnImages,
+          deliveryId,
+          row: written.then(({ id }) => ({ id, deliveryId })),
+          seq: null,
+        };
+        message.row.catch(() => undefined);
+        held.messages.push(message);
+        const row = await written;
+        message.seq = row.seq;
+        if (heldCalls.get(callId) === held) {
+          await this.terminals?.alsoGives(runId, held.sessionKey, row.seq);
+        }
+        return row;
       }
       if (
         subTurn === undefined ||

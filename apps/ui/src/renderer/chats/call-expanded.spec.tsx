@@ -452,6 +452,22 @@ describe('the latest steps of a working call', () => {
     expect(lines()[1]?.text).toBe('YouAnd keep the logs');
   });
 
+  it('says of a message no agent got that it was not sent, with no “not sent” row loaded', async () => {
+    const { host } = hostWith([
+      inCall({
+        ...item(
+          'message',
+          { text: 'Mind the gap', callId: 'c1', notSent: true },
+          'tess',
+        ),
+        role: 'user',
+      }),
+    ]);
+    await openWith(host);
+
+    expect(lines()[0]?.text).toContain('not sent');
+  });
+
   it('leaves the callee’s Agent and Task delegations out of the steps while its other tools stay', async () => {
     const { host } = hostWith([
       inCall(

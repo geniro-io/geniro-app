@@ -11810,10 +11810,10 @@ export interface RestartContinuation {
 export interface TerminalWait {
   /** The row that opened the turn, or null where a turn is not retried by its row. */
   openerSeq: number | null;
-  /** What Geniro itself had to say; null for the user's own message. */
+  /** What Geniro itself had to say; null when the turn gives the user's messages alone. */
   prompt: string | null;
-  /** The user's message it opened with, by seq: its text and pictures are read from the row. */
-  messageSeq: number | null;
+  /** The user's messages it gives, by seq, oldest first: their text and pictures are read from the rows. */
+  messageSeqs: number[];
 }
 
 export interface RestartContinuationTurn {

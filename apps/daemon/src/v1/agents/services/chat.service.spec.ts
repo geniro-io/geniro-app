@@ -716,8 +716,9 @@ class FakeItemDao {
   async markUndelivered(_runId: string, itemId: string): Promise<void> {
     const item = this.items.find((row) => row.id === itemId)!;
     item.payload = JSON.stringify({
-      ...JSON.parse(item.payload),
       deliveryId: itemId,
+      ...JSON.parse(item.payload),
+      notSent: true,
     });
   }
   async acknowledgeUserMessage(
@@ -9643,11 +9644,11 @@ describe('ChatService', () => {
     const { id } = itemDao.items.find(({ role }) => role === 'user')!;
     expect(cursor.start.mock.lastCall![0]).toMatchObject({ messageId: id });
     const untaken = { id, text: 'rename the release', images: [] };
-    expect(await service.untakenMessage(run.id)).toEqual(untaken);
+    expect(await service.untakenMessage(run.id)).toMatchObject(untaken);
 
     cursor.emit({ type: 'text', text: 'on it' });
     await drain();
-    expect(await service.untakenMessage(run.id)).toEqual(untaken);
+    expect(await service.untakenMessage(run.id)).toMatchObject(untaken);
     await finishTurn(cursor);
     expect(await service.untakenMessage(run.id)).toBeNull();
   });
@@ -10180,6 +10181,26 @@ describe('ChatService', () => {
       expect(JSON.parse(rows('message')[0]!.payload)).toMatchObject({
         deliveryId: sent.id,
       });
+      terminal.open = false;
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 30);
+      });
+      expect(claude.start).not.toHaveBeenCalled();
+    });
+
+    it('gives a waiting message back when the chat is archived, as a Stop does', async () => {
+      const { service, run, row, terminal, rows, claude } = await open();
+      const sent = await service.sendMessage(run.id, 'not yet', [IMAGE]);
+      await service.archive(run.id);
+      await vi.waitFor(() => expect(rows('turn_cancelled')).toHaveLength(1));
+
+      await vi.waitFor(() => expect(row.status).toBe('cancelled'));
+      expect(
+        rows('system').filter(({ payload }) =>
+          payload.includes(`"unsentMessages":["${sent.id}"]`),
+        ),
+      ).toHaveLength(1);
+      await service.unarchive(run.id);
       terminal.open = false;
       await new Promise<void>((resolve) => {
         setTimeout(resolve, 30);

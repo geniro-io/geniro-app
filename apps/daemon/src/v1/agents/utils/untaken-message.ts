@@ -20,6 +20,9 @@ const HIDDEN_FIELD =
 export interface UntakenMessage {
   /** The user's row, for `AgentTurnInput.messageId` when it is given again. */
   id: string;
+  seq: number;
+  /** What a "not sent" row names it by, where its own row says; else its id. */
+  deliveryId: string | null;
   text: string;
   images: SendMessageImage[];
 }
@@ -28,13 +31,17 @@ export interface UntakenMessage {
 export function messageGivenAgain(
   attachments: Pick<AttachmentStoreService, 'read'>,
   runId: string,
-  row: { id: string; payload: string },
+  row: { id: string; seq: number; payload: string },
 ): UntakenMessage | null {
   const content = resendContent(attachments, runId, [row]);
   return content === null
     ? null
     : {
         id: row.id,
+        seq: row.seq,
+        deliveryId: asString(
+          asRecord(parseJsonColumn(row.payload))?.deliveryId,
+        ),
         text: hidesCardValue(row) ? HIDDEN_FIELD : content.text,
         images: content.images,
       };
@@ -131,6 +138,8 @@ export async function untakenMessage(
   }
   return {
     id,
+    seq: opening.seq,
+    deliveryId: null,
     text: hidesCardValue(opening) ? HIDDEN_FIELD : content.text,
     images: content.images,
   };

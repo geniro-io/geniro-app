@@ -539,7 +539,11 @@ describe('ItemDao (in-memory sqlite)', () => {
     expect(await dao.userMessagesDelivered('run-a', [opener.id])).toEqual([
       {
         seq: 1,
-        payload: JSON.stringify({ text: 'hello', deliveryId: opener.id }),
+        payload: JSON.stringify({
+          text: 'hello',
+          deliveryId: opener.id,
+          notSent: true,
+        }),
       },
     ]);
   });

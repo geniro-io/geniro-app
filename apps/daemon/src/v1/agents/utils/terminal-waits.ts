@@ -10,12 +10,14 @@ export function readTerminalWaits(
   for (const [key, value] of Object.entries(entries ?? {})) {
     const entry = asRecord(value);
     const prompt = asString(entry?.prompt);
-    const messageSeq = asNumber(entry?.messageSeq);
-    if (prompt !== null || messageSeq !== null) {
+    const messageSeqs = Array.isArray(entry?.messageSeqs)
+      ? entry.messageSeqs.filter((seq) => typeof seq === 'number')
+      : [];
+    if (prompt !== null || messageSeqs.length > 0) {
       waits.set(key, {
         openerSeq: asNumber(entry?.openerSeq),
         prompt,
-        messageSeq,
+        messageSeqs,
       });
     }
   }

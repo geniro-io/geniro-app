@@ -48,7 +48,7 @@ function world({ kept = true } = {}) {
       key: 'r1',
       adapter,
       place: PLACE,
-      turn: { openerSeq: 1, prompt: 'CI is green', messageSeq: null },
+      turn: { openerSeq: 1, prompt: 'CI is green', messageSeqs: [] },
       signal: abort.signal,
       onWait: (waiting) => waits.push([waiting, approvals.awaitingFor('r1')]),
     });

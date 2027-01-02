@@ -599,10 +599,10 @@ function terminalWaitOf(
     return null;
   }
   if (options.hostRow === undefined) {
-    return { openerSeq: seq, prompt: null, messageSeq: seq };
+    return { openerSeq: seq, prompt: null, messageSeqs: [seq] };
   }
   return options.storedText === undefined
-    ? { openerSeq: seq, prompt: text, messageSeq: null }
+    ? { openerSeq: seq, prompt: text, messageSeqs: [] }
     : null;
 }
 
@@ -1526,10 +1526,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   private async giveTerminalWait(run: Run): Promise<void> {
     const em = this.em.fork();
     const wait = readTerminalWaits(run.terminalWaits ?? null).get(run.id);
+    const messageSeq = wait?.messageSeqs[0];
     const row =
-      wait === undefined || wait.messageSeq === null
+      messageSeq === undefined
         ? null
-        : await this.itemDao.rowAtSeq(run.id, wait.messageSeq, em);
+        : await this.itemDao.rowAtSeq(run.id, messageSeq, em);
     const message =
       row === null ? null : messageGivenAgain(this.attachments, run.id, row);
     const text = [wait?.prompt, message?.text]
@@ -8279,6 +8280,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     let openingWire: ItemWire | null = null;
     /** The user's message a turn that waits for a terminal opens with, by its row's id. */
     let heldMessageId: string | null = null;
+    let waitedForTerminal = false;
     let carriedContext: string | null = null;
     const startStop = new AbortController();
     this.startStops.set(runId, startStop);
@@ -9945,6 +9947,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         onWait: (waiting) => {
           this.announceAwaiting(runId);
           if (waiting) {
+            waitedForTerminal = true;
             if (openingWire !== null) {
               options.onHeld(openingWire);
             }
@@ -9956,7 +9959,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 await this.seqs.reserve(runId),
                 'system',
                 null,
-                { message: WAITS_FOR_TERMINAL, severity: 'info' },
+                {
+                  message: WAITS_FOR_TERMINAL,
+                  severity: 'info',
+                  waitsForTerminal: true,
+                },
               );
             });
           }
@@ -11348,7 +11355,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       if (openingWire !== null && err instanceof WaitAbortedError) {
         try {
           gone = await this.goneWhileStarting(runId);
-          if (gone === null) {
+          // Its sender was answered as the wait began, so an archive ends it as a Stop does.
+          if (
+            gone === null ||
+            (waitedForTerminal && gone.errorCode === 'RUN_ARCHIVED')
+          ) {
             const notSent =
               heldMessageId === null
                 ? null

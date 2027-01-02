@@ -103,6 +103,7 @@ export function CallMessagePanel({
   caller,
   running,
   turnOver = false,
+  awaitsTerminal = false,
   stoppable = false,
   figures,
 }: {
@@ -115,6 +116,8 @@ export function CallMessagePanel({
   running: boolean;
   /** Its turn is over and the call waits on: a message starts the next one at once. */
   turnOver?: boolean;
+  /** Its turn starts once the user closes its terminal, and takes the message then. */
+  awaitsTerminal?: boolean;
   /** Offer Stop call here: the call works and no stalled strip offers it already. */
   stoppable?: boolean;
   /** Drawn last, under the field and its note, and alone when there is no field to draw. */
@@ -262,11 +265,13 @@ export function CallMessagePanel({
   const hint = !running
     ? `${callee}’s call has ended — nothing more reaches it here`
     : `${
-        turnOver
-          ? `Reaches ${callee} at once`
-          : followUp?.interrupts === true
-            ? `Interrupts ${callee}’s current step`
-            : `Reaches ${callee} when its current step ends`
+        awaitsTerminal
+          ? `Reaches ${callee} after you close its terminal`
+          : turnOver
+            ? `Reaches ${callee} at once`
+            : followUp?.interrupts === true
+              ? `Interrupts ${callee}’s current step`
+              : `Reaches ${callee} when its current step ends`
       }${caller === null ? '' : ` — its answer still goes to ${caller}`}`;
 
   const dueOnceEdited =

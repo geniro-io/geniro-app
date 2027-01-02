@@ -23,7 +23,11 @@ import { standsAfterHandBack } from '../script-payload';
 import { startFailuresOf } from '../start-failures';
 import { startGroupsFor, useStartGroups } from '../start-groups';
 import { systemChatSubjectOf } from '../system-chat';
-import { leadAwaitsTerminal } from '../terminal-wait';
+import {
+  callsAtTerminal,
+  leadAwaitsTerminal,
+  overTerminalWaits,
+} from '../terminal-wait';
 import {
   doneRowFates,
   newestDoneSeqByRun,
@@ -59,6 +63,8 @@ import type { ThreadLoadersPart } from './use-thread-loaders';
 import type { ThreadSearchPart } from './use-thread-search';
 
 const NO_CLOSED_REQUESTS: ReadonlySet<string> = new Set();
+
+const NO_CALLS: ReadonlySet<string> = new Set();
 
 const NOTHING_CLAIMED: ClaimedFinishes = new Map();
 
@@ -185,20 +191,6 @@ export function useRequestCards({
       [managerChat, transcriptRows, drawnGroups],
     ),
   );
-  const shownOnCards = useKeptUnchanged(
-    useMemo(
-      () =>
-        new Set([
-          ...rowsShownOnCards(transcriptRows),
-          ...rowsShownOnStartedChats(
-            transcriptRows,
-            drawnGroups,
-            claimedFinishes,
-          ),
-        ]),
-      [transcriptRows, drawnGroups, claimedFinishes],
-    ),
-  );
   const startFailures = useKeptUnchanged(
     useMemo(() => startFailuresOf(transcriptRows), [transcriptRows]),
   );
@@ -228,6 +220,38 @@ export function useRequestCards({
     fresh: runStateFresh,
     current: runStateCurrent,
   } = useRunState(chatApi, client, activeRunId, reconnectNonce);
+  const atTerminal = useKeptUnchanged(
+    useMemo(
+      () =>
+        activeRun?.awaiting === 'terminal'
+          ? callsAtTerminal(runState.calls)
+          : NO_CALLS,
+      [activeRun?.awaiting, runState.calls],
+    ),
+  );
+  const shownOnCards = useKeptUnchanged(
+    useMemo(
+      () =>
+        new Set([
+          ...overTerminalWaits(
+            leadAwaitsTerminal(
+              activeRun,
+              (activeRun?.teamId ?? null) !== null,
+              transcriptRows,
+            ),
+            atTerminal,
+            transcriptRows,
+          ),
+          ...rowsShownOnCards(transcriptRows),
+          ...rowsShownOnStartedChats(
+            transcriptRows,
+            drawnGroups,
+            claimedFinishes,
+          ),
+        ]),
+      [activeRun, atTerminal, transcriptRows, drawnGroups, claimedFinishes],
+    ),
+  );
   const closedOnDaemon = useMemo(
     () =>
       runStateFresh
@@ -459,9 +483,7 @@ export function useRequestCards({
   ]);
   const awaitsTerminal = leadAwaitsTerminal(
     activeRun,
-    runState.calls.some(({ activity }) =>
-      activity?.waitsFor.some(({ kind }) => kind === 'terminal'),
-    ),
+    atTerminal.size > 0,
     items,
   );
   const awaitingAnswer = useMemo(() => {

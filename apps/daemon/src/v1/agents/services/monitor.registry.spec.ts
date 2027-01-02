@@ -18,8 +18,19 @@ import {
   installChildKillGuard,
   KILL_GUARD_USER_ZDOTDIR_ENV,
 } from '../utils/child-kill-guard';
+import {
+  type ManagedStream,
+  type ManagedStreamEnd,
+  startManagedStream,
+} from '../utils/managed-stream';
 import { MonitorRegistry } from './monitor.registry';
 import { ProcessRegistry } from './process-registry';
+
+vi.mock('../utils/managed-stream', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../utils/managed-stream')>();
+  return { ...actual, startManagedStream: vi.fn(actual.startManagedStream) };
+});
 
 const owner: MonitorOwner = {
   runId: 'run-1',
@@ -30,7 +41,6 @@ const owner: MonitorOwner = {
   target: 'chat',
 };
 
-const COUNT = 'for i in 1 2 3; do echo $i; sleep 0.3; done';
 const FOREVER = 'while true; do sleep 1; done';
 
 function groupAlive(pgid: number): boolean {
@@ -93,16 +103,25 @@ describe('MonitorRegistry', () => {
 
   it('delivers 1, 2 and 3 in batches, then ends with exit code 0 and wakes', async () => {
     const events: MonitorEvent[] = [];
+    const gate = join(dir, 'next');
+    let batches = 0;
     registry.subscribe((event) => {
       events.push(event);
+      if (event.type === 'batch') {
+        batches += 1;
+        writeFileSync(`${gate}${batches}`, '');
+      }
     });
     const ended = endOf(registry);
+    // Each line waits for the one before to arrive, so no stall merges them.
+    const waitFor = (n: number): string =>
+      `until [ -e "${gate}${n}" ]; do sleep 0.05; done`;
     expect(
       registry.start({
         owner,
-        command: COUNT,
+        command: `echo 1; ${waitFor(1)}; echo 2; ${waitFor(2)}; echo 3`,
         description: 'count',
-        timeoutMs: 10_000,
+        timeoutMs: 60_000,
       }),
     ).toEqual({ status: 'started', id: 'm1', alsoRunning: [] });
     const end = await ended;
@@ -138,86 +157,143 @@ describe('MonitorRegistry', () => {
     expect(journal.live().map((child) => child.pid)).toContain(listed?.pid);
   });
 
-  /** Start `count` loops as `caller`, each a command of its own. */
-  function fill(caller: string, count: number): string[] {
-    return Array.from({ length: count }, (_, i) => {
-      const outcome = registry.start({
+  describe('limits, over monitors with no process behind them', () => {
+    let endings: (() => void)[] = [];
+
+    function heldStream(): ManagedStream & { end: () => void } {
+      let end = (): void => {};
+      const ended = new Promise<ManagedStreamEnd>((resolve) => {
+        end = () => resolve({ code: null, signal: 'SIGTERM', timedOut: false });
+      });
+      return { pid: null, stop: () => {}, ended, end };
+    }
+
+    beforeEach(() => {
+      vi.mocked(startManagedStream).mockImplementation(() => {
+        const stream = heldStream();
+        endings.push(stream.end);
+        return stream;
+      });
+    });
+
+    afterEach(() => {
+      for (const end of endings.splice(0)) {
+        end();
+      }
+      vi.mocked(startManagedStream).mockReset();
+    });
+
+    /** Start `count` loops as `caller`, each a command of its own. */
+    function fill(caller: string, count: number): string[] {
+      return Array.from({ length: count }, (_, i) => {
+        const outcome = registry.start({
+          owner: { ...owner, caller },
+          command: `${FOREVER} # ${caller} ${i}`,
+          description: `${caller} ${i + 1}`,
+          timeoutMs: 10_000,
+        });
+        return outcome.status;
+      });
+    }
+
+    const oneMore = (caller: string): MonitorStartOutcome =>
+      registry.start({
         owner: { ...owner, caller },
-        command: `${FOREVER} # ${caller} ${i}`,
-        description: `${caller} ${i + 1}`,
+        command: `${FOREVER} # ${caller} one more`,
+        description: 'one more',
         timeoutMs: 10_000,
       });
-      return outcome.status;
-    });
-  }
 
-  const oneMore = (caller: string): MonitorStartOutcome =>
-    registry.start({
-      owner: { ...owner, caller },
-      command: `${FOREVER} # ${caller} one more`,
-      description: 'one more',
-      timeoutMs: 10_000,
+    it('counts the limit per conversation: a full lead leaves a builder its own room', () => {
+      expect(new Set(fill('lead', MONITOR_CONVERSATION_MAX))).toEqual(
+        new Set(['started']),
+      );
+      expect(oneMore('builder').status).toBe('started');
     });
 
-  it('counts the limit per conversation: a full lead leaves a builder its own room', () => {
-    expect(new Set(fill('lead', MONITOR_CONVERSATION_MAX))).toEqual(
-      new Set(['started']),
-    );
-    expect(oneMore('builder').status).toBe('started');
-  });
-
-  it("refuses a conversation's monitor past its own limit, naming the ones it can stop and counting the others", () => {
-    fill('lead', MONITOR_CONVERSATION_MAX);
-    fill('builder', 2);
-    const refused = oneMore('lead');
-    expect(refused).toEqual({
-      status: 'refused',
-      reason: expect.stringContaining(
-        `this conversation already runs ${MONITOR_CONVERSATION_MAX} monitors`,
-      ),
+    it("refuses a conversation's monitor past its own limit, naming the ones it can stop and counting the others", () => {
+      fill('lead', MONITOR_CONVERSATION_MAX);
+      fill('builder', 2);
+      const refused = oneMore('lead');
+      expect(refused).toEqual({
+        status: 'refused',
+        reason: expect.stringContaining(
+          `this conversation already runs ${MONITOR_CONVERSATION_MAX} monitors`,
+        ),
+      });
+      const reason = 'reason' in refused ? refused.reason : '';
+      expect(reason).toContain('m1 (lead 1)');
+      expect(reason).toContain('m8 (lead 8)');
+      expect(reason).not.toContain('builder 1');
+      expect(reason).toContain('2 more belong to other conversations');
     });
-    const reason = 'reason' in refused ? refused.reason : '';
-    expect(reason).toContain('m1 (lead 1)');
-    expect(reason).toContain('m8 (lead 8)');
-    expect(reason).not.toContain('builder 1');
-    expect(reason).toContain('2 more belong to other conversations');
-  });
 
-  it('frees a slot of the conversation as soon as it stops one', () => {
-    fill('lead', MONITOR_CONVERSATION_MAX);
-    registry.stop(owner.runId, 'm3', 'agent', 'lead');
-    expect(oneMore('lead').status).toBe('started');
-  });
-
-  it(`holds the whole thread to ${MONITOR_RUN_MAX} monitors however many conversations start them`, () => {
-    fill('lead', MONITOR_CONVERSATION_MAX);
-    fill('builder', MONITOR_CONVERSATION_MAX);
-    fill('reviewer', MONITOR_CONVERSATION_MAX);
-    expect(registry.list(owner.runId)).toHaveLength(MONITOR_RUN_MAX);
-    const refused = oneMore('tester');
-    expect(refused).toEqual({
-      status: 'refused',
-      reason: expect.stringContaining(
-        `this thread already runs ${MONITOR_RUN_MAX} monitors`,
-      ),
+    it('frees a slot of the conversation as soon as it stops one', () => {
+      fill('lead', MONITOR_CONVERSATION_MAX);
+      registry.stop(owner.runId, 'm3', 'agent', 'lead');
+      expect(oneMore('lead').status).toBe('started');
     });
-    const reason = 'reason' in refused ? refused.reason : '';
-    expect(reason).toContain('none of them is yours to stop');
-    expect(reason).not.toContain('lead 1');
-    expect(registry.list(owner.runId)).toHaveLength(MONITOR_RUN_MAX);
-  });
 
-  it('names what a conversation can stop when the thread, not the conversation, is full', () => {
-    fill('lead', MONITOR_CONVERSATION_MAX);
-    fill('builder', MONITOR_CONVERSATION_MAX);
-    fill('reviewer', MONITOR_CONVERSATION_MAX - 2);
-    fill('tester', 2);
-    const refused = oneMore('tester');
-    const reason = 'reason' in refused ? refused.reason : '';
-    expect(reason).toContain('this thread already runs');
-    expect(reason).toContain('tester 1)');
-    expect(reason).toContain('22 belong to other conversations');
-    expect(reason).not.toContain('reviewer 1');
+    it(`holds the whole thread to ${MONITOR_RUN_MAX} monitors however many conversations start them`, () => {
+      fill('lead', MONITOR_CONVERSATION_MAX);
+      fill('builder', MONITOR_CONVERSATION_MAX);
+      fill('reviewer', MONITOR_CONVERSATION_MAX);
+      expect(registry.list(owner.runId)).toHaveLength(MONITOR_RUN_MAX);
+      const refused = oneMore('tester');
+      expect(refused).toEqual({
+        status: 'refused',
+        reason: expect.stringContaining(
+          `this thread already runs ${MONITOR_RUN_MAX} monitors`,
+        ),
+      });
+      const reason = 'reason' in refused ? refused.reason : '';
+      expect(reason).toContain('none of them is yours to stop');
+      expect(reason).not.toContain('lead 1');
+      expect(registry.list(owner.runId)).toHaveLength(MONITOR_RUN_MAX);
+    });
+
+    it('names what a conversation can stop when the thread, not the conversation, is full', () => {
+      fill('lead', MONITOR_CONVERSATION_MAX);
+      fill('builder', MONITOR_CONVERSATION_MAX);
+      fill('reviewer', MONITOR_CONVERSATION_MAX - 2);
+      fill('tester', 2);
+      const refused = oneMore('tester');
+      const reason = 'reason' in refused ? refused.reason : '';
+      expect(reason).toContain('this thread already runs');
+      expect(reason).toContain('tester 1)');
+      expect(reason).toContain('22 belong to other conversations');
+      expect(reason).not.toContain('reviewer 1');
+    });
+
+    it('holds the thread place of a stopped monitor until its process has ended', async () => {
+      fill('lead', MONITOR_CONVERSATION_MAX);
+      fill('builder', MONITOR_CONVERSATION_MAX);
+      fill('reviewer', MONITOR_CONVERSATION_MAX - 1);
+      const stubborn = registry.start({
+        owner: { ...owner, caller: 'tester' },
+        command: FOREVER,
+        description: 'stubborn',
+        timeoutMs: 10_000,
+      });
+      const id = 'id' in stubborn ? stubborn.id : '';
+      const gone = new Promise<void>((resolve) => {
+        registry.subscribe((event) => {
+          if (event.type === 'end' && event.monitor.id === id) {
+            resolve();
+          }
+        });
+      });
+      expect(registry.stop(owner.runId, id, 'agent', 'tester')).toEqual({
+        status: 'stopped',
+      });
+      expect(oneMore('tester')).toMatchObject({
+        status: 'refused',
+        reason: expect.stringContaining('this thread already runs'),
+      });
+      endings[MONITOR_RUN_MAX - 1]?.();
+      await gone;
+      expect(oneMore('tester').status).toBe('started');
+    });
   });
 
   it('refuses a command the conversation already runs, naming the monitor that runs it', () => {
@@ -662,38 +738,6 @@ describe('MonitorRegistry', () => {
         "/bin/sh -c 'echo leaked >&7; echo leaked >&8' 2>/dev/null; echo checked",
       ),
     ).toEqual(['checked']);
-  });
-
-  it('holds the thread place of a stopped monitor until its process has ended', async () => {
-    fill('lead', MONITOR_CONVERSATION_MAX);
-    fill('builder', MONITOR_CONVERSATION_MAX);
-    fill('reviewer', MONITOR_CONVERSATION_MAX - 1);
-    const stubborn = registry.start({
-      owner: { ...owner, caller: 'tester' },
-      command: `trap '' TERM; ${FOREVER}`,
-      description: 'stubborn',
-      timeoutMs: 10_000,
-    });
-    const id = 'id' in stubborn ? stubborn.id : '';
-    await new Promise((resolve) => {
-      setTimeout(resolve, 500);
-    });
-    const gone = new Promise<void>((resolve) => {
-      registry.subscribe((event) => {
-        if (event.type === 'end' && event.monitor.id === id) {
-          resolve();
-        }
-      });
-    });
-    expect(registry.stop(owner.runId, id, 'agent', 'tester')).toEqual({
-      status: 'stopped',
-    });
-    expect(oneMore('tester')).toMatchObject({
-      status: 'refused',
-      reason: expect.stringContaining('this thread already runs'),
-    });
-    await gone;
-    expect(oneMore('tester').status).toBe('started');
   });
 
   it('never mints an id a previous launch already used in the run', () => {

@@ -45,6 +45,7 @@ import { isHostToolCall } from '../../utils/host-tool';
 import { gatewayEndpointPath } from '../../utils/mcp-gateway';
 import { OpenExecuteCalls } from '../../utils/open-execute-calls';
 import type { SpawnedProcess, SpawnFn } from '../../utils/spawn-cli';
+import { execFileAnswering } from '../__tests__/fake-exec-file';
 import { fakeGroupChild } from '../__tests__/fake-group-child';
 import { framesOn } from '../__tests__/frames';
 import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
@@ -4537,6 +4538,8 @@ describe('CursorAcpAdapter misuse', () => {
     });
   });
   describe('listModels', () => {
+    const installedCli = execFileAnswering(() => '2026.08.11-e8db854');
+
     /**
      * A double for the model handshake. Deliberately NEVER closes: probed on
      * cursor-agent 2026.08.04-aaa8809, `cursor-agent acp` does not exit when
@@ -4602,6 +4605,7 @@ describe('CursorAcpAdapter misuse', () => {
       await new CursorAcpAdapter({
         vocabularyStore: freshVocabularyStore(),
         groupSpawnFn,
+        execFileFn: installedCli,
       }).listModels({ configDir: null });
 
       expect(captured.args).toEqual(['--trust', 'acp']);
@@ -4617,6 +4621,7 @@ describe('CursorAcpAdapter misuse', () => {
       await new CursorAcpAdapter({
         vocabularyStore: freshVocabularyStore(),
         groupSpawnFn,
+        execFileFn: installedCli,
       }).listModelParameters('auto-smart');
 
       expect(captured.args).toEqual(['--trust', 'acp']);
@@ -4640,6 +4645,7 @@ describe('CursorAcpAdapter misuse', () => {
       await new CursorAcpAdapter({
         vocabularyStore: freshVocabularyStore(),
         groupSpawnFn,
+        execFileFn: installedCli,
       }).listModels({ configDir });
 
       expect(captured.opts?.env?.AGENT_CLI_CREDENTIAL_STORE).toBe('memory');
@@ -4655,6 +4661,7 @@ describe('CursorAcpAdapter misuse', () => {
       await new CursorAcpAdapter({
         vocabularyStore: freshVocabularyStore(),
         groupSpawnFn,
+        execFileFn: installedCli,
       }).listModels({ configDir: null });
 
       const methods = captured
@@ -4673,6 +4680,7 @@ describe('CursorAcpAdapter misuse', () => {
         new CursorAcpAdapter({
           vocabularyStore: freshVocabularyStore(),
           groupSpawnFn,
+          execFileFn: installedCli,
         }).listModels({ configDir: null }),
       ).resolves.toEqual([
         { id: 'composer-2.5', label: 'Composer 2.5', source: 'cli' },
@@ -4692,6 +4700,7 @@ describe('CursorAcpAdapter misuse', () => {
         new CursorAcpAdapter({
           vocabularyStore: freshVocabularyStore(),
           groupSpawnFn,
+          execFileFn: installedCli,
         }).listModels({ configDir: null }),
       ).resolves.toEqual([]);
     });
@@ -4763,19 +4772,6 @@ describe('CursorAcpAdapter misuse', () => {
       return { groupSpawnFn, calls: () => calls };
     }
 
-    /** Answers `<binary> --version` with a fixed line, through the seam `resolveBinaryVersion` reads. */
-    function fakeVersion(version: () => string): typeof execFile {
-      return ((
-        _command: string,
-        _args: readonly string[] | undefined,
-        _options: unknown,
-        callback: (error: Error | null, stdout: string, stderr: string) => void,
-      ) => {
-        callback(null, `${version()}\n`, '');
-        return {} as ChildProcess;
-      }) as unknown as typeof execFile;
-    }
-
     it('files nothing from a handshake that was running when the account changed', async () => {
       // The durable write sits INSIDE the probe, so forgetting the store before
       // the reply landed was not enough: the probe filed the previous account's
@@ -4794,7 +4790,7 @@ describe('CursorAcpAdapter misuse', () => {
       const adapter = new CursorAcpAdapter({
         vocabularyStore: store,
         groupSpawnFn,
-        execFileFn: fakeVersion(() => VERSION),
+        execFileFn: execFileAnswering(() => VERSION),
       });
       const spawned = async (count: number): Promise<void> => {
         while (children.length < count) {
@@ -4888,7 +4884,7 @@ describe('CursorAcpAdapter misuse', () => {
       const adapter = new CursorAcpAdapter({
         vocabularyStore: freshVocabularyStore(),
         groupSpawnFn,
-        execFileFn: fakeVersion(() => '2026.08.11-e8db854'),
+        execFileFn: execFileAnswering(() => '2026.08.11-e8db854'),
       });
 
       expect(await adapter.listModelParameters('auto-smart')).toEqual({
@@ -4936,7 +4932,7 @@ describe('CursorAcpAdapter misuse', () => {
       const adapter = new CursorAcpAdapter({
         vocabularyStore: freshVocabularyStore(),
         groupSpawnFn,
-        execFileFn: fakeVersion(() => {
+        execFileFn: execFileAnswering(() => {
           forks += 1;
           return '2026.08.11-e8db854';
         }),
@@ -4977,7 +4973,7 @@ describe('CursorAcpAdapter misuse', () => {
       const adapter = new CursorAcpAdapter({
         vocabularyStore: freshVocabularyStore(),
         groupSpawnFn: fakeAcpConfigProbe(ONLY_OWNED).groupSpawnFn,
-        execFileFn: fakeVersion(() => '2026.08.11-e8db854'),
+        execFileFn: execFileAnswering(() => '2026.08.11-e8db854'),
       });
 
       const answered = await adapter.listModelParameters('claude-opus-5');
@@ -5049,7 +5045,7 @@ describe('CursorAcpAdapter misuse', () => {
       const adapter = new CursorAcpAdapter({
         vocabularyStore: freshVocabularyStore(),
         groupSpawnFn: fakeAcpConfigProbe(GROK).groupSpawnFn,
-        execFileFn: fakeVersion(() => '2026.09.10-fd3934a'),
+        execFileFn: execFileAnswering(() => '2026.09.10-fd3934a'),
       });
 
       // The EFFORT picker gets the model's own levels, exactly — not the
@@ -5077,7 +5073,7 @@ describe('CursorAcpAdapter misuse', () => {
       const adapter = new CursorAcpAdapter({
         vocabularyStore: freshVocabularyStore(),
         groupSpawnFn,
-        execFileFn: fakeVersion(() => '2026.08.11-e8db854'),
+        execFileFn: execFileAnswering(() => '2026.08.11-e8db854'),
       });
 
       const efforts = await adapter.listModelEfforts('claude-opus-5');
@@ -5135,7 +5131,7 @@ describe('CursorAcpAdapter misuse', () => {
       const adapter = new CursorAcpAdapter({
         vocabularyStore: freshVocabularyStore(),
         groupSpawnFn,
-        execFileFn: fakeVersion(() => version),
+        execFileFn: execFileAnswering(() => version),
       });
 
       const before = await adapter.listModelEfforts('claude-opus-5');

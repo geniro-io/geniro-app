@@ -46,6 +46,7 @@ import { NO_STOPS } from '../../agents/__tests__/no-stops';
 import { notifyBrokerForSpecs } from '../../agents/__tests__/notify-broker';
 import { pluginProposal } from '../../agents/__tests__/plugin-proposal';
 import { teamNoteBrokerOver } from '../../agents/__tests__/team-note-broker';
+import { execFileAnswering } from '../../agents/adapters/__tests__/fake-exec-file';
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
 import type {
   AdapterConfig,
@@ -2257,6 +2258,7 @@ function setup(
       opts.claudeSpawn
         ? new ClaudeAdapter({
             spawn: opts.claudeSpawn,
+            execFileFn: execFileAnswering(() => null),
             waitForMcpServers: false,
             modeProbe: claudeProbe,
           })

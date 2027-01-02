@@ -1,6 +1,7 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
+import { messageOf } from '../../../utils/message-of';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { PAYLOAD_REFS_VERSION, payloadRefsOf } from '../utils/payload-refs';
@@ -40,7 +41,7 @@ export class PayloadRefsSweepService {
       );
     } catch (err) {
       this.logger.warn(
-        `payload-column sweep could not list runs: ${errorText(err)}`,
+        `payload-column sweep could not list runs: ${messageOf(err)}`,
       );
       return;
     }
@@ -51,7 +52,7 @@ export class PayloadRefsSweepService {
         stamped += 1;
       } catch (err) {
         this.logger.warn(
-          `could not stamp payload columns of run ${runId}: ${errorText(err)}`,
+          `could not stamp payload columns of run ${runId}: ${messageOf(err)}`,
         );
       }
     }
@@ -93,10 +94,6 @@ export class PayloadRefsSweepService {
     }
     await this.runDao.markPayloadRefs(runId, PAYLOAD_REFS_VERSION, em);
   }
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 function pause(): Promise<void> {

@@ -1,3 +1,4 @@
+import { messageOf } from '../shared/message-of';
 import {
   SERVICE_SLOW_AFTER_WRITE,
   SERVICE_UNREACHABLE,
@@ -98,7 +99,7 @@ export function stripFailureOf(
   return {
     message:
       technical === null ? `Couldn't ${subject}: ${cause.said}` : cause.said,
-    detail: cause.kind === 'other' ? null : (technical ?? technicalText(err)),
+    detail: cause.kind === 'other' ? null : (technical ?? messageOf(err)),
     reason: cause.said,
     source: source ?? null,
   };
@@ -119,8 +120,4 @@ export function clearFailureFrom(
     shown !== null && typeof shown !== 'string' && shown.source === source
       ? null
       : shown;
-}
-
-function technicalText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

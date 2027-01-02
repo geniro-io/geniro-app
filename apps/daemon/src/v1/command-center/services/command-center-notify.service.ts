@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { Subscription } from 'rxjs';
 
+import { messageOf } from '../../../utils/message-of';
 import {
   HOST_THREAD_QUESTION_CARD,
   type RunWire,
@@ -122,10 +123,6 @@ function settlesWithin(done: Promise<void>, ms: number): Promise<boolean> {
     };
     done.then(settled, settled);
   });
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function clean(text: string): string {

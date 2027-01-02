@@ -1,6 +1,7 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
+import { messageOf } from '../../../utils/message-of';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { PAYLOAD_REFS_VERSION } from '../../agents/utils/payload-refs';
@@ -81,7 +82,7 @@ export class MemoryUsageBackfillService {
         } catch (err) {
           passedOver += 1;
           this.logger.warn(
-            `memory usage of run ${run.id} not counted: ${errorText(err)}`,
+            `memory usage of run ${run.id} not counted: ${messageOf(err)}`,
           );
         }
         await pause();
@@ -99,7 +100,7 @@ export class MemoryUsageBackfillService {
         );
       }
     } catch (err) {
-      this.logger.warn(`memory usage backfill failed: ${errorText(err)}`);
+      this.logger.warn(`memory usage backfill failed: ${messageOf(err)}`);
     }
   }
 
@@ -135,10 +136,6 @@ function indexShowsOf(
       ? []
       : [{ memoryId, day, reads: 0, searchHits: 0, indexShows: 1 }];
   });
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 function pause(): Promise<void> {

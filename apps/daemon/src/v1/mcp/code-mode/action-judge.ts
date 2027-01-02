@@ -1,5 +1,6 @@
 import { realpath } from 'node:fs/promises';
 
+import { messageOf } from '../../../utils/message-of';
 import type {
   ScriptHook,
   ScriptHookedAction,
@@ -85,7 +86,7 @@ export async function judgeAction(input: ActionToJudge): Promise<JudgedAction> {
   } catch (err) {
     return {
       kind: 'unread',
-      reason: `your CLI's hooks could not be read, so ${hooked.subject} was refused: ${errorText(err)}`,
+      reason: `your CLI's hooks could not be read, so ${hooked.subject} was refused: ${messageOf(err)}`,
     };
   }
   if (hooks.length === 0) {
@@ -229,9 +230,5 @@ async function withRealBases(
 }
 
 function unreadableRulesText(err: unknown): string {
-  return `your CLI's permission rules could not be read, so the call was not made: ${errorText(err)}`;
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return `your CLI's permission rules could not be read, so the call was not made: ${messageOf(err)}`;
 }

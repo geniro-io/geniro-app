@@ -4,6 +4,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { z } from 'zod';
 
+import { messageOf } from '../../../utils/message-of';
 import {
   type GoalAsker,
   type GoalChangeCardInput,
@@ -77,7 +78,7 @@ export class GoalCardsService implements OnModuleInit {
         await this.syncNow(runId);
       } catch (err) {
         this.logger.error(
-          `run ${runId}: its goal cards could not be put up: ${errorText(err)}`,
+          `run ${runId}: its goal cards could not be put up: ${messageOf(err)}`,
         );
       }
     });
@@ -134,7 +135,7 @@ export class GoalCardsService implements OnModuleInit {
         await this.sync(runId);
       }
     } catch (err) {
-      this.logger.error(`goal cards rehydration failed: ${errorText(err)}`);
+      this.logger.error(`goal cards rehydration failed: ${messageOf(err)}`);
     }
   }
 
@@ -178,7 +179,7 @@ export class GoalCardsService implements OnModuleInit {
         );
       } catch (err) {
         this.logger.warn(
-          `run ${runId}: a goal card could not be raised: ${errorText(err)}`,
+          `run ${runId}: a goal card could not be raised: ${messageOf(err)}`,
         );
         this.up.get(runId)?.delete(card.requestId);
         await this.goals.dropCard(runId, card.requestId);
@@ -203,7 +204,7 @@ export class GoalCardsService implements OnModuleInit {
         .run(runId, () => this.answer(runId, card, allow, note, stops))
         .catch((err: unknown) =>
           this.logger.error(
-            `run ${runId}: the answer on a goal card was lost: ${errorText(err)}`,
+            `run ${runId}: the answer on a goal card was lost: ${messageOf(err)}`,
           ),
         );
     };
@@ -368,8 +369,4 @@ function said(note: string | undefined): string {
   return note === undefined || note.trim() === ''
     ? ''
     : ` They wrote: "${note.trim()}".`;
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

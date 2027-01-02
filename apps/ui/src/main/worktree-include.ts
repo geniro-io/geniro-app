@@ -10,6 +10,7 @@ import { chmod, copyFile } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { promisify } from 'node:util';
 
+import { messageOf } from '../shared/message-of';
 import { SAFE_CONFIG } from './git-safe-config';
 
 const execFileAsync = promisify(execFile);
@@ -25,10 +26,6 @@ export const WORKTREE_INCLUDE_FILE = '.worktreeinclude';
 export type WorktreeLog = (level: 'info' | 'warn', message: string) => void;
 
 const STEP_TIMEOUT_MS = 60_000;
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** The checkout's top level, since a card's folder may be a subfolder of it. */
 async function checkoutRoot(folder: string): Promise<string | null> {
@@ -209,7 +206,7 @@ export async function copyWorktreeIncludeFiles(input: {
   } catch (error) {
     input.log(
       'warn',
-      `worktree include not copied into ${input.worktree}: git could not list the ignored files ${WORKTREE_INCLUDE_FILE} matches (${errorText(error)})`,
+      `worktree include not copied into ${input.worktree}: git could not list the ignored files ${WORKTREE_INCLUDE_FILE} matches (${messageOf(error)})`,
     );
     return;
   }
@@ -220,7 +217,7 @@ export async function copyWorktreeIncludeFiles(input: {
   } catch (error) {
     input.log(
       'warn',
-      `worktree include not copied into ${input.worktree}: ${errorText(error)}`,
+      `worktree include not copied into ${input.worktree}: ${messageOf(error)}`,
     );
     return;
   }

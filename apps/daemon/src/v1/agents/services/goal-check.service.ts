@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { BadRequestException, ConflictException } from '@packages/common';
 
+import { messageOf } from '../../../utils/message-of';
 import type {
   ScriptHook,
   ScriptPermissionRules,
@@ -457,7 +458,7 @@ export class GoalCheckService
       }
     } catch (err) {
       this.logger.error(
-        `could not settle the goal checks a previous launch left: ${errorText(err)}`,
+        `could not settle the goal checks a previous launch left: ${messageOf(err)}`,
       );
     }
   }
@@ -532,7 +533,7 @@ export class GoalCheckService
     if (job === undefined) {
       void this.tellLater(runId, state).catch((err: unknown) => {
         this.logger.error(
-          `run ${runId}: its agent could not be told how its checks ended: ${errorText(err)}`,
+          `run ${runId}: its agent could not be told how its checks ended: ${messageOf(err)}`,
         );
         this.letGo(state);
       });
@@ -559,7 +560,7 @@ export class GoalCheckService
       }
     } catch (err) {
       this.logger.error(
-        `run ${runId}: the check of ${job.ticket.id} failed inside Geniro: ${errorText(err)}`,
+        `run ${runId}: the check of ${job.ticket.id} failed inside Geniro: ${messageOf(err)}`,
       );
       await this.finish(runId, job, {
         kind: 'could_not_start',
@@ -724,7 +725,7 @@ export class GoalCheckService
       .recordCheck(runId, job.ticket, outcome, inline)
       .catch((err: unknown) => {
         this.logger.error(
-          `run ${runId}: the result of ${job.ticket.id} could not be written: ${errorText(err)}`,
+          `run ${runId}: the result of ${job.ticket.id} could not be written: ${messageOf(err)}`,
         );
         return null;
       });
@@ -863,7 +864,7 @@ export class GoalCheckService
   private deliver(runId: string, goalIds: ReadonlySet<string>): void {
     void this.goals.deliverChecks(runId, goalIds).catch((err: unknown) => {
       this.logger.error(
-        `run ${runId}: a check its agent was told of could not close its goal: ${errorText(err)}`,
+        `run ${runId}: a check its agent was told of could not close its goal: ${messageOf(err)}`,
       );
     });
   }
@@ -999,8 +1000,4 @@ function checkResultsText(reports: readonly CheckReport[]): string {
         `${checkReportLine(report)}${report.result === 'passed' ? '' : checkOutputFence(report.output)}`,
     ),
   ].join('\n');
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

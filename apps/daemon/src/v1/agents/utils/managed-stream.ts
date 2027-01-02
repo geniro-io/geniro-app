@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import type { Readable } from 'node:stream';
 
+import { messageOf } from '../../../utils/message-of';
 import { awakeTimeout } from '../../../utils/sleep-watch';
 import type { ProcessRegistry } from '../services/process-registry';
 import { buildChildEnv } from './child-env';
@@ -150,7 +151,7 @@ export function startManagedStream(
       code: null,
       signal: null,
       timedOut: false,
-      spawnError: errorText(err),
+      spawnError: messageOf(err),
     });
     return { pid: null, stop: () => undefined, ended };
   }
@@ -193,7 +194,7 @@ export function startManagedStream(
     if (!exited) {
       terminator.terminate();
     }
-    settle({ code: null, signal: null, spawnError: errorText(err) });
+    settle({ code: null, signal: null, spawnError: messageOf(err) });
   });
   child.on('exit', (code, signal) => {
     // The members still alive now pin the group's id, so ending it here is
@@ -257,8 +258,4 @@ function endGroupAfterExit(
       killProcessGroup(pgid, 'SIGKILL', () => undefined);
     }
   })().catch(() => undefined);
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

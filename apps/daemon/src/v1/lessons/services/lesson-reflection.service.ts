@@ -9,6 +9,7 @@ import { ConflictException, NotFoundException } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
 import { environment } from '../../../environments';
+import { messageOf } from '../../../utils/message-of';
 import { HOST_LESSONS_TOOL } from '../../agents/chat.types';
 import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import { GoalDao } from '../../agents/dao/goal.dao';
@@ -458,8 +459,4 @@ export class LessonReflectionService implements OnModuleInit, OnModuleDestroy {
       environment.userDataDir
     );
   }
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

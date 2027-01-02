@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { hasHiddenText } from '../../../agents/utils/hidden-text';
 import {
   KNOWLEDGE_HANDLE_MAX_CHARS,
   KNOWLEDGE_MANAGE_ACTIONS,
@@ -7,7 +8,6 @@ import {
   KNOWLEDGE_PLACE_NAME_MAX_CHARS,
   type KnowledgeManageArgs,
 } from '../../../knowledge/knowledge.types';
-import { hasHiddenText } from '../../../agents/utils/hidden-text';
 import type { ToolArgs } from '../../mcp.types';
 import { reasonField as proposalTextField } from '../propose-team/propose-team.reader';
 import { readToolArgs } from '../tool-args';

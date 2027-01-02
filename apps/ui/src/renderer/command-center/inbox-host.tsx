@@ -375,6 +375,7 @@ export function InboxHost({
   const attention = useAttentionCards({
     requests: openRequests.requests,
     requestsLoaded: openRequests.loaded,
+    asking,
     boardCards: askingCards,
     items: userItems.items,
     waiting: waitingItems,

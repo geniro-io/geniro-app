@@ -11,7 +11,11 @@ import type { ThreadDoneDismissals } from '../chats/thread-done-context';
 import { useFailedReplies } from '../chats/thread-reply';
 import type { WaitingItemsStore } from '../chats/waiting-items-context';
 import { boardAttentionOf, decisionAt } from './board-attention';
-import { askKindOf, type OpenRequest } from './use-open-requests';
+import {
+  type AskingThread,
+  askKindOf,
+  type OpenRequest,
+} from './use-open-requests';
 
 export type ReviewKind = 'memory' | 'lesson' | 'knowledge';
 
@@ -27,6 +31,7 @@ export type AttentionCard =
       kind: 'question' | 'approval' | 'unsent';
       request: OpenRequest;
     })
+  | (CardBase & { kind: 'terminal'; thread: AskingThread })
   | (CardBase & { kind: 'failed'; card: CommandCenterCard })
   | (CardBase & { kind: 'decision'; card: CommandCenterCard })
   | (CardBase & {
@@ -61,6 +66,8 @@ export interface AttentionCounts {
   finished: number;
   /** Tool approvals. */
   approvals: number;
+  /** Threads whose conversation the user has open in a terminal. */
+  terminals: number;
   /** Answers refused because their question had closed, and replies that did not go out. */
   unsent: number;
   failed: number;
@@ -75,6 +82,7 @@ export interface AttentionCounts {
 const GROUP: Record<AttentionKind, number> = {
   question: 0,
   approval: 0,
+  terminal: 0,
   unsent: 1,
   'unsent-reply': 1,
   decision: 2,
@@ -112,6 +120,8 @@ export function cardRunId(card: AttentionCard): string | null {
     case 'approval':
     case 'unsent':
       return card.request.runId;
+    case 'terminal':
+      return card.thread.runId;
     case 'decision':
     case 'finished':
     case 'failed':
@@ -127,6 +137,8 @@ export function cardRunId(card: AttentionCard): string | null {
 export interface AttentionSources {
   requests: readonly OpenRequest[];
   requestsLoaded: boolean;
+  /** The threads that wait for the user, whatever for. */
+  asking: readonly AskingThread[] | null;
   boardCards: readonly CommandCenterCard[] | null;
   /** The user's own open items; null until they were read. */
   items: readonly UserItem[] | null;
@@ -188,8 +200,8 @@ function noticeRowOf(notice: SettingsNotice) {
 }
 
 /**
- * Every card that waits on the user, in the gallery's order: questions and tool
- * approvals, answers and replies that were not sent, finished threads that
+ * Every card that waits on the user, in the gallery's order: questions, tool
+ * approvals and terminals to close, answers and replies that were not sent, finished threads that
  * need a decision, failed threads, the user's own items, then what can wait:
  * the other finished threads, reviews and Settings notices; oldest first inside
  * each group. A finish or a notice the user dismissed on any device is left out,
@@ -200,6 +212,7 @@ function noticeRowOf(notice: SettingsNotice) {
  */
 export function attentionCardsOf({
   requests,
+  asking,
   boardCards,
   items,
   waiting,
@@ -216,6 +229,16 @@ export function attentionCardsOf({
     kind: request.refusal?.closed === true ? 'unsent' : askKindOf(request),
     request,
   }));
+  for (const thread of asking ?? []) {
+    if (thread.awaiting === 'terminal') {
+      cards.push({
+        key: `terminal:${thread.runId}`,
+        at: thread.lastActivityAt,
+        kind: 'terminal',
+        thread,
+      });
+    }
+  }
   for (const card of boardCards ?? []) {
     const attention = boardAttentionOf(card, doneDismissals, dismissalsKnown);
     if (attention === 'failed') {
@@ -294,6 +317,7 @@ export function attentionCountsOf(
     decisions: 0,
     finished: 0,
     approvals: 0,
+    terminals: 0,
     unsent: 0,
     failed: 0,
     yours: 0,
@@ -313,6 +337,9 @@ export function attentionCountsOf(
         break;
       case 'approval':
         counts.approvals += 1;
+        break;
+      case 'terminal':
+        counts.terminals += 1;
         break;
       case 'unsent':
       case 'unsent-reply':
@@ -352,6 +379,7 @@ export interface AttentionSplitPart {
 const GROUP_WORDS: readonly [AttentionGroup, string, string][] = [
   ['questions', 'question', 'questions'],
   ['approvals', 'approval', 'approvals'],
+  ['terminals', 'terminal to close', 'terminals to close'],
   ['unsent', 'not sent', 'not sent'],
   ['decisions', 'needs decision', 'need decision'],
   ['failed', 'failed', 'failed'],
@@ -476,6 +504,7 @@ export function useAttentionCards(sources: AttentionSources): {
 } {
   const {
     requests,
+    asking,
     boardCards,
     items,
     waiting,
@@ -490,6 +519,7 @@ export function useAttentionCards(sources: AttentionSources): {
   return useMemo(() => {
     const cards = attentionCardsOf({
       requests,
+      asking,
       boardCards,
       items,
       waiting,
@@ -502,6 +532,7 @@ export function useAttentionCards(sources: AttentionSources): {
     return { cards, counts: attentionCountsOf(cards), loaded, counted };
   }, [
     requests,
+    asking,
     boardCards,
     items,
     waiting,

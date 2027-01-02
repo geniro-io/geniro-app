@@ -10,6 +10,10 @@ import { useGoToThread, useThreadIdentity } from '../chats/thread-title';
 import { WaitingReviewCard } from '../chats/waiting-items-card';
 import { WaitingItemsContext } from '../chats/waiting-items-context';
 import { bareThreadIdentity } from '../components/thread-head';
+import {
+  TranscriptCard,
+  TranscriptCardBody,
+} from '../components/transcript-card';
 import { AttentionFrame, OpenChatButton } from './attention-frame';
 import { InboxCardTop } from './inbox-card-parts';
 import { InboxThreadCard } from './inbox-thread-card';
@@ -79,6 +83,38 @@ function RequestBody({
   );
 }
 
+function TerminalBody({
+  card,
+}: {
+  card: Extract<AttentionCard, { kind: 'terminal' }>;
+}): React.JSX.Element {
+  const { runId, title } = card.thread;
+  const identity = useThreadIdentity(runId) ?? bareThreadIdentity(title);
+  const goTo = useGoToThread(runId);
+  return (
+    <AttentionFrame
+      aside={
+        goTo === null ? null : (
+          <OpenChatButton
+            slot="attention-terminal"
+            title={identity.title}
+            onOpen={goTo}
+          />
+        )
+      }>
+      <TranscriptCard needsYou data-slot="attention-terminal" data-run={runId}>
+        <TranscriptCardBody className="flex flex-col gap-[14px] pt-[12px]">
+          <InboxCardTop kind={card.kind} identity={identity} at={card.at} />
+          <p className="m-0 text-[15.5px] leading-[1.45] text-foreground">
+            Its conversation is open in a terminal on your Mac. Close it there
+            to go on.
+          </p>
+        </TranscriptCardBody>
+      </TranscriptCard>
+    </AttentionFrame>
+  );
+}
+
 function ReviewBody({
   card,
 }: {
@@ -92,7 +128,8 @@ function ReviewBody({
 
 /**
  * One card of the Needs you window: a question or permission answered the way
- * its chat answers it, under the window's own top line; a finished or failed
+ * its chat answers it, under the window's own top line; a chat whose terminal
+ * is to be closed; a finished or failed
  * chat, one that needs a decision or one whose Reply did not go out; a review
  * item with its Settings row; a Settings notice.
  */
@@ -119,6 +156,8 @@ export function AttentionCardBody({
           onAnswer={onAnswer}
         />
       );
+    case 'terminal':
+      return <TerminalBody card={card} />;
     case 'decision':
     case 'finished':
     case 'failed':

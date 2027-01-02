@@ -59,6 +59,7 @@ describe('boardWaitsOf', () => {
     const waits = boardWaitsOf(CARDS, notices);
     const inbox = attentionCardsOf({
       requests: [],
+      asking: [],
       boardCards: CARDS,
       items: [],
       waiting: null,

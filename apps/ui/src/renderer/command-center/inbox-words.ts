@@ -41,6 +41,7 @@ export interface ThreadNeed {
 const NEED_WORD: Partial<Record<AttentionKind, string>> = {
   question: 'Answer',
   approval: 'Allow',
+  terminal: 'Close terminal',
   failed: 'Try again',
   unsent: 'Send again',
   'unsent-reply': 'Send again',
@@ -79,6 +80,8 @@ export function decisionWordOf(
   return action === null ? 'Decide' : ACTION_WORD[action];
 }
 
+const TERMINAL_LINE = 'Close its terminal on your Mac to go on.';
+
 function needWordOf(card: AttentionCard): string | null {
   if (card.kind === 'decision') {
     return decisionWordOf(card.card);
@@ -96,6 +99,8 @@ export function cardLineOf(card: AttentionCard): string {
     case 'approval':
     case 'unsent':
       return askWordsOf(card.request);
+    case 'terminal':
+      return TERMINAL_LINE;
     case 'decision':
       return (
         decisionOf(card.card.run, outcomeOutdatedOf(card.card))?.text ??
@@ -210,6 +215,7 @@ export interface InboxStackView {
 export const CARD_VERB: Record<AttentionKind, string> = {
   question: 'asks',
   approval: 'asks permission',
+  terminal: 'waits for you to close its terminal',
   unsent: 'did not get your answer',
   'unsent-reply': 'did not get your reply',
   decision: 'needs your decision',
@@ -223,6 +229,7 @@ export const CARD_VERB: Record<AttentionKind, string> = {
 /** The same on the chat list's card, whose one header line also holds the age and the counts. */
 const STACK_VERB: Record<AttentionKind, string> = {
   ...CARD_VERB,
+  terminal: 'waits for you',
   unsent: 'not sent',
   'unsent-reply': 'not sent',
   decision: 'needs a decision',
@@ -248,7 +255,11 @@ export interface InboxWait {
 
 /** The board has no card for a project's own chat or an editing one, so their requests carry the title. */
 function requestTitleOf(card: AttentionCard): string | null {
-  return 'request' in card ? card.request.title : null;
+  return 'request' in card
+    ? card.request.title
+    : 'thread' in card
+      ? card.thread.title
+      : null;
 }
 
 export function inboxWaitsOf(

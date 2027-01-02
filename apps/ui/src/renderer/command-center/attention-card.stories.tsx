@@ -129,6 +129,23 @@ export const Finished: Story = {
   },
 };
 
+/** A chat whose conversation the user has open in a terminal: what to close, and Open chat. */
+export const TerminalToClose: Story = {
+  args: {
+    card: {
+      key: 'terminal:t3',
+      at: null,
+      kind: 'terminal',
+      thread: {
+        runId: 't3',
+        title: 'Move the billing export to one file per account',
+        awaiting: 'terminal',
+        lastActivityAt: '2026-11-27T10:00:00.000Z',
+      },
+    },
+  },
+};
+
 /** A failed solo thread: Retry first, Archive set apart. */
 export const Failed: Story = {
   args: {

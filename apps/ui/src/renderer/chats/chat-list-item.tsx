@@ -378,7 +378,7 @@ export const ChatListItem = memo(function ChatListItem({
       ? withoutWord(need.word, need.text)
       : (need?.text ?? null);
   const said =
-    need !== null && need.word !== null
+    need !== null && need.word !== null && need.kind !== 'terminal'
       ? {
           word: need.word,
           text:

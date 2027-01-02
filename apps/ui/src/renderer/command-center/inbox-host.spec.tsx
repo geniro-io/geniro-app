@@ -953,6 +953,43 @@ describe('InboxHost — what it reads', () => {
     expect(dismissDone).toHaveBeenCalledWith('manager-1', null, 'f1');
   });
 
+  it('counts a terminal to close once per chat everywhere, the manager’s and a system chat’s too, and opens that chat', async () => {
+    const card = boardCard('run-t', { status: 'running', title: 'Ship it' });
+    fakes.board = boardOf(
+      [{ ...card, run: { ...card.run, awaiting: 'terminal' } }],
+      { manager: managerRun(), managerAwaiting: 'terminal' },
+    );
+    listRead(
+      [],
+      [
+        {
+          runId: 'system-1',
+          title: 'Edit the team',
+          awaiting: 'terminal',
+          lastActivityAt: '2026-11-27T10:00:00.000Z',
+        },
+      ],
+    );
+    await draw();
+
+    expect(needsYouOf(store.view.get())).toBe(3);
+    expect(setDockBadge).toHaveBeenLastCalledWith(3);
+    expect([...store.view.get().needs.keys()].sort()).toEqual([
+      'manager-1',
+      'run-t',
+      'system-1',
+    ]);
+
+    await openInbox('terminal:run-t');
+    await pastTheGuard();
+    await press(
+      inGallery(
+        '[data-card-key="terminal:run-t"] [data-slot="attention-terminal-go"]',
+      ),
+    );
+    expect(onOpenThread).toHaveBeenCalledWith('run-t');
+  });
+
   it('keeps an old finish nobody marked in the Inbox, after the unread ones, until the thread is read', async () => {
     const marks = { attentionAt: null, seenAt: null, lastReadRootSeq: null };
     fakes.board = boardOf([

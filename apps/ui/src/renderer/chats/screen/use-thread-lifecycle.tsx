@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useLayoutEffect } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 
 import type {
   ArchiveChatLessonsEnum,
@@ -13,6 +13,7 @@ import { useWrittenRef } from '../../components/use-written-ref';
 import { daemonErrorCode, daemonErrorDetail } from '../../daemon-api';
 import { currentRunSettings } from '../../run-settings';
 import { clearFailureFrom, stripFailureOf } from '../../strip-failure';
+import { withCleanup } from '../../with-cleanup';
 import type { ActivityPreset, ActivityWindow } from '../activity-window';
 import { forgetReadMark } from '../read-marks';
 import { readRunById } from '../read-run';
@@ -498,12 +499,17 @@ export function useThreadLifecycle({
     });
   }, [deactivateRun, settleGoneRecipient]);
 
+  /** The open chats on their way back from the archive, which leave no half. */
+  const restoringRef = useRef(new Set<string>());
   /**
    * A thread left the list, deleted or archived: the pane it stands in gives it
    * up. The page's own pane decides for both, since it alone holds the list.
    */
   const closeGoneThread = useLatestCallback(
     (runId: string): void => {
+      if (restoringRef.current.has(runId)) {
+        return;
+      }
       const elsewhere = split !== null && !pane.ownsList;
       if (!elsewhere && split?.split.closeRun(runId) !== true) {
         closeOpenThread();
@@ -679,41 +685,45 @@ export function useThreadLifecycle({
    * conversation usable again — so on the one scope that would drop the row
    * (`Archived only`) it moves the sidebar to the desk and keeps the thread
    * open, rather than taking the hand-back branch and landing the user on the
-   * landing composer, which is the opposite of what the button says.
+   * landing composer, which is the opposite of what the button says. The
+   * daemon's broadcast of the change may come before the answer.
    */
-  const handleUnarchiveOpenRun = useLatestCallback(
-    (runId: string): void => {
-      void currentAnswer(() => chatApi.unarchiveChat({ runId }))
-        .then(async (run) => {
+  const restoreRun = useLatestCallback(
+    (runId: string): Promise<void> => {
+      restoringRef.current.add(runId);
+      return withCleanup(
+        async () => {
+          const run = await currentAnswer(() =>
+            chatApi.unarchiveChat({ runId }),
+          );
           if (run === null) {
             return;
           }
           if (chatScope === 'archived' && run.archivedAt === null) {
             showScope('active');
-            await activateRun(runId);
-            return;
           }
-          // `all` keeps it listed; the re-file is what re-enables the composer.
+          // The re-file is what re-enables the composer.
           placeRun(run, closeGoneThread);
-        })
-        .catch((err: unknown) =>
+        },
+        () => void restoringRef.current.delete(runId),
+      );
+    },
+    [chatApi, chatScope, showScope, currentAnswer, placeRun, closeGoneThread],
+  );
+  /** The list is the page's own pane's, so that one restores a chat of either half; what fails is said in the half pressed. */
+  const handleUnarchiveOpenRun = useLatestCallback(
+    (runId: string): void => {
+      const page = split === null || pane.ownsList ? null : split.split.page();
+      void (page === null ? restoreRun(runId) : page.restoreRun(runId)).catch(
+        (err: unknown) =>
           setError(
             stripFailureOf(err, {
               action: 'restore the chat from the archive',
             }),
           ),
-        );
+      );
     },
-    [
-      chatApi,
-      chatScope,
-      showScope,
-      activateRun,
-      currentAnswer,
-      placeRun,
-      closeOpenThread,
-      setError,
-    ],
+    [split, pane.ownsList, restoreRun, setError],
   );
 
   const handleActivityWindow = useLatestCallback(
@@ -876,6 +886,7 @@ export function useThreadLifecycle({
     handleUnarchiveRun,
     dismissArchiveFor,
     handleUnarchiveOpenRun,
+    restoreRun,
     archiveDialog,
     confirmDelete,
     resumeSession,

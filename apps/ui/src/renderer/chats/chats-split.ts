@@ -42,6 +42,8 @@ export interface PaneSurface {
   renameRun: (runId: string) => void;
   archiveRun: (runId: string) => void;
   deleteRun: (runId: string) => void;
+  /** Bring a chat back from the archive and leave it where it stands. */
+  restoreRun: (runId: string) => Promise<void>;
   sendCallMessage: CallMessageSend;
   /** Whether the daemon no longer has this thread; a read that failed says nothing. */
   isGone: (runId: string) => Promise<boolean>;
@@ -62,7 +64,10 @@ export interface SplitState {
   managerDetails: boolean;
   /** The state of the thread in the second pane, as that pane reads it. */
   sideStatus: RunStatusKind | null;
+  /** The share of the left half, the user's own for every pair. */
   share: number;
+  /** Counts the times the page went to a half by itself: the cursor goes along. */
+  visits: number;
   /** Counts the pairs opened, so what was decided in one is not carried into the next. */
   pairs: number;
 }
@@ -75,6 +80,7 @@ export const LONE: SplitState = {
   managerDetails: false,
   sideStatus: null,
   share: EVEN_SHARE,
+  visits: 0,
   pairs: 0,
 };
 
@@ -140,6 +146,9 @@ export interface ChatsSplit {
   inActive: (act: (surface: PaneSurface) => void) => void;
   /** Open beside what the page shows. `right` replaces the right half of a pair, whichever is active. */
   openBeside: (runId: string, place?: 'inactive' | 'right') => void;
+  /** Make this pane the active one, the cursor in its message field. */
+  goTo: (pane: PaneId) => void;
+  /** Make this pane the active one; the cursor is the user's own to place. */
   focus: (pane: PaneId) => void;
   /** A press landed in this pane, which makes it the active one. */
   press: (pane: PaneId) => void;
@@ -160,8 +169,8 @@ export interface ChatsSplit {
   stored: () => StoredPair | null;
 }
 
-export function createChatsSplit(): ChatsSplit {
-  let state = LONE;
+export function createChatsSplit(share = EVEN_SHARE): ChatsSplit {
+  let state: SplitState = { ...LONE, share };
   const listeners = new Set<() => void>();
   const surfaces = new Map<PaneId, PaneSurface>();
   /** What a pane still being mounted is to do once it is there. */
@@ -276,6 +285,12 @@ export function createChatsSplit(): ChatsSplit {
     }
   };
 
+  const goTo = (pane: PaneId): void => {
+    if (isPair(state) && state.panes.includes(pane)) {
+      write({ active: pane, visits: state.visits + 1 });
+    }
+  };
+
   const close = (pane: PaneId): void => {
     if (!isPair(state) || !state.panes.includes(pane)) {
       return;
@@ -365,7 +380,9 @@ export function createChatsSplit(): ChatsSplit {
       const shown = paneShowing(content);
       if (shown !== null) {
         const pair = isPair(state);
-        focus(shown);
+        if (shown !== state.active) {
+          goTo(shown);
+        }
         const lands = content.kind === 'chat' && then !== undefined;
         if (!pair && content.kind !== 'manager' && !lands) {
           show(shown, content);
@@ -394,7 +411,9 @@ export function createChatsSplit(): ChatsSplit {
       const content: HalfContent = { kind: 'chat', runId };
       const shown = paneShowing(content);
       if (shown !== null) {
-        focus(shown);
+        if (shown !== state.active) {
+          goTo(shown);
+        }
         return;
       }
       if (isPair(state)) {
@@ -411,12 +430,12 @@ export function createChatsSplit(): ChatsSplit {
         panes: [stays, pane],
         active: pane,
         runs: { ...state.runs, [pane]: runId },
-        share: EVEN_SHARE,
         pairs: state.pairs + 1,
       });
       shareColumns(columns);
       show(pane, content);
     },
+    goTo,
     focus,
     press: (pane) => {
       activatedByPress = isPair(state) && state.active !== pane;
@@ -448,8 +467,8 @@ export function createChatsSplit(): ChatsSplit {
     syncManager: (open, asked) => {
       if (open && state.manager !== null) {
         // An echo of what this store told the shell moves nothing.
-        if (asked) {
-          focus(state.manager);
+        if (asked && state.manager !== state.active) {
+          goTo(state.manager);
         }
       } else if (open) {
         if (state.panes.length === 1 && state.active === 'side') {
@@ -470,7 +489,7 @@ export function createChatsSplit(): ChatsSplit {
       }
     },
     setShare: (share) => write({ share }),
-    restore: ({ left, right, active, share, details, browser }) => {
+    restore: ({ left, right, active, details, browser }) => {
       const panes: readonly PaneId[] = ['main', 'side'];
       const held = (content: HalfContent): string | null =>
         content.kind === 'chat' ? content.runId : null;
@@ -478,7 +497,6 @@ export function createChatsSplit(): ChatsSplit {
         panes,
         active: active === 'left' ? 'main' : 'side',
         runs: { main: held(left), side: held(right) },
-        share,
         pairs: state.pairs + 1,
       });
       shareColumns(columnsOf(details, browser));
@@ -495,7 +513,6 @@ export function createChatsSplit(): ChatsSplit {
         left: contentOf(state, left),
         right: contentOf(state, right),
         active: state.active === left ? 'left' : 'right',
-        share: state.share,
         details: columns.get(AGENTS_PANEL_COLLAPSED_FLAG) === false,
         browser: columns.get(BROWSER_PANE_OPEN_KEY) === true,
       };

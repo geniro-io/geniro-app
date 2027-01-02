@@ -195,7 +195,7 @@ export function ChatDialogs({
   } = threadChanges;
   const {
     captureCurrentRunConfig,
-    applyRunConfigToComposer,
+    startFromSetup,
     saveRunConfig,
     deleteRunConfig,
     reorderRunConfigs,
@@ -423,7 +423,7 @@ export function ChatDialogs({
         capabilitiesLoading={capabilitiesLoading}
         approvalCapabilityFor={approvalCapabilityFor}
         captureCurrent={captureCurrentRunConfig}
-        onApply={(config) => void applyRunConfigToComposer(config)}
+        onApply={startFromSetup}
         onSave={saveRunConfig}
         onDelete={deleteRunConfig}
         onReorder={reorderRunConfigs}

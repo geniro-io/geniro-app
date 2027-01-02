@@ -8,8 +8,6 @@ export interface StoredPair {
   left: HalfContent;
   right: HalfContent;
   active: 'left' | 'right';
-  /** The share of the left half. */
-  share: number;
   /** Whether Details and the browser stand beside the pair. */
   details: boolean;
   browser: boolean;
@@ -17,7 +15,19 @@ export interface StoredPair {
 
 export const PAIR_KEY = 'geniro:chats-pair';
 
+/** The share of the left half, kept apart from the pair: the next pair opens at it. */
+export const SHARE_KEY = 'geniro:chats-pair-share';
+
 export const EVEN_SHARE = 0.5;
+
+export function readStoredShare(): number {
+  const share = Number(keptOnDevice(SHARE_KEY));
+  return share > 0 && share < 1 ? share : EVEN_SHARE;
+}
+
+export function storeShare(share: number): void {
+  keepOnDevice(SHARE_KEY, String(share));
+}
 
 export function sameContent(a: HalfContent, b: HalfContent): boolean {
   return a.kind === 'chat'
@@ -45,7 +55,7 @@ export function readStoredPair(): StoredPair | null {
     const value = (JSON.parse(raw) ?? {}) as Record<string, unknown>;
     const left = contentOf(value.left);
     const right = contentOf(value.right);
-    const { active, share } = value;
+    const { active } = value;
     if (
       left === null ||
       right === null ||
@@ -58,10 +68,6 @@ export function readStoredPair(): StoredPair | null {
       left,
       right,
       active,
-      share:
-        typeof share === 'number' && share > 0 && share < 1
-          ? share
-          : EVEN_SHARE,
       details: value.details === true,
       browser: value.browser === true,
     };

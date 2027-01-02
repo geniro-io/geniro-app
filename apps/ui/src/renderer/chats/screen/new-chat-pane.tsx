@@ -106,7 +106,7 @@ export function NewChatPane({
   const { insertFastAction, skills, hasContent, git } = vocabulary;
   const {
     sendWaitsFor,
-    applyRunConfigToComposer,
+    startFromSetup,
     goneFromPlace,
     openUnsent,
     deleteUnsent,
@@ -296,7 +296,7 @@ export function NewChatPane({
               colorOf={(projectId) =>
                 whereProjects.find((project) => project.id === projectId)?.color
               }
-              onApply={(config) => void applyRunConfigToComposer(config)}
+              onApply={startFromSetup}
               onManage={() => {
                 setRunConfigPickerMode('list');
                 setRunConfigPickerOpen(true);

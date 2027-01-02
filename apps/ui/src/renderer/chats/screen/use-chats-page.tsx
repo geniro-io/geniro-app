@@ -6,7 +6,6 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { flushSync } from 'react-dom';
 
 import { CHAT_LIST_WIDTH } from '../../../shared/contracts';
 import { useSideColumnHidden } from '../../components/side-column';
@@ -24,7 +23,12 @@ import {
 import { AGENTS_PANEL_COLLAPSED_FLAG } from '../panel-flags';
 import { halfOf, hiddenPaneOf, type SplitPane } from '../split-pane';
 import { splitRoomOf } from '../split-room';
-import { readStoredPair, storePair } from '../split-store';
+import {
+  readStoredPair,
+  readStoredShare,
+  storePair,
+  storeShare,
+} from '../split-store';
 import {
   onSharedFlags,
   readSharedFlag,
@@ -44,13 +48,45 @@ import type { ChatsScreenInput } from './chats-screen';
 
 const COLUMN_FLAGS = [AGENTS_PANEL_COLLAPSED_FLAG, BROWSER_PANE_OPEN_KEY];
 
-/** Puts the cursor in the message field of one half. */
-function focusField(half: 'left' | 'right'): void {
-  document
-    .querySelector<HTMLTextAreaElement>(
-      `[data-half="${half}"] [data-slot="composer-card"] [data-slot="composer-field"]`,
-    )
-    ?.focus();
+/** The half the cursor is in. */
+const cursorHalf = (): string | undefined =>
+  document.activeElement?.closest<HTMLElement>('[data-half]')?.dataset.half;
+
+/** Puts the cursor in the message field of one half; where there is none, it leaves the other one's. Whether the field took it. */
+function focusField(half: 'left' | 'right'): boolean {
+  const field = document.querySelector<HTMLTextAreaElement>(
+    `[data-half="${half}"] [data-slot="composer-card"] [data-slot="composer-field"]`,
+  );
+  if (field !== null) {
+    field.focus();
+    void window.geniro.takeKeyboard().catch(() => undefined);
+  } else if (
+    document.activeElement instanceof HTMLElement &&
+    cursorHalf() !== half
+  ) {
+    document.activeElement.blur();
+  }
+  return field === null || document.activeElement === field;
+}
+
+/** The manager's chat is shown by the shell, a few frames after its half. */
+const SHOWN_WITHIN_FRAMES = 20;
+
+/** {@link focusField}, tried until the field is on show or another half is in use; the answer gives up. */
+function focusFieldOnceShown(half: 'left' | 'right'): () => void {
+  let frame = 0;
+  const tryIn = (framesLeft: number): void => {
+    if (
+      document.querySelector(`[data-half="${half}"][data-half-active]`) !==
+        null &&
+      !focusField(half) &&
+      framesLeft > 0
+    ) {
+      frame = requestAnimationFrame(() => tryIn(framesLeft - 1));
+    }
+  };
+  tryIn(SHOWN_WITHIN_FRAMES);
+  return () => cancelAnimationFrame(frame);
 }
 
 /** The Chats page on a Mac: its own pane with the list, and a second one while two chats are open. */
@@ -66,7 +102,7 @@ export function useChatsPage(props: ChatsScreenInput) {
     onFolderChange,
     onSplitChange,
   } = props;
-  const [split] = useState(createChatsSplit);
+  const [split] = useState(() => createChatsSplit(readStoredShare()));
   const state = useSplitState(split);
   const pair = isPair(state);
 
@@ -95,17 +131,27 @@ export function useChatsPage(props: ChatsScreenInput) {
 
   const [grid, setGrid] = useState<HTMLElement | null>(null);
   const [width, setWidth] = useState(0);
+  /** The page's columns have the width they were last measured at: off screen they have none. */
+  const [measured, setMeasured] = useState(true);
   const laidOut = pair || state.panes[0] === 'side';
   useLayoutEffect(() => {
     if (grid === null || !laidOut || typeof ResizeObserver === 'undefined') {
       setWidth(0);
+      setMeasured(true);
       return;
     }
-    const observer = new ResizeObserver(() => setWidth(grid.clientWidth));
-    setWidth(grid.clientWidth);
+    const measure = (): void => {
+      const { clientWidth } = grid;
+      setMeasured(clientWidth > 0);
+      if (clientWidth > 0) {
+        setWidth(clientWidth);
+      }
+    };
+    const observer = new ResizeObserver(measure);
+    measure();
     observer.observe(grid);
     return () => observer.disconnect();
-  }, [grid, laidOut]);
+  }, [grid, laidOut, active]);
 
   const columnsRunId = state.runs[columnsPaneOf(state)];
   useWatchedThreadFlags(columnsRunId, COLUMN_FLAGS);
@@ -192,7 +238,10 @@ export function useChatsPage(props: ChatsScreenInput) {
   }, [split, managerOpen, managerAsks]);
 
   useEffect(() => {
-    const keep = (): void => storePair(split.stored());
+    const keep = (): void => {
+      storePair(split.stored());
+      storeShare(split.get().share);
+    };
     keep();
     const offState = split.subscribe(keep);
     const offFlags = onSharedFlags((writer) => {
@@ -220,26 +269,43 @@ export function useChatsPage(props: ChatsScreenInput) {
     }
   }, [managerBeside, onActiveRunChange, onTitleChange, onFolderChange]);
 
-  const goTo = useLatestCallback(
-    (half: 'left' | 'right'): void => {
-      const pane = state.panes[half === 'left' ? 0 : 1];
-      if (pane !== undefined) {
-        flushSync(() => split.focus(pane));
-        focusField(half);
-      }
-    },
-    [state.panes, split],
+  const activeHalf = halfOf(state, state.active);
+  // After a dialog that closed in the same press gave the focus back.
+  useEffect(
+    () =>
+      state.visits === 0 || activeHalf === null
+        ? undefined
+        : focusFieldOnceShown(activeHalf),
+    [state.visits],
   );
+  // A press that keeps the focus where it was must not leave the cursor in the half left behind.
+  useEffect(() => {
+    if (activeHalf === null) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      const at = cursorHalf();
+      if (at !== undefined && at !== activeHalf) {
+        focusField(activeHalf);
+      }
+    });
+    return () => clearTimeout(timer);
+  }, [activeHalf]);
+  const goTo = (half: 'left' | 'right'): void => {
+    const pane = state.panes[half === 'left' ? 0 : 1];
+    if (pane !== undefined) {
+      split.goTo(pane);
+    }
+  };
   useShortcuts(
     {
       'left-chat': () => goTo('left'),
       'right-chat': () => goTo('right'),
       'focus-composer': () => {
-        const half = halfOf(state, state.active);
-        if (half === null || state.manager !== state.active) {
+        if (activeHalf === null || state.manager !== state.active) {
           return false;
         }
-        focusField(half);
+        focusField(activeHalf);
       },
     },
     active && pair,
@@ -301,6 +367,7 @@ export function useChatsPage(props: ChatsScreenInput) {
       state,
       room,
       width,
+      measured,
       sends,
       calls,
       list: {
@@ -323,6 +390,7 @@ export function useChatsPage(props: ChatsScreenInput) {
       state,
       room,
       width,
+      measured,
       sends,
       calls,
       autoHidden,

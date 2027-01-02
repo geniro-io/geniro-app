@@ -901,6 +901,7 @@ function ChatsSurface({
                             runGroups={runGroups}
                             titleOf={titleOfRun}
                             asks={threadNotices.owesRun}
+                            managerAsks={threadNotices.managerAsks}
                             terminalSlotRef={terminalSlotRef}
                             listShown={!listCollapsed}
                           />

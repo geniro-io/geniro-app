@@ -49,6 +49,8 @@ A line marked (user decision) is not reopened without asking the user.
 
 - Only chats stand in a half: a thread, the manager or a new chat, on the Mac alone.
 - A plain click opens in the half in use; the menu, ⌥-click and a drop open beside it. What a press inside a half or Tab activates, a focus the app moves by itself does not.
+- Whatever takes the page to the other half takes the cursor there too, out of a browser page as well (`split.goTo`): what is typed never goes to the half left behind.
+- The share of the halves is the device's, kept apart from the pair: the next pair opens at it.
 - Who gives way: the list, the browser down to its least, the older of two side columns, then the half not in use, which waits behind its name. Changing the half in use moves and resizes nothing. The widths are one function (`split-room.ts`).
 - Whether Details and the browser stand is the pair's, not each thread's, and both belong to the half in use; over a new chat or the manager they stay on the thread beside it until the manager's own Details are opened.
 - The terminal stands under both halves.

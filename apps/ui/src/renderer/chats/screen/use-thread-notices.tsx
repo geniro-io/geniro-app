@@ -333,12 +333,28 @@ export function useThreadNotices({
           : [...runs, ...offScopeRuns],
     [runs, offScopeRuns, pane.ownsList],
   );
+  const ownRowOnly = split?.id === 'side';
+  /** The threads whose waits this pane shows: all of them on the page, its own in the second half. */
+  const waitingRuns = useMemo(
+    () =>
+      !ownRowOnly
+        ? notifiedRuns
+        : activeRun === null
+          ? NO_NOTIFIED_RUNS
+          : [activeRun],
+    [ownRowOnly, notifiedRuns, activeRun],
+  );
+  /** Coming back to the page, two halves are not looked at before it is known which of them have room. */
+  const placed = !pane.pair || split === null || split.measured;
   /** Whether this pane is on screen: a half that waits for room is not looked at. */
-  const shown = active && !pane.hidden && !pane.parked;
+  const shown = active && placed && !pane.hidden && !pane.parked;
   const watchedRunId = shown && showsRequestedThread ? activeRunId : null;
   /** The thread in the other half, looked at as much as this one. */
   const watchedBeside =
-    active && split !== null && hiddenPaneOf(split.state, split.room) !== 'side'
+    active &&
+    placed &&
+    split !== null &&
+    hiddenPaneOf(split.state, split.room) !== 'side'
       ? sideRunId
       : null;
 
@@ -431,7 +447,7 @@ export function useThreadNotices({
   const waiting = useMemo(
     () =>
       waitReadings(
-        notifiedRuns.filter(
+        waitingRuns.filter(
           (run) => run.archivedAt === null || run.archivedAt === undefined,
         ),
         {
@@ -446,7 +462,7 @@ export function useThreadNotices({
         },
       ),
     [
-      notifiedRuns,
+      waitingRuns,
       askingRunId,
       unfocusedRunStatus,
       unfocusedAgentStoppedStatus,
@@ -479,6 +495,10 @@ export function useThreadNotices({
   const inboxView = inbox?.view ?? NO_INBOX;
   const needs = useLiveValueFact(inboxView, (view) => view.needs);
   const needsYou = useLiveValueFact(inboxView, needsYouOf);
+  const managerAsks = useLiveValueFact(
+    inboxView,
+    ({ manager }) => (manager?.need ?? null) !== null,
+  );
   const needsYouFailed = useLiveValueFact(
     inboxView,
     (view) => view.failure !== null && !view.counted,
@@ -613,6 +633,7 @@ export function useThreadNotices({
     showsRequestedThread,
     needsYou,
     needsYouFailed,
+    managerAsks,
     standingFlag,
     activeDecision,
     activeStill:

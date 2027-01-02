@@ -208,7 +208,8 @@ export function useFollowUps({
   });
 
   useEffect(() => {
-    if (client === null) {
+    // One queue, one listener: the page's own pane hears for both halves.
+    if (client === null || split?.id === 'side') {
       return;
     }
     const offChanged = client.onSignInsChanged(drainAwaitingSignIn);
@@ -217,7 +218,7 @@ export function useFollowUps({
       offChanged();
       offConnected();
     };
-  }, [client, drainAwaitingSignIn]);
+  }, [client, split?.id, drainAwaitingSignIn]);
 
   /** Hand one message to the run, or to its queue. Answers false when it went to neither. */
   const deliverFollowUp = useLatestCallback(

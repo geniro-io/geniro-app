@@ -49,6 +49,7 @@ export function usePaneSurface({
     renameRun: commands.renameRun,
     archiveRun: lifecycle.handleArchiveRun,
     deleteRun: runActions.handleDeleteRun,
+    restoreRun: lifecycle.restoreRun,
     sendCallMessage: openRun.sendCallMessage,
     isGone: (runId) =>
       readRunById(chatApi, teamApi, runId, { includeSystem: true }).then(
@@ -73,6 +74,7 @@ export function usePaneSurface({
       renameRun: (runId) => latestRef.current.renameRun(runId),
       archiveRun: (runId) => latestRef.current.archiveRun(runId),
       deleteRun: (runId) => latestRef.current.deleteRun(runId),
+      restoreRun: (runId) => latestRef.current.restoreRun(runId),
       sendCallMessage: (...message) =>
         latestRef.current.sendCallMessage(...message),
       isGone: (runId) => latestRef.current.isGone(runId),

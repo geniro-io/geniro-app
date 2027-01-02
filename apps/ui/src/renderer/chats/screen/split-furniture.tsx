@@ -10,6 +10,7 @@ export function SplitFurniture({
   runGroups,
   titleOf,
   asks,
+  managerAsks,
   terminalSlotRef,
   listShown,
 }: {
@@ -18,6 +19,7 @@ export function SplitFurniture({
   titleOf: (runId: string) => string;
   /** Whether a thread waits on the user. */
   asks: (runId: string) => boolean;
+  managerAsks: boolean;
   terminalSlotRef?: (slot: HTMLElement | null) => void;
   listShown: boolean;
 }): React.JSX.Element {
@@ -43,8 +45,11 @@ export function SplitFurniture({
                     ? 'New chat'
                     : titleOf(content.runId),
               shown: pane === state.active,
-              asks: content.kind === 'chat' && asks(content.runId),
-              onShow: () => split.focus(pane),
+              asks:
+                content.kind === 'manager'
+                  ? managerAsks
+                  : content.kind === 'chat' && asks(content.runId),
+              onShow: () => split.goTo(pane),
             };
           })}
         />

@@ -29,6 +29,8 @@ export interface SplitPane {
   };
   /** The width of the page's columns together; 0 until it is measured. */
   width: number;
+  /** That width is today's: false while the page is off screen, when which halves show is not known. */
+  measured: boolean;
   /** The page's columns, as the page's own pane draws them. */
   setGrid: (grid: HTMLElement | null) => void;
   /** Where the second pane stands among them. */

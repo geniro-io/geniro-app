@@ -81,16 +81,10 @@ export function ChatListPane({
   const { setGlobalSearchOpen } = threadSearch;
   const { handleActivityWindow, newChat } = lifecycle;
   const { setupLibrary, dismissError } = newChatSetups;
-  // A saved setup fills the new chat of the half it opens in.
-  const savedConfigurationActions: SavedConfigurationActions = alone
-    ? newChatSetups.savedConfigurationActions
-    : {
-        ...newChatSetups.savedConfigurationActions,
-        onApply: (config) =>
-          split.split.open({ kind: 'new' }, (surface) =>
-            surface.savedSetups().onApply(config),
-          ),
-      };
+  const savedConfigurationActions: SavedConfigurationActions = {
+    ...newChatSetups.savedConfigurationActions,
+    onApply: newChatSetups.startFromSetup,
+  };
   const { listCollapsed, hideList } = inspector;
   const { needsYou, needsYouFailed } = threadNotices;
   const {

@@ -4,15 +4,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   PAIR_KEY,
   readStoredPair,
+  readStoredShare,
+  SHARE_KEY,
   type StoredPair,
   storePair,
+  storeShare,
 } from './split-store';
 
 const PAIR: StoredPair = {
   left: { kind: 'chat', runId: 'a' },
   right: { kind: 'manager' },
   active: 'right',
-  share: 0.6,
   details: true,
   browser: false,
 };
@@ -21,7 +23,7 @@ const stored = (over: Record<string, unknown>): string =>
   JSON.stringify({ ...PAIR, ...over });
 
 describe('the pair this device left open', () => {
-  afterEach(() => localStorage.removeItem(PAIR_KEY));
+  afterEach(() => localStorage.clear());
 
   it('comes back as it was, and not at all once one chat is left', () => {
     storePair(PAIR);
@@ -42,8 +44,12 @@ describe('the pair this device left open', () => {
     expect(readStoredPair()).toBeNull();
   });
 
-  it('falls back to even halves from a share out of range', () => {
-    localStorage.setItem(PAIR_KEY, stored({ share: 7 }));
-    expect(readStoredPair()?.share).toBe(0.5);
+  it('leaves the share of the halves behind, even again when it is out of range', () => {
+    storePair(PAIR);
+    storeShare(0.6);
+    storePair(null);
+    expect(readStoredShare()).toBe(0.6);
+    localStorage.setItem(SHARE_KEY, '7');
+    expect(readStoredShare()).toBe(0.5);
   });
 });

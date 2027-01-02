@@ -77,7 +77,8 @@ export function holdPageViewport(
         enabled: phone,
         maxTouchPoints: phone ? 5 : 1,
       });
-      await tapWithMouse(tab, phone);
+      // While the user picks an element main keeps their presses from the page, which it cannot do with a tap.
+      await tapWithMouse(tab, phone && tab.picker === null);
     }
   };
   const mine: Emulated = {

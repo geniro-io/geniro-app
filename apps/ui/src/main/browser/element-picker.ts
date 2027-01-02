@@ -1,6 +1,9 @@
 import { nativeImage } from 'electron';
 
-import type { BrowserPickedElement } from '../../shared/contracts';
+import {
+  type BrowserPickedElement,
+  PHONE_PAGE_WIDTH,
+} from '../../shared/contracts';
 import type { BrowserTab } from './browser-service';
 import { pictureInTurn, tapWithMouse } from './page-width';
 import {
@@ -37,7 +40,7 @@ interface PageMetrics {
   };
 }
 
-interface Point {
+export interface Point {
   x: number;
   y: number;
 }
@@ -73,6 +76,15 @@ const PRESSES: ReadonlySet<Electron.MouseInputEvent['type']> = new Set([
   'contextMenu',
 ]);
 
+/** What an agent's press carries of a pixel, where a mouse gives whole points: by it main tells the two apart. */
+const markOf = (): number => 0.2 + Math.random() * 0.2;
+/** Chromium keeps a place in single precision. */
+const MARK_PRECISION = 0.002;
+
+const carries = (place: number | undefined, mark: number): boolean =>
+  place !== undefined &&
+  Math.abs(place - Math.floor(place) - mark) < MARK_PRECISION;
+
 const FRAMES_OF_OTHER_SITES = {
   waitForDebuggerOnStart: false,
   flatten: true,
@@ -84,18 +96,37 @@ const FRAMES_OF_OTHER_SITES = {
  * press that no move came before, so no press gets past main: the element is
  * looked up under the point instead. A frame of another site is a page of its own to
  * Chromium and is inspected through a session of its own.
+ *
+ * An agent may work in the tab meanwhile. Its press meets the inspector and main
+ * like the user's own, so it goes through {@link letAgent}.
  */
 export class ElementPicker {
   /** The frames of other sites, by debugger session. */
   private readonly frames = new Map<string, Frame>();
   private stopped = false;
-  private reading = false;
+  /** From a click until its element is sent: another click meanwhile is dropped. */
+  private taking = false;
+  /** The reading of an element under way. */
+  private reading: Promise<void> | null = null;
+  /** Set while an agent has the page to itself. */
+  private agent: { mark: Point; done: PromiseWithResolvers<void> } | null =
+    null;
 
   constructor(
     private readonly tab: BrowserTab,
     private readonly events: PickerEvents,
-    private readonly tapsWithMouse: boolean,
   ) {}
+
+  private get tapsWithMouse(): boolean {
+    return this.tab.pageWidth === PHONE_PAGE_WIDTH;
+  }
+
+  private get mode(): typeof PICK_MODE | typeof NO_MODE {
+    if (this.agent !== null) {
+      return NO_MODE;
+    }
+    return this.reading === null ? PICK_MODE : UNSEEN_MODE;
+  }
 
   /** Sends everything at once: what a busy page answers late is still followed by what {@link stop} sends. */
   async start(): Promise<void> {
@@ -114,7 +145,11 @@ export class ElementPicker {
       return;
     }
     this.stopped = true;
-    if (this.tab.view.webContents.isDestroyed()) {
+    this.agent?.done.resolve();
+    // Gone with a page that closed itself, though Electron's typings say otherwise.
+    const contents = this.tab.view.webContents as
+      Electron.WebContents | undefined;
+    if (contents === undefined || contents.isDestroyed()) {
       return;
     }
     this.page.removeListener('message', this.hear);
@@ -132,6 +167,59 @@ export class ElementPicker {
       }),
       ...(this.tapsWithMouse ? [tapWithMouse(this.tab, true)] : []),
     ]);
+  }
+
+  /**
+   * Gives an agent the page for a press or a picture, with no frame drawn on it.
+   * The user's clicks stay kept from the page, and one made meanwhile is read
+   * right after. Presses sent at the point `mark` answers with are the agent's.
+   * Ends with `work`, or as `signal` trips.
+   */
+  async letAgent<T>(
+    signal: AbortSignal,
+    work: (mark: (at: Point) => Point) => Promise<T>,
+  ): Promise<T> {
+    signal.throwIfAborted();
+    const mine = {
+      mark: { x: markOf(), y: markOf() },
+      done: Promise.withResolvers<void>(),
+    };
+    const end = (): void => {
+      if (this.agent === mine) {
+        this.agent = null;
+        void this.show();
+      }
+      mine.done.resolve();
+    };
+    this.agent = mine;
+    signal.addEventListener('abort', end, { once: true });
+    try {
+      await this.reading;
+      await this.show();
+      return await work(({ x, y }) => ({
+        x: Math.floor(x) + mine.mark.x,
+        y: Math.floor(y) + mine.mark.y,
+      }));
+    } finally {
+      signal.removeEventListener('abort', end);
+      end();
+    }
+  }
+
+  /** Brings every inspector to the mode of the moment. */
+  private async show(): Promise<void> {
+    if (this.stopped) {
+      return;
+    }
+    const { mode } = this;
+    await Promise.allSettled(
+      this.sessions().flatMap((each) => [
+        this.send('Overlay.setInspectMode', mode, each),
+        ...(mode === PICK_MODE
+          ? []
+          : [this.send('Overlay.hideHighlight', {}, each)]),
+      ]),
+    );
   }
 
   private leave(session: string): void {
@@ -161,7 +249,7 @@ export class ElementPicker {
     await Promise.all([
       this.send('DOM.enable', {}, session),
       this.send('Overlay.enable', {}, session),
-      this.send('Overlay.setInspectMode', PICK_MODE, session),
+      this.send('Overlay.setInspectMode', this.mode, session),
       this.send(
         'Target.setAutoAttach',
         { autoAttach: true, ...FRAMES_OF_OTHER_SITES },
@@ -202,7 +290,7 @@ export class ElementPicker {
     event: Electron.Event,
     mouse: Electron.MouseInputEvent,
   ): void => {
-    if (!PRESSES.has(mouse.type)) {
+    if (!PRESSES.has(mouse.type) || this.isAgents(mouse)) {
       return;
     }
     event.preventDefault();
@@ -210,6 +298,14 @@ export class ElementPicker {
       void this.take(this.placeOf(mouse));
     }
   };
+
+  private isAgents({ globalX, globalY }: Electron.MouseInputEvent): boolean {
+    return (
+      this.agent !== null &&
+      carries(globalX, this.agent.mark.x) &&
+      carries(globalY, this.agent.mark.y)
+    );
+  }
 
   /** Where in the tab's view the press fell: a frame of another site is told its own place alone. */
   private placeOf({ x, y, globalX, globalY }: Electron.MouseInputEvent): Point {
@@ -226,32 +322,31 @@ export class ElementPicker {
   }
 
   private async take(place: Point): Promise<void> {
-    if (this.reading || this.stopped) {
+    if (this.taking) {
       return;
     }
-    this.reading = true;
+    this.taking = true;
+    while (this.agent !== null && !this.stopped) {
+      await this.agent.done.promise;
+    }
+    if (!this.stopped) {
+      this.reading = this.readAt(place);
+      await this.reading;
+      this.reading = null;
+      await this.show();
+    }
+    this.taking = false;
+  }
+
+  private async readAt(place: Point): Promise<void> {
     try {
       const { backendNodeId, session } = await this.nodeAt(place);
-      await Promise.allSettled(
-        this.sessions().flatMap((each) => [
-          this.send('Overlay.setInspectMode', UNSEEN_MODE, each),
-          this.send('Overlay.hideHighlight', {}, each),
-        ]),
-      );
+      await this.show();
       this.events.onPicked(await this.read(backendNodeId, session));
     } catch {
       this.events.onProblem(
         'That element could not be read. Point at it again, or pick one around it.',
       );
-    } finally {
-      this.reading = false;
-      if (!this.stopped) {
-        await Promise.allSettled(
-          this.sessions().map((each) =>
-            this.send('Overlay.setInspectMode', PICK_MODE, each),
-          ),
-        );
-      }
     }
   }
 

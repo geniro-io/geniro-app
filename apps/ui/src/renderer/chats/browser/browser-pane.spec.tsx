@@ -1133,6 +1133,50 @@ describe('BrowserPane — the page on show', () => {
     expect(heard).not.toHaveBeenCalled();
   });
 
+  it('lets the user stop an agent that works in the page they pick from', async () => {
+    const stop = vi.fn(() => Promise.resolve());
+    overrides.browserStopAgent = stop;
+    showState(run([tab({ picked: 0, drivenBy: 'Engineer' })]));
+    await render(pane());
+
+    await act(async () =>
+      container
+        .querySelector<HTMLElement>(
+          '[data-slot="browser-bar-note"] [data-slot="browser-driving-banner"] button',
+        )
+        ?.click(),
+    );
+
+    expect(stop).toHaveBeenCalledExactlyOnceWith(RUN, 't1');
+  });
+
+  it('goes on picking through a page that did not load, and can be ended there', async () => {
+    const pick = vi.fn<GeniroApi['browserPick']>(() => Promise.resolve());
+    overrides.browserPick = pick;
+    showState(run([tab({ picked: 0 })]));
+    await render(pane());
+
+    emit({
+      state: run([
+        tab({
+          picked: 0,
+          error: {
+            code: -102,
+            description: 'refused',
+            url: 'https://example.com/',
+            certificate: false,
+          },
+        }),
+      ]),
+      agentOpenedTabId: null,
+      dockedBack: false,
+    });
+    expect(pick).not.toHaveBeenCalled();
+
+    await act(async () => button('Select an element on the page').click());
+    expect(pick).toHaveBeenCalledExactlyOnceWith(RUN, 't1', false);
+  });
+
   it('stops picking once its page is out of sight', async () => {
     const pick = vi.fn<GeniroApi['browserPick']>(() => Promise.resolve());
     overrides.browserPick = pick;

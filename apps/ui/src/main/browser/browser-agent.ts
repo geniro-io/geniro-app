@@ -39,6 +39,7 @@ import {
   formatAxTree,
 } from './browser-snapshot';
 import { proxyConnectFailure } from './egress-proxy';
+import type { Point } from './element-picker';
 import type { PageDocument, RemoteObject } from './page-documents';
 import { pageMetricsCommand } from './page-width';
 import { attachDebugger, debuggerOf, type TabDebugger } from './tab-debugger';
@@ -517,7 +518,7 @@ async function centreOf(
   ctx: Ctx,
   backendNodeId: number,
   ref: string,
-): Promise<{ x: number; y: number }> {
+): Promise<Point> {
   try {
     await ctx.send('DOM.scrollIntoViewIfNeeded', { backendNodeId });
     const { model } = await ctx.send<{ model: { content: number[] } }>(
@@ -554,14 +555,26 @@ async function drawn(ctx: Ctx): Promise<void> {
   );
 }
 
+/** Has the user's picking of an element, which goes on, stand aside for `work`. */
+function besidePicking<T>(
+  { tab, op }: Ctx,
+  work: (mark: (at: Point) => Point) => Promise<T>,
+): Promise<T> {
+  return tab.picker === null
+    ? work((at) => at)
+    : tab.picker.letAgent(op.signal, work);
+}
+
 /** Presses a point of the page: a tap where the page is held at a phone's width. */
-async function pressAt(
-  ctx: Ctx,
-  point: { x: number; y: number },
-): Promise<void> {
+function pressAt(ctx: Ctx, point: Point): Promise<void> {
   // Input is placed in the view, which a held width draws larger or smaller than the page is.
   const scale = ctx.tab.viewport?.scale ?? 1;
-  const at = { x: point.x * scale, y: point.y * scale };
+  return besidePicking(ctx, (mark) =>
+    sendPress(ctx, mark({ x: point.x * scale, y: point.y * scale })),
+  );
+}
+
+async function sendPress(ctx: Ctx, at: Point): Promise<void> {
   if (ctx.tab.viewport?.phone === true) {
     await ctx.send('Input.dispatchTouchEvent', {
       type: 'touchStart',
@@ -1952,12 +1965,14 @@ async function execute(
       return tabOp(host, req, op.tab, [], (ctx) => scroll(ctx, op.ref, op.dy));
     case 'screenshot':
       return tabOp(host, req, op.tab, [], (ctx) =>
-        screenshot(ctx, {
-          fullPage: op.fullPage,
-          view: op.view,
-          ...(op.width === undefined ? {} : { width: op.width }),
-          ...(op.height === undefined ? {} : { height: op.height }),
-        }),
+        besidePicking(ctx, () =>
+          screenshot(ctx, {
+            fullPage: op.fullPage,
+            view: op.view,
+            ...(op.width === undefined ? {} : { width: op.width }),
+            ...(op.height === undefined ? {} : { height: op.height }),
+          }),
+        ),
       );
     case 'console':
       return tabOp(host, req, op.tab, [], readConsole);
@@ -2006,8 +2021,14 @@ async function execute(
         [],
         async (ctx) => {
           ctx.op.step = 'resizing the page';
-          await host.setPageWidth(req.runId, ctx.tab.id, PAGE_WIDTHS[op.width]);
-          await sleep(RESIZE_SETTLE_MS);
+          await besidePicking(ctx, async () => {
+            await host.setPageWidth(
+              req.runId,
+              ctx.tab.id,
+              PAGE_WIDTHS[op.width],
+            );
+            await sleep(RESIZE_SETTLE_MS);
+          });
           return { text: widthReply(ctx.tab) };
         },
         { readsCurrentPage: false },
@@ -2033,6 +2054,12 @@ async function execute(
       if (tab === undefined) {
         throw new AgentError(
           `No tab ${op.tab} in this chat — call browser_tabs`,
+        );
+      }
+      // The tab beside it would take the user's next click.
+      if (tab.picker !== null) {
+        throw new AgentError(
+          `The user is selecting an element in tab ${op.tab}, so it was left open — close it later`,
         );
       }
       await host.closeTab(req.runId, op.tab);

@@ -85,6 +85,7 @@ function rig() {
     op: null,
     attachedTo: { getContentBounds: () => ({ x: 400, y: 300 }) },
     viewport: null as { scale: number } | null,
+    pageWidth: null,
     view: {
       webContents: contents,
       getBounds: () => ({ x: 50, y: 30, width: 500, height: 400 }),
@@ -132,7 +133,7 @@ function rig() {
 describe('ElementPicker', () => {
   it('sends what the user clicked and goes on picking', async () => {
     const { tab, events, clicked, sendCommand, modes } = rig();
-    await new ElementPicker(tab, events, false).start();
+    await new ElementPicker(tab, events).start();
 
     clicked();
 
@@ -165,7 +166,7 @@ describe('ElementPicker', () => {
         { role: { value: 'button' }, name: { value: 'Pay my-passphrase' } },
       ],
     });
-    await new ElementPicker(tab, events, false).start();
+    await new ElementPicker(tab, events).start();
 
     clicked();
 
@@ -177,7 +178,7 @@ describe('ElementPicker', () => {
 
   it('finds an element of a frame of another site where the frame stands on the page', async () => {
     const { tab, page, events, clicked, sendCommand } = rig();
-    await new ElementPicker(tab, events, false).start();
+    await new ElementPicker(tab, events).start();
     page.emit('message', {}, 'Target.attachedToTarget', {
       sessionId: 's1',
       targetInfo: { targetId: 'f1', type: 'iframe' },
@@ -205,7 +206,7 @@ describe('ElementPicker', () => {
 
   it('keeps every press from the page, one no move came before included, and every button', async () => {
     const { tab, events, clicked, mouse } = rig();
-    const starting = new ElementPicker(tab, events, false).start();
+    const starting = new ElementPicker(tab, events).start();
 
     expect(clicked()).toBe(true);
     await starting;
@@ -219,7 +220,7 @@ describe('ElementPicker', () => {
   it('finds the element under the pointer on a page drawn smaller than it is', async () => {
     const { tab, events, clicked, sendCommand } = rig();
     Object.assign(tab, { viewport: { scale: 0.5 } });
-    await new ElementPicker(tab, events, false).start();
+    await new ElementPicker(tab, events).start();
 
     clicked({ x: 20, y: 25 });
 
@@ -238,7 +239,7 @@ describe('ElementPicker', () => {
       new Promise((resolve) => {
         shoot = () => resolve({ data: 'cG5n' });
       });
-    await new ElementPicker(tab, events, false).start();
+    await new ElementPicker(tab, events).start();
 
     clicked();
     await vi.waitFor(() => expect(shoot).not.toBeUndefined());
@@ -255,7 +256,7 @@ describe('ElementPicker', () => {
     answers['DOM.resolveNode'] = () => {
       throw new Error('No node with given id found');
     };
-    await new ElementPicker(tab, events, false).start();
+    await new ElementPicker(tab, events).start();
 
     clicked();
 
@@ -279,7 +280,7 @@ describe('ElementPicker', () => {
     ]) {
       answers[method] = () => busy;
     }
-    const picker = new ElementPicker(tab, events, false);
+    const picker = new ElementPicker(tab, events);
 
     const started = picker.start();
     const stopped = picker.stop();
@@ -289,13 +290,33 @@ describe('ElementPicker', () => {
     expect(modes().at(-1)).toBe('none');
   });
 
+  it('goes on picking after an agent was stopped in the middle of its press', async () => {
+    const { tab, events, clicked, modes } = rig();
+    const picker = new ElementPicker(tab, events);
+    await picker.start();
+    const agent = new AbortController();
+    const given = vi.fn();
+    void picker.letAgent(agent.signal, () => {
+      given();
+      return new Promise(() => {});
+    });
+    await vi.waitFor(() => expect(given).toHaveBeenCalledOnce());
+    expect(modes().at(-1)).toBe('none');
+
+    agent.abort();
+    expect(clicked()).toBe(true);
+
+    await vi.waitFor(() => expect(events.onPicked).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(modes().at(-1)).toBe('searchForNode'));
+  });
+
   it('stops on a page with a frame of another site, whose session then answers nothing more', async () => {
     const { tab, page, events, sendCommand, clicked } = rig();
     const answer = sendCommand.getMockImplementation()!;
     sendCommand.mockImplementation((method, params, session) =>
       session === undefined ? answer(method, params) : new Promise(() => {}),
     );
-    const picker = new ElementPicker(tab, events, false);
+    const picker = new ElementPicker(tab, events);
     await picker.start();
     page.emit('message', {}, 'Target.attachedToTarget', {
       sessionId: 's1',
@@ -310,7 +331,7 @@ describe('ElementPicker', () => {
 
   it('goes on picking after a frame left the page while an element of it was read', async () => {
     const { tab, page, events, answers, clicked } = rig();
-    await new ElementPicker(tab, events, false).start();
+    await new ElementPicker(tab, events).start();
     page.emit('message', {}, 'Target.attachedToTarget', {
       sessionId: 's1',
       targetInfo: { targetId: 'f1', type: 'iframe' },
@@ -344,7 +365,8 @@ describe('ElementPicker', () => {
 
   it('gives the page its clicks, and a phone its taps, back once it stops', async () => {
     const { tab, events, clicked, sendCommand, modes } = rig();
-    const picker = new ElementPicker(tab, events, true);
+    tab.pageWidth = 390;
+    const picker = new ElementPicker(tab, events);
     await picker.start();
     const taps = () =>
       sendCommand.mock.calls

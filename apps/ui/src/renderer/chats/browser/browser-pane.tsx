@@ -291,6 +291,8 @@ export function BrowserPane({
   const shown = visible && (windowed || !state.poppedOut);
   /** The tab whose page is on show here, the only one that can be searched or picked from. */
   const pageTabId = shown && !startPage && !noticeShown ? active.id : null;
+  /** The tab picking goes on in, through an error an agent's navigation met as well: the page may be back under the next click. */
+  const pickTabId = shown && !startPage ? active.id : null;
   const [findingIn, setFindingIn] = useState<string | null>(null);
   const findInputRef = useRef<HTMLInputElement | null>(null);
   const [clearing, setClearing] = useState<{
@@ -330,24 +332,25 @@ export function BrowserPane({
 
   const picking = active !== null && active.picked !== null;
   const pick = useLatestCallback((on: boolean): void => {
-    if (pageTabId !== null) {
-      attempt(window.geniro.browserPick(runId, pageTabId, on));
+    const tabId = on ? pageTabId : pickTabId;
+    if (tabId !== null) {
+      attempt(window.geniro.browserPick(runId, tabId, on));
     }
   }, []);
   // Nothing says that clicks still pick once the page is out of sight, so picking ends with it.
   useEffect(
     () =>
-      pageTabId === null
+      pickTabId === null
         ? undefined
         : () => {
             window.geniro
-              .browserPick(runId, pageTabId, false)
+              .browserPick(runId, pickTabId, false)
               .catch(() => undefined);
           },
-    [runId, pageTabId],
+    [runId, pickTabId],
   );
   useEffect(() => {
-    if (!picking || pageTabId === null) {
+    if (!picking || pickTabId === null) {
       return;
     }
     // Ahead of everything else Escape does here: it would stop the agent's turn from the message field.
@@ -360,10 +363,11 @@ export function BrowserPane({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [picking, pageTabId, pick]);
+  }, [picking, pickTabId, pick]);
   const isPickChord = useLatestCallback(
     (event: KeyboardEvent): boolean =>
-      pageTabId !== null && matchesShortcut(event, 'pick-element'),
+      (picking ? pickTabId : pageTabId) !== null &&
+      matchesShortcut(event, 'pick-element'),
     [],
   );
   const togglePick = useLatestCallback((): void => pick(!picking), []);
@@ -761,6 +765,9 @@ export function BrowserPane({
                 <span className="shrink-0 whitespace-pre"> · Esc</span>
               ) : null}
             </span>
+            {picking && drivingBanner !== null ? (
+              <span className="ml-auto flex min-w-0">{drivingBanner}</span>
+            ) : null}
           </span>
         )}
         <BrowserAddressField
@@ -784,7 +791,7 @@ export function BrowserPane({
           aria-label="Select an element on the page"
           aria-pressed={picking}
           title={`Select an element on the page (${primaryKeys('pick-element')})`}
-          disabled={pageTabId === null}
+          disabled={(picking ? pickTabId : pageTabId) === null}
           onClick={togglePick}>
           <SquareMousePointer />
         </Button>

@@ -223,6 +223,12 @@ vi.mock('electron', async () => {
     WebContentsView: View,
     clipboard: { writeText: vi.fn() },
     dialog: { showMessageBoxSync: h.showMessageBoxSync },
+    nativeImage: {
+      createFromBuffer: () => ({
+        getSize: () => ({ width: 300, height: 200 }),
+        crop: () => ({ toPNG: () => Buffer.from('png') }),
+      }),
+    },
     Menu: {
       buildFromTemplate: (template: (typeof h.menus)[number]['template']) => {
         const menu = { template, popup: vi.fn() };
@@ -678,6 +684,205 @@ describe('a picture for the message', () => {
       'The page has not loaded yet.',
     );
     expect(service.state('run-1').tabs[0]?.picked).toBeNull();
+  });
+});
+
+describe('an agent at work in a tab the user picks an element in', () => {
+  /** A page that takes input as Chromium's does: past main, and past the inspector while that is on. */
+  const pickedIn = async () => {
+    const { service, main } = makeService();
+    const id = await service.openTab('run-1', 'https://a.test/', {
+      openedBy: null,
+    });
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    const contents = h.views[0]!.webContents;
+    const reached: string[] = [];
+    let inspecting = false;
+    let tapsWithMouse = false;
+    const press = (who: string, type: string, x: number, y: number): void => {
+      const preventDefault = vi.fn();
+      if (!tapsWithMouse) {
+        contents.emit(
+          'before-mouse-event',
+          { preventDefault },
+          { type, button: 'left', x, y, globalX: x, globalY: y },
+        );
+      }
+      if (preventDefault.mock.calls.length === 0 && !inspecting) {
+        reached.push(`${who} ${type}`);
+      }
+    };
+    const userClicks = (): void => {
+      press('user', 'mouseDown', 100, 80);
+      press('user', 'mouseUp', 100, 80);
+    };
+    const meanwhile: { on: string; run: () => void } = {
+      on: '',
+      run: () => undefined,
+    };
+    const answers: Record<string, unknown> = {
+      'DOM.getNodeForLocation': { backendNodeId: 7 },
+      'DOM.describeNode': { node: {} },
+      'DOM.resolveNode': { object: { objectId: 'o1' } },
+      'DOM.getBoxModel': {
+        model: {
+          border: [90, 70, 110, 70, 110, 90, 90, 90],
+          content: [90, 70, 110, 70, 110, 90, 90, 90],
+        },
+      },
+      'Accessibility.getPartialAXTree': { nodes: [] },
+      'Accessibility.getFullAXTree': { nodes: [] },
+      'Page.getLayoutMetrics': {
+        cssVisualViewport: { pageX: 0, pageY: 0, scale: 1, zoom: 1 },
+      },
+      'Page.captureScreenshot': { data: 'cG5n' },
+      'Runtime.evaluate': { result: { value: [300, 200] } },
+      'Runtime.callFunctionOn': {
+        result: {
+          value: {
+            tag: 'button',
+            selector: '#pay',
+            text: 'Pay',
+            label: '',
+            hint: '',
+            url: 'https://a.test/',
+          },
+        },
+      },
+    };
+    Object.assign(contents, {
+      isDevToolsOpened: () => false,
+      mainFrame: { url: contents.url, origin: 'https://a.test' },
+      debugger: {
+        isAttached: () => true,
+        on: () => undefined,
+        removeListener: () => undefined,
+        sendCommand: async (method: string, params?: unknown) => {
+          const { mode, enabled, type, x, y } = (params ?? {}) as {
+            mode?: string;
+            enabled?: boolean;
+            type?: string;
+            x?: number;
+            y?: number;
+          };
+          if (method === 'Overlay.setInspectMode') {
+            inspecting = mode !== 'none';
+          } else if (method === 'Emulation.setEmitTouchEventsForMouse') {
+            tapsWithMouse = enabled === true;
+          } else if (method === 'Input.dispatchMouseEvent') {
+            if (type !== 'mouseMoved') {
+              press(
+                'agent',
+                type === 'mousePressed' ? 'mouseDown' : 'mouseUp',
+                x!,
+                y!,
+              );
+            }
+          }
+          if (method === meanwhile.on) {
+            meanwhile.run();
+          }
+          return answers[method] ?? {};
+        },
+      },
+    });
+    const cards: BrowserPicture[] = [];
+    main.webContents.send.mockImplementation(
+      (channel: string, picture: BrowserPicture) => {
+        if (channel === IPC.onBrowserPicture) {
+          cards.push(picture);
+          service.answerPicture(picture.id, {
+            refusal: null,
+            number: cards.length,
+          });
+        }
+      },
+    );
+    service.getTab('run-1', id)!.refs.set('e1', 41);
+    await service.setPicking('run-1', id, true);
+    const agent = (op: object) =>
+      runBrowserAgentRequest(service, {
+        id: 'r1',
+        runId: 'run-1',
+        memberName: 'Dev',
+        op: { tab: id, ...op },
+        allowedHosts: null,
+      });
+    const picking = (): boolean =>
+      service.state('run-1').tabs.find((tab) => tab.id === id)?.picked !== null;
+    return {
+      service,
+      id,
+      agent,
+      picking,
+      reached,
+      cards,
+      userClicks,
+      meanwhile,
+    };
+  };
+
+  it('has its clicks reach the page and the user theirs picked, in the middle of its own too', async () => {
+    const { agent, picking, reached, cards, userClicks, meanwhile } =
+      await pickedIn();
+    Object.assign(meanwhile, {
+      on: 'Input.dispatchMouseEvent',
+      run: userClicks,
+    });
+
+    expect(await agent({ kind: 'click', ref: 'e1' })).toMatchObject({
+      ok: true,
+    });
+
+    expect(reached).toEqual(['agent mouseDown', 'agent mouseUp']);
+    expect(picking()).toBe(true);
+    await vi.waitFor(() => expect(cards).toHaveLength(1));
+    userClicks();
+    await vi.waitFor(() => expect(cards).toHaveLength(2));
+    expect(reached).toHaveLength(2);
+  });
+
+  it.each([
+    { kind: 'snapshot', interactive: true, text: false },
+    { kind: 'screenshot', fullPage: false, view: false },
+    { kind: 'console' },
+    { kind: 'width', width: 'phone' },
+  ])('leaves it on through a $kind', async (op) => {
+    const { agent, picking, reached, cards, userClicks } = await pickedIn();
+
+    expect(await agent(op)).toMatchObject({ ok: true });
+
+    expect(picking()).toBe(true);
+    userClicks();
+    await vi.waitFor(() => expect(cards).toHaveLength(1));
+    expect(reached).toEqual([]);
+  });
+
+  it('is refused the closing of that tab alone, until the user is done', async () => {
+    const { service, id, agent, picking } = await pickedIn();
+    const other = await service.openTab('run-1', 'https://b.test/', {
+      openedBy: 'Dev',
+    });
+
+    expect(await agent({ kind: 'close', tab: other })).toMatchObject({
+      ok: true,
+    });
+    expect(await agent({ kind: 'close' })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('The user is selecting an element'),
+    });
+    expect(picking()).toBe(true);
+
+    await service.setPicking('run-1', id, false);
+    expect(await agent({ kind: 'close' })).toMatchObject({ ok: true });
+  });
+
+  it('keeps the page in front when it opens another, with the keyboard in the message field', async () => {
+    const { service, id } = await pickedIn();
+
+    await service.openTab('run-1', 'https://b.test/', { openedBy: 'Dev' });
+
+    expect(service.activeTabId('run-1')).toBe(id);
   });
 });
 

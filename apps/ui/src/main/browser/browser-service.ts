@@ -33,7 +33,6 @@ import {
   type BrowserTabLabel,
   type BrowserTabState,
   IPC,
-  PHONE_PAGE_WIDTH,
   type ProfileColor,
 } from '../../shared/contracts';
 import { installContextMenu } from '../context-menu';
@@ -497,7 +496,7 @@ export class BrowserService {
     if (
       chat.activeTabId === null ||
       init.openedBy === null ||
-      !this.isPaneInUse(chat)
+      !(this.isPaneInUse(chat) || this.isPicking(chat))
     ) {
       this.showTab(chat, id);
     }
@@ -878,6 +877,11 @@ export class BrowserService {
     );
   }
 
+  /** Whether the user's next click is on the page in front, wherever the keyboard is. */
+  private isPicking(chat: ChatBrowser): boolean {
+    return (chat.tabs.get(chat.activeTabId ?? '')?.picker ?? null) !== null;
+  }
+
   /**
    * The tab a Reload pressed while `contents` has the keyboard is for: the page
    * itself, or the one on show in the browser the user touched last there.
@@ -1015,7 +1019,6 @@ export class BrowserService {
     width: BrowserPageWidth | null,
   ): Promise<void> {
     const tab = this.requireTab(runId, tabId);
-    await this.stopPicking(tab);
     tab.pageWidth = width;
     this.relayout(runId);
     this.emitRun(runId);
@@ -1044,28 +1047,24 @@ export class BrowserService {
     if (holdsNoPage(tab.view.webContents)) {
       throw new Error('The page has not loaded yet.');
     }
-    const picker = new ElementPicker(
-      tab,
-      {
-        onPicked: ({ element, data }) => {
-          void this.sendPicture({
-            runId,
-            name: element.name,
-            data,
-            element,
-          }).then(({ refusal, number }) => {
-            if (refusal !== null) {
-              this.tellProblem(runId, refusal);
-            } else if (number !== null) {
-              tab.picked = number;
-              this.emitRun(runId);
-            }
-          });
-        },
-        onProblem: (problem) => this.tellProblem(runId, problem),
+    const picker = new ElementPicker(tab, {
+      onPicked: ({ element, data }) => {
+        void this.sendPicture({
+          runId,
+          name: element.name,
+          data,
+          element,
+        }).then(({ refusal, number }) => {
+          if (refusal !== null) {
+            this.tellProblem(runId, refusal);
+          } else if (number !== null) {
+            tab.picked = number;
+            this.emitRun(runId);
+          }
+        });
       },
-      tab.pageWidth === PHONE_PAGE_WIDTH,
-    );
+      onProblem: (problem) => this.tellProblem(runId, problem),
+    });
     tab.picker = picker;
     tab.picked = 0;
     this.emitRun(runId);
@@ -1397,9 +1396,6 @@ export class BrowserService {
   }
 
   attachAgentOp(tab: BrowserTab, op: AgentOp): void {
-    if (!op.observes) {
-      void this.stopPicking(tab);
-    }
     tab.op = op;
     op.bind(() => {
       if (tab.op === op) {

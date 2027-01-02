@@ -79,6 +79,48 @@ export function stoppedCommandsNote(
   };
 }
 
+/** What was still at work in a process closed because its conversation is open in a terminal. */
+export interface StoppedByTerminal {
+  /** The lines of the detached commands whose line was known. */
+  commands: readonly string[];
+  /** How many detached commands ran. */
+  running: number;
+  delegates: number;
+  /** The agent was carrying on by itself, with no turn asked of it. */
+  working: boolean;
+}
+
+/**
+ * Null when nothing was at work. `agent` names whose conversation it was, in a team.
+ * TWIN: the renderer reads `transcript` by its caption (`chats/commands-stopped.ts`).
+ */
+export function terminalStoppedNote(
+  { commands, running, delegates, working }: StoppedByTerminal,
+  agent: string | null,
+): Required<SessionNote> | null {
+  const stopped = [
+    ...(running > 0 ? [commandCount(running)] : []),
+    ...(delegates > 0
+      ? [delegates === 1 ? '1 sub-agent' : `${delegates} sub-agents`]
+      : []),
+  ];
+  if (stopped.length === 0 && !working) {
+    return null;
+  }
+  const what =
+    stopped.length === 0 ? 'its work in progress' : stopped.join(' and ');
+  const list = running === 0 ? '' : `:\n${commandList(commands, running)}`;
+  const whose =
+    agent === null ? 'This conversation' : `${agent}’s conversation`;
+  return {
+    transcript: `${whose} was opened in a terminal, so Geniro stopped ${what}${list === '' ? '.' : list}`,
+    prompt:
+      `The user opened this conversation in a terminal, so geniro closed the process behind it. ` +
+      `That stopped ${what}${list === '' ? '.' : list}\nStart again any of it you still need.`,
+    caption: 'background work stopped',
+  };
+}
+
 /**
  * The background commands a daemon stop ended, as the conversation that ran
  * them is told when it continues: they are gone, and nothing restarts them.

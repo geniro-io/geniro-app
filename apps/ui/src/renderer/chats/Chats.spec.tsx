@@ -14168,6 +14168,40 @@ describe('Chats — handing a conversation to the user', () => {
     // Hovering must not RUN it — the whole point is to show the line first.
     expect(window.geniro.openInTerminal).not.toHaveBeenCalled();
   });
+
+  it('takes the pasteable line back once the agent works again', async () => {
+    handoffApi.resolveHandoff.mockResolvedValue(command);
+    const { client } = makeClient();
+    asOnTheMac(client);
+    const container = await mount(client);
+    openAgentPage('r1');
+    await clickRun(container, 'My chat');
+    const hover = (): Promise<void> =>
+      act(async () => {
+        container
+          .querySelector('button[aria-label="Open terminal for claude"]')
+          ?.parentElement?.dispatchEvent(
+            new MouseEvent('mouseover', { bubbles: true }),
+          );
+      });
+    await hover();
+    expect(container.textContent).toContain('claude --resume sess-1');
+
+    handoffApi.resolveHandoff.mockResolvedValue({
+      ...command,
+      kind: 'unavailable',
+      command: null,
+      args: [],
+      display: null,
+      unavailableReason: 'the agent is working in this conversation',
+    });
+    await hover();
+
+    expect(container.textContent).not.toContain('claude --resume sess-1');
+    expect(container.textContent).toContain(
+      'the agent is working in this conversation',
+    );
+  });
 });
 
 describe('Chats composer memory & suggestions', () => {
@@ -17589,26 +17623,42 @@ describe('Chats queued messages', () => {
     expect(staged(container)).toHaveLength(0);
   });
 
-  it('puts a message a Stop dropped back into an empty composer, and marks it not sent', async () => {
-    const { client, emitItem } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'My chat');
+  it.each([
+    ['it went into a running turn', sentIntoTurn(6), 'd-1'],
+    [
+      'its own turn waited and never began',
+      msg(6, 'user', 'do X instead'),
+      msg(6, 'user', 'do X instead').id,
+    ],
+  ])(
+    'puts a message a Stop dropped back into an empty composer, and marks it not sent: %s',
+    async (_how, sent, id) => {
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
 
-    await act(async () => {
-      emitItem(sentIntoTurn(6));
-      emitItem(notSentMarker(7));
-    });
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
+      await act(async () => {
+        emitItem(sent);
+        emitItem({
+          ...notSentMarker(7),
+          payload: {
+            ...(notSentMarker(7).payload as object),
+            unsentMessages: [id],
+          },
+        });
       });
-    });
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
 
-    expect(composer(container)).toBe('do X instead');
-    expect(
-      container.querySelector('[data-slot="not-sent-notice"]'),
-    ).not.toBeNull();
-  });
+      expect(composer(container)).toBe('do X instead');
+      expect(
+        container.querySelector('[data-slot="not-sent-notice"]'),
+      ).not.toBeNull();
+    },
+  );
 
   it.each([{ cardIds: ['q-1'] }, { cardIds: ['q-1'], answerFor: 'lead' }])(
     'leaves the composer empty for an answer to a question card, whose row alone sends it again',

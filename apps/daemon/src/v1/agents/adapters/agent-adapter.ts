@@ -110,6 +110,7 @@ import type {
   CarrySessionResult,
   CommandRecord,
   ConfigDirPin,
+  ConversationPlace,
   DeleteSessionTranscriptInput,
   DeleteSessionTranscriptResult,
   FollowUpMessage,
@@ -725,6 +726,30 @@ export abstract class AgentAdapter {
   }
 
   /**
+   * Whether the user has this conversation open in their own terminal now, for
+   * a CLI that lets two processes hold one: each would then go on without the
+   * other's words, and the next resume keeps one side only. False for a CLI
+   * that refuses the second process itself: the default. Must NEVER throw.
+   */
+  isOpenInTerminal(_place: ConversationPlace): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  /** How much of this conversation its store holds, for {@link grewElsewhere}. Must NEVER throw. */
+  conversationSize(_place: ConversationPlace): Promise<number> {
+    return Promise.resolve(0);
+  }
+
+  /**
+   * Whether the user's own CLI wrote into this conversation after it held
+   * `size`: the process Geniro keeps for it does not know of that. Must NEVER
+   * throw.
+   */
+  grewElsewhere(_place: ConversationPlace, _size: number): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  /**
    * Remove one conversation a DELETED run held from this CLI's own store, so
    * the user's "delete permanently" reaches the transcript the CLI kept as well
    * as geniro's copy of it.
@@ -844,6 +869,16 @@ export abstract class AgentAdapter {
       ],
       env: { ...this.configDirEnv(input.configDir), ...local.env },
     };
+  }
+
+  /**
+   * Whether a conversation goes to a terminal only while Geniro's own process
+   * rests in it: a CLI that neither refuses a second process nor hands out a
+   * copy lets both write into one conversation.
+   */
+  handsOverOnlyAtRest(): boolean {
+    const handoff = this.getConfig().handoff;
+    return handoff.kind === 'resume-command' && handoff.heldFlag === null;
   }
 
   /**
@@ -3836,6 +3871,15 @@ export abstract class AgentAdapter {
         // the process wrapper, and a wrapper that dropped it would read as none
         // — reaping the process that serves a dev server.
         return session.shellsRunning;
+      },
+      get delegatesRunning() {
+        return session.delegatesRunning;
+      },
+      get turnHeld() {
+        return session.turnHeld;
+      },
+      get worksByItself() {
+        return session.worksByItself;
       },
       get detachedRunning() {
         return session.detachedRunning;

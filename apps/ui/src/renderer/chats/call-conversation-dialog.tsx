@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   ChatsApi,
@@ -30,8 +30,10 @@ import { useKeptUnchanged } from './keep-unchanged';
 import type { LiveState } from './live-text';
 import { NotSentMessagesContext, useDeliveriesWith } from './not-sent-messages';
 import { skipOffscreenRows } from './offscreen-rows';
+import { RowsShownOnCardsContext } from './rows-shown-on-cards';
 import { StalledCallStrip } from './stalled-call-strip';
 import { StoppedBillsContext, useStoppedBills } from './stopped-bill';
+import { callsAtTerminal, overTerminalWaits } from './terminal-wait';
 import {
   callBlockOfConversation,
   callBlockPath,
@@ -182,6 +184,16 @@ function ConversationBody({
   });
   const stoppedBills = useStoppedBills(rows);
   const deliveries = useDeliveriesWith(rows);
+  const shownOnCards = useContext(RowsShownOnCardsContext);
+  const daemonCalls = delegateState?.calls;
+  const notDrawn = useMemo(
+    () =>
+      new Set([
+        ...shownOnCards,
+        ...overTerminalWaits(false, callsAtTerminal(daemonCalls ?? []), rows),
+      ]),
+    [shownOnCards, daemonCalls, rows],
+  );
   const { standing } = row;
   const folded = useMemo(
     () => callBlockOfConversation(indexCallBlocks(entries), row.callIds),
@@ -372,12 +384,14 @@ function ConversationBody({
             ) : (
               <StoppedBillsContext.Provider value={stoppedBills}>
                 <NotSentMessagesContext.Provider value={deliveries}>
-                  <CallConversationBody
-                    block={drawn}
-                    callee={row.callee}
-                    nodes={nodes}
-                    chatAgentName={chatAgentName}
-                  />
+                  <RowsShownOnCardsContext.Provider value={notDrawn}>
+                    <CallConversationBody
+                      block={drawn}
+                      callee={row.callee}
+                      nodes={nodes}
+                      chatAgentName={chatAgentName}
+                    />
+                  </RowsShownOnCardsContext.Provider>
                 </NotSentMessagesContext.Provider>
               </StoppedBillsContext.Provider>
             )}

@@ -14,6 +14,9 @@ export class KeptSession implements AgentSession {
   retired = false;
   shellsRunning = 0;
   detachedRunning = 0;
+  delegatesRunning = 0;
+  turnHeld = false;
+  worksByItself = false;
   runningCommands: string[] = [];
   endedRunning: StoppedCommands | null = null;
   inputs: AgentTurnInput[] = [];

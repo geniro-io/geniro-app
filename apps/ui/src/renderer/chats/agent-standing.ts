@@ -39,6 +39,8 @@ export type AgentWait = Pick<NamedWait, 'kind' | 'what' | 'count' | 'names'>;
 export interface AgentStanding {
   status: RunStatusKind;
   words: string;
+  /** {@link words} for a phone's row, where the whole would leave no room for the name. */
+  shortWords?: string;
   /** It waits on something, its own sub-agents included, rather than works itself. */
   waiting: boolean;
   /** Whom or what a waiting agent waits for, or what a stalled one fell silent in; null where the words say it all. */
@@ -91,12 +93,14 @@ const WAIT_NAME: Record<AgentWait['kind'], (wait: AgentWait) => string> = {
   commands: ({ count, names }) =>
     names === undefined ? counted(count, 'command') : names.join(', '),
   'usage-limit': () => 'its usage limit to reset',
+  terminal: () => 'you to close its terminal',
 };
 
 /** Which wait an agent's words say first, as a thread ranks its own. */
 const WAIT_ORDER: readonly AgentWait['kind'][] = [
   'user-question',
   'approval',
+  'terminal',
   'question',
   'call',
   'sub-agents',
@@ -118,6 +122,7 @@ const WAIT_PHRASE: Partial<
 const SAID_IN_WORDS: ReadonlySet<AgentWait['kind']> = new Set([
   'user-question',
   'approval',
+  'terminal',
   'sub-agents',
   'commands',
   'usage-limit',
@@ -189,7 +194,7 @@ export function agentStanding({
       .filter((wait) => wait.kind === kind)
       .reduce((sum, wait) => sum + (wait.count ?? 1), 0);
   const shown: RunStatusKind =
-    first === 'approval' || first === 'user-question'
+    first === 'approval' || first === 'user-question' || first === 'terminal'
       ? 'needs-input'
       : first === 'sub-agents'
         ? 'running'
@@ -210,13 +215,15 @@ export function agentStanding({
     status: shown,
     words: threadStatusPhrase({
       status: shown,
-      awaiting: first === 'approval' ? 'approval' : 'question',
+      awaiting:
+        first === 'approval' || first === 'terminal' ? first : 'question',
       subagents: first === 'sub-agents' ? countOf(first) : 0,
       commands: first === 'commands' ? countOf(first) : 0,
       monitors: first === 'monitor' ? countOf(first) : 0,
       waitsFor: WAIT_PHRASE[first] ?? null,
       turnOver,
     }),
+    ...(first === 'terminal' ? { shortWords: 'Close terminal' } : {}),
     waiting: true,
     what,
     since,
@@ -337,7 +344,9 @@ export function agentRowStanding(
     return agentStanding({ status: row.status });
   }
   if (row.awaiting !== null) {
-    return askingStanding(row.awaiting === 'answer' ? 'question' : 'approval');
+    return askingStanding(
+      row.awaiting === 'answer' ? 'question' : row.awaiting,
+    );
   }
   return row.activity === null
     ? agentStanding({ status: 'running' })
@@ -441,7 +450,7 @@ export function askingStanding(asks: RunAwaiting): AgentStanding {
     status: 'held',
     waits: [
       {
-        kind: asks === 'question' ? 'user-question' : 'approval',
+        kind: asks === 'question' ? 'user-question' : asks,
         what: '',
         count: null,
       },

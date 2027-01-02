@@ -126,6 +126,7 @@ import {
   type SystemRecommendationApply,
   type TeamProposalOutcome,
   type TeamRunFacts,
+  type TerminalWait,
   type UnanswerableWire,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
@@ -329,7 +330,12 @@ import {
   writeRunAgentCopy,
 } from '../utils/run-agent-copy';
 import { messagesArrived } from '../utils/run-arrivals';
-import { awaitsAnswer, commandNeedsIdle, runBusy } from '../utils/run-busy';
+import {
+  awaitsAnswer,
+  commandNeedsIdle,
+  runBusy,
+  waitsForTerminal,
+} from '../utils/run-busy';
 import { assertChatRun } from '../utils/run-kind';
 import {
   mergeRestartContinuations,
@@ -359,6 +365,7 @@ import {
   teamProjectCardId,
   teamProjectCardTool,
 } from '../utils/team-project-card';
+import { readTerminalWaits } from '../utils/terminal-waits';
 import {
   threadMessageReturnedRow,
   threadMessagesPrompt,
@@ -371,7 +378,11 @@ import {
   unanswerablePayload,
   unansweredRequests,
 } from '../utils/unanswerable';
-import { type UntakenMessage, untakenMessage } from '../utils/untaken-message';
+import {
+  messageGivenAgain,
+  type UntakenMessage,
+  untakenMessage,
+} from '../utils/untaken-message';
 import { cliTurnDurationMs, endsCliTimedTurn } from '../utils/wall-worked';
 import { refuseWithheldCommand } from '../utils/withheld-commands';
 import { AccountSignIns, awaitsSignIn } from './account-sign-ins.service';
@@ -464,6 +475,10 @@ import { SurfaceBroker, type SurfaceDrawer } from './surface.broker';
 import { SurfaceService } from './surface.service';
 import { TeamBuilderBroker } from './team-builder.broker';
 import { TeamProposalBroker } from './team-proposal.broker';
+import {
+  TerminalConversations,
+  WAITS_FOR_TERMINAL,
+} from './terminal-conversations.service';
 import { ThreadAnswerService } from './thread-answer.service';
 import { ThreadInboxService } from './thread-inbox.service';
 import { TurnFolderService } from './turn-folder.service';
@@ -564,6 +579,53 @@ const DELEGATE_ROW_LEASE_MS = 5 * 60 * 1000;
 /** The newest host turn prompts kept, so Retry can send a failed one again. */
 const HELD_HOST_PROMPTS = 64;
 const STOPPED_BEFORE_LAUNCH = 'the chat was stopped before the agent started';
+
+/** What a turn that waits for a terminal has to give after a restart, or null for one that sends nothing or hides a value. */
+function terminalWaitOf(
+  opening: ItemWire,
+  text: string,
+  options: {
+    resumeOnly?: boolean;
+    hostRow?: HostRowWire;
+    storedText?: string;
+    terminalWait?: TerminalWait;
+  },
+): TerminalWait | null {
+  const { seq } = opening;
+  if (options.terminalWait !== undefined) {
+    return { ...options.terminalWait, openerSeq: seq };
+  }
+  if (options.resumeOnly === true) {
+    return null;
+  }
+  if (options.hostRow === undefined) {
+    return { openerSeq: seq, prompt: null, messageSeqs: [seq] };
+  }
+  return options.storedText === undefined
+    ? { openerSeq: seq, prompt: text, messageSeqs: [] }
+    : null;
+}
+
+/** The user's own message such a turn opens with, by its row's id; null for Geniro's word. */
+function waitingMessageOf(
+  opening: ItemWire,
+  {
+    resumeOnly,
+    hostRow,
+    terminalWait,
+    messageId,
+  }: {
+    resumeOnly?: boolean;
+    hostRow?: HostRowWire;
+    terminalWait?: TerminalWait;
+    messageId?: string;
+  },
+): string | null {
+  if (terminalWait !== undefined) {
+    return messageId ?? null;
+  }
+  return resumeOnly === true || hostRow !== undefined ? null : opening.id;
+}
 
 /** What `ChatService.toRunWire` reads for one run beyond its row. */
 interface RunWireRead {
@@ -1272,6 +1334,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
     /** The GitHub account its project acts as. Optional for the positional specs. */
     @Optional() private readonly codeAccounts?: CodeAccountService,
+    /** Whether the user has its conversation open in a terminal. Optional for the positional specs. */
+    @Optional() private readonly terminals?: TerminalConversations,
   ) {
     // Here, not in `onModuleInit`: `main.ts` puts a last launch's cards up before the hooks run.
     this.goalCards?.useHost('chat', this);
@@ -1328,6 +1392,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           continue; // an in-flight turn legitimately owns this run
         }
         const owed = readRestartContinuation(run.restartContinuation ?? null);
+        // It had reached no agent: it goes on waiting ({@link giveTerminalWaits}).
+        const waited = readTerminalWaits(run.terminalWaits ?? null).get(run.id);
+        const waits =
+          waited !== undefined && unattended && run.archivedAt === null;
+        if (waited !== undefined && !waits) {
+          await this.forgetTerminalWait(run.id, waited, em);
+        }
         // A standing question card waits for the user's answer, which is what
         // continues that turn.
         const continues =
@@ -1335,7 +1406,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           continuesUnattended(cause) &&
           run.archivedAt === null &&
           readPendingCards(run.pendingQuestion ?? null).length === 0;
-        if (!continues || owed === null) {
+        if (!waits && (!continues || owed === null)) {
           await this.persist(
             em,
             run.id,
@@ -1391,6 +1462,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             request.payload,
           );
         }
+        if (waits) {
+          continue;
+        }
         if (continues) {
           await this.runDao.setRestartContinuation(
             run.id,
@@ -1427,6 +1501,88 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         `boot reconcile of orphaned running runs failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  /**
+   * Start again, once the daemon listens, every turn that waited for the user
+   * to close a terminal as the daemon stopped, whatever stopped it: no agent
+   * had read it, so it waits on as before. Resolves once each has its chat, so
+   * nothing Geniro wakes a chat with goes ahead of it.
+   */
+  async giveTerminalWaits(): Promise<void> {
+    try {
+      const listed = await this.runDao.listChatsWithTerminalWait(
+        this.em.fork(),
+      );
+      const own = this.profiles ? await this.profiles.ownedOf(listed) : listed;
+      await Promise.all(own.map((run) => this.giveTerminalWait(run)));
+    } catch (err) {
+      this.logger.error(
+        `could not start the turns that waited for a terminal: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  private async giveTerminalWait(run: Run): Promise<void> {
+    const em = this.em.fork();
+    const wait = readTerminalWaits(run.terminalWaits ?? null).get(run.id);
+    const messageSeq = wait?.messageSeqs[0];
+    const row =
+      messageSeq === undefined
+        ? null
+        : await this.itemDao.rowAtSeq(run.id, messageSeq, em);
+    const message =
+      row === null ? null : messageGivenAgain(this.attachments, run.id, row);
+    const text = [wait?.prompt, message?.text]
+      .filter((part) => part !== undefined && part !== null)
+      .join('\n\n');
+    const images = message?.images ?? [];
+    if (wait === undefined || (text === '' && images.length === 0)) {
+      await this.runDao.setTerminalWaits(run.id, null, em);
+      return;
+    }
+    const startGroups =
+      wait.openerSeq === null
+        ? []
+        : startGroupsOf(
+            await this.itemDao.rowAtSeq(run.id, wait.openerSeq, em),
+          );
+    const opened = Promise.withResolvers<void>();
+    const sent = this.sendMessage(run.id, text, images, {
+      ownTurn: true,
+      terminalWait: wait,
+      ...(message === null ? {} : { messageId: message.id }),
+      hostRow: {
+        severity: 'info',
+        message: 'Geniro was started again — continuing this chat.',
+        woke: true,
+        ...(startGroups.length === 0 ? {} : { startGroups }),
+      },
+      onHostRowWritten: opened.resolve,
+    }).catch(async (err: unknown) => {
+      await this.forgetTerminalWait(run.id, wait, em);
+      if (this.registry.has(run.id)) {
+        this.sessions.oweKeyNote(
+          run.id,
+          `[geniro] This was still waiting for you when geniro stopped; you have not seen it yet.${images.length === 0 ? '' : ' Its pictures cannot be shown here: ask the user for them if you need them.'}\n\n${text}`,
+        );
+        return;
+      }
+      await this.noteHeldTurnFailed(run.id, err);
+    });
+    await Promise.race([opened.promise, sent]);
+  }
+
+  /** Nothing starts that turn by itself any more: Retry has what Geniro wrote. */
+  private async forgetTerminalWait(
+    runId: string,
+    { openerSeq, prompt }: TerminalWait,
+    em: EntityManager,
+  ): Promise<void> {
+    if (openerSeq !== null && prompt !== null) {
+      this.holdHostPrompt(runId, openerSeq, prompt);
+    }
+    await this.runDao.setTerminalWaits(runId, null, em);
   }
 
   /** The user's message a stop cut off before this chat's agent read it ({@link untakenMessage}). */
@@ -5560,6 +5716,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // window (where it has no finalizer to wait on) sees the delete and aborts
     // rather than registering behind our back.
     this.deleting.add(runId);
+    this.startStops.get(runId)?.abort();
     this.commandEndWakes?.forgetRun(runId);
     try {
       return await this.teardown.purge(em, runId, this.finalizing.get(runId));
@@ -6896,7 +7053,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // `completed`, and its delegates were still out. Skipped only for a run
     // being deleted, whose transcript is going away with it.
     if (!this.deleting.has(runId)) {
-      await this.closeStrandedDelegates(runId, cause === 'user-stop');
+      await this.closeStrandedDelegates(
+        runId,
+        cause === 'user-stop' || cause === 'open-in-terminal',
+      );
     }
     const restoreTo = this.offTurnRuns.get(runId);
     if (
@@ -6908,7 +7068,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
     this.offTurnRuns.delete(runId);
     try {
-      if (interrupted) {
+      // Its own row says that one (`TerminalConversations`).
+      if (interrupted && cause !== 'open-in-terminal') {
         await this.noteInterruptedSession(runId, exited);
       }
       await this.restoreOffTurnBadge(runId, restoreTo);
@@ -6996,7 +7157,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    */
   private async closeStrandedDelegates(
     runId: string,
-    /** The user's Stop closed the session, which is what ended them. */
+    /** The user's own act closed the session, which is what ended them. */
     stopped = false,
   ): Promise<boolean> {
     try {
@@ -7763,6 +7924,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       retryOf?: number;
       /** The seq of the row that opened the turn a retry runs again. */
       retriedOpener?: number;
+      /** The turn this gives once more, which waited for a terminal as the daemon stopped. */
+      terminalWait?: TerminalWait;
     } & SendExtras = {},
   ): Promise<ItemWire> {
     const em = this.em.fork();
@@ -7796,9 +7959,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       runId,
       { text, storedText: options.storedText },
       options.clientMessageId,
-      ({ said }) =>
-        this.sendMessageOnce(em, run, said.text, images, {
+      ({ said }) => {
+        const held = Promise.withResolvers<ItemWire>();
+        let answered = false;
+        const sent = this.sendMessageOnce(em, run, said.text, images, {
           ...options,
+          onHeld: (opening) => {
+            answered = true;
+            held.resolve(opening);
+          },
           storedText: said.storedText,
           ...(options.byPerson === true
             ? {
@@ -7808,7 +7977,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 },
               }
             : {}),
-        }),
+        });
+        // Its sender has its answer by then, so only the thread can say this.
+        sent.catch((err: unknown) =>
+          answered ? this.noteHeldTurnFailed(runId, err) : undefined,
+        );
+        return Promise.race([sent, held.promise]);
+      },
       options.pressTrace,
       options.resends,
       options.fromManager,
@@ -7841,6 +8016,30 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
   }
 
+  /** A turn that waited for a terminal to be closed, and then could not start. */
+  private async noteHeldTurnFailed(runId: string, err: unknown): Promise<void> {
+    const message = err instanceof Error ? err.message : String(err);
+    try {
+      if ((await this.goneWhileStarting(runId)) !== null) {
+        return;
+      }
+      const em = this.em.fork();
+      await this.persist(
+        em,
+        runId,
+        await this.seqs.reserve(runId),
+        'error',
+        null,
+        { message },
+      );
+      await this.setRunStatus(em, runId, 'failed');
+    } catch (writeErr) {
+      this.logger.error(
+        `run ${runId} could not say its held turn failed (${message}): ${writeErr instanceof Error ? writeErr.message : String(writeErr)}`,
+      );
+    }
+  }
+
   private async sendMessageOnce(
     em: EntityManager,
     run: Run,
@@ -7867,6 +8066,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       trustedFolder?: string;
       retryOf?: number;
       retriedOpener?: number;
+      terminalWait?: TerminalWait;
+      /** Called with the opening row once the turn waits for a terminal: its sender is answered now, not when that is closed. */
+      onHeld: (opening: ItemWire) => void;
     } & SendExtras,
   ): Promise<ItemWire> {
     const runId = run.id;
@@ -7926,6 +8128,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // busy check, share one `maxSeq` base, allocate colliding seq values (the
     // renderer then de-dupes by seq and silently drops one), and spawn two CLIs.
     if (!this.registry.tryClaim(runId)) {
+      if (this.terminals?.waits(runId)) {
+        throw waitsForTerminal();
+      }
       // A geniro command is never handed to a running turn. Delivery there
       // writes the message into the CLI's own conversation, where `/compact`
       // is either the wrong CLI's word or a rewrite that never happens — and
@@ -8051,6 +8256,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     };
     const endFailedStart = (stopped = false): void => {
       this.startStops.delete(runId);
+      this.terminals?.ended(runId, runId);
       // A Stop pressed while this turn was only CLAIMED has no terminal event
       // left to consume it; dropped here, before the claim is, so it cannot be
       // mistaken for a Stop of the next turn.
@@ -8072,6 +8278,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     const statusBefore = run.status;
     let wroteRunning = false;
     let openingWire: ItemWire | null = null;
+    /** The user's message a turn that waits for a terminal opens with, by its row's id. */
+    let heldMessageId: string | null = null;
+    let waitedForTerminal = false;
     let carriedContext: string | null = null;
     const startStop = new AbortController();
     this.startStops.set(runId, startStop);
@@ -9720,6 +9929,46 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // them owns, up to a browser they are logged into.
       let owningSession: AgentSession | null = null;
       this.turnFolders?.oweMoveNote(runId, runId);
+      await this.terminals?.beforeTurn({
+        runId,
+        key: runId,
+        adapter,
+        place:
+          resumeSessionId === null
+            ? null
+            : {
+                sessionId: resumeSessionId,
+                configDir: configDir ?? null,
+                cwd,
+              },
+        turn: terminalWaitOf(sentWire, text, options),
+        again: options.terminalWait !== undefined,
+        signal: startStop.signal,
+        onWait: (waiting) => {
+          this.announceAwaiting(runId);
+          if (waiting) {
+            waitedForTerminal = true;
+            if (openingWire !== null) {
+              options.onHeld(openingWire);
+            }
+            heldMessageId = waitingMessageOf(sentWire, options);
+            enqueue(async () => {
+              await this.persist(
+                this.em.fork(),
+                runId,
+                await this.seqs.reserve(runId),
+                'system',
+                null,
+                {
+                  message: WAITS_FOR_TERMINAL,
+                  severity: 'info',
+                  waitsForTerminal: true,
+                },
+              );
+            });
+          }
+        },
+      });
       if (startStop.signal.aborted) {
         throw new WaitAbortedError(STOPPED_BEFORE_LAUNCH);
       }
@@ -9791,6 +10040,21 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             const read = carriedContext;
             carriedContext = null;
             enqueue(() => this.runDao.clearPendingContext(runId, read, em));
+          }
+          if (showsPromptTaken(event)) {
+            this.terminals?.taken(runId, runId);
+          }
+          if (event.type === 'session') {
+            this.terminals?.opened(runId, {
+              runId,
+              adapter,
+              place: {
+                sessionId: event.sessionId,
+                configDir: configDir ?? null,
+                cwd,
+              },
+              agent: null,
+            });
           }
           // Serialize handling so seq allocation and writes stay ordered even
           // though onEvent is a sync callback firing as stdout arrives.
@@ -11068,6 +11332,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // takes the plain persist-only path instead of writing into a dead
       // closure and reporting the change as live.
       void handle.done.finally(() => this.liveApproval.delete(runId));
+      void handle.done.finally(() => this.terminals?.ended(runId, runId));
       // Attached to the FINALIZER, not to `handle.done`: the finalizer disposes
       // them itself, in order, after the persist chain drains — hanging this off
       // `handle.done` would run it first and move that teardown moment earlier
@@ -11090,7 +11355,29 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       if (openingWire !== null && err instanceof WaitAbortedError) {
         try {
           gone = await this.goneWhileStarting(runId);
-          if (gone === null) {
+          // Its sender was answered as the wait began, so an archive ends it as a Stop does.
+          if (
+            gone === null ||
+            (waitedForTerminal && gone.errorCode === 'RUN_ARCHIVED')
+          ) {
+            const notSent =
+              heldMessageId === null
+                ? null
+                : mapEventToItem({
+                    type: 'follow_up_dropped',
+                    deliveryIds: [heldMessageId],
+                  });
+            if (heldMessageId !== null && notSent !== null) {
+              await this.itemDao.markUndelivered(runId, heldMessageId);
+              await this.persist(
+                em,
+                runId,
+                await this.seqs.reserve(runId),
+                notSent.kind,
+                notSent.role,
+                notSent.payload,
+              );
+            }
             await this.persist(
               em,
               runId,

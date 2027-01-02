@@ -28,6 +28,7 @@ import {
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import { assertTeamRun } from '../../agents/utils/run-kind';
 import {
+  callSessionKey,
   callSessionKeyPrefix,
   nodeSessionKey,
 } from '../../agents/utils/session-keys';
@@ -128,6 +129,12 @@ export class HandoffService {
           : 'this agent has not started a session yet — send a message first',
       );
     }
+    const working = adapter.handsOverOnlyAtRest()
+      ? await this.workingIn(run, memberId, sessionId, input.sessionId)
+      : null;
+    if (working !== null) {
+      return this.unavailable(working);
+    }
     if (!run.cwd) {
       return this.unavailable(
         `run ${run.id} has no working directory to open a terminal in`,
@@ -174,6 +181,47 @@ export class HandoffService {
         this.sessions.peek(nodeSessionKey(run.id, memberId)) !== null) ||
       this.sessions.holdsAnyUnder(callSessionKeyPrefix(run.id))
     );
+  }
+
+  /**
+   * Why this conversation cannot go to a terminal yet, or null while it rests:
+   * both sides would write into it, and only one of them is remembered.
+   */
+  private async workingIn(
+    run: Run,
+    memberId: string | null,
+    sessionId: string | null,
+    askedSessionId: string | null | undefined,
+  ): Promise<string | null> {
+    const keys =
+      memberId === null
+        ? [run.id]
+        : [
+            nodeSessionKey(run.id, memberId),
+            ...(askedSessionId
+              ? readCallSeed(
+                  await this.kindRows.rowsOfView(run.id, CALL_RECORDS, 'fresh'),
+                )
+                  .records.filter((record) => record.sessionId === sessionId)
+                  .map(({ callId }) => callSessionKey(run.id, callId))
+              : []),
+          ];
+    const kept = keys.flatMap((key) => {
+      const session = this.sessions.peek(key);
+      return session === null ? [] : [{ key, session }];
+    });
+    if (kept.some(({ session }) => !session.idle)) {
+      return 'the agent is working in this conversation — open it in a terminal once it is done, or stop it first';
+    }
+    // A settled run works on nothing by itself, however lately its process spoke.
+    return kept.some(
+      ({ key, session }) =>
+        session.parked ||
+        session.shellsRunning > 0 ||
+        (run.status === 'running' && this.sessions.holdsWorkFor(key)),
+    )
+      ? 'this agent still has work running, a command or a sub-agent — open the conversation in a terminal once that ends, or stop it first'
+      : null;
   }
 
   /**

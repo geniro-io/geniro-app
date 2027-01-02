@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { lock } from 'proper-lockfile';
@@ -61,6 +61,7 @@ import type {
   CarrySessionInput,
   CarrySessionResult,
   ConfigDirPin,
+  ConversationPlace,
   DeleteSessionTranscriptInput,
   DeleteSessionTranscriptResult,
   FollowUpMessage,
@@ -354,6 +355,11 @@ import {
   sweepStaleTurnSystemPrompts,
   writeTurnSystemPrompt,
 } from './utils/claude-system-prompt.utils';
+import {
+  claudeConversationGrewElsewhere,
+  claudeTranscriptSize,
+  isClaudeConversationInTerminal,
+} from './utils/claude-terminal.utils';
 import {
   type ClaudePluginHooks,
   hookingPolicyOf,
@@ -1108,9 +1114,10 @@ export class ClaudeAdapter extends AgentAdapter {
       handoff: {
         kind: 'resume-command',
         resumeFlag: CLAUDE_RESUME_FLAG,
-        // claude opens a session another of its processes has open — two
-        // interactive processes on one session both run, neither seeing the
-        // other — so a held conversation is resumed like any other.
+        // claude opens a session another of its processes has open, and neither
+        // sees the other: what one of them is told is lost to the next resume.
+        // So it is handed over only while the agent rests, and Geniro starts no
+        // turn in it while the terminal has it (`isOpenInTerminal`).
         heldFlag: null,
         modelFlag: CLAUDE_MODEL_FLAG,
         /**
@@ -1811,6 +1818,46 @@ export class ClaudeAdapter extends AgentAdapter {
       sessionId: input.sessionId,
       cwd: input.cwd,
     });
+  }
+
+  override isOpenInTerminal(place: ConversationPlace): Promise<boolean> {
+    return isClaudeConversationInTerminal(
+      this.profileDirsOf(place),
+      place.sessionId,
+    );
+  }
+
+  override conversationSize(place: ConversationPlace): Promise<number> {
+    return claudeTranscriptSize(
+      this.profileDirsOf(place),
+      place.sessionId,
+      place.cwd,
+    );
+  }
+
+  override grewElsewhere(
+    place: ConversationPlace,
+    size: number,
+  ): Promise<boolean> {
+    return claudeConversationGrewElsewhere(
+      this.profileDirsOf(place),
+      place.sessionId,
+      place.cwd,
+      size,
+    );
+  }
+
+  /**
+   * Where the conversation may be kept: the profile Geniro names, and the one
+   * the folder's own settings move the CLI to (`readClaudeConfigDirPin`).
+   */
+  private profileDirsOf({ configDir, cwd }: ConversationPlace): string[] {
+    const named = this.profileDir(configDir);
+    const pinned =
+      cwd === null ? null : (readClaudeConfigDirPin(cwd)?.effective ?? null);
+    return pinned === null || cwd === null
+      ? [named]
+      : [...new Set([named, resolve(cwd, pinned)])];
   }
 
   /** The `pr-link` lines the session's transcript carries. */

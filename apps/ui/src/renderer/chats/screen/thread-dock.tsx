@@ -158,7 +158,7 @@ export function ThreadDock({
     handleSkillMenuKeys,
   } = skillMenu;
   const { memberSettingsOffer } = teamSnapshot;
-  const { cardWaits } = requestCards;
+  const { cardWaits, awaitsTerminal } = requestCards;
   const { awaitingRequests } = entries;
   const { composerButton, activeRunHeld } = processes;
   const { runGoals, openGoalsView } = goalParts;
@@ -259,6 +259,7 @@ export function ThreadDock({
                     : followUpPlaceholder({
                         archived: false,
                         working,
+                        awaitsTerminal,
                         team:
                           activeRun !== null && isSavedTeamThread(activeRun),
                         narrow: phoneViewport,

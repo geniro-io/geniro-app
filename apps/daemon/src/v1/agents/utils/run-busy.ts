@@ -16,6 +16,14 @@ export function commandNeedsIdle(name: string): ConflictException {
   );
 }
 
+/** The refusal of a message behind a turn that waits for the user to close a terminal. */
+export function waitsForTerminal(): ConflictException {
+  return new ConflictException(
+    'RUN_BUSY',
+    'this conversation is open in a terminal on your Mac — close it there and your message goes out',
+  );
+}
+
 /** The refusal of a queued message that would retire a card the user has yet to answer. */
 export function awaitsAnswer(): ConflictException {
   return new ConflictException(

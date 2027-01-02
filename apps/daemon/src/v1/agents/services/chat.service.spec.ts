@@ -233,6 +233,7 @@ import type { SessionTranscriptsService } from './session-transcripts.service';
 import type { SkillHarvestStore } from './skill-harvest.store';
 import { TeamBuilderBroker } from './team-builder.broker';
 import { TeamProposalBroker } from './team-proposal.broker';
+import { TerminalConversations } from './terminal-conversations.service';
 import type {
   ThreadAnswerService,
   ThreadEnding,
@@ -348,6 +349,20 @@ class FakeRunDao {
    */
   beforeUpdate: ((data: Partial<Run>) => Promise<void> | undefined) | null =
     null;
+  async terminalWaitsOf(id: string): Promise<string | null> {
+    return this.runs.get(id)?.terminalWaits ?? null;
+  }
+  async setTerminalWaits(id: string, value: string | null): Promise<void> {
+    const run = this.runs.get(id);
+    if (run) {
+      run.terminalWaits = value;
+    }
+  }
+  async listChatsWithTerminalWait(): Promise<Run[]> {
+    return [...this.runs.values()].filter(
+      (run) => (run.terminalWaits ?? null) !== null && run.teamId === null,
+    );
+  }
   async setRestartContinuation(
     id: string,
     value: string | null,
@@ -700,6 +715,14 @@ class FakeRunDao {
 }
 
 class FakeItemDao {
+  async markUndelivered(_runId: string, itemId: string): Promise<void> {
+    const item = this.items.find((row) => row.id === itemId)!;
+    item.payload = JSON.stringify({
+      deliveryId: itemId,
+      ...JSON.parse(item.payload),
+      notSent: true,
+    });
+  }
   async acknowledgeUserMessage(
     runId: string,
     itemId: string,
@@ -1563,6 +1586,8 @@ function setup(
     /** Which runs are this profile's, when a test copies one in. */
     profiles?: ProfileIdentityService;
     signIns?: AccountSignIns;
+    /** Whether the user has the Claude conversation open in a terminal. */
+    terminal?: { open: boolean };
     /** Where a wake the chat raises outside its turn is published. */
     hostWakes?: HostWakeBus;
     /** Where the chat reports the rows it could not write, when a test watches. */
@@ -1667,6 +1692,7 @@ function setup(
   const reapedRuns: string[] = [];
   const attachments = {
     save: () => ({ id: 'att-0', mediaType: 'image/png' }),
+    read: () => ({ mediaType: 'image/png', bytes: Buffer.from('picture') }),
     pathOf: (runId: string, id: string) => `/tmp/${runId}/${id}`,
     removeRun: (runId: string) => removedAttachmentRuns.push(runId),
   } as unknown as AttachmentStoreService;
@@ -1808,6 +1834,24 @@ function setup(
     ),
     attachments,
   );
+  Object.assign(claude.adapter, {
+    handsOverOnlyAtRest: () => true,
+    isOpenInTerminal: async () => opts.terminal?.open ?? false,
+    conversationSize: async () => 0,
+    grewElsewhere: async () => false,
+  });
+  const terminals =
+    opts.terminal === undefined
+      ? undefined
+      : new TerminalConversations(
+          sessions,
+          approvals,
+          runDao as unknown as RunDao,
+          em,
+        );
+  if (terminals !== undefined) {
+    terminals.lookMs = 5;
+  }
   const service = new ChatService(
     em,
     runDao as unknown as RunDao,
@@ -1958,12 +2002,14 @@ function setup(
     undefined,
     undefined,
     opts.codeAccounts,
+    terminals,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
   service.onModuleInit();
   return {
     service,
+    terminals,
     analyses,
     deltas,
     partials,
@@ -9600,11 +9646,11 @@ describe('ChatService', () => {
     const { id } = itemDao.items.find(({ role }) => role === 'user')!;
     expect(cursor.start.mock.lastCall![0]).toMatchObject({ messageId: id });
     const untaken = { id, text: 'rename the release', images: [] };
-    expect(await service.untakenMessage(run.id)).toEqual(untaken);
+    expect(await service.untakenMessage(run.id)).toMatchObject(untaken);
 
     cursor.emit({ type: 'text', text: 'on it' });
     await drain();
-    expect(await service.untakenMessage(run.id)).toEqual(untaken);
+    expect(await service.untakenMessage(run.id)).toMatchObject(untaken);
     await finishTurn(cursor);
     expect(await service.untakenMessage(run.id)).toBeNull();
   });
@@ -10027,6 +10073,347 @@ describe('ChatService', () => {
       });
       cursor.finish();
       await drain();
+    });
+  });
+
+  describe('a conversation the user has open in a terminal', () => {
+    const MONITOR = {
+      ownTurn: true,
+      hostRow: {
+        severity: 'info' as const,
+        message: 'CI reported',
+        woke: true,
+      },
+    };
+    const terminals: { open: boolean }[] = [];
+    const watchers: TerminalConversations[] = [];
+    // One left open would be looked at for ever, under a later test's clock too.
+    afterEach(() => {
+      for (const terminal of terminals.splice(0)) {
+        terminal.open = false;
+      }
+      for (const watcher of watchers.splice(0)) {
+        watcher.beforeApplicationShutdown();
+      }
+    });
+    const open = async () => {
+      const terminal = { open: true };
+      terminals.push(terminal);
+      const made = setup({ terminal });
+      watchers.push(made.terminals!);
+      const run = await made.service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+      });
+      made.nodeDao.preset('sess-1');
+      const rows = (kind: string) =>
+        made.itemDao.items.filter(
+          (item) => item.runId === run.id && item.kind === kind,
+        );
+      const row = made.runDao.runs.get(run.id)!;
+      return { ...made, run, row, terminal, rows };
+    };
+
+    const IMAGE = {
+      mediaType: 'image/png' as const,
+      data: Buffer.from('picture').toString('base64'),
+    };
+
+    it('takes a message at once, so it goes with its picture when the terminal is closed, whatever became of its window', async () => {
+      const { service, claude, run, terminal, rows, statuses } = await open();
+      const send = () =>
+        service.sendMessage(run.id, 'from the phone', [IMAGE], {
+          waitForAnswer: true,
+          clientMessageId: 'm-1',
+        });
+
+      const taken = await send();
+      expect(taken.payload).toMatchObject({ text: 'from the phone' });
+      expect(statuses.findLast(({ runId }) => runId === run.id)).toMatchObject({
+        awaiting: 'terminal',
+      });
+      expect(claude.start).not.toHaveBeenCalled();
+
+      terminal.open = false;
+      await vi.waitFor(() => expect(claude.start).toHaveBeenCalledOnce());
+      expect((await send()).id).toBe(taken.id);
+      await drain();
+      expect(rows('message')).toHaveLength(1);
+      expect(claude.start).toHaveBeenCalledOnce();
+      const input = claude.start.mock.calls[0]![0] as AgentTurnInput;
+      expect(input.images).toHaveLength(1);
+    });
+
+    it('closes the process the chat rests in once its conversation is opened in a terminal', async () => {
+      const { service, claude, run, terminal, rows } = await open();
+      terminal.open = false;
+      await service.sendMessage(run.id, 'start the server');
+      await drain();
+      claude.emit({ type: 'session', sessionId: 'sess-1' });
+      claude.emit({
+        type: 'turn_complete',
+        usage: null,
+        stopReason: null,
+        finalText: 'up',
+      });
+      claude.finish();
+      await drain();
+      expect(claude.sessions[0]!.closed).toBe(false);
+
+      terminal.open = true;
+      await vi.waitFor(() => expect(claude.sessions[0]!.closed).toBe(true));
+      expect(rows('error')).toEqual([]);
+    });
+
+    it('gives a waiting message back on a Stop, named so it can be sent again', async () => {
+      const { service, claude, run, terminal, rows, itemDao } = await open();
+      const sent = await service.sendMessage(run.id, 'not yet', [IMAGE], {
+        clientMessageId: 'm-1',
+      });
+      await service.cancel(run.id);
+      await vi.waitFor(() => expect(rows('turn_cancelled')).toHaveLength(1));
+
+      const named = itemDao.items.flatMap(({ payload }) => {
+        const { unsentMessages } = JSON.parse(payload) as {
+          unsentMessages?: string[];
+        };
+        return unsentMessages ?? [];
+      });
+      expect(named).toEqual([sent.id]);
+      expect(JSON.parse(rows('message')[0]!.payload)).toMatchObject({
+        deliveryId: sent.id,
+      });
+      terminal.open = false;
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 30);
+      });
+      expect(claude.start).not.toHaveBeenCalled();
+    });
+
+    it('gives a waiting message back when the chat is archived, as a Stop does', async () => {
+      const { service, run, row, terminal, rows, claude } = await open();
+      const sent = await service.sendMessage(run.id, 'not yet', [IMAGE]);
+      await service.archive(run.id);
+      await vi.waitFor(() => expect(rows('turn_cancelled')).toHaveLength(1));
+
+      await vi.waitFor(() => expect(row.status).toBe('cancelled'));
+      expect(
+        rows('system').filter(({ payload }) =>
+          payload.includes(`"unsentMessages":["${sent.id}"]`),
+        ),
+      ).toHaveLength(1);
+      await service.unarchive(run.id);
+      terminal.open = false;
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 30);
+      });
+      expect(claude.start).not.toHaveBeenCalled();
+    });
+
+    it('holds a monitor’s turn without losing it, reads as waiting for the user, and starts it once', async () => {
+      const { service, claude, run, terminal, statuses } = await open();
+      await service.sendMessage(run.id, 'CI is green', [], {
+        ownTurn: true,
+        hostRow: { severity: 'info', message: 'CI reported', woke: true },
+      });
+      await vi.waitFor(() =>
+        expect(
+          statuses.filter(({ runId }) => runId === run.id).at(-1),
+        ).toMatchObject({ awaiting: 'terminal' }),
+      );
+      expect(claude.start).not.toHaveBeenCalled();
+
+      terminal.open = false;
+      await vi.waitFor(() => expect(claude.start).toHaveBeenCalledOnce());
+      expect(
+        (claude.start.mock.calls[0]![0] as AgentTurnInput).prompt,
+      ).toContain('CI is green');
+      expect(
+        statuses.findLast(({ awaiting }) => awaiting !== undefined)?.awaiting,
+      ).toBeNull();
+    });
+
+    it('says in the thread that a held turn could not start, its sender long answered', async () => {
+      const { service, claude, run, terminal, rows } = await open();
+      await service.sendMessage(run.id, 'answer from a card');
+      claude.start.mockImplementationOnce(() => {
+        throw new Error('the agent is gone');
+      });
+      terminal.open = false;
+      await vi.waitFor(() => expect(rows('error')).toHaveLength(1));
+      expect(rows('error')[0]!.payload).toContain('the agent is gone');
+    });
+
+    it('refuses a message behind a waiting turn with the reason its queue shows', async () => {
+      const { service, run, approvals, rows } = await open();
+      await service.sendMessage(run.id, 'CI is green', [], MONITOR);
+      await vi.waitFor(() =>
+        expect(approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      await expect(
+        service.sendMessage(run.id, 'and the docs?'),
+      ).rejects.toMatchObject({
+        errorCode: 'RUN_BUSY',
+        message: expect.stringContaining('open in a terminal on your Mac'),
+      });
+      expect(rows('message')).toEqual([]);
+      await service.cancel(run.id);
+    });
+
+    it('starts no agent for a chat deleted while its turn waited', async () => {
+      const { service, claude, run, terminal, approvals, rows } = await open();
+      await service.sendMessage(run.id, 'CI is green', [], MONITOR);
+      await vi.waitFor(() =>
+        expect(approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+
+      await service.delete(run.id);
+      await vi.waitFor(() => expect(approvals.awaitingFor(run.id)).toBeNull());
+      terminal.open = false;
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 30);
+      });
+      expect(claude.start).not.toHaveBeenCalled();
+      expect(rows('turn_complete')).toEqual([]);
+    });
+
+    describe('over a restart of the daemon', () => {
+      /** The next daemon on the same rows, as its boot leaves them. */
+      const restart = async (
+        before: Awaited<ReturnType<typeof open>>,
+        terminalOpen: boolean,
+        unattended = true,
+      ) => {
+        const terminal = { open: terminalOpen };
+        terminals.push(terminal);
+        const next = setup({ terminal });
+        watchers.push(next.terminals!);
+        next.runDao.runs.set(before.run.id, { ...before.row });
+        next.itemDao.items.push(...before.itemDao.items);
+        next.nodeDao.preset('sess-1');
+        await next.service.reconcileOrphanedRuns('crash', null, unattended);
+        await next.service.giveTerminalWaits();
+        return { ...next, terminal };
+      };
+      const held = async (send: (made: Opened) => Promise<unknown>) => {
+        const made = await open();
+        await send(made);
+        await vi.waitFor(() =>
+          expect(made.row.terminalWaits ?? null).not.toBeNull(),
+        );
+        return made;
+      };
+      type Opened = Awaited<ReturnType<typeof open>>;
+
+      it('gives the agent what Geniro still had to tell it, once, when the terminal is closed', async () => {
+        const before = await held(({ service, run }) =>
+          service.sendMessage(run.id, 'CI is green', [], MONITOR),
+        );
+        const again = await restart(before, true);
+        const { claude, terminal, itemDao, runDao } = again;
+        await vi.waitFor(() =>
+          expect(again.approvals.awaitingFor(before.run.id)).toBe('terminal'),
+        );
+        expect(claude.start).not.toHaveBeenCalled();
+        expect(itemDao.items.filter(({ kind }) => kind === 'error')).toEqual(
+          [],
+        );
+
+        const third = await restart(
+          { ...before, row: runDao.runs.get(before.run.id)!, itemDao },
+          false,
+        );
+        await vi.waitFor(() =>
+          expect(third.claude.start).toHaveBeenCalledOnce(),
+        );
+        const { prompt } = third.claude.start.mock
+          .calls[0]![0] as AgentTurnInput;
+        expect(prompt.split('CI is green')).toHaveLength(2);
+
+        const kept = () =>
+          third.runDao.runs.get(before.run.id)!.terminalWaits ?? null;
+        expect(kept()).not.toBeNull();
+        third.claude.emit({ type: 'text', text: 'Seen.' });
+        await vi.waitFor(() => expect(kept()).toBeNull());
+
+        terminal.open = false;
+        await before.service.cancel(before.run.id);
+      });
+
+      it('gives the agent the user’s message with its picture, and writes it no second time', async () => {
+        const before = await held(({ service, run }) =>
+          service.sendMessage(run.id, 'what is on it?', [
+            {
+              mediaType: 'image/png',
+              data: Buffer.from('picture').toString('base64'),
+            },
+          ]),
+        );
+        const { claude, itemDao } = await restart(before, false);
+        await vi.waitFor(() => expect(claude.start).toHaveBeenCalledOnce());
+        const input = claude.start.mock.calls[0]![0] as AgentTurnInput;
+        expect(input.prompt).toContain('what is on it?');
+        expect(input.images).toHaveLength(1);
+        expect(
+          itemDao.items.filter(({ kind }) => kind === 'message'),
+        ).toHaveLength(1);
+        await before.service.cancel(before.run.id);
+      });
+
+      it('gives the user’s message back on a Stop after the restart too', async () => {
+        const before = await held(({ service, run }) =>
+          service.sendMessage(run.id, 'not yet'),
+        );
+        const again = await restart(before, true);
+        const runId = before.run.id;
+        await vi.waitFor(() =>
+          expect(again.approvals.awaitingFor(runId)).toBe('terminal'),
+        );
+        await again.service.cancel(runId);
+        const message = again.itemDao.items.find(
+          ({ kind }) => kind === 'message',
+        )!;
+        await vi.waitFor(() =>
+          expect(
+            again.itemDao.items.some(({ payload }) =>
+              payload.includes(`"unsentMessages":["${message.id}"]`),
+            ),
+          ).toBe(true),
+        );
+        await before.service.cancel(runId);
+      });
+
+      it('leaves it to Retry where nothing may start by itself', async () => {
+        const before = await held(({ service, run }) =>
+          service.sendMessage(run.id, 'CI is green', [], MONITOR),
+        );
+        const { service, claude } = await restart(before, false, false);
+        expect(claude.start).not.toHaveBeenCalled();
+        await service.retry(before.run.id);
+        await vi.waitFor(() => expect(claude.start).toHaveBeenCalledOnce());
+        expect(
+          (claude.start.mock.calls[0]![0] as AgentTurnInput).prompt,
+        ).toContain('CI is green');
+        await before.service.cancel(before.run.id);
+      });
+    });
+
+    it('starts nothing after a Stop, though the terminal is closed later', async () => {
+      const { service, claude, run, terminal, approvals } = await open();
+      await service.sendMessage(run.id, 'CI is green', [], {
+        ownTurn: true,
+        hostRow: { severity: 'info', message: 'CI reported', woke: true },
+      });
+      await vi.waitFor(() =>
+        expect(approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      await service.cancel(run.id);
+      await vi.waitFor(() => expect(approvals.awaitingFor(run.id)).toBeNull());
+      terminal.open = false;
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 30);
+      });
+      expect(claude.start).not.toHaveBeenCalled();
     });
   });
 
@@ -20543,6 +20930,9 @@ describe('ChatService — delete is a one-way door', () => {
     });
     const release = claude.stallBeforeSpawn();
     const sending = service.sendMessage(run.id, 'go');
+    const refused = expect(sending).rejects.toThrow(
+      /deleted while the turn was starting/,
+    );
     await drain();
     // The turn is claimed but not yet spawned.
     expect(claude.start).not.toHaveBeenCalled();
@@ -20550,9 +20940,7 @@ describe('ChatService — delete is a one-way door', () => {
     const deleted = service.delete(run.id);
     await drain();
     release();
-    await expect(sending).rejects.toThrow(
-      /deleted while the turn was starting/,
-    );
+    await refused;
     await deleted;
 
     // Never spawned, and nothing survives the delete.
@@ -20574,6 +20962,9 @@ describe('ChatService — delete is a one-way door', () => {
     });
     const releaseSpawn = claude.stallBeforeSpawn();
     const sending = service.sendMessage(run.id, 'go');
+    const refused = expect(sending).rejects.toThrow(
+      /deleted while the turn was starting/,
+    );
     await drain();
 
     let releasePurge = (): void => {};
@@ -20586,9 +20977,7 @@ describe('ChatService — delete is a one-way door', () => {
     expect(runDao.runs.has(run.id)).toBe(true);
 
     releaseSpawn();
-    await expect(sending).rejects.toThrow(
-      /deleted while the turn was starting/,
-    );
+    await refused;
     releasePurge();
     await deleted;
 

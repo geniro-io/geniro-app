@@ -4432,7 +4432,7 @@ export interface CallStartReading {
  */
 export interface CallWait {
     /**
-     * what kind of thing it is; question: an answer of its caller, user-question and approval: a card of the user
+     * what kind of thing it is; question: an answer of its caller, user-question and approval: a card of the user, terminal: the user has its conversation open in a terminal
      * @type {string}
      * @memberof CallWait
      */
@@ -4475,7 +4475,8 @@ export const CallWaitKindEnum = {
     Approval: 'approval',
     SubAgents: 'sub-agents',
     Commands: 'commands',
-    UsageLimit: 'usage-limit'
+    UsageLimit: 'usage-limit',
+    Terminal: 'terminal'
 } as const;
 export type CallWaitKindEnum = typeof CallWaitKindEnum[keyof typeof CallWaitKindEnum];
 
@@ -25722,7 +25723,8 @@ export type RunAgentRowStatusEnum = typeof RunAgentRowStatusEnum[keyof typeof Ru
  */
 export const RunAgentRowAwaitingEnum = {
     Answer: 'answer',
-    Approval: 'approval'
+    Approval: 'approval',
+    Terminal: 'terminal'
 } as const;
 export type RunAgentRowAwaitingEnum = typeof RunAgentRowAwaitingEnum[keyof typeof RunAgentRowAwaitingEnum];
 
@@ -25848,7 +25850,8 @@ export interface RunArtifactsDto {
  */
 export const RunAwaiting = {
     Question: 'question',
-    Approval: 'approval'
+    Approval: 'approval',
+    Terminal: 'terminal'
 } as const;
 export type RunAwaiting = typeof RunAwaiting[keyof typeof RunAwaiting];
 

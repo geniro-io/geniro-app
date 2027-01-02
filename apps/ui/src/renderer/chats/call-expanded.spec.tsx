@@ -434,6 +434,57 @@ describe('the latest steps of a working call', () => {
     expect(lines()[1]?.text).toBe('YouAnd keep the logs');
   });
 
+  it('says of a message no agent got that it was not sent, with no “not sent” row loaded', async () => {
+    const { host } = hostWith([
+      inCall({
+        ...item(
+          'message',
+          { text: 'Mind the gap', callId: 'c1', notSent: true },
+          'tess',
+        ),
+        role: 'user',
+      }),
+    ]);
+    await openWith(host);
+
+    expect(lines()[0]?.text).toContain('not sent');
+  });
+
+  it('says it of a message read from the daemon before its turn was stopped', async () => {
+    const { host, emit } = hostWith([
+      inCall({
+        ...item(
+          'message',
+          { text: 'Mind the gap', callId: 'c1', deliveryId: 'd-1' },
+          'tess',
+        ),
+        role: 'user',
+      }),
+    ]);
+    await openWith(host);
+    expect(lines()[0]?.text).not.toContain('not sent');
+
+    emit(
+      inCall(item('system', { callId: 'c1', unsentMessages: ['d-1'] }, 'tess')),
+    );
+    expect(lines()[0]?.text).toContain('not sent');
+  });
+
+  it('cuts a long message that was not sent, never the words that say so', async () => {
+    const long = 'Please also check that the changelog names both tasks';
+    const { host } = hostWith([
+      inCall({
+        ...item('message', { text: long, callId: 'c1', notSent: true }, 'tess'),
+        role: 'user',
+      }),
+    ]);
+    await openWith(host);
+
+    const note = document.querySelector('[data-slot="call-step-waits"]');
+    expect(note?.textContent).toBe('· not sent');
+    expect(note?.closest('.truncate')?.textContent).not.toContain(long);
+  });
+
   it('leaves the callee’s Agent and Task delegations out of the steps while its other tools stay', async () => {
     const { host } = hostWith([
       inCall(

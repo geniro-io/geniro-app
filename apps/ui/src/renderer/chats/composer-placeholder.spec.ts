@@ -49,6 +49,18 @@ describe('followUpPlaceholder', () => {
     }
   });
 
+  it('says a message goes after the terminal is closed, for a chat and a team', () => {
+    const waiting = { ...IDLE, working: true, awaitsTerminal: true };
+    const words = 'Write a message — it goes after you close the terminal…';
+    expect(followUpPlaceholder({ ...waiting, narrow: false })).toBe(words);
+    expect(followUpPlaceholder({ ...waiting, team: true, narrow: false })).toBe(
+      words,
+    );
+    expect(followUpPlaceholder({ ...waiting, narrow: true })).toBe(
+      'Queue a message…',
+    );
+  });
+
   it('keeps the archived chat’s short form on a phone', () => {
     expect(followUpPlaceholder({ ...IDLE, archived: true, narrow: true })).toBe(
       'Archived — unarchive to continue',

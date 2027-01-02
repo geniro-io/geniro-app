@@ -2273,6 +2273,45 @@ describe('closing an idle session gracefully', () => {
   });
 });
 
+describe('a conversation the user opened in a terminal', () => {
+  it('ends a turn held for a delegate with its answer, and the delegate as stopped', async () => {
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    try {
+      const events: AgentEvent[] = [];
+      const late: AgentEvent[] = [];
+      const { session, child } = openSession(
+        new FakeChild(4242),
+        undefined,
+        (event) => late.push(event),
+      );
+      const handle = session.startTurn({ onEvent: (e) => events.push(e) });
+      line(child, {
+        work: 'a-delegate',
+        phase: 'started',
+        unit: 'agent',
+        call: 'toolu_launch',
+      });
+      expect(session.turnHeld).toBe(false);
+      line(child, { done: true });
+      expect(session.turnHeld).toBe(true);
+      expect(session.delegatesRunning).toBe(1);
+
+      session.close('open-in-terminal');
+      await handle?.done;
+      child.emit('close', null, 'SIGTERM');
+      await session.closed;
+
+      expect(events.map(({ type }) => type)).not.toContain('turn_cancelled');
+      expect(events.at(-1)?.type).toBe('turn_complete');
+      expect(
+        late.findLast(({ type }) => type === 'subagent_info'),
+      ).toMatchObject({ backgroundOpen: false, backgroundOutcome: 'stopped' });
+    } finally {
+      kill.mockRestore();
+    }
+  });
+});
+
 describe('runHeadlessCli keeps the one-turn contract', () => {
   it('records a clean exit that produced no result as a failure here too', async () => {
     // `settleFromTermination` is SHARED — this façade serves the `payload` and

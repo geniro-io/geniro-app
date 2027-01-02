@@ -555,6 +555,9 @@ function CallMessageFooter({
       caller={caller}
       running={block.status === 'running'}
       turnOver={block.waiting !== undefined}
+      awaitsTerminal={block.daemonWait?.waitsFor.some(
+        ({ kind }) => kind === 'terminal',
+      )}
       stoppable={block.status === 'running' && block.stalled === null}
       figures={figures}
     />
@@ -1045,9 +1048,19 @@ function CallStateMark({
       title={title}
       className="inline-flex shrink-0 items-center gap-[5px] text-[12px] whitespace-nowrap text-muted-foreground max-sm:text-[13px]">
       <RunStatusIcon status={standing.status} />
-      <span data-slot="call-state-words" className={plain ? 'sr-only' : ''}>
+      <span
+        data-slot="call-state-words"
+        className={cn(
+          plain && 'sr-only',
+          standing.shortWords !== undefined && 'max-sm:hidden',
+        )}>
         {standing.words}
       </span>
+      {standing.shortWords === undefined ? null : (
+        <span data-slot="call-state-short" className="sm:hidden">
+          {standing.shortWords}
+        </span>
+      )}
       <CallClock
         slot="call-summary"
         clockMs={clockMs}
@@ -1148,8 +1161,7 @@ const CallRow = memo(function CallRow({
   const nestedEntries = nestedWorkOf(block.entries);
   const standing = callStanding(block);
   const stall = standing.status === 'stalled' ? block.stalled : null;
-  const waits =
-    standing.waiting && (standing.what !== null || standing.since !== null);
+  const waits = standing.waiting && standing.what !== null;
   const stateTitle =
     stall !== null
       ? `${callee} has produced nothing for a while. The call is still open — nothing has been cancelled.`

@@ -3059,4 +3059,42 @@ describe('TranscriptItem — commands a restart stopped', () => {
     expect(container.textContent).toContain('stopped 2 running commands');
     expect(press()).toBeNull();
   });
+
+  const byTerminal = (message: string): ChatItem =>
+    item('system', {
+      severity: 'warning',
+      caption: 'background work stopped',
+      message,
+    });
+
+  it('says a terminal stopped them, and opens on the commands', () => {
+    render(
+      <TranscriptItem
+        item={byTerminal(
+          'This conversation was opened in a terminal, so Geniro stopped 1 background command and 2 sub-agents:\n- pnpm dev --port 5180',
+        )}
+      />,
+    );
+    expect(press()!.textContent).toBe(
+      'This conversation was opened in a terminal, so Geniro stopped 1 background command and 2 sub-agents',
+    );
+    act(() => press()!.click());
+    expect(container.textContent).toContain('pnpm dev --port 5180');
+  });
+
+  it('opens nothing where a terminal stopped sub-agents alone', () => {
+    render(
+      <TranscriptItem
+        item={byTerminal(
+          'Poet’s conversation was opened in a terminal, so Geniro stopped 1 sub-agent.',
+        )}
+      />,
+    );
+    expect(
+      container.querySelector('[data-slot="commands-stopped"]')?.textContent,
+    ).toContain(
+      'Poet’s conversation was opened in a terminal, so Geniro stopped 1 sub-agent',
+    );
+    expect(press()).toBeNull();
+  });
 });

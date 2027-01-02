@@ -9,6 +9,7 @@ import {
   Settings,
   ShieldQuestion,
   SquareCheck,
+  SquareTerminal,
 } from 'lucide-react';
 
 import type { TagHue } from '../components/ui/tag';
@@ -25,6 +26,7 @@ export const ATTENTION_GROUP_LOOK: Record<
 > = {
   questions: { icon: MessageCircleQuestion, hue: 'caramel' },
   approvals: { icon: ShieldQuestion, hue: 'caramel' },
+  terminals: { icon: SquareTerminal, hue: 'caramel' },
   unsent: { icon: MessageCircleX, hue: 'crimson' },
   decisions: { icon: Flag, hue: 'caramel' },
   failed: { icon: CircleX, hue: 'crimson' },
@@ -37,6 +39,7 @@ export const ATTENTION_GROUP_LOOK: Record<
 export const ATTENTION_GROUP_OF: Record<AttentionKind, AttentionGroup> = {
   question: 'questions',
   approval: 'approvals',
+  terminal: 'terminals',
   unsent: 'unsent',
   'unsent-reply': 'unsent',
   decision: 'decisions',

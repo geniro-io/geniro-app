@@ -4,11 +4,10 @@ import { EventRow } from '../components/transcript-card';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { ROW_TEXT_PRESS_CLASS } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
-import { plural } from '../plural';
 import type { StoppedCommands } from './commands-stopped';
 import { useThreadFlag } from './thread-ui-memory';
 
-/** The commands a restart of Geniro ended, as one line that opens on the whole note. */
+/** The commands a restart of Geniro or the user's terminal ended, as one line that opens on the whole note. */
 export function CommandsStoppedRow({
   stopped,
   message,
@@ -23,8 +22,8 @@ export function CommandsStoppedRow({
   const [open, setOpen] = useThreadFlag(memoryKey, false);
   const words = (
     <>
-      <b>Geniro restarted</b> and stopped{' '}
-      {plural(stopped.count, 'running command', 'running commands')}
+      <b>{stopped.cause}</b>
+      {stopped.what}
     </>
   );
   const foldable = stopped.commands.length > 0;

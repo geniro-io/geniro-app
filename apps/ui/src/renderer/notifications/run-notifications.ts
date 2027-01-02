@@ -93,7 +93,7 @@ export function notificationEventOf(
   },
 ): NotificationEvent {
   if (trigger.kind === 'question') {
-    return awaiting ?? 'question';
+    return awaiting === 'approval' ? 'approval' : 'question';
   }
   if (monitor) {
     return 'monitor';

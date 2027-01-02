@@ -1905,6 +1905,39 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
+  /** One run's {@link Run.terminalWaits}, or null for a run that is gone. */
+  async terminalWaitsOf(
+    runId: string,
+    txEm?: EntityManager,
+  ): Promise<string | null> {
+    const row = await (txEm ?? this.em).findOne(
+      Run,
+      { id: runId },
+      { fields: ['terminalWaits'], disableIdentityMap: true },
+    );
+    return row?.terminalWaits ?? null;
+  }
+
+  /** Replace a run's {@link Run.terminalWaits}, on {@link setRestartContinuation}'s terms. */
+  async setTerminalWaits(
+    runId: string,
+    value: string | null,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: runId },
+      { terminalWaits: value },
+    );
+  }
+
+  /** The chats with a turn that waited for a terminal as the daemon stopped. */
+  async listChatsWithTerminalWait(txEm?: EntityManager): Promise<Run[]> {
+    return this.getRepo(txEm).find(
+      { terminalWaits: { $ne: null }, teamId: null },
+      { disableIdentityMap: true },
+    );
+  }
+
   /**
    * Forget every chat's continuation record at once — only the chats
    * `profileId` started when one is named, so a copied chat keeps its record.

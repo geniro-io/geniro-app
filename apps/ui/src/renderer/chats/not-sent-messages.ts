@@ -49,7 +49,8 @@ export const NotSentMessagesContext = createContext<NotSentMessages | null>(
 );
 
 /**
- * The id a user message row was delivered under, or null for any other row.
+ * The id a "not sent" row names a user message by, or null for any other row:
+ * what it was delivered into a running turn under, else its row's own id.
  *
  * TWIN PARSER: the daemon stamps `deliveryId` on a mid-turn user message's
  * row — `ChatService.deliverIntoRunningTurn` and the graph executor's
@@ -58,8 +59,25 @@ export const NotSentMessagesContext = createContext<NotSentMessages | null>(
  */
 export function userDeliveryId(item: ChatItem): string | null {
   return item.kind === 'message' && item.role === 'user'
-    ? payloadString(item.payload, 'deliveryId')
+    ? (payloadString(item.payload, 'deliveryId') ?? item.id)
     : null;
+}
+
+/**
+ * Whether no agent got this user message: a "not sent" row names it, or its own
+ * row says so where that row is not loaded.
+ * TWIN PARSER: the daemon's `ItemDao.markUndelivered` writes `notSent`.
+ */
+export function userMessageNotSent(
+  item: ChatItem,
+  unsent: ReadonlyMap<string, string | null> | undefined,
+): boolean {
+  const id = userDeliveryId(item);
+  return (
+    id !== null &&
+    ((item.payload as { notSent?: unknown }).notSent === true ||
+      unsent?.has(id) === true)
+  );
 }
 
 /**

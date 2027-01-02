@@ -6,11 +6,14 @@
 export function followUpPlaceholder({
   archived,
   working,
+  awaitsTerminal = false,
   team,
   narrow,
 }: {
   archived: boolean;
   working: boolean;
+  /** The turn waits for the user to close the terminal its conversation is open in. */
+  awaitsTerminal?: boolean;
   team: boolean;
   narrow: boolean;
 }): string {
@@ -22,6 +25,9 @@ export function followUpPlaceholder({
   if (working) {
     if (narrow) {
       return 'Queue a message…';
+    }
+    if (awaitsTerminal) {
+      return 'Write a message — it goes after you close the terminal…';
     }
     return team
       ? 'The team is working — your message will queue…'

@@ -1133,6 +1133,20 @@ describe('ChatListItem — a finish that waits on the user’s decision', () => 
     expect(lineOf(container)).toBe('Send again · Which colour?');
   });
 
+  it('says what a chat waiting for its terminal waits for, as its header does', async () => {
+    const container = await mount(
+      <ChatListItem
+        {...props({
+          status: 'needs-input',
+          awaiting: 'terminal',
+          need: { ...need, kind: 'terminal', word: 'Close terminal' },
+        })}
+      />,
+    );
+
+    expect(lineOf(container)).toBe('Waiting for you to close its terminal');
+  });
+
   it('puts no badge on a thread that asks a question', async () => {
     const container = await mount(
       <ChatListItem

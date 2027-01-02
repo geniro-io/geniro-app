@@ -545,6 +545,12 @@ export interface CliSession {
    * the process from being reaped, but is no detached command yet.
    */
   readonly detachedRunning: number;
+  /** How many delegates still work in the background. */
+  readonly delegatesRunning: number;
+  /** The turn in flight has its answer and waits only for background work. */
+  readonly turnHeld: boolean;
+  /** The CLI opened a stretch by itself, no turn of ours in flight, and is producing. */
+  readonly worksByItself: boolean;
   /**
    * The command lines of the detached commands {@link detachedRunning} counts,
    * oldest first — one per command whose launching call disclosed its line, so
@@ -4063,9 +4069,9 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     runningShells.clear();
     callCommands.clear();
     openCommandCalls.clear();
-    // The user's Stop is what ended them; any other end of the process says
+    // The user's own act is what ended them; any other end of the process says
     // only that their work is over.
-    if (closeCause === 'user-stop') {
+    if (closeCause === 'user-stop' || closeCause === 'open-in-terminal') {
       closeOpenDelegates('stopped');
     } else {
       closeOpenDelegates('untracked', 'process-ended');
@@ -4999,6 +5005,15 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     get detachedRunning() {
       return runningShells.size + detachedDelegateCommands().length;
     },
+    get delegatesRunning() {
+      return [...openWork].filter((id) => delegateWork.has(id)).length;
+    },
+    get turnHeld() {
+      return current !== null && current.deferredTerminal !== null;
+    },
+    get worksByItself() {
+      return offTurnStretchOpen && deferredOffTurnTerminal === null;
+    },
     recordedGroupsOf: (callId) => {
       const work = commandWork().filter(
         (id) =>
@@ -5023,6 +5038,9 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       // Before the graceful return: the exit it waits for is what closes the
       // delegates still out, and it reads the cause from here.
       closeCause ??= cause ?? null;
+      if (cause === 'open-in-terminal' && current?.deferredTerminal) {
+        finishTurn(current, current.deferredTerminal);
+      }
       if (options?.graceful === true && current === null && !processExited) {
         reapGroupOnExit = true;
         endStdin();
@@ -5162,6 +5180,9 @@ function deadSession(message: string): CliSession {
     pid: null,
     shellsRunning: 0,
     detachedRunning: 0,
+    delegatesRunning: 0,
+    turnHeld: false,
+    worksByItself: false,
     runningCommands: [],
     endedRunning: null,
     recordedGroupsOf: () => null,

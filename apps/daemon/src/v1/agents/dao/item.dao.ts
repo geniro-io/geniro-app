@@ -485,6 +485,33 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * A message its agent never got: marked so on its own row, for a reader that
+   * holds no "not sent" row beside it. That row names it by its `deliveryId`,
+   * which is the row's own id where it had none.
+   * TWIN PARSER: the renderer reads `notSent` (`userMessageNotSent`).
+   */
+  async markUndelivered(runId: string, itemId: string): Promise<void> {
+    await this.em
+      .fork()
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .updateTable('items')
+      .set((eb) => ({
+        payload: eb.fn<string>('json_set', [
+          eb.fn<string>('json_insert', [
+            eb.ref('payload'),
+            eb.val('$.deliveryId'),
+            eb.val(itemId),
+          ]),
+          eb.val('$.notSent'),
+          eb.fn('json', [eb.val('true')]),
+        ]),
+      }))
+      .where('id', '=', itemId)
+      .where('run_id', '=', runId)
+      .execute();
+  }
+
+  /**
    * One run's user messages, oldest first, a window of {@link SEQS_PER_READ}
    * seqs per query. No index tells them from the agents' messages, so a read
    * of them opens every message row of the thread; the event loop turns

@@ -195,6 +195,7 @@ function galleryCard(
 ): HTMLElement {
   const [card] = attentionCardsOf({
     requests: [],
+    asking: [],
     boardCards: [...board.cards.values()],
     items: [],
     waiting: null,
@@ -456,6 +457,7 @@ describe('the manager chat lists each waiting thread, and Needs you draws its ca
     const counts = attentionCountsOf(
       attentionCardsOf({
         requests: [],
+        asking: [],
         boardCards: cards,
         items: [],
         waiting: null,

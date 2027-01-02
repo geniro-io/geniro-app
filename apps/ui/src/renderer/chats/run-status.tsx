@@ -426,11 +426,16 @@ export function waitsOnScript(
  * kind is open); the wording is presentation.
  */
 export function awaitingPhrase(kind: RowAwaiting): string {
-  return kind === 'question'
-    ? 'needs your answer'
-    : kind === 'continue'
-      ? 'waiting for you to continue it'
-      : 'needs your approval';
+  switch (kind) {
+    case 'question':
+      return 'needs your answer';
+    case 'continue':
+      return 'waiting for you to continue it';
+    case 'terminal':
+      return 'waiting for you to close its terminal';
+    case 'approval':
+      return 'needs your approval';
+  }
 }
 
 /**
@@ -731,6 +736,8 @@ export function threadStatusShortPhrase(
         return 'Paused';
       case 'approval':
         return 'Needs approval';
+      case 'terminal':
+        return 'Close terminal';
       default:
         return 'Needs answer';
     }

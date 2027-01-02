@@ -18,6 +18,7 @@ import {
   attentionSplitText,
   needsYouNow,
 } from './use-attention-cards';
+import type { AskingThread } from './use-open-requests';
 
 function notice(
   id: string,
@@ -82,6 +83,7 @@ function sources(over: Partial<AttentionSources> = {}): AttentionSources {
   const boardCards = over.boardCards === undefined ? [] : over.boardCards;
   return {
     requests: [],
+    asking: [],
     requestsLoaded: true,
     boardCards,
     items: [],
@@ -96,6 +98,16 @@ function sources(over: Partial<AttentionSources> = {}): AttentionSources {
         : over.unseen,
   };
 }
+
+const asking = (
+  runId: string,
+  awaiting: AskingThread['awaiting'],
+): AskingThread => ({
+  runId,
+  title: `Thread ${runId}`,
+  awaiting,
+  lastActivityAt: '2026-11-27T10:00:00.000Z',
+});
 
 const kinds = (s: AttentionSources): string[] =>
   attentionCardsOf(s).map((card) => card.kind);
@@ -520,7 +532,7 @@ describe('a thread that finished', () => {
 });
 
 describe('attentionCountsOf', () => {
-  it('counts questions, permissions, unsent answers and replies, decisions, failures and own to-dos, and nothing that can wait', () => {
+  it('counts questions, permissions, terminals to close, unsent answers and replies, decisions, failures and own to-dos, and nothing that can wait', () => {
     const cards = attentionCardsOf(
       sources({
         requests: [
@@ -535,6 +547,7 @@ describe('attentionCountsOf', () => {
             },
           },
         ],
+        asking: [asking('open', 'terminal'), asking('q', 'question')],
         boardCards: [
           boardCard('replied', { column: 'done' }),
           boardCard('merge', {
@@ -570,6 +583,7 @@ describe('attentionCountsOf', () => {
       [
         'question',
         'approval',
+        'terminal',
         'unsent',
         'unsent-reply',
         'decision',
@@ -580,7 +594,7 @@ describe('attentionCountsOf', () => {
     expect(kindsThatCount(false)).toEqual(
       ['finished', 'review', 'review', 'review', 'notice'].sort(),
     );
-    expect(attentionCountsOf(cards).needsYou).toBe(7);
+    expect(attentionCountsOf(cards).needsYou).toBe(8);
   });
 
   it('counts what stands until the user deals with it apart from what can wait', () => {
@@ -605,6 +619,7 @@ describe('attentionCountsOf', () => {
       decisions: 0,
       finished: 1,
       approvals: 1,
+      terminals: 0,
       unsent: 0,
       failed: 1,
       yours: 0,

@@ -178,6 +178,7 @@ const bootstrapper = buildBootstrapper({
 let callIndex: ItemCallIndexService | null = null;
 let monitorChats: MonitorChatDelivery | null = null;
 let hostWakeChats: HostWakeChatDelivery | null = null;
+let chats: ChatService | null = null;
 let restartContinuations: RestartContinuationService | null = null;
 let agentCalls: AgentCallsService | null = null;
 let agentStarts: AgentStartsService | null = null;
@@ -253,25 +254,33 @@ bootstrapper.addExtension(
         // look hung on the first launch after an update. A run it has not
         // reached yet is stamped on its first read anyway.
         void callIndex?.indexAllQuietly();
-        // Only now can a woken chat turn be handed geniro's tools, and every
-        // boot reconcile it must not race has run — the interrupted-monitor
-        // wakes the boot sweep held go out from here.
-        monitorChats?.startDelivering();
-        // On the same terms: an agent still owed the outcome of a share that
-        // waited on the user's sign-in is woken again, once per boot.
-        hostWakeChats?.startDelivering();
+        // First the turns that waited for a terminal, so no wake below takes
+        // their chat ahead of them. Not on a stand, as below.
+        void (
+          environment.standMode
+            ? Promise.resolve()
+            : (chats?.giveTerminalWaits() ?? Promise.resolve())
+        ).then(() => {
+          // Only now can a woken chat turn be handed geniro's tools, and every
+          // boot reconcile it must not race has run — the interrupted-monitor
+          // wakes the boot sweep held go out from here.
+          monitorChats?.startDelivering();
+          // On the same terms: an agent still owed the outcome of a share that
+          // waited on the user's sign-in is woken again, once per boot.
+          hostWakeChats?.startDelivering();
+          // What an update or a restart cut off continues by itself, on the
+          // same terms: its agents need geniro's tools, and the monitor wakes
+          // above must already be held for the chats it does not continue.
+          if (!environment.standMode) {
+            void restartContinuations?.drain();
+            void agentCalls?.startOwed();
+          }
+        });
         void agentStarts?.restore().catch((err: unknown) => {
           Logger.warn(
             `the agents under chats were not read again: ${err instanceof Error ? err.message : String(err)}`,
           );
         });
-        // What an update or a restart cut off continues by itself, on the
-        // same terms: its agents need geniro's tools, and the monitor wakes
-        // above must already be held for the chats it does not continue.
-        if (!environment.standMode) {
-          void restartContinuations?.drain();
-          void agentCalls?.startOwed();
-        }
         // A stand wakes nothing it did not start in this launch: its database
         // may be a copy of a real profile's, identity and all.
         if (!environment.standMode) {
@@ -485,6 +494,7 @@ bootstrapper.addExtension(
       callIndex = app.get(ItemCallIndexService);
       monitorChats = app.get(MonitorChatDelivery);
       hostWakeChats = app.get(HostWakeChatDelivery);
+      chats = app.get(ChatService);
       restartContinuations = app.get(RestartContinuationService);
       agentCalls = app.get(AgentCallsService);
       agentStarts = app.get(AgentStartsService);

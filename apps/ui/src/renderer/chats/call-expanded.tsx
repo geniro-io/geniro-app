@@ -20,6 +20,10 @@ import {
 import { callErrorOf } from './call-error';
 import { ErrorReason } from './error-reason';
 import { formatElapsed } from './live-row';
+import {
+  NotSentMessagesContext,
+  userMessageNotSent,
+} from './not-sent-messages';
 import { PathText } from './path-text';
 import { formatAgo, formatDateTime } from './relative-time';
 import { settlesOnContinuation, teamPassStatus } from './settled-status';
@@ -77,7 +81,7 @@ export interface CallStep {
   /** The file a tool call's line names, drawn whole and cut to the width. */
   path?: string | null;
   payload?: unknown;
-  /** A finished turn's own row, whose figures its end line states. */
+  /** A finished turn's own row, whose figures its end line states, or the message the user sent. */
   item?: ChatItem;
 }
 
@@ -152,7 +156,9 @@ function stepOf(item: ChatItem): CallStep | null {
     const text = oneLine(payloadString(item.payload, 'text') ?? '');
     return text === ''
       ? null
-      : { ...base, kind: item.role === 'user' ? 'sent' : 'message', text };
+      : item.role === 'user'
+        ? { ...base, kind: 'sent', text, item }
+        : { ...base, kind: 'message', text };
   }
   if (item.kind === 'reasoning') {
     const text = firstLine(payloadString(item.payload, 'text') ?? '');
@@ -270,6 +276,8 @@ function LastActivity({ at }: { at: number }): React.JSX.Element {
 /** What a message to a callee busy in a tool call says until that call ends. */
 export const SENT_WAITS_FOR_STEP = 'reaches it when its current step ends';
 
+const NOT_SENT_STEP = 'not sent';
+
 const CallStepLine = memo(function CallStepLine({
   step,
   running,
@@ -281,6 +289,15 @@ const CallStepLine = memo(function CallStepLine({
   waitsForStep?: boolean;
 }): React.JSX.Element {
   const durations = useContext(TurnDurationContext);
+  const deliveries = useContext(NotSentMessagesContext);
+  const aside =
+    step.kind === 'sent' &&
+    step.item !== undefined &&
+    userMessageNotSent(step.item, deliveries?.unsent)
+      ? NOT_SENT_STEP
+      : waitsForStep
+        ? SENT_WAITS_FOR_STEP
+        : null;
   if (step.kind === 'turn-end' && step.item !== undefined) {
     return (
       <li data-slot="call-step" data-kind={step.kind}>
@@ -301,7 +318,7 @@ const CallStepLine = memo(function CallStepLine({
     step.kind === 'tool'
       ? `${step.tool} ${step.text}`.trim()
       : step.kind === 'sent'
-        ? `${SENT_STEP_LABEL}: ${step.text}${waitsForStep ? ` — ${SENT_WAITS_FOR_STEP}` : ''}`
+        ? `${SENT_STEP_LABEL}: ${step.text}${aside === null ? '' : ` — ${aside}`}`
         : step.text;
   return (
     <li data-slot="call-step" data-kind={step.kind} title={whole}>
@@ -311,7 +328,9 @@ const CallStepLine = memo(function CallStepLine({
           data-slot="call-step-text"
           className={cn(
             'min-w-0 flex-1',
-            step.path ? 'flex items-center' : 'truncate',
+            step.path || step.kind === 'sent'
+              ? 'flex items-center'
+              : 'truncate',
           )}>
           {step.path ? (
             <>
@@ -345,15 +364,19 @@ const CallStepLine = memo(function CallStepLine({
             </>
           ) : step.kind === 'sent' ? (
             <>
-              <span className="text-muted-foreground">{SENT_STEP_LABEL}</span>
-              <span className="ml-[6px] text-foreground">{step.text}</span>
-              {waitsForStep ? (
+              <span className="shrink-0 text-muted-foreground">
+                {SENT_STEP_LABEL}
+              </span>
+              <span className="ml-[6px] min-w-0 truncate text-foreground">
+                {step.text}
+              </span>
+              {aside === null ? null : (
                 <span
                   data-slot="call-step-waits"
-                  className="ml-[6px] text-hint">
-                  · {SENT_WAITS_FOR_STEP}
+                  className="ml-[6px] max-w-[60%] shrink-0 truncate text-hint">
+                  · {aside}
                 </span>
-              ) : null}
+              )}
             </>
           ) : (
             <span

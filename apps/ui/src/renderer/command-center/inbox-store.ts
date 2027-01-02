@@ -119,6 +119,7 @@ const NO_COUNTS: AttentionCounts = {
   decisions: 0,
   finished: 0,
   approvals: 0,
+  terminals: 0,
   unsent: 0,
   failed: 0,
   yours: 0,

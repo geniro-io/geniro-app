@@ -67,6 +67,7 @@ const WAIT_WORDS: Record<CallWait['kind'], (wait: CallWait) => string> = {
   'sub-agents': ({ what }) => what,
   commands: ({ what }) => what,
   'usage-limit': () => 'its usage limit to reset',
+  terminal: () => 'the user to close the terminal its conversation is open in',
 };
 
 /** What a call's callee is doing, in one line its caller reads. */

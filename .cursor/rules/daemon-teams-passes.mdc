@@ -28,7 +28,7 @@ alwaysApply: false
 - `RestartContinuationService.drain` clears each record before it continues it, or a second stop would send the work twice.
 - The user's message is never re-sent as a row or a turn of its own. Unless the CLI's own store proves by id that the session holds it, the continuation note carries its text and pictures and says it was sent once: delivered at least once, never twice without telling the agent.
 - A press on a card with a hidden field is never repeated: the note asks the agent to show the card again.
-- After a `crash` or `unknown` stop nothing is resent without a choice: a team run is held through every later boot until the user continues or declines it. A Stop declines it. A chat is not continued after one.
+- After a `crash` or `unknown` stop nothing is resent without a choice: a team run is held through every later boot until the user continues or declines it. A Stop declines it. A chat is not continued after one, except a turn that only waited for a terminal (`daemon-sign-in.md`).
 - Archived and cancelled runs are never continued. Nor is a run this profile did not start (`apps/daemon/AGENTS.md` → _Whose runs these are_).
 
 ## Changing a running team (`changeRunTeam`)

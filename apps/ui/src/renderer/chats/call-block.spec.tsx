@@ -1038,6 +1038,40 @@ describe('CallBlock', () => {
     });
   });
 
+  it('gives one time to a call that waits for its terminal, whose words name the wait in full', () => {
+    pinWholeSecond();
+    const block: CallBlockEntry = {
+      ...blockOf([
+        item(
+          'call_started',
+          { callId: 'call-1', calleeNodeId: 'poet', message: 'Run the tests.' },
+          'orch',
+        ),
+      ]),
+      daemonWait: {
+        since: new Date(Date.now() - 32_000).toISOString(),
+        waitsFor: [
+          {
+            kind: 'terminal',
+            what: 'its terminal',
+            callId: null,
+            count: null,
+            since: null,
+          },
+        ],
+      },
+    };
+    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
+
+    expect(stateWords()).toBe('Waiting for you to close its terminal');
+    expect(
+      stateMark()?.querySelector('[data-slot="call-state-short"]')?.textContent,
+    ).toBe('Close terminal');
+    expect(
+      container.querySelector('[data-slot="call-row-notes"]')?.textContent,
+    ).toBeUndefined();
+  });
+
   it('marks a call WAITING, not running, while its callee has ended its turn on a monitor, until the monitor wakes it', () => {
     pinWholeSecond();
     const started = [

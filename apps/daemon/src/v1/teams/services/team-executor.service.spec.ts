@@ -58,6 +58,7 @@ import type {
   CarrySessionInput,
   CarrySessionResult,
   ConfigDirPin,
+  ConversationPlace,
   DelegateFigures,
   InstalledApprovalSupport,
   LiveStreamSupport,
@@ -179,6 +180,7 @@ import type {
 } from '../../agents/services/surface.service';
 import type { TeamNoteBroker } from '../../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
+import { TerminalConversations } from '../../agents/services/terminal-conversations.service';
 import type { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import type { TurnFolderService } from '../../agents/services/turn-folder.service';
@@ -442,6 +444,15 @@ class FakeRunDao {
       run.resetWakes = value;
     }
   }
+  async terminalWaitsOf(id: string): Promise<string | null> {
+    return this.runs.get(id)?.terminalWaits ?? null;
+  }
+  async setTerminalWaits(id: string, value: string | null): Promise<void> {
+    const run = this.runs.get(id);
+    if (run) {
+      run.terminalWaits = value;
+    }
+  }
   async setRestartContinuation(
     id: string,
     value: string | null,
@@ -473,6 +484,14 @@ class FakeRunDao {
 class FakeItemDao {
   async runPreviews(): Promise<Map<string, never>> {
     return new Map<string, never>();
+  }
+  async markUndelivered(_runId: string, itemId: string): Promise<void> {
+    const item = this.items.find((row) => row.id === itemId)!;
+    item.payload = JSON.stringify({
+      deliveryId: itemId,
+      ...JSON.parse(item.payload),
+      notSent: true,
+    });
   }
   async acknowledgeUserMessage(
     runId: string,
@@ -1268,6 +1287,21 @@ class FakeAdapter {
       ? 'prompt-missing'
       : 'resumable';
   }
+  inTerminal: ReadonlySet<string> = new Set();
+  /** Set where a spec watches what a terminal does to a kept process. */
+  leavesToTerminal = false;
+  handsOverOnlyAtRest(): boolean {
+    return this.leavesToTerminal;
+  }
+  async isOpenInTerminal({ sessionId }: ConversationPlace): Promise<boolean> {
+    return this.inTerminal.has(sessionId);
+  }
+  async conversationSize(_place: { sessionId: string }): Promise<number> {
+    return 0;
+  }
+  async grewElsewhere(): Promise<boolean> {
+    return false;
+  }
   /** Session ids nothing proves hold a message: `sessionHoldsMessage` answers false. */
   readonly messageLessSessions = new Set<string>();
   async sessionHoldsMessage(input: SessionHoldsMessageInput): Promise<boolean> {
@@ -1769,6 +1803,8 @@ function setup(
     /** Which runs are this profile's, when a test copies one in. */
     profiles?: ProfileIdentityService;
     signIns?: AccountSignIns;
+    /** The Claude conversations the user has open in a terminal. */
+    inTerminal?: Set<string>;
     /** `flag_issue` and the daemon's own flags, when a test reads them. */
     flags?: Pick<FlagBroker, 'raiseAutomatic'>;
     /** The lead's `read_teams` / `propose_team` gate, when a test reads it. */
@@ -1876,6 +1912,7 @@ function setup(
   pageStore: { refusal: string | null };
   /** The real registry the executor opens its processes on. */
   sessions: AgentSessionRegistry;
+  terminals: TerminalConversations;
 } {
   // Claude mode probe defaults to all-pass — the widened modes run as
   // requested unless a test opts into a probed FAIL explicitly. It is the
@@ -1894,6 +1931,7 @@ function setup(
     wireCapability: () => claudeModes,
   };
   const claude = new FakeAdapter('claude', claudeProbe, opts.prices);
+  claude.inTerminal = opts.inTerminal ?? new Set();
   claude.resolutions = opts.resolutions ?? {};
   const cursor = new FakeAdapter('cursor-agent');
   const runDao = new FakeRunDao();
@@ -2233,6 +2271,13 @@ function setup(
     ),
   );
   const codeModeSinks = new CodeModeBroker();
+  const terminals = new TerminalConversations(
+    sessions,
+    approvals,
+    runDao as unknown as RunDao,
+    em,
+  );
+  terminals.lookMs = 5;
   const service = new TeamExecutorService(
     em,
     runDao as unknown as RunDao,
@@ -2407,6 +2452,7 @@ function setup(
     undefined,
     opts.appSettings,
     opts.codeAccounts,
+    terminals,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -2456,6 +2502,7 @@ function setup(
     stages,
     chatActions,
     pageStore,
+    terminals,
   };
 }
 
@@ -12103,6 +12150,703 @@ describe('TeamExecutorService — agent calls', () => {
       nodeId: 'helper',
       conversationId: 'call-1',
       callId: 'call-1',
+    });
+  });
+
+  it('holds a call in the conversation the user has open in a terminal, and no other', async () => {
+    const inTerminal = new Set<string>();
+    const { service, claude, callBroker, approvals } = setup(4870, {
+      inTerminal,
+    });
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const lead = claude.starts[0]!;
+    lead.emit({ type: 'session', sessionId: 's-lead' });
+    const call = (message: string, thread?: string) =>
+      callBroker.callAgent(run.id, 'orch', {
+        title: message,
+        agent: 'helper',
+        message,
+        mode: 'async',
+        ...(thread === undefined ? {} : { thread }),
+      });
+    await call('plan A');
+    await drain();
+    const first = claude.starts.at(-1)!;
+    first.emit({ type: 'session', sessionId: 's-helper' });
+    completeTurn(first, 'A done');
+    await drain();
+    await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' });
+
+    inTerminal.add('s-helper');
+    await call('and plan B', 'call-1');
+    await vi.waitFor(() =>
+      expect(approvals.awaitingFor(run.id)).toBe('terminal'),
+    );
+    expect(claude.starts).toHaveLength(2);
+    await call('something else');
+    await vi.waitFor(() => expect(claude.starts).toHaveLength(3));
+
+    inTerminal.clear();
+    await vi.waitFor(() => expect(claude.starts).toHaveLength(4));
+    expect(claude.starts.at(-1)!.input).toMatchObject({
+      resumeSessionId: 's-helper',
+    });
+    expect(approvals.awaitingFor(run.id)).toBeNull();
+    for (const turn of claude.starts.slice(2)) {
+      completeTurn(turn, 'done');
+    }
+    await drain();
+    completeTurn(lead, 'done');
+    await drain();
+  });
+
+  it('gives a call that waited for a terminal its message after a restart, once', async () => {
+    const inTerminal = new Set<string>();
+    const before = setup(4870, { inTerminal });
+    const run = await before.service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    before.claude.starts[0]!.emit({ type: 'session', sessionId: 's-lead' });
+    const call = (message: string, thread?: string) =>
+      before.callBroker.callAgent(run.id, 'orch', {
+        title: message,
+        agent: 'helper',
+        message,
+        mode: 'async',
+        ...(thread === undefined ? {} : { thread }),
+      });
+    await call('plan A');
+    await drain();
+    const first = before.claude.starts.at(-1)!;
+    first.emit({ type: 'session', sessionId: 's-helper' });
+    completeTurn(first, 'A done');
+    await drain();
+    await before.callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' });
+    inTerminal.add('s-helper');
+    await call('and plan B', 'call-1');
+    const row = before.runDao.runs.get(run.id)!;
+    await vi.waitFor(() => expect(row.terminalWaits ?? null).not.toBeNull());
+
+    const next = setup();
+    next.itemDao.items = [...before.itemDao.items];
+    next.runDao.runs.set(run.id, { ...row });
+    for (const [key, state] of before.nodeDao.rows) {
+      next.nodeDao.rows.set(key, state);
+    }
+    for (const [key, sessions] of before.callContextDao.sessions) {
+      next.callContextDao.sessions.set(key, sessions);
+    }
+    await next.service.reconcileOrphanedRuns('self-update');
+    await next.service.continueAfterRestart(
+      run.id,
+      readRestartContinuation(
+        next.runDao.runs.get(run.id)!.restartContinuation,
+      )!,
+    );
+    await drain();
+    const given = next.claude.starts.filter(({ input }) =>
+      input.prompt.includes('and plan B'),
+    );
+    expect(given).toHaveLength(1);
+    expect(given[0]!.input.prompt.split('and plan B')).toHaveLength(2);
+    expect(given[0]!.input.prompt).not.toContain('Your session is intact');
+    given[0]!.input.onPromptTaken!();
+    await drain();
+    expect(next.runDao.runs.get(run.id)!.terminalWaits ?? null).toBeNull();
+
+    for (const turn of next.claude.starts) {
+      completeTurn(turn, 'done');
+    }
+    await drain();
+    await before.service.cancel(run.id);
+  });
+
+  describe('a message to a lead whose conversation the user has open in a terminal', () => {
+    const IMAGE = {
+      mediaType: 'image/png' as const,
+      data: Buffer.from('picture').toString('base64'),
+    };
+    const rested = async () => {
+      const inTerminal = new Set<string>();
+      const made = setup(4870, { inTerminal });
+      const run = await made.service.startRun({
+        slug: 'c',
+        team: CALL_WF,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      made.claude.starts[0]!.emit({ type: 'session', sessionId: 's-lead' });
+      const unsent = () =>
+        made.itemDao.items.flatMap(({ payload }) => {
+          const { unsentMessages } = JSON.parse(payload) as {
+            unsentMessages?: string[];
+          };
+          return unsentMessages ?? [];
+        });
+      return { ...made, run, inTerminal, unsent };
+    };
+
+    it('is taken at once and opens one turn when the terminal is closed; one behind it is told why it waits', async () => {
+      const { service, claude, approvals, run, inTerminal } = await rested();
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+      inTerminal.add('s-lead');
+      const taken = await service.sendMessage(run.id, 'and the docs?', [IMAGE]);
+      expect(taken.payload).toMatchObject({ text: 'and the docs?' });
+      await vi.waitFor(() =>
+        expect(approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      await expect(
+        service.sendMessage(run.id, 'and the tests?', []),
+      ).rejects.toMatchObject({
+        errorCode: 'RUN_BUSY',
+        message: expect.stringContaining('open in a terminal on your Mac'),
+      });
+      expect(claude.starts).toHaveLength(1);
+
+      inTerminal.clear();
+      await vi.waitFor(() => expect(claude.starts).toHaveLength(2));
+      expect(claude.starts[1]!.input.prompt).toContain('and the docs?');
+      expect(claude.starts[1]!.input.images).toHaveLength(1);
+      completeTurn(claude.starts[1]!, 'done');
+      await drain();
+    });
+
+    /** The lead has reported, its call to the helper still works. */
+    const atRestBesideACall = async () => {
+      const made = await rested();
+      void made.callBroker.callAgent(made.run.id, 'orch', {
+        title: 'plan',
+        agent: 'helper',
+        message: 'plan it',
+        mode: 'async',
+      });
+      await drain();
+      completeTurn(made.claude.starts[0]!, 'done');
+      await drain();
+      made.inTerminal.add('s-lead');
+      return made;
+    };
+
+    it('closes the process the lead rests in, though nobody wrote to it', async () => {
+      const made = await rested();
+      const [lead] = made.claude.starts;
+      made.claude.leavesToTerminal = true;
+      lead!.emit({ type: 'session', sessionId: 's-lead' });
+      completeTurn(lead!, 'done');
+      await drain();
+      expect(lead!.sessionClosed).not.toBe(true);
+      made.inTerminal.add('s-lead');
+      await vi.waitFor(() => expect(lead!.sessionClosed).toBe(true));
+      made.inTerminal.clear();
+    });
+
+    it('is taken beside a call that still works, and refuses the next one sent before the wait began', async () => {
+      const { service, claude, run, inTerminal, unsent } =
+        await atRestBesideACall();
+      const first = service.sendMessage(run.id, 'and the docs?', [IMAGE]);
+      const second = service.sendMessage(run.id, 'and the tests?', []);
+      const taken = await first;
+      expect(taken.payload).not.toHaveProperty('readReported');
+      await expect(second).rejects.toMatchObject({
+        errorCode: 'RUN_BUSY',
+        message: expect.stringContaining('open in a terminal on your Mac'),
+      });
+      expect(claude.starts).toHaveLength(2);
+
+      await service.cancel(run.id);
+      await drain();
+      expect(unsent()).toEqual([
+        (taken.payload as { deliveryId: string }).deliveryId,
+      ]);
+      inTerminal.clear();
+      await drain();
+      expect(claude.starts).toHaveLength(2);
+    });
+
+    it('reaches the lead with its picture after a restart', async () => {
+      const before = await atRestBesideACall();
+      const { run } = before;
+      await before.service.sendMessage(run.id, 'what is on it?', [IMAGE]);
+      const row = before.runDao.runs.get(run.id)!;
+      await vi.waitFor(() => expect(row.terminalWaits ?? null).not.toBeNull());
+
+      const next = setup();
+      next.claude.messageLessSessions.add('s-lead');
+      next.itemDao.items = [...before.itemDao.items];
+      next.runDao.runs.set(run.id, { ...row });
+      for (const [key, state] of before.nodeDao.rows) {
+        next.nodeDao.rows.set(key, state);
+      }
+      await next.service.reconcileOrphanedRuns('self-update');
+      await next.service.continueAfterRestart(
+        run.id,
+        readRestartContinuation(
+          next.runDao.runs.get(run.id)!.restartContinuation,
+        )!,
+      );
+      await drain();
+      const given = next.claude.starts.filter(({ input }) =>
+        input.prompt.includes('what is on it?'),
+      );
+      expect(given).toHaveLength(1);
+      expect(given[0]!.input.images).toHaveLength(1);
+      for (const turn of next.claude.starts) {
+        completeTurn(turn, 'done');
+      }
+      await drain();
+      await before.service.cancel(run.id);
+    });
+
+    /** The next launch of Geniro over what `before` stored, its terminals as `inTerminal` says. */
+    const restarted = async (
+      before: ReturnType<typeof setup>,
+      runId: string,
+      inTerminal: Set<string>,
+      cause: 'self-update' | 'quit' | 'crash' = 'quit',
+    ) => {
+      if (cause !== 'crash') {
+        before.service.beforeApplicationShutdown();
+        before.terminals.beforeApplicationShutdown();
+        await before.registry.onApplicationShutdown();
+        await drain();
+      }
+      const next = setup(4870, { inTerminal });
+      next.claude.messageLessSessions.add('s-lead');
+      next.itemDao.items = [...before.itemDao.items];
+      next.runDao.runs.set(runId, { ...before.runDao.runs.get(runId)! });
+      for (const [key, state] of before.nodeDao.rows) {
+        next.nodeDao.rows.set(key, state);
+      }
+      for (const [key, sessions] of before.callContextDao.sessions) {
+        next.callContextDao.sessions.set(key, sessions);
+      }
+      await next.service.reconcileOrphanedRuns(cause);
+      const record = readRestartContinuation(
+        next.runDao.runs.get(runId)!.restartContinuation,
+      )!;
+      next.runDao.runs.get(runId)!.restartContinuation = null;
+      return { ...next, record };
+    };
+
+    it.each([
+      ['a pass that still runs', true],
+      ['a team at rest', false],
+    ])(
+      'takes the next message while its turn starts after the close: %s',
+      async (_, beside) => {
+        const made = beside ? await atRestBesideACall() : await rested();
+        const { service, claude, approvals, run, inTerminal } = made;
+        if (!beside) {
+          completeTurn(claude.starts[0]!, 'done');
+          await drain();
+          inTerminal.add('s-lead');
+        }
+        await service.sendMessage(run.id, 'and the docs?', []);
+        await vi.waitFor(() =>
+          expect(approvals.awaitingFor(run.id)).toBe('terminal'),
+        );
+        const measured = Promise.withResolvers<number>();
+        const measuring = vi
+          .spyOn(claude, 'conversationSize')
+          .mockReturnValue(measured.promise);
+        inTerminal.clear();
+        await vi.waitFor(() => expect(measuring).toHaveBeenCalled());
+        const second = service.sendMessage(run.id, 'and the tests?', []);
+        // The start goes on only once timers run again, which a loop of microtasks would prevent.
+        setTimeout(() => measured.resolve(0), 20);
+        await second;
+        const lead = claude.starts.at(-1)!;
+        expect(lead.input.prompt).toContain('and the docs?');
+        expect(lead.sendUserMessage.mock.calls).toMatchObject([
+          [{ text: 'and the tests?' }],
+        ]);
+        await service.cancel(run.id);
+      },
+    );
+
+    it.each(['quit', 'self-update'] as const)(
+      'reaches the lead once with its picture after two restarts by %s, the terminal open through both',
+      async (cause) => {
+        const first = await atRestBesideACall();
+        const { run } = first;
+        await first.service.sendMessage(run.id, 'what is on it?', [IMAGE]);
+        await vi.waitFor(() =>
+          expect(
+            first.runDao.runs.get(run.id)!.terminalWaits ?? null,
+          ).not.toBeNull(),
+        );
+        const second = await restarted(
+          first,
+          run.id,
+          new Set(['s-lead']),
+          cause,
+        );
+        await second.service.continueAfterRestart(run.id, second.record);
+        await vi.waitFor(() =>
+          expect(second.approvals.awaitingFor(run.id)).toBe('terminal'),
+        );
+        const third = await restarted(second, run.id, new Set(), cause);
+        await third.service.continueAfterRestart(run.id, third.record);
+        await drain();
+        const given = third.claude.starts.filter(({ input }) =>
+          input.prompt.includes('what is on it?'),
+        );
+        expect(given).toHaveLength(1);
+        expect(given[0]!.input.prompt.split('what is on it?')).toHaveLength(2);
+        expect(given[0]!.input.images).toHaveLength(1);
+        for (const made of [first, second, third]) {
+          await made.service.cancel(run.id);
+        }
+      },
+    );
+
+    /** Holds the start of every turn in `sessionId` just before its CLI is given the prompt. */
+    const heldAtStart = (
+      { claude }: ReturnType<typeof setup>,
+      sessionId: string,
+    ) => {
+      const measured = Promise.withResolvers<number>();
+      const measuring = vi
+        .spyOn(claude, 'conversationSize')
+        .mockImplementation((place) =>
+          place.sessionId === sessionId ? measured.promise : Promise.resolve(0),
+        );
+      return {
+        begun: () =>
+          vi.waitFor(() =>
+            expect(
+              measuring.mock.calls.some(
+                ([place]) => place.sessionId === sessionId,
+              ),
+            ).toBe(true),
+          ),
+        goOn: () => measured.resolve(0),
+      };
+    };
+
+    it('reaches the lead once when Geniro quits again while that turn starts, the terminal already closed', async () => {
+      const first = await atRestBesideACall();
+      const { run } = first;
+      await first.service.sendMessage(run.id, 'what is on it?', [IMAGE]);
+      await vi.waitFor(() =>
+        expect(first.approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      const second = await restarted(first, run.id, new Set());
+      const start = heldAtStart(second, 's-lead');
+      await second.service.continueAfterRestart(run.id, second.record);
+      await start.begun();
+      const third = await restarted(second, run.id, new Set());
+      start.goOn();
+      await third.service.continueAfterRestart(run.id, third.record);
+      await drain();
+      const given = third.claude.starts.filter(({ input }) =>
+        input.prompt.includes('what is on it?'),
+      );
+      expect(given).toHaveLength(1);
+      expect(given[0]!.input.images).toHaveLength(1);
+      completeTurn(given[0]!, 'done');
+      await drain();
+      expect(third.runDao.runs.get(run.id)!.terminalWaits ?? null).toBeNull();
+      await third.service.cancel(run.id);
+    });
+
+    it('comes back as not sent on a Stop while that turn starts after a restart', async () => {
+      const first = await atRestBesideACall();
+      const { run } = first;
+      const taken = await first.service.sendMessage(run.id, 'not yet', []);
+      await vi.waitFor(() =>
+        expect(first.approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      const second = await restarted(first, run.id, new Set());
+      const start = heldAtStart(second, 's-lead');
+      await second.service.continueAfterRestart(run.id, second.record);
+      await start.begun();
+      await second.service.cancel(run.id);
+      start.goOn();
+      await drain();
+      expect(
+        second.itemDao.items
+          .filter(({ payload }) => payload.includes('unsentMessages'))
+          .map(
+            ({ payload }) =>
+              (JSON.parse(payload) as { unsentMessages: string[] })
+                .unsentMessages,
+          ),
+      ).toEqual([[(taken.payload as { deliveryId: string }).deliveryId]]);
+      expect(second.runDao.runs.get(run.id)!.terminalWaits ?? null).toBeNull();
+    });
+
+    it('comes back as not sent on a Stop after a restart', async () => {
+      const first = await atRestBesideACall();
+      const { run } = first;
+      const taken = await first.service.sendMessage(run.id, 'not yet', []);
+      await vi.waitFor(() =>
+        expect(
+          first.runDao.runs.get(run.id)!.terminalWaits ?? null,
+        ).not.toBeNull(),
+      );
+      const second = await restarted(first, run.id, new Set(['s-lead']));
+      await second.service.continueAfterRestart(run.id, second.record);
+      await vi.waitFor(() =>
+        expect(second.approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      await second.service.cancel(run.id);
+      await drain();
+      expect(
+        second.itemDao.items.filter(({ payload }) =>
+          payload.includes('unsentMessages'),
+        ),
+      ).toHaveLength(1);
+      expect(
+        second.itemDao.items.find(({ payload }) =>
+          payload.includes('unsentMessages'),
+        )!.payload,
+      ).toContain((taken.payload as { deliveryId: string }).deliveryId);
+      await first.service.cancel(run.id);
+    });
+
+    it('keeps both messages when the user writes into a run a crash held, and Geniro restarts once more', async () => {
+      const first = await atRestBesideACall();
+      const { run } = first;
+      await first.service.sendMessage(run.id, 'the first', []);
+      await vi.waitFor(() =>
+        expect(
+          first.runDao.runs.get(run.id)!.terminalWaits ?? null,
+        ).not.toBeNull(),
+      );
+      const second = await restarted(
+        first,
+        run.id,
+        new Set(['s-lead']),
+        'crash',
+      );
+      await second.service.continueWithMessage(run.id, second.record, {
+        text: 'the second',
+        images: [],
+      });
+      await vi.waitFor(() =>
+        expect(second.approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      const third = await restarted(second, run.id, new Set());
+      await third.service.continueAfterRestart(run.id, third.record);
+      await drain();
+      const prompts = third.claude.starts.map(({ input }) => input.prompt);
+      for (const words of ['the first', 'the second']) {
+        expect(prompts.join('\n').split(words)).toHaveLength(2);
+      }
+      for (const made of [first, second, third]) {
+        await made.service.cancel(run.id);
+      }
+    });
+
+    it('keeps both messages when Geniro quits while the lead starts on them after a crash', async () => {
+      const first = await atRestBesideACall();
+      const { run } = first;
+      await first.service.sendMessage(run.id, 'the first', []);
+      await vi.waitFor(() =>
+        expect(first.approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      const second = await restarted(first, run.id, new Set(), 'crash');
+      const start = heldAtStart(second, 's-lead');
+      await second.service.continueWithMessage(run.id, second.record, {
+        text: 'the second',
+        images: [],
+      });
+      await start.begun();
+      const third = await restarted(second, run.id, new Set());
+      start.goOn();
+      await third.service.continueAfterRestart(run.id, third.record);
+      await drain();
+      const prompts = third.claude.starts.map(({ input }) => input.prompt);
+      for (const words of ['the first', 'the second']) {
+        expect(prompts.join('\n').split(words)).toHaveLength(2);
+      }
+      for (const made of [first, third]) {
+        await made.service.cancel(run.id);
+      }
+    });
+
+    it('comes back as not sent when the user declines to continue after a crash', async () => {
+      const first = await atRestBesideACall();
+      const { run } = first;
+      const taken = await first.service.sendMessage(run.id, 'not yet', []);
+      await vi.waitFor(() =>
+        expect(
+          first.runDao.runs.get(run.id)!.terminalWaits ?? null,
+        ).not.toBeNull(),
+      );
+      const second = await restarted(
+        first,
+        run.id,
+        new Set(['s-lead']),
+        'crash',
+      );
+      await second.service.abandonRestartContinuation(run.id, 'crash', true);
+      expect(
+        second.itemDao.items.find(({ payload }) =>
+          payload.includes('unsentMessages'),
+        )?.payload,
+      ).toContain((taken.payload as { deliveryId: string }).deliveryId);
+      await first.service.cancel(run.id);
+    });
+
+    describe('to an agent whose call waits for its terminal', () => {
+      const waitingCall = async () => {
+        const made = await rested();
+        const { claude, callBroker, run, inTerminal, approvals } = made;
+        const call = (message: string, thread?: string) =>
+          callBroker.callAgent(run.id, 'orch', {
+            title: message,
+            agent: 'helper',
+            message,
+            mode: 'async',
+            ...(thread === undefined ? {} : { thread }),
+          });
+        await call('plan A');
+        await drain();
+        const first = claude.starts.at(-1)!;
+        first.emit({ type: 'session', sessionId: 's-helper' });
+        completeTurn(first, 'A done');
+        await drain();
+        await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' });
+        inTerminal.add('s-helper');
+        await call('and plan B', 'call-1');
+        await vi.waitFor(() =>
+          expect(approvals.awaitingFor(run.id)).toBe('terminal'),
+        );
+        const say = (text: string, images: (typeof IMAGE)[] = []) =>
+          made.service.sendCallMessage(
+            run.id,
+            'helper',
+            'call-2',
+            text,
+            images,
+          );
+        return { ...made, say };
+      };
+
+      it('goes into its turn once the terminal is closed, with its picture', async () => {
+        const { service, claude, run, inTerminal, say } = await waitingCall();
+        const taken = await say('mind the gap', [IMAGE]);
+        expect(taken.payload).toMatchObject({
+          text: 'mind the gap',
+          callId: 'call-2',
+        });
+        const before = claude.starts.length;
+        inTerminal.clear();
+        await vi.waitFor(() => expect(claude.starts).toHaveLength(before + 1));
+        const turn = claude.starts.at(-1)!;
+        expect(turn.input.prompt).toContain('and plan B');
+        expect(turn.sendUserMessage.mock.calls).toMatchObject([
+          [{ text: 'mind the gap', images: [{ mediaType: 'image/png' }] }],
+        ]);
+        await service.cancel(run.id);
+      });
+
+      it('comes back as not sent when its call is stopped', async () => {
+        const { service, callBroker, run, say, itemDao } = await waitingCall();
+        const taken = await say('mind the gap');
+        await callBroker.cancelAgent(run.id, 'orch', {
+          call_id: 'call-2',
+          reason: 'not needed',
+        });
+        await drain();
+        const row = itemDao.items.find(({ payload }) =>
+          payload.includes('unsentMessages'),
+        );
+        expect(row).toMatchObject({ memberId: 'helper' });
+        expect(JSON.parse(row!.payload)).toMatchObject({
+          callId: 'call-2',
+          unsentMessages: [
+            (taken.payload as { deliveryId: string }).deliveryId,
+          ],
+        });
+        await service.cancel(run.id);
+      });
+
+      it('reaches it once, its task too, when Geniro quits again while its turn starts', async () => {
+        const first = await waitingCall();
+        const { run, say } = first;
+        await say('mind the gap', [IMAGE]);
+        const second = await restarted(first, run.id, new Set());
+        const start = heldAtStart(second, 's-helper');
+        await second.service.continueAfterRestart(run.id, second.record);
+        await start.begun();
+        const third = await restarted(second, run.id, new Set());
+        start.goOn();
+        await third.service.continueAfterRestart(run.id, third.record);
+        await drain();
+        const turns = third.claude.starts.filter(({ input }) =>
+          input.prompt.includes('and plan B'),
+        );
+        expect(turns).toHaveLength(1);
+        expect(turns[0]!.sendUserMessage.mock.calls).toMatchObject([
+          [{ text: 'mind the gap', images: [{ mediaType: 'image/png' }] }],
+        ]);
+        completeTurn(turns[0]!, 'done');
+        await drain();
+        expect(third.runDao.runs.get(run.id)!.terminalWaits ?? null).toBeNull();
+        for (const made of [first, third]) {
+          await made.service.cancel(run.id);
+        }
+      });
+
+      it('reaches it once after a restart', async () => {
+        const first = await waitingCall();
+        const { run, say } = first;
+        await say('mind the gap', [IMAGE]);
+        const second = await restarted(first, run.id, new Set(['s-helper']));
+        await second.service.continueAfterRestart(run.id, second.record);
+        await vi.waitFor(() =>
+          expect(second.approvals.awaitingFor(run.id)).toBe('terminal'),
+        );
+        const third = await restarted(second, run.id, new Set());
+        await third.service.continueAfterRestart(run.id, third.record);
+        await drain();
+        const turn = third.claude.starts.find(({ input }) =>
+          input.prompt.includes('and plan B'),
+        )!;
+        expect(turn.input.prompt).not.toContain('mind the gap');
+        expect(turn.sendUserMessage.mock.calls).toMatchObject([
+          [{ text: 'mind the gap', images: [{ mediaType: 'image/png' }] }],
+        ]);
+        for (const made of [first, second, third]) {
+          await made.service.cancel(run.id);
+        }
+      });
+    });
+
+    it('comes back as not sent on a Stop', async () => {
+      const { service, claude, approvals, run, inTerminal, unsent, itemDao } =
+        await rested();
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+      inTerminal.add('s-lead');
+      const taken = await service.sendMessage(run.id, 'not yet', []);
+      await vi.waitFor(() =>
+        expect(approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      await service.cancel(run.id);
+      await drain();
+      expect(unsent()).toEqual([taken.id]);
+      expect(
+        JSON.parse(itemDao.items.find(({ id }) => id === taken.id)!.payload),
+      ).toMatchObject({ deliveryId: taken.id });
+      inTerminal.clear();
+      await drain();
+      expect(claude.starts).toHaveLength(1);
     });
   });
 

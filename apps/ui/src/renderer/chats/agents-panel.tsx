@@ -215,8 +215,8 @@ import { WorkflowPanelRow } from './workflow-block';
  *
  * Hovering (or focusing) resolves the invocation and shows it, selectable, with
  * a copy control — the way out for anyone whose terminal geniro cannot launch:
- * a remote host, a tmux pane already open. It resolves at most once per thread
- * and only on demand, so a panel of ten agents costs ten nothing.
+ * a remote host, a tmux pane already open. It resolves only on demand, so a
+ * panel of ten agents costs ten nothing.
  */
 function OpenInCliButton({
   agent,
@@ -252,12 +252,14 @@ function OpenInCliButton({
   const [showHint, setShowHint] = useState(false);
   const grace = usePointerGrace();
   const inert = unavailableReason !== null;
+  const hintOpen = showHint && (inert || hint !== null);
   const reveal = (): void => {
     setShowHint(true);
     // Nothing to resolve when the CLI has already answered for every thread it
     // will ever have: the reason is in hand, and asking would spend a request
     // to be told the same thing a beat later.
-    if (inert || hint || !onResolve) {
+    // Any other answer is asked again: the agent may have begun or finished since.
+    if (inert || !onResolve) {
       return;
     }
     void onResolve(agent, thread)
@@ -298,7 +300,10 @@ function OpenInCliButton({
         // stays focusable and the click simply does nothing.
         aria-disabled={inert || undefined}
         title={
-          unavailableReason ?? 'Continue this conversation in your terminal'
+          hintOpen
+            ? ''
+            : (unavailableReason ??
+              'Continue this conversation in your terminal')
         }
         onFocus={reveal}
         onBlur={() => setShowHint(false)}
@@ -321,7 +326,7 @@ function OpenInCliButton({
         )}
       </Button>
       <Popover
-        open={showHint && (inert || hint !== null)}
+        open={hintOpen}
         onClose={() => setShowHint(false)}
         triggerRef={triggerRef}
         side="bottom"

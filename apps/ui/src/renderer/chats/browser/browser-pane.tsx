@@ -614,7 +614,10 @@ export function BrowserPane({
           )}>
           {active.drivenBy.charAt(0).toUpperCase()}
         </span>
-        <span className="min-w-0 truncate">{active.drivenBy} is reading</span>
+        {/* Beside what picking says the bar has no room for a name; the tooltip says it. */}
+        <span className={picking ? 'sr-only' : 'min-w-0 truncate'}>
+          {active.drivenBy} is reading
+        </span>
         <Button
           type="button"
           variant="ghost"

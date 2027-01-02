@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 
+import type { BrowserPictureAnswer } from '../../shared/contracts';
 import {
   AttachmentMediaType,
   type PickedElement,
@@ -112,6 +113,9 @@ export interface StagedAttachment {
 /** An element main read, before its card has a number in a message. */
 export type UnnumberedElement = Omit<PickedElement, 'number'>;
 
+/** What the browser says in its own pane, which may stand in another window than the message. */
+export const MESSAGE_FULL = `The chat’s message already holds ${MAX_ATTACHMENTS} images`;
+
 /** What a message holds with one more picture, or null when it is full. An element takes the next number, so those given keep theirs when a card goes. */
 export function withPicture(
   images: readonly StagedAttachment[],
@@ -145,9 +149,13 @@ export interface AttachmentRouting {
   current: () => string;
   /**
    * Hand a finished read to its owner's parked draft, because that owner is no
-   * longer the one on screen.
+   * longer the one on screen. Answers what that draft then holds, or null when
+   * it was full and the picture was left out.
    */
-  elsewhere: (owner: string, attachment: StagedAttachment) => void;
+  elsewhere: (
+    owner: string,
+    attachment: StagedAttachment,
+  ) => StagedAttachment[] | null;
 }
 
 /** A file's bytes as bare base64 — the shape every daemon upload body takes. */
@@ -298,12 +306,12 @@ export function useAttachments(
    * back there, and here only when there is no picture to read first.
    */
   addFiles: (files: readonly File[], options?: PickedImageOptions) => File[];
-  /** Stage a picture of a page, or of an element of it, for `box`'s message, whichever is on screen. */
+  /** Stage a picture of a page, or of an element of it, for `box`'s message, whichever is on screen. A refusal is the answer's alone: the browser shows it. */
   addPicture: (
     box: string,
     picture: File,
     element: UnnumberedElement | null,
-  ) => void;
+  ) => Promise<BrowserPictureAnswer>;
   remove: (key: string) => void;
   /**
    * Take images off the stage — only the ones named when `keys` is given.
@@ -356,14 +364,25 @@ export function useAttachments(
         giveBack,
         box,
         element,
+        answer,
       }: {
         owner?: number;
         giveBack?: PickedImageOptions['giveBack'];
         box?: string;
         element?: UnnumberedElement;
+        answer?: (answer: BrowserPictureAnswer) => void;
       } = {},
     ): void => {
-      setError(null);
+      const refuse = (reason: string): void => {
+        if (answer === undefined) {
+          setError(reason);
+        } else {
+          answer({ refusal: reason, number: null });
+        }
+      };
+      if (answer === undefined) {
+        setError(null);
+      }
       // Whose draft this paste was made into, captured NOW for the reason the
       // tab owner below is: by the time the read lands the user may be in
       // another thread.
@@ -371,12 +390,12 @@ export function useAttachments(
       const accepted: File[] = [];
       for (const file of files) {
         if (giveBack === undefined && !ACCEPTED.includes(file.type)) {
-          setError(`${file.type} images are not supported`);
+          refuse(`${file.type} images are not supported`);
           continue;
         }
         const limit = sourceLimitOf(file);
         if (file.size > limit) {
-          setError(tooLarge(file, limit));
+          refuse(tooLarge(file, limit));
           continue;
         }
         accepted.push(file);
@@ -387,6 +406,12 @@ export function useAttachments(
       const id = nextReadRef.current++;
       setPending((current) => [...current, { id, routed }]);
       const unread: File[] = [];
+      const tell = (held: StagedAttachment[] | null): void =>
+        answer?.(
+          held === null
+            ? { refusal: MESSAGE_FULL, number: null }
+            : { refusal: null, number: held.at(-1)?.element?.number ?? null },
+        );
       const read = (file: File): Promise<void> =>
         readNormalized(file, codec, giveBack !== undefined)
           .then(({ mediaType, data: base64 }) => {
@@ -422,14 +447,15 @@ export function useAttachments(
               routed !== null &&
               route.current() !== routed
             ) {
-              route.elsewhere(routed, landed(0));
+              tell(route.elsewhere(routed, landed(0)));
               return;
             }
             stageStore.set((current) => {
               const next = withPicture(current, landed(current.length));
-              if (next === null) {
+              if (next === null && answer === undefined) {
                 setError(`at most ${MAX_ATTACHMENTS} images per message`);
               }
+              tell(next);
               return next ?? current;
             });
           })
@@ -438,9 +464,7 @@ export function useAttachments(
               unread.push(file);
               return;
             }
-            setError(
-              err instanceof Error ? err.message : 'could not read image',
-            );
+            refuse(err instanceof Error ? err.message : 'could not read image');
           });
       // One at a time: several decoded photos at once can exhaust a phone.
       const readAll = async (): Promise<void> => {
@@ -502,8 +526,14 @@ export function useAttachments(
   );
 
   const addPicture = useLatestCallback(
-    (box: string, picture: File, element: UnnumberedElement | null): void =>
-      stage([picture], { box, element: element ?? undefined }),
+    (
+      box: string,
+      picture: File,
+      element: UnnumberedElement | null,
+    ): Promise<BrowserPictureAnswer> =>
+      new Promise((answer) => {
+        stage([picture], { box, element: element ?? undefined, answer });
+      }),
     [stage],
   );
 

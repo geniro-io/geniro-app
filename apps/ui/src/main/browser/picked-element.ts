@@ -5,9 +5,14 @@ const HIDDEN = '[hidden]';
 const SECRETS: readonly (readonly [RegExp, string])[] = [
   [/\beyJ[\w-]{8,}\.[\w-]+(?:\.[\w-]*)?/g, HIDDEN],
   [
-    /\b(?:sk|pk|rk|ghp|gho|ghs|ghu|ghr|github_pat|glpat|xox[a-z]|xapp|AKIA|ASIA|AIza)[-_]?[\w-]{12,}/g,
+    /\b[spr]k[-_](?:(?:live|test|ant|proj|admin|svcacct)[-_][\w-]{12,}|(?=[\w-]*[\dA-Z])[\w-]{16,})/g,
     HIDDEN,
   ],
+  [
+    /\b(?:gh[pousr]_|github_pat_|glpat-|xox[a-z]-|xapp-|AIza)[\w-]{12,}/g,
+    HIDDEN,
+  ],
+  [/\bA(?:KIA|SIA)[A-Z\d]{12,}/g, HIDDEN],
   [/\b(bearer\s+)\S{6,}/gi, `$1${HIDDEN}`],
   [
     /\b((?:access|refresh|auth|api|id|session)?[-_ ]?(?:token|secret|password|passwd|key)\s*[:=]\s*)\S{4,}/gi,
@@ -48,7 +53,10 @@ export interface ReadElement {
   tag: string;
   selector: string;
   text: string;
+  /** What its author calls it. */
   label: string;
+  /** What names it when it has neither a label nor words: a title, or a picture inside it. */
+  hint: string;
   url: string;
 }
 
@@ -59,7 +67,6 @@ const SELECTOR_MAX = 600;
 export function pickedElementOf({
   read,
   role,
-  name,
   pageUrl,
   framed,
   width,
@@ -67,7 +74,6 @@ export function pickedElementOf({
 }: {
   read: ReadElement;
   role: string;
-  name: string;
   pageUrl: string;
   framed: boolean;
   width: number;
@@ -76,9 +82,9 @@ export function pickedElementOf({
   const text = oneLine(read.text, TEXT_MAX);
   return {
     name:
-      oneLine(name, NAME_MAX) ||
       oneLine(read.label, NAME_MAX) ||
       oneLine(read.text, 60) ||
+      oneLine(read.hint, NAME_MAX) ||
       `<${read.tag}>`,
     tag: oneLine(read.tag, 60),
     role: oneLine(role, 60),
@@ -93,11 +99,17 @@ export function pickedElementOf({
 
 /**
  * Runs in the page on the picked node and changes nothing there. It reads no
- * field's value: a text field, a list and whatever is not drawn are passed over.
+ * field's value: a field, an editor and whatever is not drawn are passed over,
+ * and the element's name is put together here, since Chromium's own accessible
+ * name holds the values of the fields inside it. A name that reads as a key
+ * never enters the selector, which then goes by the element's place.
  */
 export const READ_ELEMENT = `function () {
   const element = this.nodeType === Node.ELEMENT_NODE ? this : this.parentElement;
-  const looksSecret = (value) => value.length > 64 || (/\\d/.test(value) && /[A-Za-z0-9_]{20,}/.test(value));
+  const secrets = [${SECRETS.map(([pattern]) => String(pattern)).join(', ')}];
+  const looksSecret = (value) => value.length > 64
+    || (/\\d/.test(value) && /[A-Za-z0-9_]{20,}/.test(value))
+    || secrets.some((secret) => value.search(secret) !== -1);
   const only = (root, selector) => {
     try { return root.querySelectorAll(selector).length === 1; } catch { return false; }
   };
@@ -133,25 +145,66 @@ export const READ_ELEMENT = `function () {
     selectors.unshift(within(root, node));
     node = root instanceof ShadowRoot ? root.host : null;
   }
-  const fields = 'input, textarea, select, script, style, noscript, template';
-  const words = [];
-  let length = 0;
-  if (!element.matches(fields)) {
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node && length < 2000; node = walker.nextNode()) {
-      const parent = node.parentElement;
-      const text = node.data.trim();
-      if (text && parent && !parent.closest(fields) && parent.checkVisibility({ visibilityProperty: true })) {
-        words.push(text);
-        length += text.length;
-      }
+
+  const fields = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"]';
+  const typedIn = (node) => node.isContentEditable === true || node.matches(fields);
+  const around = (node) => node.parentElement || (node.getRootNode() instanceof ShadowRoot ? node.getRootNode().host : null);
+  const ofTheUser = (node) => {
+    for (let at = node; at; at = around(at)) {
+      if (typedIn(at)) { return true; }
     }
-  }
+    return false;
+  };
+  const childrenOf = (node) => {
+    if (node.shadowRoot) { return node.shadowRoot.childNodes; }
+    const slotted = node.localName === 'slot' ? node.assignedNodes({ flatten: true }) : [];
+    return slotted.length > 0 ? slotted : node.childNodes;
+  };
+  const wordsOf = (from) => {
+    const words = [];
+    let length = 0;
+    const visit = (node, holder) => {
+      if (length >= 2000) { return; }
+      if (node.nodeType === Node.TEXT_NODE) {
+        const text = node.data.trim();
+        if (text && holder.checkVisibility({ visibilityProperty: true })) {
+          words.push(text);
+          length += text.length;
+        }
+      } else if (node.nodeType === Node.ELEMENT_NODE && !typedIn(node) && !node.matches('script, style, noscript, template')) {
+        for (const child of childrenOf(node)) {
+          visit(child, child.parentElement || node);
+        }
+      }
+    };
+    if (!ofTheUser(from)) { visit(from, from); }
+    return words.join(' ');
+  };
+
+  const own = (name) => element.getAttribute(name) || '';
+  const holder = around(element);
+  const written = holder !== null && ofTheUser(holder);
+  const calledBy = own('aria-labelledby').split(/\\s+/).filter(Boolean)
+    .map((id) => element.getRootNode().getElementById(id)).filter(Boolean);
+  const pressed = element.localName === 'input' && ['button', 'submit', 'reset'].includes(element.type);
+  const label = written ? '' :
+    calledBy.map(wordsOf).join(' ').trim()
+    || own('aria-label')
+    || [...(element.labels || [])].map(wordsOf).join(' ').trim()
+    || (pressed ? element.value : '')
+    || own('alt')
+    || own('placeholder');
+  const pictured = written || typedIn(element) ? undefined
+    : [...element.querySelectorAll('[aria-label], [alt], [title], svg title')]
+      .filter((node) => !ofTheUser(node))
+      .map((node) => node.getAttribute('aria-label') || node.getAttribute('alt') || node.getAttribute('title') || (node.localName === 'title' ? node.textContent : ''))
+      .find(Boolean);
   return {
     tag: element.localName,
     selector: selectors.join(' >>> '),
-    text: words.join(' '),
-    label: element.getAttribute('aria-label') || element.getAttribute('placeholder') || element.getAttribute('alt') || element.getAttribute('title') || '',
+    text: wordsOf(element),
+    label,
+    hint: written ? '' : own('title') || pictured || '',
     url: location.href,
   };
 }`;

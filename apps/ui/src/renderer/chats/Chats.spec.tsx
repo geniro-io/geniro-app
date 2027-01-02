@@ -5547,8 +5547,10 @@ describe('Chats transcript auto-scroll', () => {
     api.listChats.mockResolvedValue([run1, run2]);
     api.listRunItems.mockResolvedValue([]);
     let picked: Parameters<GeniroApi['onBrowserPicture']>[0] | null = null;
+    const answered = vi.fn(() => Promise.resolve());
     window.geniro = {
       ...window.geniro,
+      browserAnswerPicture: answered,
       onBrowserPicture: (listener) => {
         picked = listener;
         return () => undefined;
@@ -5571,12 +5573,22 @@ describe('Chats transcript auto-scroll', () => {
     await clickRun(container, 'My chat');
 
     await act(async () =>
-      picked?.({ runId: 'r2', name: 'Pay', data: 'iVBORw==', element }),
+      picked?.({
+        id: 'p1',
+        runId: 'r2',
+        name: 'Pay',
+        data: 'iVBORw==',
+        element,
+      }),
     );
     await vi.waitFor(() =>
       expect(localStorage.getItem('geniro.composerDrafts')).toContain('r2'),
     );
 
+    expect(answered).toHaveBeenCalledExactlyOnceWith('p1', {
+      refusal: null,
+      number: 1,
+    });
     expect(cards()).toBe(0);
     await clickRun(container, 'Second chat');
     expect(cards()).toBe(1);

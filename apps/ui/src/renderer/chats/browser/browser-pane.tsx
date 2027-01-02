@@ -29,6 +29,7 @@ import { ConfirmDialog } from '../../components/confirm-dialog';
 import { EmptyState } from '../../components/empty-state';
 import { ErrorBanner } from '../../components/error-banner';
 import { InlineRenameInput } from '../../components/inline-rename-input';
+import { ipcErrorText } from '../../components/ipc-error-text';
 import {
   tabId as tabButtonId,
   tabPanelId,
@@ -105,6 +106,7 @@ function browserMenuGroups({
   fullScreen,
   compact,
   stripShown,
+  pageShown,
 }: {
   tab: BrowserTabState | null;
   poppedOut: boolean;
@@ -113,6 +115,8 @@ function browserMenuGroups({
   /** The toolbar is too narrow for Forward and Reload. */
   compact: boolean;
   stripShown: boolean;
+  /** A page stands here to be pictured and searched, not a failure or a sign-in. */
+  pageShown: boolean;
 }): MenuGroup[] {
   const noTab = tab === null;
   const noPage = noTab || isBlank(tab);
@@ -149,13 +153,13 @@ function browserMenuGroups({
         {
           value: 'shot',
           label: 'Add screenshot to message',
-          disabled: noPage,
+          disabled: !pageShown,
         },
         {
           value: 'find',
           label: 'Find on page',
           shortcut: primaryKeys('find-in-thread'),
-          disabled: noPage,
+          disabled: !pageShown,
         },
       ],
     },
@@ -320,8 +324,7 @@ export function BrowserPane({
   const attempt = useLatestCallback((work: Promise<unknown>): void => {
     work.then(
       () => setFailure(null),
-      (error: unknown) =>
-        setFailure(error instanceof Error ? error.message : String(error)),
+      (error: unknown) => setFailure(ipcErrorText(error)),
     );
   }, []);
 
@@ -423,7 +426,7 @@ export function BrowserPane({
       setClearing({
         tab,
         busy: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: ipcErrorText(error),
       });
     }
   };
@@ -639,13 +642,11 @@ export function BrowserPane({
 
   /** What the bar says in the address's place while clicks pick, or just after a picture went out of sight. */
   const barNote = picking
-    ? `${
-        active.picked === 0
-          ? 'Click an element to add it'
-          : `${active.picked ?? 0} added`
-      } · Esc`
+    ? active.picked === 0
+      ? 'Click an element'
+      : `Added as ${active.picked}`
     : added
-      ? 'Screenshot added to the message'
+      ? 'Screenshot added'
       : null;
 
   const pageMenu = (
@@ -677,6 +678,7 @@ export function BrowserPane({
           fullScreen: onFullScreen === undefined ? null : fullScreen,
           compact,
           stripShown,
+          pageShown: pageTabId !== null,
         })}
         onSelect={onMenuSelect}
         onClose={() => setMenuOpen(false)}
@@ -747,13 +749,18 @@ export function BrowserPane({
           <span
             data-slot="browser-bar-note"
             role="status"
-            title={barNote}
+            title={picking ? `${barNote} · Esc` : barNote}
             className="flex h-[26px] min-w-28 flex-1 items-center gap-[8px] rounded-pill bg-info-soft pr-[10px] pl-[10px] text-[12px] text-foreground">
             <SquareMousePointer
               aria-hidden="true"
               className="size-[13px] shrink-0"
             />
-            <span className="min-w-0 truncate">{barNote}</span>
+            <span className="flex min-w-0">
+              <span className="min-w-0 truncate">{barNote}</span>
+              {picking ? (
+                <span className="shrink-0 whitespace-pre"> · Esc</span>
+              ) : null}
+            </span>
           </span>
         )}
         <BrowserAddressField

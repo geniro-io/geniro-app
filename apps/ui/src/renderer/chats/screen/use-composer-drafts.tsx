@@ -13,7 +13,7 @@ import { composerMemoryOf } from '../composer-memory';
 import { createComposerText } from '../composer-text';
 import { browserImageCodec } from '../normalize-image';
 import {
-  MAX_ATTACHMENTS,
+  MESSAGE_FULL,
   readAsBase64,
   type StagedAttachment,
   useAttachments,
@@ -121,11 +121,12 @@ export function useComposerDrafts({
         if (images === null) {
           notice.show({
             icon: <ImageOff />,
-            title: `That chat’s message already holds ${MAX_ATTACHMENTS} images`,
+            title: MESSAGE_FULL,
           });
-          return;
+          return null;
         }
         draftsRef.current.set(owner, { text: draft?.text ?? '', images });
+        return images;
       },
     },
     stagedImages,
@@ -134,8 +135,14 @@ export function useComposerDrafts({
   useEffect(
     () =>
       hosted === null
-        ? window.geniro.onBrowserPicture(({ runId, name, data, element }) =>
-            attachments.addPicture(runId, pictureFile(name, data), element),
+        ? window.geniro.onBrowserPicture(
+            ({ id, runId, name, data, element }) => {
+              void attachments
+                .addPicture(runId, pictureFile(name, data), element)
+                .then((answer) =>
+                  window.geniro.browserAnswerPicture(id, answer),
+                );
+            },
           )
         : undefined,
     [hosted === null, attachments.addPicture],

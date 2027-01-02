@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 
-import { app, type Session } from 'electron';
+import { app, type Session, type WebContents } from 'electron';
 
 import type { DaemonHandle } from '../../shared/contracts';
 
@@ -22,6 +22,8 @@ export const chatPartitionDir = (userDataDir: string, runId: string): string =>
 export interface BrowserDownload {
   name: string;
   path: string;
+  /** The page it was started from, when that is still there. */
+  from?: WebContents;
   done: Promise<'completed' | 'cancelled' | 'interrupted'>;
 }
 
@@ -61,7 +63,7 @@ async function applyConfiguration(
   });
   session.setPermissionCheckHandler(() => false);
   session.setDevicePermissionHandler(() => false);
-  session.on('will-download', (_event, item) => {
+  session.on('will-download', (_event, item, from) => {
     const savePath = uniqueDownloadPath(
       app.getPath('downloads'),
       basename(item.getFilename()),
@@ -74,7 +76,7 @@ async function applyConfiguration(
       });
     });
     item.setSavePath(savePath);
-    onDownload?.({ name: basename(savePath), path: savePath, done });
+    onDownload?.({ name: basename(savePath), path: savePath, from, done });
   });
 }
 

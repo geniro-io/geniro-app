@@ -1,6 +1,8 @@
+import { nativeImage } from 'electron';
+
 import type { BrowserPickedElement } from '../../shared/contracts';
 import type { BrowserTab } from './browser-service';
-import { tapWithMouse } from './page-width';
+import { pictureInTurn, tapWithMouse } from './page-width';
 import {
   pickedElementOf,
   READ_ELEMENT,
@@ -30,9 +32,23 @@ interface PageMetrics {
   cssVisualViewport: {
     pageX: number;
     pageY: number;
-    clientWidth: number;
-    clientHeight: number;
+    scale: number;
+    zoom: number;
   };
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** A frame of another site: a debugger session of its own, inside the session of the page it stands in. */
+interface Frame {
+  targetId: string;
+  within: string | undefined;
+  /** Rejects once the frame is gone, with which Chromium drops every command still out to it unanswered. */
+  gone: Promise<never>;
+  leave: () => void;
 }
 
 /** How much of the page round the element its picture shows. */
@@ -47,9 +63,15 @@ const HIGHLIGHT = {
 };
 
 const PICK_MODE = { mode: 'searchForNode', highlightConfig: HIGHLIGHT };
-/** Draws nothing and still takes the clicks: a second one must not reach the page while the first is read. */
+/** Draws nothing and still keeps the pointer from the page, while a picture of it is taken. */
 const UNSEEN_MODE = { mode: 'searchForNode', highlightConfig: {} };
 const NO_MODE = { mode: 'none', highlightConfig: {} };
+
+const PRESSES: ReadonlySet<Electron.MouseInputEvent['type']> = new Set([
+  'mouseDown',
+  'mouseUp',
+  'contextMenu',
+]);
 
 const FRAMES_OF_OTHER_SITES = {
   waitForDebuggerOnStart: false,
@@ -57,17 +79,15 @@ const FRAMES_OF_OTHER_SITES = {
 };
 
 /**
- * Chromium's own element inspector on a tab: it draws the frame round what the
- * pointer is over and takes every mouse event for itself, so the page is
- * neither changed nor told. A frame of another site is a page of its own to
+ * Chromium's own element inspector on a tab draws the frame round what the
+ * pointer is over and keeps its moves from the page. It would hand the page a
+ * press that no move came before, so no press gets past main: the element is
+ * looked up under the point instead. A frame of another site is a page of its own to
  * Chromium and is inspected through a session of its own.
  */
 export class ElementPicker {
-  /** The frames of other sites, by debugger session, with the session each stands in. */
-  private readonly frames = new Map<
-    string,
-    { targetId: string; within: string | undefined }
-  >();
+  /** The frames of other sites, by debugger session. */
+  private readonly frames = new Map<string, Frame>();
   private stopped = false;
   private reading = false;
 
@@ -77,18 +97,16 @@ export class ElementPicker {
     private readonly tapsWithMouse: boolean,
   ) {}
 
+  /** Sends everything at once: what a busy page answers late is still followed by what {@link stop} sends. */
   async start(): Promise<void> {
     attachDebugger(this.tab);
     this.page.on('message', this.hear);
-    if (this.tapsWithMouse) {
-      // A tap made of a mouse press would reach the page past the inspector.
-      await tapWithMouse(this.tab, false);
-    }
-    await this.arm(undefined);
-    await this.send('Target.setAutoAttach', {
-      autoAttach: true,
-      ...FRAMES_OF_OTHER_SITES,
-    });
+    this.tab.view.webContents.on('before-mouse-event', this.press);
+    await Promise.all([
+      // A tap made of a mouse press is no mouse event, and would reach the page.
+      ...(this.tapsWithMouse ? [tapWithMouse(this.tab, false)] : []),
+      this.arm(undefined),
+    ]);
   }
 
   async stop(): Promise<void> {
@@ -100,18 +118,25 @@ export class ElementPicker {
       return;
     }
     this.page.removeListener('message', this.hear);
+    this.tab.view.webContents.removeListener('before-mouse-event', this.press);
+    // The frames' sessions end with the attaching, and their inspectors with them.
+    for (const session of [...this.frames.keys()]) {
+      this.leave(session);
+    }
     await Promise.allSettled([
-      ...this.sessions().flatMap((session) => [
-        this.send('Overlay.setInspectMode', NO_MODE, session),
-        this.send('Overlay.disable', {}, session),
-      ]),
+      this.send('Overlay.setInspectMode', NO_MODE),
+      this.send('Overlay.disable'),
       this.send('Target.setAutoAttach', {
         autoAttach: false,
         ...FRAMES_OF_OTHER_SITES,
       }),
       ...(this.tapsWithMouse ? [tapWithMouse(this.tab, true)] : []),
     ]);
-    this.frames.clear();
+  }
+
+  private leave(session: string): void {
+    this.frames.get(session)?.leave();
+    this.frames.delete(session);
   }
 
   private get page(): Electron.Debugger {
@@ -127,13 +152,22 @@ export class ElementPicker {
     params: Record<string, unknown> = {},
     session?: string,
   ): Promise<T> {
-    return this.page.sendCommand(method, params, session) as Promise<T>;
+    const frame = session === undefined ? undefined : this.frames.get(session);
+    const answer = this.page.sendCommand(method, params, session) as Promise<T>;
+    return frame === undefined ? answer : Promise.race([answer, frame.gone]);
   }
 
   private async arm(session: string | undefined): Promise<void> {
-    await this.send('DOM.enable', {}, session);
-    await this.send('Overlay.enable', {}, session);
-    await this.send('Overlay.setInspectMode', PICK_MODE, session);
+    await Promise.all([
+      this.send('DOM.enable', {}, session),
+      this.send('Overlay.enable', {}, session),
+      this.send('Overlay.setInspectMode', PICK_MODE, session),
+      this.send(
+        'Target.setAutoAttach',
+        { autoAttach: true, ...FRAMES_OF_OTHER_SITES },
+        session,
+      ),
+    ]);
   }
 
   private readonly hear = (
@@ -149,36 +183,55 @@ export class ElementPicker {
         targetInfo: { targetId: string; type: string };
       };
       if (targetInfo.type === 'iframe') {
+        const { promise: gone, reject } = Promise.withResolvers<never>();
+        gone.catch(() => undefined);
         this.frames.set(sessionId, {
           targetId: targetInfo.targetId,
           within: from,
+          gone,
+          leave: () => reject(new Error('the frame is gone')),
         });
-        this.arm(sessionId)
-          .then(() =>
-            this.send(
-              'Target.setAutoAttach',
-              { autoAttach: true, ...FRAMES_OF_OTHER_SITES },
-              sessionId,
-            ),
-          )
-          .catch(() => this.frames.delete(sessionId));
+        this.arm(sessionId).catch(() => this.leave(sessionId));
       }
     } else if (method === 'Target.detachedFromTarget') {
-      this.frames.delete(String(params.sessionId));
-    } else if (method === 'Overlay.inspectNodeRequested') {
-      void this.take(Number(params.backendNodeId), from);
+      this.leave(String(params.sessionId));
     }
   };
 
-  private async take(
-    backendNodeId: number,
-    session: string | undefined,
-  ): Promise<void> {
+  private readonly press = (
+    event: Electron.Event,
+    mouse: Electron.MouseInputEvent,
+  ): void => {
+    if (!PRESSES.has(mouse.type)) {
+      return;
+    }
+    event.preventDefault();
+    if (mouse.type === 'mouseDown' && mouse.button === 'left') {
+      void this.take(this.placeOf(mouse));
+    }
+  };
+
+  /** Where in the tab's view the press fell: a frame of another site is told its own place alone. */
+  private placeOf({ x, y, globalX, globalY }: Electron.MouseInputEvent): Point {
+    const host = this.tab.attachedTo;
+    if (host === null || globalX === undefined || globalY === undefined) {
+      return { x, y };
+    }
+    const window = host.getContentBounds();
+    const view = this.tab.view.getBounds();
+    return {
+      x: globalX - window.x - view.x,
+      y: globalY - window.y - view.y,
+    };
+  }
+
+  private async take(place: Point): Promise<void> {
     if (this.reading || this.stopped) {
       return;
     }
     this.reading = true;
     try {
+      const { backendNodeId, session } = await this.nodeAt(place);
       await Promise.allSettled(
         this.sessions().flatMap((each) => [
           this.send('Overlay.setInspectMode', UNSEEN_MODE, each),
@@ -202,6 +255,55 @@ export class ElementPicker {
     }
   }
 
+  /** The element under a point of the view, looked for through the frames of other sites. */
+  private async nodeAt({
+    x,
+    y,
+  }: Point): Promise<{ backendNodeId: number; session: string | undefined }> {
+    const drawn = this.drawnAt(await this.viewOf(undefined));
+    let at = { x: x / drawn, y: y / drawn };
+    let session: string | undefined;
+    for (;;) {
+      const view = await this.viewOf(session);
+      const { backendNodeId } = await this.send<{ backendNodeId: number }>(
+        'DOM.getNodeForLocation',
+        { x: Math.floor(at.x + view.pageX), y: Math.floor(at.y + view.pageY) },
+        session,
+      );
+      const { node } = await this.send<{ node: { frameId?: string } }>(
+        'DOM.describeNode',
+        { backendNodeId },
+        session,
+      );
+      const inside = [...this.frames].find(
+        ([, { targetId, within }]) =>
+          targetId === node.frameId && within === session,
+      )?.[0];
+      if (inside === undefined) {
+        return { backendNodeId, session };
+      }
+      const frame = await this.boxIn('content', { backendNodeId }, session);
+      at = { x: at.x - frame.x, y: at.y - frame.y };
+      session = inside;
+    }
+  }
+
+  /** How many points of the view one CSS pixel of the page takes. */
+  private drawnAt({ scale, zoom }: PageMetrics['cssVisualViewport']): number {
+    return (this.tab.viewport?.scale ?? 1) * scale * zoom;
+  }
+
+  private async viewOf(
+    session: string | undefined,
+  ): Promise<PageMetrics['cssVisualViewport']> {
+    const { cssVisualViewport } = await this.send<PageMetrics>(
+      'Page.getLayoutMetrics',
+      {},
+      session,
+    );
+    return cssVisualViewport;
+  }
+
   private async read(
     backendNodeId: number,
     session: string | undefined,
@@ -221,9 +323,7 @@ export class ElementPicker {
         },
         session,
       ),
-      this.send<{
-        nodes: { role?: { value?: unknown }; name?: { value?: unknown } }[];
-      }>(
+      this.send<{ nodes: { role?: { value?: unknown } }[] }>(
         'Accessibility.getPartialAXTree',
         { backendNodeId, fetchRelatives: false },
         session,
@@ -233,13 +333,11 @@ export class ElementPicker {
     if (result.value === undefined) {
       throw new Error('the page did not describe the element');
     }
-    const said = (value: unknown): string =>
-      typeof value === 'string' ? value : '';
+    const role = nodes[0]?.role?.value;
     return {
       element: pickedElementOf({
         read: result.value,
-        role: said(nodes[0]?.role?.value),
-        name: said(nodes[0]?.name?.value),
+        role: typeof role === 'string' ? role : '',
         pageUrl: this.tab.view.webContents.getURL(),
         framed: session !== undefined,
         width: box.width,
@@ -293,34 +391,31 @@ export class ElementPicker {
     };
   }
 
-  /** The part of the element in view, with a little of the page round it. */
+  /**
+   * The part of the element in view, with a little of the page round it. Cut
+   * here out of a picture of the whole view: to cut it itself Chromium gives the
+   * page another size for a moment, and the clicks a frame of another site gets
+   * from then on go to the page it stands in.
+   */
   private async pictureOf(box: Box): Promise<string> {
-    const { cssVisualViewport: view } = await this.send<PageMetrics>(
-      'Page.getLayoutMetrics',
+    const view = await this.viewOf(undefined);
+    const { data } = await pictureInTurn(this.tab, () =>
+      this.send<{ data: string }>('Page.captureScreenshot', { format: 'png' }),
     );
-    const left = Math.max(0, box.x - PICTURE_MARGIN);
-    const top = Math.max(0, box.y - PICTURE_MARGIN);
-    const right = Math.min(
-      view.clientWidth,
-      box.x + box.width + PICTURE_MARGIN,
-    );
-    const bottom = Math.min(
-      view.clientHeight,
-      box.y + box.height + PICTURE_MARGIN,
-    );
-    const { data } = await this.send<{ data: string }>(
-      'Page.captureScreenshot',
-      {
-        format: 'png',
-        clip: {
-          x: left + view.pageX,
-          y: top + view.pageY,
-          width: Math.max(1, right - left),
-          height: Math.max(1, bottom - top),
-          scale: 1,
-        },
-      },
-    );
-    return data;
+    const whole = nativeImage.createFromBuffer(Buffer.from(data, 'base64'));
+    const size = whole.getSize();
+    const each =
+      (size.width / this.tab.view.getBounds().width) * this.drawnAt(view);
+    const left = Math.max(0, Math.round((box.x - PICTURE_MARGIN) * each));
+    const top = Math.max(0, Math.round((box.y - PICTURE_MARGIN) * each));
+    const right = Math.round((box.x + box.width + PICTURE_MARGIN) * each);
+    const bottom = Math.round((box.y + box.height + PICTURE_MARGIN) * each);
+    const part = {
+      x: Math.min(left, size.width - 1),
+      y: Math.min(top, size.height - 1),
+      width: Math.max(1, Math.min(right, size.width) - left),
+      height: Math.max(1, Math.min(bottom, size.height) - top),
+    };
+    return whole.crop(part).toPNG().toString('base64');
   }
 }

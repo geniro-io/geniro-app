@@ -65,7 +65,38 @@ describe('BrowserTabStore', () => {
       JSON.stringify(TABS).replace('https://a.test/?key=1', 'file:///etc/x'),
     );
 
-    await expect(store.read('run-1')).rejects.toThrow();
+    expect((await store.read('run-1'))?.tabs).toEqual([]);
+  });
+
+  it('brings back a tab with a very long address, and the tabs beside it', async () => {
+    const long = `https://a.test/?state=${'a'.repeat(9000)}`;
+    const tabs = [TABS.tabs[0]!, { ...TABS.tabs[0]!, id: 't2', url: long }];
+
+    await store.write('run-1', { activeTabId: 't2', tabs });
+
+    expect((await store.read('run-1'))?.tabs.map(({ url }) => url)).toEqual([
+      'https://a.test/?key=1',
+      long,
+    ]);
+  });
+
+  it('loses one tab it cannot read, never the others', async () => {
+    const tabs = ['t1', 't2', 't3'].map((id) => ({ ...TABS.tabs[0]!, id }));
+    await store.write('run-1', { activeTabId: 't1', tabs });
+    await writeFile(
+      join(dir, 'run-1.json'),
+      JSON.stringify({
+        activeTabId: 't1',
+        tabs: tabs.map((tab) =>
+          tab.id === 't2' ? { ...tab, color: 'of a later version' } : tab,
+        ),
+      }),
+    );
+
+    expect((await store.read('run-1'))?.tabs.map(({ id }) => id)).toEqual([
+      't1',
+      't3',
+    ]);
   });
 
   it.each(['../settings', 'a/b', ''])(

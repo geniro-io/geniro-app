@@ -222,6 +222,7 @@ const BROWSER_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'browserPick',
   'browserShotToMessage',
   'browserFind',
+  'browserAnswerPicture',
 ];
 
 const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [

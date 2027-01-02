@@ -25,6 +25,7 @@ import {
   type BrowserHistoryAction,
   type BrowserPageWidth,
   type BrowserPicture,
+  type BrowserPictureAnswer,
   type BrowserRunState,
   type BrowserStateEvent,
   type BrowserTabAction,
@@ -60,6 +61,7 @@ import {
 import { proxyConnectFailure } from './egress-proxy';
 import { ElementPicker } from './element-picker';
 import {
+  drawFrame,
   holdPageViewport,
   type PageViewport,
   pageViewportOf,
@@ -106,6 +108,9 @@ function inWindowPoints(
 
 /** How long a chat's tabs may change before they are written again. */
 const SAVE_AFTER_MS = 500;
+/** How long the main window gets to take a picture into a message. */
+const PICTURE_ANSWER_MS = 15_000;
+const NO_PICTURE = 'The page gave no picture. Try again once it has loaded.';
 
 /** A phone page's rounded corners, as the pane's own frame for it has. */
 const PHONE_PAGE_RADIUS = 8;
@@ -144,8 +149,10 @@ export interface BrowserTab {
   viewport: PageViewport | null;
   /** Brought back from an earlier launch and not loaded since: its address waits here. */
   asleep: { url: string; title: string } | null;
+  /** The page the tab was last sent to, which it goes by until its contents hold one. */
+  asked: { url: string; title: string } | null;
   picker: ElementPicker | null;
-  /** How many elements the running {@link picker} has sent. */
+  /** The number the message gave the element picked last; 0 before the first. */
   picked: number;
   find: (BrowserFindState & { text: string; answered: boolean }) | null;
   /**
@@ -162,14 +169,21 @@ export interface BrowserTab {
   userColored: boolean;
 }
 
+/** Whether nothing was ever loaded there, not even a blank page: Chromium then answers no debugger command. */
+const holdsNoPage = (contents: WebContents): boolean =>
+  contents.getURL() === '';
+
 /** The address and title of the page a tab is for, loaded or not. */
 function pageOf(tab: BrowserTab): { url: string; title: string } {
   if (tab.asleep !== null) {
     return tab.asleep;
   }
   const contents = liveContentsOf(tab.view);
-  return contents === null
-    ? { url: '', title: '' }
+  if (contents === null) {
+    return { url: '', title: '' };
+  }
+  return holdsNoPage(contents) && tab.asked !== null
+    ? tab.asked
     : { url: contents.getURL(), title: contents.getTitle() };
 }
 
@@ -336,6 +350,13 @@ export class BrowserService {
   private readonly saves = new Map<string, NodeJS.Timeout>();
   /** What each chat's file holds, so a page that only loads does not rewrite it. */
   private readonly saved = new Map<string, string>();
+  /** The chats whose file could not be read: it may hold tabs, so this launch leaves it alone. */
+  private readonly unreadable = new Set<string>();
+  /** What waits for the main window's word on a picture, by the picture's id. */
+  private readonly pictures = new Map<
+    string,
+    (answer: BrowserPictureAnswer) => void
+  >();
   private writes: Promise<void> = Promise.resolve();
   private parking: BaseWindow | null = null;
   private closing = false;
@@ -523,6 +544,7 @@ export class BrowserService {
       pageWidth: null,
       viewport: null,
       asleep: null,
+      asked: null,
       picker: null,
       picked: 0,
       find: null,
@@ -567,6 +589,7 @@ export class BrowserService {
         }
       })
       .catch((error: unknown) => {
+        this.unreadable.add(runId);
         this.options.log?.(
           `the browser tabs of a chat could not be read back: ${error instanceof Error ? error.name : 'unknown error'}`,
         );
@@ -642,9 +665,21 @@ export class BrowserService {
     await configureBrowserSession(
       session,
       this.options.proxyPort,
-      this.options.onDownload,
+      (download) => {
+        this.forgetDownloadAddress(download.from);
+        this.options.onDownload?.(download);
+      },
     );
     return { session, partition };
+  }
+
+  /** A tab sent to a file has no page to come back to. */
+  private forgetDownloadAddress(from: WebContents | undefined): void {
+    const tab = from && this.byContents.get(from);
+    if (tab !== undefined && tab.asked !== null) {
+      tab.asked = null;
+      this.emitRun(tab.runId);
+    }
   }
 
   private savedTabsOf(chat: ChatBrowser): SavedTabs {
@@ -699,7 +734,7 @@ export class BrowserService {
   /** The chat's tabs when its file holds others, and the file is from then on taken to hold them. */
   private unsavedTabs(runId: string): SavedTabs | null {
     const chat = this.chats.get(runId);
-    if (chat === undefined) {
+    if (chat === undefined || this.unreadable.has(runId)) {
       return null;
     }
     const tabs = this.savedTabsOf(chat);
@@ -777,6 +812,7 @@ export class BrowserService {
     postBody?: HandlerDetails['postBody'],
   ): void {
     const chat = this.chats.get(tab.runId);
+    tab.asked = { url, title: tab.asleep?.title ?? '' };
     tab.asleep = null;
     tab.error = null;
     tab.loading = true;
@@ -798,6 +834,10 @@ export class BrowserService {
   reload(tab: BrowserTab, ignoreCache = false): void {
     if (tab.asleep !== null) {
       this.wake(tab);
+      return;
+    }
+    if (tab.asked !== null && holdsNoPage(tab.view.webContents)) {
+      this.loadUrl(tab, tab.asked.url);
       return;
     }
     tab.error = null;
@@ -968,7 +1008,7 @@ export class BrowserService {
     this.emitRun(runId);
   }
 
-  /** Holds the page at a width until it is changed; resolves once the page has it. */
+  /** Holds the page at a width until it is changed; resolves once the page, if there is one yet, has it. */
   async setPageWidth(
     runId: string,
     tabId: string,
@@ -979,7 +1019,12 @@ export class BrowserService {
     tab.pageWidth = width;
     this.relayout(runId);
     this.emitRun(runId);
-    await holdPageViewport(tab, tab.viewport);
+    if (!holdsNoPage(tab.view.webContents)) {
+      await holdPageViewport(tab, tab.viewport);
+      if (tab.attachedTo !== null) {
+        await drawFrame(tab);
+      }
+    }
   }
 
   async setPicking(runId: string, tabId: string, on: boolean): Promise<void> {
@@ -996,14 +1041,26 @@ export class BrowserService {
         'An agent is working in this tab. Pick an element once it is done, or press Stop.',
       );
     }
+    if (holdsNoPage(tab.view.webContents)) {
+      throw new Error('The page has not loaded yet.');
+    }
     const picker = new ElementPicker(
       tab,
       {
         onPicked: ({ element, data }) => {
-          if (this.sendPicture({ runId, name: element.name, data, element })) {
-            tab.picked += 1;
-            this.emitRun(runId);
-          }
+          void this.sendPicture({
+            runId,
+            name: element.name,
+            data,
+            element,
+          }).then(({ refusal, number }) => {
+            if (refusal !== null) {
+              this.tellProblem(runId, refusal);
+            } else if (number !== null) {
+              tab.picked = number;
+              this.emitRun(runId);
+            }
+          });
         },
         onProblem: (problem) => this.tellProblem(runId, problem),
       },
@@ -1032,6 +1089,9 @@ export class BrowserService {
   /** A picture of the tab's page for the message of the chat it belongs to. */
   async shotToMessage(runId: string, tabId: string): Promise<void> {
     const tab = this.requireTab(runId, tabId);
+    if (tab.error !== null) {
+      throw new Error(NO_PICTURE);
+    }
     const { title, url } = pageOf(tab);
     // A view off every window gives no picture: the menu this was pressed in took it off.
     const aside = tab.attachedTo === null && !tab.parked;
@@ -1039,18 +1099,20 @@ export class BrowserService {
       this.park(tab);
     }
     try {
-      const image = await tab.view.webContents.capturePage();
-      if (image.isEmpty()) {
-        throw new Error(
-          'The page gave no picture. Try again once it has loaded.',
-        );
+      // Chromium says only that it has no frame of the page to give.
+      const image = await tab.view.webContents.capturePage().catch(() => null);
+      if (image === null || image.isEmpty()) {
+        throw new Error(NO_PICTURE);
       }
-      this.sendPicture({
+      const { refusal } = await this.sendPicture({
         runId,
         name: title || webHostOf(url) || 'page',
         data: image.toPNG().toString('base64'),
         element: null,
       });
+      if (refusal !== null) {
+        throw new Error(refusal);
+      }
     } finally {
       if (aside && tab.op === null) {
         this.unpark(tab);
@@ -1059,17 +1121,41 @@ export class BrowserService {
   }
 
   /** The message field is the main window's, also for a browser in a window of its own. */
-  private sendPicture(picture: BrowserPicture): boolean {
+  private sendPicture(
+    picture: Omit<BrowserPicture, 'id'>,
+  ): Promise<BrowserPictureAnswer> {
     const main = this.options.mainWindow();
     if (main === null || main.isDestroyed()) {
-      this.tellProblem(
-        picture.runId,
-        'Open Geniro’s main window first: the chat’s message field is there.',
-      );
-      return false;
+      return Promise.resolve({
+        refusal:
+          'Open Geniro’s main window first: the chat’s message field is there.',
+        number: null,
+      });
     }
-    main.webContents.send(IPC.onBrowserPicture, picture);
-    return true;
+    const id = randomUUID();
+    return new Promise((resolve) => {
+      const unanswered = setTimeout(
+        () =>
+          this.answerPicture(id, {
+            refusal: 'The chat’s message did not take the picture. Try again.',
+            number: null,
+          }),
+        PICTURE_ANSWER_MS,
+      );
+      unanswered.unref();
+      this.pictures.set(id, (answer) => {
+        clearTimeout(unanswered);
+        resolve(answer);
+      });
+      main.webContents.send(IPC.onBrowserPicture, { ...picture, id });
+    });
+  }
+
+  /** What the message field did with the picture it was sent under this id. */
+  answerPicture(id: string, answer: BrowserPictureAnswer): void {
+    const settle = this.pictures.get(id);
+    this.pictures.delete(id);
+    settle?.(answer);
   }
 
   private tellProblem(runId: string, problem: string): void {
@@ -1264,6 +1350,7 @@ export class BrowserService {
     this.chats.delete(runId);
     this.restored.set(runId, Promise.resolve());
     this.saved.delete(runId);
+    this.unreadable.delete(runId);
     clearTimeout(this.saves.get(runId));
     this.saves.delete(runId);
     const tabsForgotten = this.write((store) => store.forget(runId));

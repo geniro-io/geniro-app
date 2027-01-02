@@ -1,11 +1,16 @@
 import type { EventEmitter } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type BrowserStateEvent, IPC } from '../../shared/contracts';
+import {
+  type BrowserPicture,
+  type BrowserPictureAnswer,
+  type BrowserStateEvent,
+  IPC,
+} from '../../shared/contracts';
 import { runBrowserAgentRequest } from './browser-agent';
 import { AgentOp, TAB_CLOSED_SENTENCE } from './browser-agent-op';
 import type * as browserSessionsModule from './browser-sessions';
@@ -417,6 +422,154 @@ describe('the tabs of a chat after Geniro quits', () => {
     expect(loads()).toEqual([['https://b.test/']]);
   });
 
+  /** Every page opened from here on waits for a server that has not answered. */
+  const slowPages = (): void => {
+    for (const { webContents } of h.views) {
+      webContents.loadURL.mockReturnValue(new Promise(() => {}));
+    }
+  };
+  /** Lets everything run that waits for no answer. */
+  const settled = (): Promise<void> =>
+    new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+  const addresses = async (): Promise<string[] | undefined> =>
+    (await store.read('run-1'))?.tabs.map(({ url }) => url);
+
+  it('are kept while a page that was brought back still loads, and after its Stop', async () => {
+    await earlierLaunch();
+    const { service, main } = makeService({ tabStore: store });
+    await service.restoreTabs('run-1');
+    slowPages();
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    const { activeTabId } = service.state('run-1');
+    const shown = () =>
+      service.state('run-1').tabs.find(({ id }) => id === activeTabId)?.url;
+    expect(h.views[1]?.webContents.loadURL).toHaveBeenCalledOnce();
+
+    service.history('run-1', activeTabId!, 'stop');
+    expect.soft(shown()).toBe('https://b.test/');
+    service.shutdown();
+
+    expect(await addresses()).toEqual([
+      'https://a.test/?key=1',
+      'https://b.test/',
+      'https://c.test/',
+    ]);
+  });
+
+  it('are not kept for an address that turned out to be a file', async () => {
+    const { service } = makeService({ tabStore: store });
+    const tab = await service.openTab('run-1', null, { openedBy: null });
+    await service.openTab('run-1', 'https://a.test/', { openedBy: null });
+    slowPages();
+    service.navigate('run-1', tab, 'https://files.test/report.zip');
+    const [, , onDownload] = h.configure.mock.calls[0] as unknown as [
+      unknown,
+      unknown,
+      (download: { from: unknown }) => void,
+    ];
+
+    onDownload({ from: h.views[0]?.webContents });
+    service.shutdown();
+
+    expect(await addresses()).toEqual(['https://a.test/']);
+  });
+
+  it('load again on Reload after a Stop that came before the page did', async () => {
+    await earlierLaunch();
+    const { service, main } = makeService({ tabStore: store });
+    await service.restoreTabs('run-1');
+    slowPages();
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    const { activeTabId } = service.state('run-1');
+    service.history('run-1', activeTabId!, 'stop');
+
+    service.history('run-1', activeTabId!, 'reload');
+
+    expect(h.views[1]?.webContents.loadURL.mock.calls).toEqual([
+      ['https://b.test/'],
+      ['https://b.test/'],
+    ]);
+  });
+
+  it('stay in a file that cannot be read, whatever is opened meanwhile', async () => {
+    await earlierLaunch();
+    const path = join(dir, 'browser-tabs', 'run-1.json');
+    await writeFile(path, '{"of":"a later version"}');
+    const { service } = makeService({ tabStore: store });
+
+    await service.openTab('run-1', 'https://new.test/', { openedBy: null });
+    service.shutdown();
+
+    expect(await readFile(path, 'utf8')).toBe('{"of":"a later version"}');
+  });
+
+  it('take a width while they have not loaded, without waiting for a page', async () => {
+    await earlierLaunch();
+    const { service } = makeService({ tabStore: store });
+    await service.restoreTabs('run-1');
+    const asleep = service.state('run-1').tabs[0]!.id;
+    Object.assign(h.views[0]!.webContents, {
+      // Chromium answers no command on contents that hold no page yet.
+      debugger: {
+        isAttached: () => true,
+        on: vi.fn(),
+        sendCommand: () => new Promise(() => {}),
+      },
+    });
+    let held = false;
+
+    void service.setPageWidth('run-1', asleep, 390).then(() => {
+      held = true;
+    });
+    await settled();
+
+    expect(held).toBe(true);
+    expect(service.state('run-1').tabs[0]?.pageWidth).toBe(390);
+  });
+
+  it('keep the size asked for last, whatever a picture begun before it puts back', async () => {
+    await earlierLaunch();
+    const { service, main } = makeService({ tabStore: store });
+    await service.restoreTabs('run-1');
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    const contents = h.views[1]!.webContents;
+    let size: unknown = null;
+    let finish = (): void => undefined;
+    Object.assign(contents, {
+      debugger: {
+        isAttached: () => true,
+        on: vi.fn(),
+        sendCommand: (method: string, params?: { height: number }) => {
+          if (method === 'Emulation.setDeviceMetricsOverride') {
+            size = params?.height;
+          }
+          if (method !== 'Page.captureScreenshot') {
+            return Promise.resolve({});
+          }
+          const before = size;
+          return new Promise((resolve) => {
+            finish = () => {
+              size = before;
+              resolve({});
+            };
+          });
+        },
+      },
+    });
+    const { activeTabId } = service.state('run-1');
+
+    const held = service.setPageWidth('run-1', activeTabId!, 1280);
+    await settled();
+    service.setBounds('run-1', { ...DOCKED, height: 100 }, asWindow(main));
+    await settled();
+    finish();
+    await held;
+
+    await vi.waitFor(() => expect(size).toBe(Math.round(100 * (1280 / 300))));
+  });
+
   it('give no site the approval the user gave it before', async () => {
     await earlierLaunch();
     const { service } = makeService({ tabStore: store });
@@ -439,10 +592,30 @@ describe('the tabs of a chat after Geniro quits', () => {
 });
 
 describe('a picture for the message', () => {
-  const pictures = (main: FakeWindow): unknown[] =>
-    main.webContents.send.mock.calls
-      .filter(([channel]) => channel === IPC.onBrowserPicture)
-      .map(([, picture]): unknown => picture);
+  /** The main window answers each picture so; what it was sent comes back. */
+  const answering = (
+    { service, main }: { service: BrowserService; main: FakeWindow },
+    answer: BrowserPictureAnswer,
+  ): BrowserPicture[] => {
+    const sent: BrowserPicture[] = [];
+    main.webContents.send.mockImplementation(
+      (channel: string, picture: BrowserPicture) => {
+        if (channel === IPC.onBrowserPicture) {
+          sent.push(picture);
+          service.answerPicture(picture.id, answer);
+        }
+      },
+    );
+    return sent;
+  };
+  const withPage = (): void => {
+    Object.assign(h.views[0]!.webContents, {
+      capturePage: async () => ({
+        isEmpty: () => false,
+        toPNG: () => Buffer.from('png'),
+      }),
+    });
+  };
 
   it('names the chat the tab belongs to, not the one on screen', async () => {
     const { service, main } = makeService();
@@ -451,23 +624,60 @@ describe('a picture for the message', () => {
     });
     await service.openTab('run-2', 'https://b.test/', { openedBy: null });
     service.setBounds('run-2', DOCKED, asWindow(main));
-    Object.assign(h.views[0]!.webContents, {
-      capturePage: async () => ({
-        isEmpty: () => false,
-        toPNG: () => Buffer.from('png'),
-      }),
-    });
+    withPage();
+    const sent = answering({ service, main }, { refusal: null, number: null });
 
     await service.shotToMessage('run-1', tab);
 
-    expect(pictures(main)).toEqual([
+    expect(sent).toEqual([
       {
+        id: expect.any(String),
         runId: 'run-1',
         name: 'a.test',
         data: Buffer.from('png').toString('base64'),
         element: null,
       },
     ]);
+  });
+
+  it('is not called added when the message had no room for it', async () => {
+    const { service, main } = makeService();
+    const tab = await service.openTab('run-1', 'https://a.test/', {
+      openedBy: null,
+    });
+    withPage();
+    answering(
+      { service, main },
+      { refusal: 'The message is full', number: null },
+    );
+
+    await expect(service.shotToMessage('run-1', tab)).rejects.toThrow(
+      'The message is full',
+    );
+  });
+
+  it('says in plain words that a page Chromium drew nothing of gives none', async () => {
+    const { service } = makeService();
+    const tab = await service.openTab('run-1', 'https://a.test/', {
+      openedBy: null,
+    });
+    Object.assign(h.views[0]!.webContents, {
+      capturePage: () => Promise.reject(new Error('UnknownVizError')),
+    });
+
+    await expect(service.shotToMessage('run-1', tab)).rejects.toThrow(
+      'The page gave no picture. Try again once it has loaded.',
+    );
+  });
+
+  it('picks nothing from a page that is not there yet', async () => {
+    const { service } = makeService();
+    const tab = await service.openTab('run-1', null, { openedBy: null });
+
+    await expect(service.setPicking('run-1', tab, true)).rejects.toThrow(
+      'The page has not loaded yet.',
+    );
+    expect(service.state('run-1').tabs[0]?.picked).toBeNull();
   });
 });
 
@@ -1397,8 +1607,7 @@ describe('BrowserService', () => {
           release = resolve;
         }),
     );
-    const onDownload = vi.fn();
-    const { service } = makeService({ onDownload });
+    const { service } = makeService();
 
     const opened = service.openTab('run-1', 'https://stand.test/', {
       openedBy: null,
@@ -1412,7 +1621,7 @@ describe('BrowserService', () => {
     expect(h.configure).toHaveBeenCalledWith(
       expect.objectContaining({ partition: 'persist:geniro-browser-run-1' }),
       4000,
-      onDownload,
+      expect.any(Function),
     );
     expect(h.views[0]?.webContents.loadURL).toHaveBeenCalledWith(
       'https://stand.test/',

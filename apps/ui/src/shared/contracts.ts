@@ -2744,7 +2744,7 @@ export interface BrowserTabState {
   color: ProfileColor | null;
   /** The width the page is held at, in CSS pixels; null follows the pane. */
   pageWidth: BrowserPageWidth | null;
-  /** While clicks in the page pick elements for the message instead of reaching it: how many were picked so far; null otherwise. */
+  /** While clicks in the page pick elements for the message instead of reaching it: the number the message gave the last one, 0 before the first; null otherwise. */
   picked: number | null;
   /** What the search on the page found; null while there is none. */
   find: BrowserFindState | null;
@@ -2785,11 +2785,21 @@ export interface BrowserPickedElement {
 
 /** A picture of a page, or of an element of it, for the message of the chat the tab belongs to. */
 export interface BrowserPicture {
+  /** What the message field answers by. */
+  id: string;
   runId: string;
   name: string;
   /** base64 PNG bytes. */
   data: string;
   element: BrowserPickedElement | null;
+}
+
+/** What a message did with a {@link BrowserPicture}. */
+export interface BrowserPictureAnswer {
+  /** Why it was not taken, in words for the user; null when it was. */
+  refusal: string | null;
+  /** The number the message gave the element. */
+  number: number | null;
 }
 
 /** A rename or recolour of one tab; a field left out is unchanged, null clears it. */
@@ -3615,6 +3625,8 @@ export interface GeniroApi {
   ): Promise<void>;
   /** A picture for a chat's message, sent to the main window alone. */
   onBrowserPicture(listener: (picture: BrowserPicture) => void): () => void;
+  /** Tell main whether the message took the picture sent under `id`. */
+  browserAnswerPicture(id: string, answer: BrowserPictureAnswer): Promise<void>;
   /**
    * The absolute path of a file the OS handed the renderer — a paste, a drop.
    *
@@ -3855,6 +3867,7 @@ export const IPC = {
   browserShotToMessage: 'geniro:browserShotToMessage',
   browserFind: 'geniro:browserFind',
   onBrowserPicture: 'geniro:onBrowserPicture',
+  browserAnswerPicture: 'geniro:browserAnswerPicture',
 } as const satisfies Record<
   Exclude<keyof GeniroApi, PreloadLocalMethod>,
   string

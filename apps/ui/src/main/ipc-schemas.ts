@@ -1341,6 +1341,11 @@ export const browserFindQuerySchema = z
   })
   .nullable();
 
+export const browserPictureAnswerSchema = z.strictObject({
+  refusal: z.string().max(500).nullable(),
+  number: z.number().int().positive().nullable(),
+});
+
 export const browserCredentialsSchema = z
   .strictObject({
     username: z.string().max(1024),

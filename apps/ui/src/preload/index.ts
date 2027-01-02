@@ -666,6 +666,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.browserFind, runId, tabId, query) as ReturnType<
       GeniroApi['browserFind']
     >,
+  browserAnswerPicture: (id, answer) =>
+    ipcRenderer.invoke(IPC.browserAnswerPicture, id, answer) as ReturnType<
+      GeniroApi['browserAnswerPicture']
+    >,
   onBrowserPicture: (listener) => {
     const handler = (_event: IpcRendererEvent, picture: unknown): void => {
       listener(picture as Parameters<typeof listener>[0]);

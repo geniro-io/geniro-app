@@ -832,6 +832,10 @@ export function createPreloadStub(
       return Promise.resolve();
     },
     onBrowserPicture: () => noSubscription('onBrowserPicture'),
+    browserAnswerPicture: () => {
+      note('browserAnswerPicture');
+      return Promise.resolve();
+    },
 
     filePath: () => {
       note('filePath');

@@ -14,7 +14,11 @@ alwaysApply: false
 - Chromium acknowledges input sent before a page's first paint and drops it, so input waits for `drawn`.
 - Off every window Chromium draws a page only until the page is hidden once, and one screenshot is enough for that; no focus emulation, resize or capture brings its frames back. So a page an operation works in unseen stands in a window that is never shown (`BrowserService.park`), and the emulation that tells it it is in view ends with the operation.
 - A page held at a width (`page-width.ts`) is scaled into its view, and CDP input is placed in the view: a point of the page is multiplied by the scale. With touch emulated a CDP mouse press is a long press, so a phone's page is tapped by touch events. An operation that changes the metrics puts the held ones back.
-- Picking an element (`element-picker.ts`) is Chromium's own inspector, which keeps every mouse event from the page. It stays on while a click is read, or a double click would press the page. What is read leaves out every field's value, and its words pass `withoutSecrets`.
-- In a window that is not shown the inspector reports no click until a picture of the page was taken, so on a headless stand take a `shot` of the page first.
+- Picking an element (`element-picker.ts`) draws with Chromium's own inspector, but every press is stopped in main (`before-mouse-event`): the inspector hands the page a press that no move came before. The element is looked up under the point, through the frames of other sites.
+- A picked element's name is put together in the page (`READ_ELEMENT`), never taken from the accessibility tree, whose names hold the values of the fields inside. Its words pass `withoutSecrets`; a name that reads as a key never enters the selector.
+- Never let `Page.captureScreenshot` cut a page the user goes on using (`clip`): the clicks for a frame of another site then go to the page it stands in. Cut the whole picture in main.
+- Contents that hold no page yet (`getURL()` is empty) answer no debugger command, so nothing waits for one there.
+- In a window nobody sees a page draws no frames, and is not told a new size before it draws one: `drawFrame` after a change of width.
+- A screenshot gives the page back the size it had as it began, so one of a page whose width may change goes through `pictureInTurn`.
 - Tabs brought back after a launch (`BrowserTabStore`) load nothing until shown or worked in, and bring no approval of a site back.
-- A picture for a message goes to the main window with the id of the chat the tab belongs to, never to the chat on screen.
+- A picture for a message goes to the main window with the id of the chat the tab belongs to, never to the chat on screen. It counts as added once the message field answers (`browserAnswerPicture`).

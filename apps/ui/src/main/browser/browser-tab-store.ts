@@ -23,10 +23,12 @@ import { isWebUrl } from './web-address';
 export const BROWSER_TABS_DIR_NAME = 'browser-tabs';
 
 const SAVED_TITLE_MAX = 300;
+/** Dashboards and sign-ins carry their whole state in the address. */
+const SAVED_URL_MAX = 64 * 1024;
 
 const savedTabSchema = z.object({
   id: z.string().min(1).max(128),
-  url: z.string().max(8192).refine(isWebUrl),
+  url: z.string().max(SAVED_URL_MAX).refine(isWebUrl),
   title: z.string().max(SAVED_TITLE_MAX),
   name: z
     .string()
@@ -45,13 +47,16 @@ const savedTabSchema = z.object({
 
 const savedTabsSchema = z.object({
   activeTabId: z.string().max(128).nullable(),
-  tabs: z.array(savedTabSchema).max(200),
+  tabs: z.array(z.unknown()),
 });
 
 export type SavedTab = z.infer<typeof savedTabSchema>;
-export type SavedTabs = z.infer<typeof savedTabsSchema>;
+export interface SavedTabs {
+  activeTabId: string | null;
+  tabs: SavedTab[];
+}
 
-/** The address as it is kept: whole but for a user name and password in it. */
+/** The address as it is kept: whole but for a user name and password in it. Null when it cannot be. */
 export function savedAddress(url: string): string | null {
   if (!isWebUrl(url)) {
     return null;
@@ -59,7 +64,7 @@ export function savedAddress(url: string): string | null {
   const address = new URL(url);
   address.username = '';
   address.password = '';
-  return address.href;
+  return address.href.length > SAVED_URL_MAX ? null : address.href;
 }
 
 export const savedTitle = (title: string): string =>
@@ -88,7 +93,12 @@ export class BrowserTabStore {
       }
       throw error;
     }
-    return savedTabsSchema.parse(JSON.parse(text));
+    const { activeTabId, tabs } = savedTabsSchema.parse(JSON.parse(text));
+    return {
+      activeTabId,
+      // One tab that cannot be read costs itself alone.
+      tabs: tabs.flatMap((tab) => savedTabSchema.safeParse(tab).data ?? []),
+    };
   }
 
   async write(runId: string, saved: SavedTabs): Promise<void> {

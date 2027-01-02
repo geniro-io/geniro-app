@@ -85,6 +85,7 @@ import {
   browserHistoryActionSchema,
   browserOpenUrlSchema,
   browserPageWidthSchema,
+  browserPictureAnswerSchema,
   browserPopOutTitleSchema,
   browserRunIdSchema,
   browserTabActionSchema,
@@ -1776,6 +1777,16 @@ export function registerIpc(
         browserRunIdSchema.parse(runId),
         browserTabIdSchema.parse(tabId),
         browserFindQuerySchema.parse(query),
+      );
+    },
+  );
+  handle(
+    IPC.browserAnswerPicture,
+    denyRemotely(browserDenial),
+    (_event, id: unknown, answer: unknown) => {
+      getBrowser().answerPicture(
+        z.string().max(64).parse(id),
+        browserPictureAnswerSchema.parse(answer),
       );
     },
   );

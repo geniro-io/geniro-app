@@ -1185,6 +1185,47 @@ describe('BrowserPane — the page on show', () => {
     expect(find).toHaveBeenLastCalledWith(RUN, 't1', null);
   });
 
+  it('offers no picture and no search of a page that did not load', async () => {
+    showState(
+      run([
+        tab({
+          error: {
+            code: -102,
+            description: 'ERR_CONNECTION_REFUSED',
+            url: 'https://a.test/',
+            certificate: false,
+          },
+        }),
+      ]),
+    );
+    await render(pane());
+
+    await openBrowserMenu();
+
+    expect(option('Add screenshot to message')).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(option('Find on page⌘F')).toHaveProperty('disabled', true);
+  });
+
+  it('says why a picture did not reach the message, without Electron’s own words', async () => {
+    overrides.browserShotToMessage = () =>
+      Promise.reject(
+        new Error(
+          "Error invoking remote method 'geniro:browserShotToMessage': Error: The chat’s message already holds 8 images",
+        ),
+      );
+    showState(run([tab()]));
+    await render(pane());
+
+    await openBrowserMenu();
+    await act(async () => option('Add screenshot to message')!.click());
+
+    expect(container.textContent).toContain('already holds 8 images');
+    expect(container.textContent).not.toContain('invoking remote method');
+  });
+
   it('says what went wrong with a click that picked', async () => {
     await render(pane());
 

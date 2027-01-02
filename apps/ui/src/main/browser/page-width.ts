@@ -80,15 +80,56 @@ export function holdPageViewport(
       await tapWithMouse(tab, phone);
     }
   };
-  const last = (before?.last ?? Promise.resolve())
+  const mine: Emulated = {
+    asked,
+    phone,
+    last: (before?.last ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(apply)
+      .catch((error: unknown) => {
+        if (emulated.get(tab) === mine) {
+          emulated.delete(tab);
+        }
+        throw error;
+      }),
+  };
+  emulated.set(tab, mine);
+  return mine.last;
+}
+
+/**
+ * Runs a screenshot in its turn among the changes of the page's size: Chromium
+ * gives the page back the size it had as the picture was begun, and a change
+ * made meanwhile would be lost.
+ */
+export function pictureInTurn<T>(
+  tab: BrowserTab,
+  take: () => Promise<T>,
+): Promise<T> {
+  const held = emulated.get(tab);
+  const taken = (held?.last ?? Promise.resolve())
     .catch(() => undefined)
-    .then(apply)
-    .catch((error: unknown) => {
-      emulated.delete(tab);
-      throw error;
-    });
-  emulated.set(tab, { asked, phone, last });
-  return last;
+    .then(take);
+  if (held !== undefined) {
+    held.last = taken.then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+  return taken;
+}
+
+/**
+ * Has a page on a window draw. One that draws no frames, as in a window nobody
+ * sees, is not told its new size before it draws one, and stays laid out at the old.
+ */
+export async function drawFrame(tab: BrowserTab): Promise<void> {
+  await pictureInTurn(tab, () =>
+    tab.view.webContents.debugger.sendCommand('Page.captureScreenshot', {
+      format: 'jpeg',
+      quality: 1,
+    }),
+  ).catch(() => undefined);
 }
 
 /** Whether the user's mouse taps the page as a finger does. */

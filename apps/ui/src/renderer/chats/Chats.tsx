@@ -953,7 +953,7 @@ function ChatsSurface({
                             )}
                           </section>
                         ) : activeRunId === null ? (
-                          pane.parked && !managerShown ? null : (
+                          pane.parked ? null : (
                             <NewChatPane
                               screen={screen}
                               shell={shell}

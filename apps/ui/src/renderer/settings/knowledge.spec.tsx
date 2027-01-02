@@ -12,6 +12,7 @@ import {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { runtime } from '../__tests__/remote-runtime';
+import { settle } from '../__tests__/settle';
 import type { DaemonApis } from '../daemon-api';
 import { KNOWLEDGE_SETTINGS } from './catalog/knowledge';
 import { Knowledge } from './knowledge';
@@ -49,14 +50,6 @@ function install(knowledge: KnowledgeSettings): void {
       stored = applySettingsDeepPatch(stored, patch);
       return Promise.resolve(stored);
     },
-  });
-}
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
   });
 }
 

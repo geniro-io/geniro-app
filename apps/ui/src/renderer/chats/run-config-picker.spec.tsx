@@ -22,6 +22,7 @@ import {
   settingRow,
   valueRow,
 } from '../__tests__/model-chip';
+import { settle } from '../__tests__/settle';
 import type {
   AgentContextWindow,
   AgentEffort,
@@ -154,15 +155,6 @@ function vocabularyApi(): DaemonApis['agents'] {
       unavailableReason: null,
     }),
   }) as unknown as DaemonApis['agents'];
-}
-
-/** Lets a resolved daemon read settle into the editor. */
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
 }
 
 function render(

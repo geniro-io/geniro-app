@@ -14,6 +14,7 @@ import {
 import type { PullRequestRefResult } from '../../shared/contracts';
 import { expectAskedAnew } from '../__tests__/changed-question';
 import { emptyRunState } from '../__tests__/run-state';
+import { settleMicrotask as settle } from '../__tests__/settle';
 import {
   type ArchiveChatLessonsEnum,
   type RunProcess,
@@ -1244,12 +1245,6 @@ describe('useArchiveThread — linked board cards', () => {
       );
     });
     return { readTask, move, archive, pullRequests };
-  }
-
-  async function settle(): Promise<void> {
-    await act(async () => {
-      await Promise.resolve();
-    });
   }
 
   function master(): HTMLButtonElement | null {

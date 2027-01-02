@@ -11,6 +11,7 @@ import {
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
+import { settle as flush } from '../__tests__/settle';
 import { isComposerSendKey, isComposerStopKey } from '../chats/composer-keys';
 import { MessageComposer } from '../chats/message-composer';
 import { QueueButton, SendButton } from '../chats/send-button';
@@ -138,12 +139,7 @@ const button = (name: string): HTMLButtonElement | undefined =>
     (one) =>
       one.getAttribute('aria-label') === name || one.textContent === name,
   );
-const flush = (): Promise<void> =>
-  act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
+
 const press = async (
   target: EventTarget,
   init: KeyboardEventInit,

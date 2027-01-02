@@ -27,6 +27,7 @@ import {
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { provenanceItems } from '../__tests__/provenance-items';
 import { pressRowMenuItem } from '../__tests__/row-menu';
+import { settleAfter as settle } from '../__tests__/settle';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
   MemoriesApiListMemoryReviewRequest,
@@ -415,14 +416,6 @@ function fakeClient() {
     announce: (event: MemoryChangedEvent) =>
       listeners.forEach((listener) => listener(event)),
   };
-}
-
-async function settle(ms = 0): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, ms);
-    });
-  });
 }
 
 async function render(

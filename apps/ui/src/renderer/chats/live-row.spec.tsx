@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { advance } from '../__tests__/fake-clock';
 import { WHOLE_SECOND } from '../__tests__/whole-second';
 import {
   ComposingRow,
@@ -37,13 +38,6 @@ function unmountAll(): void {
     for (const root of roots.splice(0)) {
       root.unmount();
     }
-  });
-}
-
-/** Advance both the wall clock and the interval that reads it. */
-function advance(ms: number): void {
-  act(() => {
-    vi.advanceTimersByTime(ms);
   });
 }
 

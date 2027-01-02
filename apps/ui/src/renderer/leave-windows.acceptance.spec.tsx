@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPreloadStub } from './__fixtures__/preload-stub';
 import { afterPopstate } from './__tests__/after-popstate';
 import { mountRoots } from './__tests__/mount-into-document';
+import { settle } from './__tests__/settle';
 import {
   AskAction,
   EpicPhase,
@@ -98,13 +99,6 @@ const press = (name: string): void => {
       .click();
   });
 };
-
-const settle = (): Promise<void> =>
-  act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 

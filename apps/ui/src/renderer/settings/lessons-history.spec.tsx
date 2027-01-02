@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { settle } from '../__tests__/settle';
 import type {
   LessonHistoryCounts,
   LessonHistoryPageDto,
@@ -149,14 +150,6 @@ function lessonsClient() {
       }
     },
   };
-}
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
 }
 
 async function render(

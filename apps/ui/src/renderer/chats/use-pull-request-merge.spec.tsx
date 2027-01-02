@@ -17,6 +17,7 @@ import {
   pullRequestResult,
 } from '../__fixtures__/pull-request-follows';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settle } from '../__tests__/settle';
 import { PullRequestLine } from './pull-request-entry';
 import { pullRequestLineOf } from './pull-request-line';
 import { announcePullRequestMerged } from './pull-request-merges';
@@ -115,13 +116,6 @@ function Thread({ working = false }: { working?: boolean }): React.JSX.Element {
     </>
   );
 }
-
-const settle = (): Promise<void> =>
-  act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
 
 async function openDialog(
   props: { working?: boolean } = {},

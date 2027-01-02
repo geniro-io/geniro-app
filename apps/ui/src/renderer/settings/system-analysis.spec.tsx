@@ -14,6 +14,7 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { isBusyButton } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settleAfter as settle } from '../__tests__/settle';
 import { AgentIdentityContext } from '../agent-identity';
 import {
   type AgentFlagRunKind,
@@ -237,14 +238,6 @@ function statsApiStub(): DaemonApis['stats'] {
       groups: [],
     })),
   } as unknown as DaemonApis['stats'];
-}
-
-async function settle(ms = 0): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, ms);
-    });
-  });
 }
 
 async function renderPage(

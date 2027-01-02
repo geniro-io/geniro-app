@@ -10,6 +10,7 @@ import type {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settleTwoMicrotasks as flush } from '../__tests__/settle';
 import {
   type StorageArchivedPeriod,
   type StorageCleanOption,
@@ -131,13 +132,6 @@ afterEach(() => {
 });
 
 const openRoot = mountRoots();
-
-async function flush(): Promise<void> {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-}
 
 function buttonNamed(text: string): HTMLButtonElement {
   const button = [...container.querySelectorAll('button')].find((b) =>

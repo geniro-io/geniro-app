@@ -3,6 +3,7 @@ import { act, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { settle } from '../__tests__/settle';
 import type {
   ChatHistoryDto,
   ChatsApi,
@@ -75,14 +76,6 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
 });
-
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
-}
 
 function mount(api: Pick<ChatsApi, 'listRunItems'>): Handle {
   const box: { handle: Handle | null } = { handle: null };

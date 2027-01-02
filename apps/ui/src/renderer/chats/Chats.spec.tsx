@@ -52,9 +52,11 @@ import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { withHistoryPages } from '../__tests__/history-page';
 import { InTheShell } from '../__tests__/in-the-shell';
 import { lostAnswer } from '../__tests__/lost-answer';
+import { pastAskDelay as pause } from '../__tests__/past-ask-delay';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { runtime } from '../__tests__/remote-runtime';
 import { emptyRunState } from '../__tests__/run-state';
+import { settle } from '../__tests__/settle';
 import type {
   CommandCenterCard,
   ItemDto as ChatItem,
@@ -14778,12 +14780,7 @@ describe('Chats composer memory & suggestions', () => {
     Object.assign(window.geniro, store.channels);
     const { client } = makeClient();
     const container = await mount(client);
-    const settle = (): Promise<void> =>
-      act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 0);
-        });
-      });
+
     const click = async (found: HTMLElement | undefined): Promise<void> => {
       await act(async () => found!.click());
       await settle();
@@ -16057,12 +16054,7 @@ describe('Chats — where a new chat starts, and with what', () => {
     projectId: null,
     ...over,
   });
-  const settle = (): Promise<void> =>
-    act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
+
   const typeTask = (container: HTMLElement, text: string): Promise<void> =>
     act(async () => {
       const field = container.querySelector('textarea')!;
@@ -22461,13 +22453,7 @@ describe('Chats queued messages — a team run', () => {
       const { client, emitItem, emitRunStatus } = makeClient();
       const container = await mount(client, undefined, { inbox });
       await clickRun(container, 'My chat');
-      const pause = (): Promise<void> =>
-        act(
-          () =>
-            new Promise<void>((resolve) => {
-              setTimeout(resolve, ASK_AFTER_MS + 100);
-            }),
-        );
+
       await act(async () => {
         inbox.opening.set({ key: null });
       });
@@ -38152,13 +38138,7 @@ describe('Chats — one hosted conversation', () => {
         open: vi.fn(async () => ({ ...HOSTED, status: 'running' as const })),
       }),
     });
-    const pause = (): Promise<void> =>
-      act(
-        () =>
-          new Promise<void>((resolve) => {
-            setTimeout(resolve, ASK_AFTER_MS + 100);
-          }),
-      );
+
     await act(async () => {
       opening.set({ key: null });
     });
@@ -38222,13 +38202,7 @@ describe('Chats — one hosted conversation', () => {
     await mount(client, undefined, {
       hosted: hostedThread({ commandCenterManager: true }),
     });
-    const pause = (): Promise<void> =>
-      act(
-        () =>
-          new Promise<void>((resolve) => {
-            setTimeout(resolve, ASK_AFTER_MS + 100);
-          }),
-      );
+
     await pause();
     expect(suggestedRepliesApi.suggestReply).not.toHaveBeenCalled();
 

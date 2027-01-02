@@ -13,6 +13,7 @@ import {
 
 import { DEFAULT_SETTINGS } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { settleEightRounds as flush } from '../__tests__/settle';
 import {
   AttachmentMediaType,
   FetchError,
@@ -236,16 +237,6 @@ function retryButton(): HTMLButtonElement {
   return container.querySelector<HTMLButtonElement>(
     'button[aria-label="Retry queued message 1"]',
   )!;
-}
-
-async function flush(): Promise<void> {
-  for (let tick = 0; tick < 8; tick += 1) {
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-  }
 }
 
 function refusal(code: string, message: string): Error {

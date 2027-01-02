@@ -7,6 +7,7 @@ import { aProject } from '../__fixtures__/projects';
 import { slackStatus } from '../__fixtures__/slack-status';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
+import { settleFiveRounds as settle } from '../__tests__/settle';
 import {
   type LibraryPlace,
   LibraryPlaceKindEnum,
@@ -103,16 +104,6 @@ function Page({
       />
     </>
   );
-}
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i += 1) {
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-  }
 }
 
 async function mount(

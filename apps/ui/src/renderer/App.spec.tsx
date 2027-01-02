@@ -470,6 +470,7 @@ import { aProject } from './__fixtures__/projects';
 import { slackStatus } from './__fixtures__/slack-status';
 import { afterPopstate } from './__tests__/after-popstate';
 import { mountRoots } from './__tests__/mount-into-document';
+import { settle as flush } from './__tests__/settle';
 import { stubResizeObserver } from './__tests__/stub-resize-observer';
 import { App } from './App';
 import {
@@ -580,14 +581,6 @@ afterEach(async () => {
 });
 
 const openRoot = mountRoots();
-
-const flush = async (): Promise<void> => {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
-};
 
 /** Lets the app work until `done` holds; a test that never gets there ends at its own timeout. */
 const waitUntil = async (done: () => boolean): Promise<void> => {

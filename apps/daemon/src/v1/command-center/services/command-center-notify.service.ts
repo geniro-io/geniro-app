@@ -34,8 +34,9 @@ import {
   storedCardQuestions,
 } from '../../agents/utils/card-questions';
 import { itemToWire } from '../../agents/utils/item-wire';
-import { asRecord } from '../../agents/utils/json-util';
+import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
+import { managerReplyKeyOf } from '../../agents/utils/manager-reply';
 import {
   pullRequestLabel,
   pullRequestRefOf,
@@ -90,6 +91,12 @@ const RECEIPT_WAIT_MS = 1000;
  * `chats/thread-question-card.tsx`.
  */
 type ThreadAnswerOutcome = 'waiting' | 'delivered' | 'unconfirmed' | LostAnswer;
+
+/** The column a thread was last seen to enter, and when that was read. */
+interface Reading {
+  column: CommandCenterColumn;
+  at: number;
+}
 
 /** A thread's open request, relayed as a card in the manager chat. */
 interface Relay {
@@ -207,6 +214,11 @@ function announcedInOldForm(
   );
 }
 
+/** Whether the thread's newest finish came after `at`: a whole turn may pass between two readings that both find it done. */
+function finishedSince(run: RunWire, at: number): boolean {
+  return Date.parse(run.attentionAt ?? '') > at;
+}
+
 function doneRowOf(
   runId: string,
   handle: string,
@@ -251,7 +263,7 @@ export class CommandCenterNotifyService
   implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy
 {
   private readonly logger = new Logger(CommandCenterNotifyService.name);
-  private readonly columns = new Map<string, CommandCenterColumn>();
+  private readonly readings = new Map<string, Reading>();
   private readonly relays = new Map<string, Relay>();
   private readonly chain = new KeyedChain();
   private subscription: Subscription | null = null;
@@ -481,20 +493,35 @@ export class CommandCenterNotifyService
     const em = this.em.fork();
     let entry = await this.rosterEntryOf(managerRunId, runId, em);
     const run = await this.runOf(runId);
-    if (entry === undefined && (await this.waitsOnUser(run, runId, em))) {
-      await this.managerChat.syncRoster(managerRunId);
+    if (entry === undefined) {
+      if (await this.waitsOnUser(run, runId, em)) {
+        await this.managerChat.syncRoster(managerRunId);
+      } else if (
+        (await this.repliedFromManager(runId, em)) &&
+        (await this.board.threadOrManager(runId)) !== null
+      ) {
+        await this.managerChat.addToRoster(managerRunId, [runId], 'auto');
+      }
       entry = await this.rosterEntryOf(managerRunId, runId, em);
     }
     if (entry === undefined || run === null) {
-      this.columns.delete(runId);
+      this.readings.delete(runId);
       await this.closeRelays(runId, managerRunId, new Set());
       return;
     }
     await this.relayRequests(managerRunId, entry.handle, run);
     const [task] = await this.taskDao.listByRunIds([runId], em);
     const column = boardColumnOf(run, task?.status ?? null);
-    const previous = this.columns.get(runId);
-    this.columns.set(runId, column);
+    const previous = this.readings.get(runId);
+    if (
+      run.status !== 'failed' &&
+      column === 'done' &&
+      previous?.column === 'done' &&
+      !finishedSince(run, previous.at)
+    ) {
+      return;
+    }
+    this.readings.set(runId, { column, at: Date.now() });
     if (run.status === 'failed') {
       await this.announceFailure(
         managerRunId,
@@ -509,20 +536,24 @@ export class CommandCenterNotifyService
       await this.announceReplies(managerRunId, entry.handle, run, em);
       return;
     }
-    if (previous === 'done') {
-      return;
-    }
     let told = false;
     try {
-      await this.announceDone(managerRunId, entry, run, previous, em, () => {
-        told = true;
-      });
+      await this.announceDone(
+        managerRunId,
+        entry,
+        run,
+        previous === undefined,
+        em,
+        () => {
+          told = true;
+        },
+      );
     } catch (error) {
       if (!told) {
         if (previous === undefined) {
-          this.columns.delete(runId);
+          this.readings.delete(runId);
         } else {
-          this.columns.set(runId, previous);
+          this.readings.set(runId, previous);
         }
       }
       throw error;
@@ -533,7 +564,7 @@ export class CommandCenterNotifyService
     managerRunId: string,
     entry: CommandCenterRosterEntry,
     run: RunWire,
-    previous: CommandCenterColumn | undefined,
+    firstReading: boolean,
     em: EntityManager,
     onTold: () => void,
   ): Promise<void> {
@@ -545,7 +576,7 @@ export class CommandCenterNotifyService
     if (entry.announcedFinish === finish) {
       return;
     }
-    if (announcedInOldForm(entry, run, previous === undefined)) {
+    if (announcedInOldForm(entry, run, firstReading)) {
       await this.roster.markAnnounced(
         managerRunId,
         runId,
@@ -558,7 +589,7 @@ export class CommandCenterNotifyService
     }
     let wake = entry.watch;
     let quiet = false;
-    if (previous === undefined) {
+    if (firstReading) {
       const reading = firstReadingOf(entry, run);
       if (reading === 'wait') {
         return;
@@ -607,7 +638,7 @@ export class CommandCenterNotifyService
       });
       if (!written) {
         restoreShown(announced, runId, before);
-        this.columns.delete(runId);
+        this.readings.delete(runId);
         return;
       }
       announced.finishedAt.set(runId, new Date().toISOString());
@@ -759,7 +790,7 @@ export class CommandCenterNotifyService
     );
     if (!written) {
       restoreShown(announced, run.id, before);
-      this.columns.delete(run.id);
+      this.readings.delete(run.id);
       return;
     }
     await this.roster.markAnnounced(
@@ -793,6 +824,18 @@ export class CommandCenterNotifyService
     }
     const [task] = await this.taskDao.listByRunIds([runId], em);
     return boardColumnOf(run, task?.status ?? null) === 'done';
+  }
+
+  /** Whether the user's newest message to the thread was sent from the manager's chat, so what answers it is owed there. */
+  private async repliedFromManager(
+    runId: string,
+    em: EntityManager,
+  ): Promise<boolean> {
+    const newest = await this.itemDao.latestUserMessage(runId, em);
+    return (
+      newest !== null &&
+      managerReplyKeyOf(parseJsonColumn(newest.payload)) !== null
+    );
   }
 
   /**

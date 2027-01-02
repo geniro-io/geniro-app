@@ -1828,7 +1828,11 @@ export class BrowserService {
         event: { preventDefault(): void },
         input: { type: string; key: string },
       ) => {
-        if (tab.picker !== null && input.key === 'Escape') {
+        if (
+          tab.picker !== null &&
+          input.key === 'Escape' &&
+          tab.op?.key !== 'Escape'
+        ) {
           event.preventDefault();
           void this.stopPicking(tab);
           return;

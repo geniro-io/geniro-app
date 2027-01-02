@@ -757,6 +757,7 @@ async function pressKey(ctx: Ctx, key: string): Promise<void> {
     nativeVirtualKeyCode: spec.keyCode,
     ...(spec.modifiers === undefined ? {} : { modifiers: spec.modifiers }),
   };
+  ctx.op.key = spec.key;
   await ctx.send('Input.dispatchKeyEvent', {
     type: 'keyDown',
     ...base,
@@ -764,6 +765,7 @@ async function pressKey(ctx: Ctx, key: string): Promise<void> {
     ...(spec.commands === undefined ? {} : { commands: spec.commands }),
   });
   await ctx.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  ctx.op.key = null;
 }
 
 function cookieDetails(cookie: BrowserCookieInput): Electron.CookiesSetDetails {

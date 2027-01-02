@@ -33,6 +33,8 @@ export class AgentOp {
   tabClosed = false;
   /** Set once input has left for the page. */
   sent = false;
+  /** The key it is pressing: main hears it as it hears the user's own. */
+  key: string | null = null;
   blockedHost: string | null = null;
   authBlocked = false;
   /** Set when the page's beforeunload guard kept it. */

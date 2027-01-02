@@ -712,6 +712,13 @@ describe('an agent at work in a tab the user picks an element in', () => {
         reached.push(`${who} ${type}`);
       }
     };
+    const pressKey = (key: string): void => {
+      contents.emit(
+        'before-input-event',
+        { preventDefault: () => undefined },
+        { type: 'keyDown', key },
+      );
+    };
     const userClicks = (): void => {
       press('user', 'mouseDown', 100, 80);
       press('user', 'mouseUp', 100, 80);
@@ -779,6 +786,9 @@ describe('an agent at work in a tab the user picks an element in', () => {
               );
             }
           }
+          if (method === 'Input.dispatchKeyEvent') {
+            pressKey('Escape');
+          }
           if (method === meanwhile.on) {
             meanwhile.run();
           }
@@ -818,6 +828,7 @@ describe('an agent at work in a tab the user picks an element in', () => {
       reached,
       cards,
       userClicks,
+      pressKey,
       meanwhile,
     };
   };
@@ -856,6 +867,18 @@ describe('an agent at work in a tab the user picks an element in', () => {
     userClicks();
     await vi.waitFor(() => expect(cards).toHaveLength(1));
     expect(reached).toEqual([]);
+  });
+
+  it('leaves it on through an Escape of its own, and the user ends it with theirs', async () => {
+    const { agent, picking, pressKey } = await pickedIn();
+
+    expect(await agent({ kind: 'press', key: 'Escape' })).toMatchObject({
+      ok: true,
+    });
+    expect(picking()).toBe(true);
+
+    pressKey('Escape');
+    expect(picking()).toBe(false);
   });
 
   it('is refused the closing of that tab alone, until the user is done', async () => {

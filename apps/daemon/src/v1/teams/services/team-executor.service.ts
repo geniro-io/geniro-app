@@ -9970,6 +9970,7 @@ export class TeamExecutorService
                 void this.noteOnRun(runId, node.id, {
                   message: WAITS_FOR_TERMINAL,
                   severity: 'info',
+                  waitsForTerminal: true,
                   ...(callContext ? { callId: callContext.callId } : {}),
                 });
               } else {
@@ -14541,7 +14542,8 @@ export class TeamExecutorService
             extras?.typedAt,
           ),
           deliveryId,
-          readReported: true,
+          // A lead started with it below has no read to report.
+          ...(told.length === 0 ? {} : { readReported: true }),
         });
         persisted = true;
       } finally {

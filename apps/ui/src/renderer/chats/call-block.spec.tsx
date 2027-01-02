@@ -1087,6 +1087,9 @@ describe('CallBlock', () => {
 
     expect(stateWords()).toBe('Waiting for you to close its terminal');
     expect(
+      stateMark()?.querySelector('[data-slot="call-state-short"]')?.textContent,
+    ).toBe('Close terminal');
+    expect(
       container.querySelector('[data-slot="call-row-notes"]')?.textContent,
     ).toBeUndefined();
   });

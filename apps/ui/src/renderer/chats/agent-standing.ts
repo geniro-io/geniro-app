@@ -39,6 +39,8 @@ export type AgentWait = Pick<NamedWait, 'kind' | 'what' | 'count' | 'names'>;
 export interface AgentStanding {
   status: RunStatusKind;
   words: string;
+  /** {@link words} for a phone's row, where the whole would leave no room for the name. */
+  shortWords?: string;
   /** It waits on something, its own sub-agents included, rather than works itself. */
   waiting: boolean;
   /** Whom or what a waiting agent waits for, or what a stalled one fell silent in; null where the words say it all. */
@@ -221,6 +223,7 @@ export function agentStanding({
       waitsFor: WAIT_PHRASE[first] ?? null,
       turnOver,
     }),
+    ...(first === 'terminal' ? { shortWords: 'Close terminal' } : {}),
     waiting: true,
     what,
     since,

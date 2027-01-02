@@ -1045,9 +1045,19 @@ function CallStateMark({
       title={title}
       className="inline-flex shrink-0 items-center gap-[5px] text-[12px] whitespace-nowrap text-muted-foreground max-sm:text-[13px]">
       <RunStatusIcon status={standing.status} />
-      <span data-slot="call-state-words" className={plain ? 'sr-only' : ''}>
+      <span
+        data-slot="call-state-words"
+        className={cn(
+          plain && 'sr-only',
+          standing.shortWords !== undefined && 'max-sm:hidden',
+        )}>
         {standing.words}
       </span>
+      {standing.shortWords === undefined ? null : (
+        <span data-slot="call-state-short" className="sm:hidden">
+          {standing.shortWords}
+        </span>
+      )}
       <CallClock
         slot="call-summary"
         clockMs={clockMs}

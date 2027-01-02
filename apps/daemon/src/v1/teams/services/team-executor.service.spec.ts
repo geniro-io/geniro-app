@@ -12351,6 +12351,7 @@ describe('TeamExecutorService — agent calls', () => {
       const first = service.sendMessage(run.id, 'and the docs?', [IMAGE]);
       const second = service.sendMessage(run.id, 'and the tests?', []);
       const taken = await first;
+      expect(taken.payload).not.toHaveProperty('readReported');
       await expect(second).rejects.toMatchObject({
         errorCode: 'RUN_BUSY',
         message: expect.stringContaining('open in a terminal on your Mac'),

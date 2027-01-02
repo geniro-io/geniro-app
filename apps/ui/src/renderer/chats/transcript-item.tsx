@@ -22,6 +22,8 @@ import { CliLoginContext, type RowAccount } from './cli-login-context';
 import {
   COMMANDS_STOPPED_CAPTION,
   readStoppedCommands,
+  readTerminalStopped,
+  TERMINAL_STOPPED_CAPTION,
 } from './commands-stopped';
 import { CommandsStoppedRow } from './commands-stopped-row';
 import { compactionDetail } from './compaction-payload';
@@ -794,7 +796,9 @@ export const TranscriptItem = memo(function TranscriptItem({
         const stopped =
           view.caption === COMMANDS_STOPPED_CAPTION
             ? readStoppedCommands(view.message)
-            : null;
+            : view.caption === TERMINAL_STOPPED_CAPTION
+              ? readTerminalStopped(view.message)
+              : null;
         if (stopped !== null) {
           return (
             <CommandsStoppedRow

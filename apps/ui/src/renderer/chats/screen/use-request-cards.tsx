@@ -23,6 +23,7 @@ import { standsAfterHandBack } from '../script-payload';
 import { startFailuresOf } from '../start-failures';
 import { startGroupsFor, useStartGroups } from '../start-groups';
 import { systemChatSubjectOf } from '../system-chat';
+import { leadAwaitsTerminal } from '../terminal-wait';
 import {
   doneRowFates,
   newestDoneSeqByRun,
@@ -456,13 +457,13 @@ export function useRequestCards({
     activeRunId,
     questionAnswers.unsent,
   ]);
-  // A call in that wait says so on its own row, so without one it is the
-  // chat's own agent, or the lead.
-  const awaitsTerminal =
-    activeRun?.awaiting === 'terminal' &&
-    !runState.calls.some(({ activity }) =>
+  const awaitsTerminal = leadAwaitsTerminal(
+    activeRun,
+    runState.calls.some(({ activity }) =>
       activity?.waitsFor.some(({ kind }) => kind === 'terminal'),
-    );
+    ),
+    items,
+  );
   const awaitingAnswer = useMemo(() => {
     const keys = new Set<string>();
     for (const item of requestRows) {

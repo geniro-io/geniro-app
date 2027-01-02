@@ -90,7 +90,10 @@ export interface StoppedByTerminal {
   working: boolean;
 }
 
-/** Null when nothing was at work. `agent` names whose conversation it was, in a team. */
+/**
+ * Null when nothing was at work. `agent` names whose conversation it was, in a team.
+ * TWIN: the renderer reads `transcript` by its caption (`chats/commands-stopped.ts`).
+ */
 export function terminalStoppedNote(
   { commands, running, delegates, working }: StoppedByTerminal,
   agent: string | null,

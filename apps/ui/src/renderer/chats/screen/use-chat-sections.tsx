@@ -13,6 +13,7 @@ import {
 } from '../chat-list-menu';
 import type { ChatPlace } from '../chat-place-menu';
 import { ChatRowAgents } from '../chat-row-agents';
+import { runBeside } from '../chats-split';
 import {
   previewSectionRuns,
   runGroupSections,
@@ -62,10 +63,15 @@ export function useChatSections({
   threadNotices: ThreadNoticesPart;
   callReveal: Pick<CallRevealPart, 'openAgentRow' | 'openAgentCalls'>;
 }) {
-  const { awaitingReplyRunIds } = screen;
+  const { awaitingReplyRunIds, split } = screen;
   const { openAgentRow, openAgentCalls } = callReveal;
   const { renaming, renameTarget, renameTaken, isHosted, setRenameTarget } =
     shell;
+  /** The thread the keys go to, and the one in the other half. */
+  const currentRunId =
+    split === null ? openRun.activeRunId : split.state.runs[split.state.active];
+  const besideRunId =
+    split === null ? null : runBeside(split.state, split.state.active);
   const {
     runs,
     chatScope,
@@ -238,7 +244,11 @@ export function useChatSections({
     const { pinned, rest } = splitPinnedRuns(section.runs);
     const folded = previewSectionRuns(rest, {
       keep: (run) => {
-        if (run.id === activeRunId || listFilter !== 'all') {
+        if (
+          run.id === currentRunId ||
+          run.id === besideRunId ||
+          listFilter !== 'all'
+        ) {
           return true;
         }
         const status = sidebarRunStatus(run);
@@ -284,6 +294,14 @@ export function useChatSections({
     onSetGroup: isSystemChat(run) ? undefined : handleSetRunGroup,
     onMoveToNewGroup: isSystemChat(run) ? undefined : handleMoveToNewGroup,
   });
+  const openBeside = useLatestCallback(
+    (runId: string): void => split?.split.openBeside(runId),
+    [split?.split],
+  );
+  const renameEnded = useLatestCallback(
+    (): void => split?.list.setRenaming(false),
+    [],
+  );
   const renamedRun =
     renaming === null ? null : findRunRow(runs, offScopeRuns, renaming);
   const chatRow = (
@@ -298,7 +316,8 @@ export function useChatSections({
       <Fragment key={run.id}>
         <ChatListItem
           runId={run.id}
-          active={run.id === activeRunId}
+          active={run.id === currentRunId}
+          beside={run.id === besideRunId}
           unseen={unseen.has(run.id) && !owesRun(run.id)}
           owed={owesRun(run.id)}
           need={needs.get(run.id) ?? null}
@@ -327,6 +346,8 @@ export function useChatSections({
           pullRequest={rowPullRequestByRun.get(run.id) ?? null}
           dragging={dragging}
           onActivate={handleActivateRun}
+          onOpenBeside={split === null ? undefined : openBeside}
+          onRenameEnd={renameEnded}
           onRename={handleRenameRun}
           onDelete={handleDeleteRun}
           // Read off the ROW, never off the scope: under

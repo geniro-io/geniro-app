@@ -87,16 +87,8 @@ export function useComposerRecipient({
         ? (listedNames.get(`agent:${brokenAgent.id}`) ?? brokenAgent.id)
         : null;
 
-  const pickedHereRef = useRef(
-    new Set<'target' | 'approval' | 'autoCompact'>(),
-  );
-
-  /** The target a chat outside every project starts from: the last one picked. */
-  const rememberedRef = useRef<string | null>(null);
-  /** Whether the new chat still takes its project's own worker once that is known. */
-  const defaultDueRef = useRef(true);
-  /** Whether the target came from a project, so leaving it restores the last pick. */
-  const defaultedRef = useRef(false);
+  const { pickedHereRef, rememberedRef, defaultDueRef, defaultedRef } =
+    shell.sends.newChat;
   /** Composer target change — remembered as the default for next time. */
   const changeTarget = useLatestCallback(
     (value: string): void => {

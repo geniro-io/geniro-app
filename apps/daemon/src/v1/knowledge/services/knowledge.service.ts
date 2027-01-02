@@ -81,11 +81,13 @@ import {
   type KnowledgeHit,
   type KnowledgeItemOutcome,
   type KnowledgeItemWrite,
+  type KnowledgeLabelTexts,
   type KnowledgeList,
   type KnowledgeListQuery,
   type KnowledgeManageAction,
   type KnowledgeManageInput,
   type KnowledgeManageOutcome,
+  type KnowledgeMentions,
   type KnowledgeMovePreview,
   type KnowledgeMovePreviewQuery,
   type KnowledgeNamedDocument,
@@ -268,6 +270,7 @@ export class KnowledgeService implements OnModuleInit {
   private configured = false;
   private teamPlace: ((slug: string) => Promise<string | null>) | null = null;
   private teamTexts: KnowledgeTeamTexts | null = null;
+  private labelTexts: KnowledgeLabelTexts | null = null;
   private instructionTexts: (() => string | null) | null = null;
   private writes: Promise<unknown> = Promise.resolve();
 
@@ -1284,18 +1287,87 @@ export class KnowledgeService implements OnModuleInit {
         rows.push(row);
       }
       const plan = await this.planOf({ ...step, documents: [] }, rows, em);
-      return 'code' in plan
-        ? plan
-        : {
-            kind: 'plan',
-            steps: plan.map(({ row, change, preview, consent }) => ({
-              head: headOf(row),
-              changes: change !== null,
-              preview,
-              consent,
-            })),
-          };
+      if ('code' in plan) {
+        return plan;
+      }
+      const mentions =
+        step.action === 'archive' || step.action === 'delete'
+          ? await this.mentionsOf(
+              plan.flatMap(({ row, change }) =>
+                change === null ? [] : [headOf(row)],
+              ),
+              em,
+            )
+          : null;
+      const steps = [];
+      for (const { row, change, preview, consent } of plan) {
+        const head = headOf(row);
+        steps.push({
+          head,
+          changes: change !== null,
+          preview,
+          mentions: mentions?.get(head.id) ?? null,
+          earlierVersions: await this.earlierVersionsOf(head, em),
+          consent,
+        });
+      }
+      return { kind: 'plan', steps };
     });
+  }
+
+  /**
+   * Which texts find each of `leaving` by its handle and would not once all of
+   * them are gone; an archived one is judged as if it were active. A text that
+   * leaves with them counts for none.
+   */
+  private async mentionsOf(
+    leaving: readonly KnowledgeHead[],
+    em: EntityManager,
+  ): Promise<Map<string, KnowledgeMentions>> {
+    const ids = new Set(leaving.map((head) => head.id));
+    const handles = [...new Set(leaving.map((head) => head.handle))];
+    if (handles.length === 0) {
+      return new Map();
+    }
+    const active = await this.documents.heads(
+      { handles, statuses: ['active'] },
+      em,
+    );
+    const staying = active.filter((head) => !ids.has(head.id));
+    const { sources, unread } = await this.referenceSourcesOf(handles, em);
+    return new Map(
+      leaving.map((head) => {
+        const naming = sources.filter(
+          (source) => source.handle === head.handle && !ids.has(source.id),
+        );
+        const before = head.status === 'active' ? active : [...staying, head];
+        return [
+          head.id,
+          {
+            references: referencesAmong(
+              naming,
+              contextsOf([head.placeKey], [head.handle], before, naming),
+              head.id,
+              before,
+              staying,
+            ),
+            incomplete: unread,
+          },
+        ];
+      }),
+    );
+  }
+
+  private async earlierVersionsOf(
+    head: KnowledgeHead,
+    em: EntityManager,
+  ): Promise<number> {
+    return (await this.revisionRows.heads(head.id, em)).filter(
+      (revision) =>
+        revision.status === 'applied' &&
+        revision.rev !== null &&
+        revision.rev < head.rev,
+    ).length;
   }
 
   /** How a card names a place: Global, a team or a project by its name. */
@@ -1321,6 +1393,11 @@ export class KnowledgeService implements OnModuleInit {
    */
   useTeamTexts(source: KnowledgeTeamTexts): void {
     this.teamTexts = source;
+  }
+
+  /** How the tasks module lets a step find the references its labels and task types hold. */
+  useLabelTexts(source: KnowledgeLabelTexts): void {
+    this.labelTexts = source;
   }
 
   /**
@@ -1440,31 +1517,13 @@ export class KnowledgeService implements OnModuleInit {
       : sources.filter(
           (source) => own.includes(source.handle) && source.id !== head.id,
         );
-    const contexts = readerContexts([
-      head.placeKey,
-      to,
-      ...before
-        .filter((other) => own.includes(other.handle))
-        .map((other) => other.placeKey),
-      ...naming.flatMap((source) =>
-        source.audience === null ? [] : placeKeysOf(source.audience),
-      ),
-    ]);
-    const references: KnowledgeReference[] = naming.flatMap((source) =>
-      referenceEffects(
-        contexts.filter((context) => readsText(context, source.audience)),
-        source.handle,
-        head.id,
-        before,
-        after,
-      ).map(({ effect, reach }) => ({
-        kind: source.kind,
-        label: source.label,
-        id: source.id,
-        readers: conditionsOf(source.audience),
-        effect,
-        reach,
-      })),
+    const contexts = contextsOf([head.placeKey, to], own, before, naming);
+    const references = referencesAmong(
+      naming,
+      contexts,
+      head.id,
+      before,
+      after,
     );
     const shadowedBy = new Set<string>();
     const hides = new Set<string>();
@@ -1503,12 +1562,7 @@ export class KnowledgeService implements OnModuleInit {
       hides: [...hides],
       references,
       incomplete: unread,
-      earlierVersions: (await this.revisionRows.heads(head.id, em)).filter(
-        (revision) =>
-          revision.status === 'applied' &&
-          revision.rev !== null &&
-          revision.rev < head.rev,
-      ).length,
+      earlierVersions: await this.earlierVersionsOf(head, em),
     };
     return {
       document: await this.headDtoOf(head, em),
@@ -1576,8 +1630,8 @@ export class KnowledgeService implements OnModuleInit {
 
   /**
    * The texts that name any of `handles` — other documents, projects'
-   * instructions, the teams' texts and the user's own instructions — and
-   * what could not be read.
+   * instructions, the texts of teams, saved agents, labels and task types, and
+   * the user's own instructions — and what could not be read.
    */
   private async referenceSourcesOf(
     handles: readonly string[],
@@ -1653,6 +1707,13 @@ export class KnowledgeService implements OnModuleInit {
       unread.push(...teams.unread);
     } else {
       unread.push('the teams’ texts, which could not be read');
+    }
+    if (this.labelTexts) {
+      sources.push(...(await this.labelTexts(handles, em)));
+    } else {
+      unread.push(
+        'the instructions of labels and task types, which could not be read',
+      );
     }
     return { sources, unread: [...new Set(unread)] };
   }
@@ -3038,6 +3099,50 @@ function inOrder(
   return ids
     .map((id) => byId.get(id))
     .filter((head): head is KnowledgeHead => head !== undefined);
+}
+
+/** The kinds of chat `places`, the documents of `handles` and the texts naming them can tell apart. */
+function contextsOf(
+  places: readonly string[],
+  handles: readonly string[],
+  heads: readonly KnowledgeHead[],
+  naming: readonly KnowledgeReferenceSource[],
+): RunPlace[] {
+  return readerContexts([
+    ...places,
+    ...heads
+      .filter((other) => handles.includes(other.handle))
+      .map((other) => other.placeKey),
+    ...naming.flatMap((source) =>
+      source.audience === null ? [] : placeKeysOf(source.audience),
+    ),
+  ]);
+}
+
+/** What each text of `naming` finds by its handle differently `after`, where the document has to do with it. */
+function referencesAmong(
+  naming: readonly KnowledgeReferenceSource[],
+  contexts: readonly RunPlace[],
+  documentId: string,
+  before: readonly KnowledgeHead[],
+  after: readonly KnowledgeHead[],
+): KnowledgeReference[] {
+  return naming.flatMap((source) =>
+    referenceEffects(
+      contexts.filter((context) => readsText(context, source.audience)),
+      source.handle,
+      documentId,
+      before,
+      after,
+    ).map(({ effect, reach }) => ({
+      kind: source.kind,
+      label: source.label,
+      id: source.id,
+      readers: conditionsOf(source.audience),
+      effect,
+      reach,
+    })),
+  );
 }
 
 /** A document's state as a consent pins it. */

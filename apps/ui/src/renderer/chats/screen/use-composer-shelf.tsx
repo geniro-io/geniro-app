@@ -326,7 +326,9 @@ export function useComposerShelf({
       awaitsAnswer={cardWaits}
       awaitsTerminal={awaitsTerminal}
       onTogglePause={
-        queueRows.some(goesByItself) ? messageQueue.togglePause : null
+        queueRows.some(goesByItself)
+          ? () => messageQueue.togglePause(activeRunId ?? undefined)
+          : null
       }
     />
   );

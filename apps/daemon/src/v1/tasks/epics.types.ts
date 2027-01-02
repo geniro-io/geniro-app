@@ -70,6 +70,11 @@ export const EpicPlanWireSchema = z
     note: z.string().nullable(),
     doneWhen: z.array(z.string()),
     items: z.array(EpicPlanItemSchema),
+    waiting: z
+      .object({ backlog: z.number().int(), todo: z.number().int() })
+      .describe(
+        'How many of the tasks the plan keeps stand now in each column a task waits in; a start queues those nothing starts',
+      ),
     cancels: z
       .array(
         z

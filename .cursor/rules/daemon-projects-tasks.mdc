@@ -23,7 +23,7 @@ alwaysApply: false
 
 ## Cards
 
-- Never default a new card into an intake column: an armed project starts an agent on it at once.
+- Never default a new card into an intake column: an armed project starts an agent on it at once. A column nobody named is `quietColumn`.
 - **A create a client may press again** names the record it makes (`id`; `utils/repeated-create.ts` in the daemon, `repeated-create.ts` in the renderer), so a press repeated after a lost answer is answered with the first record, never a second one. **A create never writes to an existing record**: what becomes of a draft changed since is the user's choice.
 - Module direction: `TasksModule` imports `ProjectsModule`, never the reverse.
 - A Run press or a command-center start is never refused for a card that still waits on another one (user decision).

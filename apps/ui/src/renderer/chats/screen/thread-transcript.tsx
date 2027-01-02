@@ -1,4 +1,4 @@
-import { Fragment, useEffect } from 'react';
+import { Fragment, useEffect, useLayoutEffect } from 'react';
 
 import { Spinner } from '../../components/ui/spinner';
 import { cn } from '../../components/ui/utils';
@@ -19,6 +19,7 @@ import { PendingAgentCalls } from '../pending-agent-calls';
 import { PinnedRequests } from '../pinned-requests';
 import { PromptCacheNotice } from '../prompt-cache-notice';
 import { isOwnMessageRow } from '../read-marks';
+import { readReadingPlace } from '../reading-anchor';
 import { formatClockTime } from '../relative-time';
 import { drawInBlocks } from '../row-blocks';
 import { SenderRow } from '../sender-row';
@@ -130,9 +131,21 @@ export function ThreadTranscript({
     active,
     onDismissDecision,
   } = screen;
-  const { isHosted, apis, phoneViewport } = shell;
+  const { isHosted, apis, phoneViewport, pane } = shell;
+  const { collapseToolSteps, transcriptEndRef, aboveTail, hidingPlaceRef } =
+    place;
+  // Undone before the half's own box is, while the transcript still stands as it was read.
+  useLayoutEffect(
+    () => () => {
+      const scroller = transcriptEndRef.current?.parentElement;
+      hidingPlaceRef.current =
+        scroller && scroller.clientHeight > 0
+          ? readReadingPlace(scroller)
+          : null;
+    },
+    [pane.hidden, transcriptEndRef, hidingPlaceRef],
+  );
   const { attachments } = composerDrafts;
-  const { collapseToolSteps, transcriptEndRef, aboveTail } = place;
   const {
     handleActivateRun,
     hasOlder,

@@ -671,6 +671,10 @@ export function createPreloadStub(
       note('closeWindow');
       return Promise.resolve();
     },
+    takeKeyboard: () => {
+      note('takeKeyboard');
+      return Promise.resolve();
+    },
 
     notify: () => {
       note('notify');

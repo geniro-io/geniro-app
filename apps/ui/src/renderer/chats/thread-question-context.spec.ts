@@ -85,10 +85,44 @@ describe('messagesBefore', () => {
     ]);
   });
 
-  it('takes the newest messages on the page when the question is not on it', () => {
-    expect(
-      messagesBefore(ROWS, 'req-elsewhere').map((message) => message.seq),
-    ).toEqual([5, 6, 8]);
+  it.each([
+    ['a turn that completed', row(61, 'turn_complete', null, {})],
+    ['a turn that was stopped', row(61, 'turn_cancelled', null, {})],
+    ['a turn that failed', row(61, 'error', null, {})],
+    [
+      'a team member’s turn that wrote only its status',
+      row(61, 'status', null, { status: 'completed' }),
+    ],
+  ])('marks what was said before %s as an earlier turn’s', (_, end) => {
+    const rows = [
+      row(5, 'message', 'assistant', { text: 'Stage closed' }),
+      end,
+      row(62, 'status', null, { status: 'running' }),
+      row(63, 'message', 'assistant', { text: 'Now the cache' }),
+      row(64, 'approval_request', null, { id: 'req-2' }),
+      row(65, 'turn_complete', null, {}),
+    ];
+
+    expect(messagesBefore(rows, 'req-2')).toEqual([
+      { seq: 5, role: 'assistant', text: 'Stage closed', earlier: true },
+      { seq: 63, role: 'assistant', text: 'Now the cache' },
+    ]);
+  });
+
+  it('keeps as the asking turn’s what was said before a result that arrived inside it', () => {
+    const rows = [
+      row(5, 'message', 'assistant', { text: 'Waiting for the build' }),
+      row(6, 'turn_complete', null, { insideTurn: true }),
+      row(7, 'approval_request', null, { id: 'req-2' }),
+    ];
+
+    expect(messagesBefore(rows, 'req-2')[0]).not.toHaveProperty('earlier');
+  });
+
+  it('takes the newest messages on the page when the question is not on it, none of them known to be of its turn', () => {
+    const unplaced = messagesBefore(ROWS, 'req-elsewhere');
+    expect(unplaced.map((message) => message.seq)).toEqual([5, 6, 8]);
+    expect(unplaced.every((message) => message.earlier === true)).toBe(true);
     expect(messagesBefore(ROWS, null).map((message) => message.seq)).toEqual([
       5, 6, 8,
     ]);
@@ -128,13 +162,11 @@ describe('threadContextReaderOf', () => {
       ...row(seq, 'message', role, { text }),
       inCall: 'call-1',
     });
-    const asked = {
-      ...row(9, 'approval_request', null, {
-        id: 'req-2',
-        toolName: 'AskUserQuestion',
-      }),
-      inCall: 'call-1',
-    };
+    const asked = row(9, 'approval_request', null, {
+      id: 'req-2',
+      toolName: 'AskUserQuestion',
+      callId: 'call-1',
+    });
     const listRunItems = vi.fn(async (request: { conversation?: string }) => ({
       items: request.conversation === 'root' ? ROWS : [...ROWS, asked],
       anchors: [],
@@ -213,7 +245,7 @@ describe('threadContextReaderOf', () => {
 
     const messages = await read('thread-1', 'thread-1::call:call-1#approval');
 
-    expect(listRunItems).toHaveBeenCalledTimes(1);
+    expect(listRunItems).toHaveBeenCalledTimes(2);
     expect(listCallMessages).toHaveBeenCalledWith({
       runId: 'thread-1',
       callId: 'call-1',
@@ -349,8 +381,15 @@ describe('threadContextReaderOf over a member call', () => {
       memberId: 'helper',
     };
     const listRunItems = vi.fn(
-      async (request: { conversation?: string; limit?: number }) => {
+      async (request: {
+        conversation?: string;
+        call?: string;
+        limit?: number;
+      }) => {
         const limit = request.limit ?? busy.length;
+        if (request.call !== undefined) {
+          return { items: [], anchors: [] };
+        }
         return request.conversation === 'root'
           ? { items: busy.slice(-limit), anchors: [brief] }
           : { items: [...busy, asked].slice(-limit), anchors: [] };
@@ -376,6 +415,92 @@ describe('threadContextReaderOf over a member call', () => {
     expect(messages).toEqual([
       { seq: 4, role: 'user', text: 'Run your command' },
       { seq: 5, role: 'assistant', text: 'Helper context' },
+    ]);
+  });
+
+  /** What a card raised inside `call-1` at seq 9 shows, from the rows of the call's conversation. */
+  const readOver = async (conversation: readonly ItemDto[]) => {
+    const listRunItems = vi.fn(
+      async (request: {
+        conversation?: string;
+        call?: string;
+        beforeSeq?: number;
+        limit?: number;
+      }) => ({
+        items:
+          request.call === 'call-1'
+            ? conversation
+                .filter((item) => item.seq < (request.beforeSeq ?? Infinity))
+                .slice(-(request.limit ?? conversation.length))
+            : CALL_ROOT,
+        anchors: [],
+      }),
+    );
+    const messages = await threadContextReaderOf(
+      {
+        readRunArtifacts: vi.fn(),
+        listRunItems,
+        listCallMessages: vi.fn().mockResolvedValue({
+          messages: conversation.filter((item) => item.kind === 'message'),
+          hasOlder: false,
+        }),
+        readLocalImage: vi.fn(),
+        readLocalFile: vi.fn(),
+        ...NO_ANSWERS,
+      },
+      HANDLE,
+    ).read('thread-1', 'thread-1::call:call-1#approval');
+    return messages;
+  };
+  const BRIEF = { seq: 4, role: 'user', text: 'Run your command' };
+
+  it.each([
+    ['its turn completed', 'turn_complete', {}],
+    ['its turn wrote only its status', 'status', { status: 'completed' }],
+  ])(
+    'marks what the member said before %s as an earlier turn’s',
+    async (_, kind, payload) => {
+      const messages = await readOver([
+        callRow(5, 'message', 'assistant', { text: 'Stage closed' }, 'call-1'),
+        callRow(6, kind, null, payload, 'call-1'),
+        callRow(7, 'message', 'assistant', { text: 'Now the cache' }, 'call-1'),
+      ]);
+
+      expect(messages).toEqual([
+        BRIEF,
+        { seq: 5, role: 'assistant', text: 'Stage closed', earlier: true },
+        { seq: 7, role: 'assistant', text: 'Now the cache' },
+      ]);
+    },
+  );
+
+  it('puts what the member said in the call this one continues before this call’s brief, as an earlier turn’s', async () => {
+    expect(
+      await readOver([
+        callRow(2, 'message', 'assistant', { text: 'Stage closed' }, 'call-0'),
+        callRow(3, 'turn_complete', null, {}, 'call-0'),
+      ]),
+    ).toEqual([
+      { seq: 2, role: 'assistant', text: 'Stage closed', earlier: true },
+      BRIEF,
+    ]);
+  });
+
+  it('marks what the member said before everything the page of its call holds, since a turn end there is not seen', async () => {
+    const steps = Array.from({ length: 200 }, (_, index) =>
+      callRow(6 + index / 100, 'tool_call', null, { name: 'Bash' }, 'call-1'),
+    );
+
+    const messages = await readOver([
+      callRow(5, 'message', 'assistant', { text: 'Stage closed' }, 'call-1'),
+      ...steps,
+      callRow(8, 'message', 'assistant', { text: 'Now the cache' }, 'call-1'),
+    ]);
+
+    expect(messages.map(({ earlier }) => earlier)).toEqual([
+      undefined,
+      true,
+      undefined,
     ]);
   });
 

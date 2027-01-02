@@ -16,6 +16,7 @@ import {
 import { CHANGED_SINCE, sendFailureOf } from '../send-failure';
 import { pressTraceOf, runBusyTraceOf } from '../send-trace';
 import { withAgentSlashSpelling } from '../skill-autocomplete';
+import type { MessageQueueHandlers } from '../use-message-queue';
 import { useMissedTurnEnd } from '../use-missed-turn-end';
 import type { ChatsLater } from './chats-later';
 import type { ChatsScreen } from './chats-screen';
@@ -49,8 +50,8 @@ export function useFollowUps({
   newTurn: NewTurnPart;
   later: RefObject<ChatsLater>;
 }) {
-  const { client, hosted } = screen;
-  const { chatApi, teamApi } = shell;
+  const { client, split } = screen;
+  const { chatApi, teamApi, pane } = shell;
   const { composerText, attachments, attachBusy } = composerDrafts;
   const { sendFailure, setSendFailure, sendAttempts, pendingSends } = choices;
   const { followingRef, setAboveTail } = place;
@@ -104,7 +105,7 @@ export function useFollowUps({
   // name a failure over a transcript that has nothing to do with it. A Send-now
   // that started the turn itself turns the working state off again.
   useEffect(() => {
-    queueHandlersRef.current = {
+    const handlers: MessageQueueHandlers = {
       activeRunId: () => activeRunIdRef.current,
       send: async (
         runId,
@@ -173,6 +174,11 @@ export function useFollowUps({
     };
     drainQueueRef.current = (runId, afterReplay) =>
       void messageQueue.drain(runId, afterReplay);
+    if (split?.id === 'side') {
+      return messageQueue.serve(split.id, handlers);
+    }
+    queueHandlersRef.current = handlers;
+    return undefined;
   });
 
   const queued = activeRunId === null ? undefined : queues[activeRunId];
@@ -194,13 +200,16 @@ export function useFollowUps({
     chatApi,
     teamApi,
     queue: messageQueue,
-    enabled: hosted === null,
+    enabled: pane.ownsList,
     isRunning: (runId) => runRowOf(runId)?.status === 'running',
-    isOpen: (runId) => runId === activeRunIdRef.current,
+    isOpen: (runId) =>
+      runId === activeRunIdRef.current ||
+      (split?.split.paneOf(runId) ?? null) !== null,
   });
 
   useEffect(() => {
-    if (client === null) {
+    // One queue, one listener: the page's own pane hears for both halves.
+    if (client === null || split?.id === 'side') {
       return;
     }
     const offChanged = client.onSignInsChanged(drainAwaitingSignIn);
@@ -209,7 +218,7 @@ export function useFollowUps({
       offChanged();
       offConnected();
     };
-  }, [client, drainAwaitingSignIn]);
+  }, [client, split?.id, drainAwaitingSignIn]);
 
   /** Hand one message to the run, or to its queue. Answers false when it went to neither. */
   const deliverFollowUp = useLatestCallback(

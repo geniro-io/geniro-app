@@ -15,6 +15,7 @@ import {
   type ThreadReplySender,
 } from '../chats/thread-reply';
 import { ASK_AFTER_MS } from '../chats/use-suggested-reply';
+import { PRESS_ON_ITS_WAY_MS } from '../chats/use-unasked-card';
 import { overlaysTypedWords } from '../components/overlay-closers';
 import { TranscriptCardFooter } from '../components/transcript-card';
 import { Dialog } from '../components/ui/dialog';
@@ -363,6 +364,34 @@ describe('AttentionGallery', () => {
     });
     send(APPROVAL);
     expect(answer).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
+  it('takes no second press of an approval on the plan of the next chat', () => {
+    vi.useFakeTimers();
+    const approve = vi.fn();
+    paint([QUESTION, APPROVAL], vi.fn(), false, true, (card) => (
+      <div data-slot="epic-thread-ask">
+        <button type="button" data-testid={card.key} onClick={approve}>
+          Approve
+        </button>
+      </div>
+    ));
+    const pressOn = (card: AttentionCard): void =>
+      act(() =>
+        document.body
+          .querySelector<HTMLButtonElement>(`[data-testid="${card.key}"]`)!
+          .click(),
+      );
+    press('attention-gallery-next');
+
+    pressOn(APPROVAL);
+    expect(approve).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(PRESS_ON_ITS_WAY_MS);
+    });
+    pressOn(APPROVAL);
+    expect(approve).toHaveBeenCalledOnce();
     vi.useRealTimers();
   });
 

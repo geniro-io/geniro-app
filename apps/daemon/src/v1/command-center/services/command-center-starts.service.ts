@@ -45,6 +45,7 @@ import { TaskRunsService } from '../../tasks/services/task-runs.service';
 import { TaskWorkplaceService } from '../../tasks/services/task-workplace.service';
 import { TasksService } from '../../tasks/services/tasks.service';
 import type { ProjectRunStart } from '../../tasks/tasks.types';
+import { quietColumn } from '../../tasks/utils/armed-intake';
 import { isUnattendedApproval } from '../../teams/utils/unattended';
 import type {
   CommandCenterStart,
@@ -338,7 +339,7 @@ export class CommandCenterStartsService
       projectId: project.id,
       title: input.title,
       description: input.brief,
-      status: 'backlog',
+      status: quietColumn(project),
       // A card that names nobody goes on following its project's own worker.
       ...(runsAs.byDefault
         ? {}

@@ -3301,10 +3301,18 @@ describe('Knowledge — moving a document from its form', () => {
           { places: ['team:delivery'], except: [] },
         ],
         loses: [{ places: [], except: ['project:p1'] }],
-        references: ['one', 'two'].map((id) => ({
-          kind: 'document',
-          label: `Guide ${id}`,
-          id,
+        references: (
+          [
+            ['document', 'Guide one'],
+            ['document', 'Guide two'],
+            ['agent', 'Scout'],
+            ['label', 'ui'],
+            ['task_type', 'bug'],
+          ] as const
+        ).map(([kind, label]) => ({
+          kind,
+          label,
+          id: label,
           readers: [],
           effect: 'loses',
           reach: 'all',
@@ -3329,10 +3337,17 @@ describe('Knowledge — moving a document from its form', () => {
       expect(line.className).toContain('line-clamp-1 max-sm:line-clamp-2');
     }
 
-    await press(pane(el), 'Show all 6, with 2 references');
+    await press(pane(el), 'Show all 9, with 5 references');
     const whole = document.querySelector('[data-slot="knowledge-move-whole"]')!;
     expect(whole.textContent).toContain('Gains access: chats of Delivery');
     expect(whole.textContent).toContain('Document “Guide two” in Global');
+    for (const words of [
+      'Agent Scout’s instructions stops finding it',
+      'Label ui’s instructions stops finding it',
+      'Task type bug’s instructions stops finding it',
+    ]) {
+      expect(whole.textContent).toContain(words);
+    }
   });
 
   it('says who loses it when nobody gains it', async () => {

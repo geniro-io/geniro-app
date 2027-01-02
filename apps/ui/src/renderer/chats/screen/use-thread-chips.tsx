@@ -111,6 +111,7 @@ export function useThreadChips({
     chatApi,
     isHosted,
     setRenaming,
+    pane,
   } = shell;
   const {
     teamSlug,
@@ -228,7 +229,10 @@ export function useThreadChips({
       }
       let frames = 0;
       const focusWhenDrawn = (): void => {
-        const field = document.querySelector<HTMLTextAreaElement>(selector);
+        const half = pane.half === null ? '' : `[data-half="${pane.half}"] `;
+        const field = document.querySelector<HTMLTextAreaElement>(
+          `${half}${selector}`,
+        );
         if (field !== null) {
           field.focus();
         } else if ((frames += 1) < 40) {
@@ -237,7 +241,7 @@ export function useThreadChips({
       };
       requestAnimationFrame(focusWhenDrawn);
     },
-    [callBlockIndex, openCall, runLead],
+    [callBlockIndex, openCall, runLead, pane.half],
   );
 
   const severalAgents = runLead !== null && wfNodes.agents.length > 1;

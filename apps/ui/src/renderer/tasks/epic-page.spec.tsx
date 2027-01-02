@@ -66,6 +66,7 @@ function aPlan(over: Partial<EpicPlan> = {}): EpicPlan {
         changed: false,
       },
     ],
+    waiting: { backlog: 0, todo: 0 },
     cancels: [],
     runId: 'planner',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -109,10 +110,13 @@ function anEpicCard(
 
 const closedTask = aTask({ id: 't1', status: TaskStatus.Done });
 
+const LISTS = { quiet: TaskStatus.Backlog, intake: TaskStatus.Todo };
+const ON: AutopilotState = { state: 'on', ...LISTS };
+
 function Page({
   epic,
   tasks = [],
-  autopilot = { state: 'on' },
+  autopilot = ON,
 }: {
   autopilot?: AutopilotState;
   epic: TaskDto;
@@ -235,7 +239,7 @@ describe('answering the plan of an epic', () => {
     }
 
     expect(epics.approveEpicPlan.mock.calls).toEqual([
-      [{ epicId: 'e1', revision: 3 }],
+      [{ epicId: 'e1', revision: 3, approveEpicPlanDto: { start: false } }],
     ]);
     await act(async () => {
       answer(anEpicDto({ revision: 3 }));
@@ -243,11 +247,110 @@ describe('answering the plan of an epic', () => {
     expect(button(el, /^Approve/)).toBeUndefined();
   });
 
+  it('names the card a first plan cancels, and the tasks it adds and keeps, before the approval', async () => {
+    const [added] = aPlan().items;
+    epics.readEpic.mockResolvedValue(
+      anEpicDto({
+        proposal: aPlan({
+          items: [
+            added!,
+            {
+              ...added!,
+              key: 't1',
+              taskId: 't1',
+              number: 1,
+              title: 'Already here',
+            },
+          ],
+          cancels: [{ id: 't2', number: 2, title: 'Left out of the plan' }],
+        }),
+      }),
+    );
+    const { el } = await show(
+      anEpicCard(EpicPhase.Working, { needs: EpicNeed.Approve, total: 2 }),
+      [
+        aTask({ id: 't1', status: TaskStatus.Backlog }),
+        aTask({ id: 't2', status: TaskStatus.Backlog }),
+      ],
+    );
+
+    const asked = el.querySelector('[data-slot="epic-ask"]')?.textContent;
+    expect(asked).toContain('Cancel: Left out of the plan');
+    expect(asked).toContain('Add: Guest checkout');
+    expect(asked).toContain('Keep: 1 task');
+  });
+
+  it('starts the tasks only by an action of its own, and says where they wait without it', async () => {
+    epics.readEpic.mockResolvedValue(anEpicDto({ proposal: aPlan() }));
+    epics.approveEpicPlan.mockResolvedValue(anEpicDto({ revision: 3 }));
+    const { el } = await show(planned);
+    expect(el.textContent).toContain('goes to Later and nothing starts');
+
+    await act(async () => {
+      el.querySelector<HTMLElement>(
+        '[aria-label="More ways to approve"]',
+      )!.click();
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLElement>('[role="option"]')!.click();
+    });
+
+    expect(epics.approveEpicPlan.mock.calls).toEqual([
+      [{ epicId: 'e1', revision: 3, approveEpicPlanDto: { start: true } }],
+    ]);
+  });
+
+  it('starts a plan made only of tasks already in Later, and says so', async () => {
+    epics.readEpic.mockResolvedValue(
+      anEpicDto({
+        proposal: aPlan({
+          items: aPlan().items.map((item) => ({ ...item, taskId: 't1' })),
+          waiting: { backlog: 1, todo: 0 },
+        }),
+      }),
+    );
+    const { el } = await show(
+      anEpicCard(EpicPhase.Working, { needs: EpicNeed.Approve, total: 1 }),
+      [aTask({ id: 't1', status: TaskStatus.Backlog })],
+    );
+
+    expect(
+      el.querySelector('[aria-label="More ways to approve"]'),
+    ).not.toBeNull();
+    expect(el.textContent).toContain('queues the task already in Later');
+  });
+
+  it.each<[string, AutopilotState, Partial<EpicPlan>]>([
+    ['off', { state: 'off', ...LISTS }, {}],
+    ['taking tasks from In review', { ...ON, intake: TaskStatus.InReview }, {}],
+    [
+      'on, for a change that adds no task',
+      ON,
+      {
+        change: true,
+        items: aPlan().items.map((item) => ({ ...item, taskId: 't1' })),
+      },
+    ],
+  ])(
+    'offers no start that would not happen: Autopilot %s',
+    async (_case, autopilot, over) => {
+      epics.readEpic.mockResolvedValue(anEpicDto({ proposal: aPlan(over) }));
+      const { el } = await show(planned, [], autopilot);
+
+      expect(button(el, /^Approve$/)).toBeDefined();
+      expect(
+        el.querySelector('[aria-label="More ways to approve"]'),
+      ).toBeNull();
+      expect(el.textContent).not.toContain('Approve and start');
+    },
+  );
+
   it('promises no start while Autopilot is paused, says why, and offers to go on', async () => {
     const paused: AutopilotState = {
       state: 'paused',
       why: 'Three runs failed one after another.',
       resume: 'Start it again',
+      ...LISTS,
     };
     epics.readEpic.mockResolvedValue(anEpicDto({ proposal: aPlan() }));
     const { el } = await show(planned, [], paused);
@@ -288,6 +391,7 @@ describe('answering the plan of an epic', () => {
     expect(epics.approveEpicPlan).toHaveBeenLastCalledWith({
       epicId: 'e1',
       revision: 4,
+      approveEpicPlanDto: { start: false },
     });
   });
 
@@ -330,6 +434,70 @@ describe('answering the plan of an epic', () => {
       [{ epicId: 'e1', revision: 3, declineEpicPlanDto: {} }],
     ]);
   });
+});
+
+describe('an epic whose tasks nothing starts', () => {
+  const later = aTask({ id: 'a', status: TaskStatus.Backlog });
+  const waitsFor = (blocker: TaskDto, over: Partial<TaskDto> = {}): TaskDto =>
+    aTask({
+      id: 'b',
+      status: TaskStatus.Todo,
+      blockedBy: [
+        {
+          id: blocker.id,
+          number: null,
+          title: blocker.title,
+          status: blocker.status,
+        },
+      ],
+      ...over,
+    });
+  const middle = waitsFor(later);
+
+  it.each<[string, TaskDto[], AutopilotState, string | null]>([
+    [
+      'all in Later',
+      [later, aTask({ id: 'c', status: TaskStatus.Backlog })],
+      ON,
+      '2 tasks are in Later. Move them to To do',
+    ],
+    [
+      'one in To do waits for it through another',
+      [later, middle, waitsFor(middle, { id: 'c' })],
+      ON,
+      '1 task is in Later. Move it to To do',
+    ],
+    [
+      'where Autopilot takes Later',
+      [aTask({ id: 'a', status: TaskStatus.Todo })],
+      { state: 'on', quiet: TaskStatus.Todo, intake: TaskStatus.Backlog },
+      '1 task is in To do. Move it to Later',
+    ],
+    ['one can start', [later, aTask({ id: 'c' })], ON, null],
+    [
+      'one is worked',
+      [later, aTask({ id: 'c', status: TaskStatus.InProgress })],
+      ON,
+      null,
+    ],
+    ['Autopilot is off', [later], { state: 'off', ...LISTS }, null],
+  ])(
+    'says so only when none can: %s',
+    async (_case, tasks, autopilot, line) => {
+      epics.readEpic.mockResolvedValue(anEpicDto({ revision: 1 }));
+      const { el } = await show(
+        anEpicCard(EpicPhase.Working, { total: tasks.length }),
+        tasks,
+        autopilot,
+      );
+
+      if (line === null) {
+        expect(el.textContent).not.toMatch(/Move (it|them) to/);
+      } else {
+        expect(el.textContent).toContain(line);
+      }
+    },
+  );
 });
 
 describe('an epic checked as a whole', () => {

@@ -87,6 +87,11 @@ import {
   GoalCheckCard,
   goalCheckCardOf,
 } from './goal-cards';
+import {
+  KnowledgeStepAfter,
+  KnowledgeStepBody,
+  knowledgeSubject,
+} from './knowledge-step-card';
 import { MarkdownContent } from './markdown-content';
 import { insertPastedFilePaths } from './paste-file-paths';
 import { PathText } from './path-text';
@@ -110,6 +115,7 @@ import {
   type ResourceCard,
   resourceCardOf,
   ResourceChangeBody,
+  resourceDenyLabelOf,
   resourceHeaderOf,
   resourceIconOf,
   resourceOutcomeWord,
@@ -1920,6 +1926,7 @@ function PermissionCard({
     resource?.resource === 'agent' && verdict === true && outcome === 'saved'
       ? savedAgentOfCard(resource, savedAgents)
       : null;
+  const step = resource?.knowledge ?? null;
   const resourceHeader =
     resource === null ? null : resourceHeaderOf(requester ?? 'Agent', resource);
   const changeCard = isProposedChange(toolName) || resource !== null;
@@ -2016,7 +2023,7 @@ function PermissionCard({
   const notSaved = unwritten !== null;
   const verdictVerb =
     resource !== null
-      ? resourceVerbOf(resource, verdict === true)
+      ? resourceVerbOf(resource, verdict === true, outcome === 'saved')
       : verdict
         ? changeCard
           ? 'You approved'
@@ -2029,7 +2036,7 @@ function PermissionCard({
   const verdictDetail = notSaved
     ? [unwritten, answer].filter((part) => part !== null).join(' — ')
     : (verdictOption ??
-      (verdict === true && changeCard
+      (verdict === true && changeCard && step === null
         ? (answer ??
           (outcome === 'saved' ? resourceOutcomeWord(resource, true) : null))
         : null));
@@ -2101,9 +2108,13 @@ function PermissionCard({
         notSaved
           ? null
           : resource !== null
-            ? settledFold.collapsed && typeof headerTitle === 'string'
-              ? headerTitle
-              : null
+            ? !settledFold.collapsed
+              ? null
+              : step !== null
+                ? knowledgeSubject(step)
+                : typeof headerTitle === 'string'
+                  ? headerTitle
+                  : null
             : changeCard
               ? proposal
               : permissionReceiptDetail,
@@ -2130,7 +2141,18 @@ function PermissionCard({
           <HazardWarning hazards={gate.hazards} subject="this input" />
           {resource !== null ? (
             <>
-              <ResourceChangeBody card={resource} pending={verdict === null} />
+              {step === null ? (
+                <ResourceChangeBody
+                  card={resource}
+                  pending={verdict === null}
+                />
+              ) : (
+                <KnowledgeStepBody
+                  step={step}
+                  requester={requester}
+                  gone={step.step === 'delete' && outcome === 'saved'}
+                />
+              )}
               {resource.option !== null && verdict === null && !expired ? (
                 <Checkbox
                   checked={optionTicked}
@@ -2224,9 +2246,10 @@ function PermissionCard({
               ? changeCard
                 ? 'Decline'
                 : undefined
-              : resource.action === 'delete'
-                ? 'Keep'
-                : 'Decline'
+              : resourceDenyLabelOf(resource)
+          }
+          consequence={
+            step === null ? undefined : <KnowledgeStepAfter step={step} />
           }
           primaryUnavailable={waitsForMac ? 'Waits for the Mac' : undefined}
           optionButtons={

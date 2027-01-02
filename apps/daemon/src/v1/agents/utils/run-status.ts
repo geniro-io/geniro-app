@@ -99,7 +99,7 @@ export async function writeRunStatus(
   status: RunStatus,
   announce: RunStatusAnnounce = {},
 ): Promise<void> {
-  await deps.runDao.updateById(runId, { status }, em);
+  await deps.runDao.setStatus(runId, status, em);
   // The row's own stamp, never the clock: a client holding a later time than
   // the row's prefers its copy over every listing until the next write.
   const at = (await deps.runDao.getById(runId, em))?.updatedAt.toISOString();

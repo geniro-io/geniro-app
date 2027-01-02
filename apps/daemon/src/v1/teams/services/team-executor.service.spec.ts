@@ -385,6 +385,9 @@ class FakeRunDao {
     this.runs.set(run.id, run);
     return run;
   }
+  async setStatus(id: string, status: Run['status']): Promise<void> {
+    await this.updateById(id, { status });
+  }
   async updateById(id: string, data: Partial<Run>): Promise<number> {
     if (data.status === this.failNextStatus) {
       this.failNextStatus = null;

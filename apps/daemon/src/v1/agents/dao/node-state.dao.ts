@@ -44,7 +44,15 @@ export class NodeStateDao extends BaseDao<NodeState> {
     memberId: string,
     txEm?: EntityManager,
   ): Promise<NodeState | null> {
-    return this.getRepo(txEm).findOne({ runId, memberId });
+    return this.getRepo(txEm).findOne(
+      { runId, memberId },
+      { disableIdentityMap: true },
+    );
+  }
+
+  /** A manager of this write's own: a row written beside it clears the caller's and silently drops an unflushed change. */
+  private ownManager(txEm?: EntityManager): EntityManager {
+    return (txEm ?? this.em).fork();
   }
 
   /**
@@ -133,8 +141,8 @@ export class NodeStateDao extends BaseDao<NodeState> {
     memberId: string,
     txEm?: EntityManager,
   ): Promise<void> {
-    const em = txEm ?? this.em;
-    this.getRepo(txEm).create(
+    const em = this.ownManager(txEm);
+    this.getRepo(em).create(
       { runId, memberId, status: 'pending' },
       { partial: true },
     );
@@ -160,8 +168,8 @@ export class NodeStateDao extends BaseDao<NodeState> {
     },
     txEm?: EntityManager,
   ): Promise<void> {
-    const em = txEm ?? this.em;
-    const repo = this.getRepo(txEm);
+    const em = this.ownManager(txEm);
+    const repo = this.getRepo(em);
     const existing = await repo.findOne({ runId, memberId });
     if (existing) {
       existing.status = patch.status;
@@ -214,8 +222,8 @@ export class NodeStateDao extends BaseDao<NodeState> {
     agentSessionId: string,
     txEm?: EntityManager,
   ): Promise<void> {
-    const em = txEm ?? this.em;
-    const repo = this.getRepo(txEm);
+    const em = this.ownManager(txEm);
+    const repo = this.getRepo(em);
     const existing = await repo.findOne({ runId, memberId });
     if (existing) {
       existing.agentSessionId = agentSessionId;

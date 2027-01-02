@@ -61,7 +61,7 @@ function nextStepOf(answer: TellThreadsAnswer): string {
     const { waiting: untold } = answer.permission;
     if (untold.length > 0) {
       lines.push(
-        `Not over yet for ${untold.join(', ')}: the computer that thread runs on did not take the word, so its agents may still go by the permission, and merge. It stays above the message box as not ended, with what it waits for, until that computer hears or its time runs out. Tell the user so, and never that it is over there.`,
+        `Not over yet for ${untold.join(', ')}: the computer that thread runs on did not take the word, so its agents may still go by the permission, and merge. It stays above the message box as not ended, with what it waits for, until that computer hears. Tell the user so, and never that it is over there.`,
       );
     }
     lines.push(

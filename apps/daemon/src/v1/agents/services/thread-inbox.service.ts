@@ -84,6 +84,7 @@ export class ThreadInboxService {
    * longer keep it from the agent. Timed, so a turn that never started frees it.
    */
   private readonly takenAt = new Map<string, number>();
+  private tellStarted: (runId: string) => void = () => undefined;
 
   constructor(
     private readonly em: EntityManager,
@@ -495,8 +496,28 @@ export class ThreadInboxService {
     );
   }
 
-  /** What one turn takes, oldest first; past the budget stays waiting. */
-  async takeForTurn(
+  onTurnStarted(listener: (runId: string) => void): void {
+    this.tellStarted = listener;
+  }
+
+  /** A turn of the thread can be told things now: what ended while it was starting is not in its prompt. */
+  turnStarted(runId: string): void {
+    this.tellStarted(runId);
+  }
+
+  /**
+   * What one turn takes, oldest first; past the budget stays waiting. Read in
+   * one step with the mark that the thread may know what it allows, so that an
+   * end comes before both, or owes the thread the word.
+   */
+  takeForTurn(
+    runId: string,
+    txEm?: EntityManager,
+  ): Promise<ThreadMessageRowEntry[]> {
+    return this.accepting.run(runId, () => this.takeNow(runId, txEm));
+  }
+
+  private async takeNow(
     runId: string,
     txEm?: EntityManager,
   ): Promise<ThreadMessageRowEntry[]> {
@@ -514,6 +535,14 @@ export class ThreadInboxService {
         ...rowEntryOf(message),
         inReplyTo: await this.replyBefore(message, txEm),
       });
+    }
+    const allowing = taken.filter(({ permission }) => permission !== undefined);
+    if (allowing.length > 0) {
+      await this.messages.markPermissionRead(
+        runId,
+        allowing.map(({ id }) => id),
+        txEm,
+      );
     }
     return taken;
   }
@@ -536,19 +565,24 @@ export class ThreadInboxService {
         };
   }
 
+  /** Answers the messages as they stand once delivered: a permission may have ended since the caller read them. */
   async markDelivered(
     runId: string,
     ids: readonly string[],
     deliveryId: string | null = null,
-  ): Promise<void> {
+  ): Promise<ThreadMessage[]> {
     if (ids.length === 0) {
-      return;
+      return [];
     }
-    await this.messages.markDelivered(ids, deliveryId, new Date());
+    const rows = await this.accepting.run(runId, async () => {
+      await this.messages.markDelivered(ids, deliveryId, new Date());
+      return this.messages.listByIds(ids);
+    });
     for (const id of ids) {
       this.takenAt.delete(id);
     }
     this.bus.publishThreadMessagesChanged(runId);
+    return rows;
   }
 
   /**

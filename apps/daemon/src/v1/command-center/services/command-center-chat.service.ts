@@ -61,7 +61,8 @@ function permissionStateOf(
   now: number,
 ): StatusLine['permission'] {
   const open = rows.filter(
-    ({ endedAt, expiresAt }) => endedAt === null && expiresAt.getTime() > now,
+    ({ endedAt, endAskedAt, expiresAt }) =>
+      endedAt === null && (endAskedAt !== null || expiresAt.getTime() > now),
   );
   const row = open.findLast(({ unconfirmed }) => !unconfirmed) ?? open.at(-1);
   if (row !== undefined) {

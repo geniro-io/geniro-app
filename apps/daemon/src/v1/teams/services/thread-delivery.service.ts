@@ -197,6 +197,9 @@ export class ThreadDeliveryService implements OnModuleInit, OnModuleDestroy {
     this.approvals.onAnswered((runId, { handedOver }) => {
       void this.tellEndsBehind(runId, handedOver);
     });
+    this.inbox.onTurnStarted((runId) => {
+      void this.tellEndsBehind(runId, undefined);
+    });
   }
 
   onModuleDestroy(): void {
@@ -803,22 +806,19 @@ export class ThreadDeliveryService implements OnModuleInit, OnModuleDestroy {
     }
     const deliveryId = randomUUID();
     // Delivered BEFORE the send: a drop reported at once must find its row.
-    await this.inbox.markDelivered(
-      run.id,
-      messages.map((message) => message.id),
-      deliveryId,
-    );
-    try {
-      await this.chats.sendMessage(
+    const said = (
+      await this.inbox.markDelivered(
         run.id,
-        threadMessagesPrompt(messages.map(rowEntryOf)),
-        [],
-        {
-          joinOnly: true,
-          hostRow: threadMessagesRow(messages.map(rowEntryOf)),
-          deliveryId,
-        },
-      );
+        messages.map((message) => message.id),
+        deliveryId,
+      )
+    ).map(rowEntryOf);
+    try {
+      await this.chats.sendMessage(run.id, threadMessagesPrompt(said), [], {
+        joinOnly: true,
+        hostRow: threadMessagesRow(said),
+        deliveryId,
+      });
       return 'joined';
     } catch (err) {
       await this.inbox.returnDropped([deliveryId]);
@@ -835,16 +835,18 @@ export class ThreadDeliveryService implements OnModuleInit, OnModuleDestroy {
     overBudget: boolean,
   ): Promise<ThreadMessageJoinAnswer> {
     const deliveryId = randomUUID();
-    if (!overBudget) {
-      await this.inbox.markDelivered(
-        run.id,
-        messages.map((message) => message.id),
-        deliveryId,
-      );
-    }
+    const said = (
+      overBudget
+        ? messages
+        : await this.inbox.markDelivered(
+            run.id,
+            messages.map((message) => message.id),
+            deliveryId,
+          )
+    ).map(rowEntryOf);
     const answer = await this.executor.joinThreadMessage(run.id, {
-      prompt: threadMessagesPrompt(messages.map(rowEntryOf)),
-      row: threadMessagesRow(messages.map(rowEntryOf)),
+      prompt: threadMessagesPrompt(said),
+      row: threadMessagesRow(said),
       deliveryId,
       overBudget,
       onDropped: () => {

@@ -148,6 +148,30 @@ describe('the chip of what the user allowed chats', () => {
     });
   });
 
+  it('keeps the chat that waits for its server past the time, and the press, and no other chat', async () => {
+    const [billing, docs] = permission().threads;
+    api.listStandingPermissions.mockResolvedValue({
+      permissions: [
+        permission({
+          until: new Date(Date.now() - 1).toISOString(),
+          threads: [
+            { ...billing!, state: 'ending', machine: 'Dev server' },
+            docs!,
+          ],
+        }),
+      ],
+    });
+    await draw();
+    expect(chip()!.textContent).toBe('Permissionnot ended yet');
+    await act(async () => chip()!.click());
+    expect(
+      document.querySelector('[data-slot=permission]')?.textContent,
+    ).not.toContain('Docs');
+
+    await press('Try again');
+    expect(api.endStandingPermission).toHaveBeenCalled();
+  });
+
   it('does not say that chats go on while nobody knows whether one has it', async () => {
     const [billing] = permission().threads;
     api.listStandingPermissions.mockResolvedValue({

@@ -2993,6 +2993,7 @@ describe('TeamExecutorService', () => {
         takeForTurn: vi.fn(async () => taken),
         permissionReminder: vi.fn(async () => 'the user let you go on'),
         markDelivered: vi.fn(async () => undefined),
+        turnStarted: vi.fn(),
       }) as unknown as ThreadInboxService;
     const row: HostRowWire = {
       severity: 'info',
@@ -3490,6 +3491,7 @@ describe('TeamExecutorService', () => {
       completeTurn(claude.starts.at(-1)!, 'read it');
       await drain();
       expect(threadInbox.markDelivered).toHaveBeenCalledWith(run.id, ['m1']);
+      expect(threadInbox.turnStarted).toHaveBeenCalledWith(run.id);
       expect(threadRows(itemDao, run.id)).toHaveLength(rowsBefore + 1);
     });
 

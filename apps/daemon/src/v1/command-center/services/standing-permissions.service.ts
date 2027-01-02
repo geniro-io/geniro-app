@@ -137,7 +137,7 @@ export class StandingPermissionsService
     this.stopListening = this.links.onChanged(() => {
       // What of a machine cannot be told any more reads so at once.
       this.events.publishChanged([], 'permission');
-      void this.reconcile();
+      void this.endRunOut();
     });
     this.links.beforeLeaving((machineId) => this.endOn(machineId));
     this.subscriptions.push(
@@ -169,14 +169,17 @@ export class StandingPermissionsService
   }
 
   /**
-   * What ran out is over at its time, heard of or not: the Geniro its thread
-   * runs on ends it by its own clock. What nobody confirmed may have replaced an
-   * earlier one before that, so the earlier is asked about.
+   * What ran out is over at its time: the Geniro its thread runs on ends it by
+   * its own clock. One the user ended waits for that Geniro to say so, unless it
+   * can be asked no more. What nobody confirmed may have replaced an earlier one
+   * before that, so the earlier is asked about.
    */
   async endRunOut(): Promise<void> {
     await this.quietly('permissions', async () => {
       const over = await this.ended(
-        await this.dao.listRunOut(new Date()),
+        (await this.dao.listRunOut(new Date())).filter(
+          (row) => row.endAskedAt === null || this.isOutOfReach(row),
+        ),
         ({ expiresAt }) => ({ by: 'time', at: expiresAt }),
       );
       for (const row of over.filter(({ unconfirmed }) => unconfirmed)) {
@@ -566,9 +569,14 @@ export class StandingPermissionsService
       }),
     );
     this.publish(rows);
+    const byUser = over.filter(({ endAskedBy }) => endAskedBy === 'user');
     await this.tellManagers(
-      over.filter(({ endAskedBy }) => endAskedBy === 'user'),
+      byUser.filter(({ endedBy }) => endedBy === 'user'),
       'user',
+    );
+    await this.tellManagers(
+      byUser.filter(({ endedBy }) => endedBy === 'time'),
+      'time-unheard',
     );
     await this.tellManagers(
       over.filter(({ endAskedBy }) => endAskedBy === null),
@@ -600,10 +608,11 @@ export class StandingPermissionsService
     ).filter(
       (one) => one.endAskedAt !== null && one.createdAt <= row.createdAt,
     );
-    const ended = await this.ended(owed, ({ endAskedBy }) => ({
-      by: endAskedBy!,
-      at: endedAt,
-    }));
+    const ended = await this.ended(owed, ({ endAskedBy, expiresAt }) =>
+      endedAt < expiresAt
+        ? { by: endAskedBy!, at: endedAt }
+        : { by: 'time', at: expiresAt },
+    );
     return ended.slice(-1);
   }
 
@@ -646,7 +655,7 @@ export class StandingPermissionsService
     for (const row of rows) {
       const { by, at } = how(row);
       if (await this.dao.end(row.id, by, at)) {
-        ended.push(row);
+        ended.push(Object.assign(row, { endedBy: by, endedAt: at }));
       }
       if (row.endAskedBy === 'deleted') {
         await this.dao.hardDeleteById(row.id);
@@ -738,7 +747,7 @@ export class StandingPermissionsService
   }
 
   private async waitForNext(): Promise<void> {
-    const next = await this.dao.nextExpiry();
+    const next = await this.dao.nextExpiry(new Date());
     this.stopClock();
     if (next === null) {
       return;

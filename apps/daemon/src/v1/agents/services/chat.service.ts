@@ -8505,27 +8505,22 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       }
       approvalMode = resolved.mode;
 
-      const threadMessages =
-        options.resumeOnly === true ||
-        geniroCommand !== null ||
-        isSlashCommand(text)
-          ? []
-          : ((await this.threadInbox?.takeForTurn(runId, em)) ?? []);
-      const permissionReminder =
-        options.resumeOnly === true ||
-        geniroCommand !== null ||
-        isSlashCommand(text)
-          ? null
-          : ((await this.threadInbox?.permissionReminder(
-              runId,
-              threadMessages,
-            )) ?? null);
-      const pullRequestNews =
-        options.resumeOnly === true ||
-        geniroCommand !== null ||
-        isSlashCommand(text)
-          ? null
-          : ((await this.pullRequestNews?.takeForTurn(runId)) ?? null);
+      const plainTurn =
+        options.resumeOnly !== true &&
+        geniroCommand === null &&
+        !isSlashCommand(text);
+      const threadMessages = plainTurn
+        ? ((await this.threadInbox?.takeForTurn(runId, em)) ?? [])
+        : [];
+      const permissionReminder = plainTurn
+        ? ((await this.threadInbox?.permissionReminder(
+            runId,
+            threadMessages,
+          )) ?? null)
+        : null;
+      const pullRequestNews = plainTurn
+        ? ((await this.pullRequestNews?.takeForTurn(runId)) ?? null)
+        : null;
       /**
        * What the CLI is actually asked this turn.
        *
@@ -10798,6 +10793,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             threadMessagesRow(threadMessages),
           );
         });
+      }
+      if (plainTurn && owningSession !== null) {
+        enqueue(async () => this.threadInbox?.turnStarted(runId));
       }
       if (pullRequestNews !== null && owningSession !== null) {
         enqueue(async () => {

@@ -87,7 +87,10 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
   ): Promise<ThreadMessage[]> {
     return this.getRepo(txEm ?? this.em.fork()).find(
       { id: { $in: [...ids] } },
-      { disableIdentityMap: true },
+      {
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        disableIdentityMap: true,
+      },
     );
   }
 
@@ -232,15 +235,22 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
     );
   }
 
-  /** The thread got what its waiting message allows by another way. */
-  async markPermissionRead(toRunId: string): Promise<void> {
-    await this.em
-      .fork()
-      .nativeUpdate(
-        ThreadMessage,
-        { toRunId, status: 'waiting', ...ALLOWS },
-        { permissionRead: true },
-      );
+  /** The thread may have read what its waiting messages allow, or these of them, before they count as delivered. */
+  async markPermissionRead(
+    toRunId: string,
+    ids?: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await (txEm ?? this.em.fork()).nativeUpdate(
+      ThreadMessage,
+      {
+        toRunId,
+        status: 'waiting',
+        ...ALLOWS,
+        ...(ids === undefined ? {} : { id: { $in: [...ids] } }),
+      },
+      { permissionRead: true },
+    );
   }
 
   /** What carries a permission or the word that one is over, as it arrived: of this thread, or of every one. */

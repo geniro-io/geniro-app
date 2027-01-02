@@ -11874,7 +11874,8 @@ describe('ChatService', () => {
       ({
         takeForTurn: vi.fn(async () => []),
         permissionReminder: vi.fn(async () => null),
-        markDelivered: vi.fn(async () => undefined),
+        markDelivered: vi.fn(async () => []),
+        turnStarted: vi.fn(),
         returnDropped: vi.fn(async () => ({ deliveryIds: [], titles: [] })),
         cancelFor: vi.fn(async () => undefined),
         ...overrides,
@@ -11985,6 +11986,7 @@ describe('ChatService', () => {
       expect(
         (claude.start.mock.calls[0]?.[0] as AgentTurnInput).prompt,
       ).toContain('the user let you go on');
+      expect(threadInbox.turnStarted).toHaveBeenCalledWith(run.id);
       expect(
         (await itemDao.getByRun(run.id)).filter((row) => row.kind === 'system'),
       ).toEqual([]);
@@ -12030,6 +12032,7 @@ describe('ChatService', () => {
       await drain();
 
       expect(threadInbox.takeForTurn).not.toHaveBeenCalled();
+      expect(threadInbox.turnStarted).not.toHaveBeenCalled();
       expect((claude.start.mock.calls[0]?.[0] as AgentTurnInput).prompt).toBe(
         '/review',
       );

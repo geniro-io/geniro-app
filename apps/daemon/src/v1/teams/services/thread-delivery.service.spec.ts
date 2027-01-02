@@ -2,6 +2,7 @@ import { ConflictException, NotFoundException } from '@packages/common';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { threadInboxDb } from '../../agents/__tests__/thread-inbox-db';
 import type {
   HostRowWire,
   HostWake,
@@ -121,6 +122,8 @@ function harness(
     there?: (ask: ChatAsk) => Promise<unknown>;
     /** The runs this profile started, when a test copies one in. */
     ownRuns?: readonly string[];
+    /** The mailbox itself, for what hangs on when a row is read. */
+    mailbox?: ThreadInboxService;
   } = {},
 ) {
   const runs = new Map<string, Run>([
@@ -185,12 +188,12 @@ function harness(
     ),
     markDelivered: vi.fn(
       async (_run: string, ids: string[], deliveryId: string | null) => {
-        for (const row of messages) {
-          if (ids.includes(row.id)) {
-            row.status = 'delivered';
-            row.deliveryId = deliveryId;
-          }
+        const delivered = messages.filter((row) => ids.includes(row.id));
+        for (const row of delivered) {
+          row.status = 'delivered';
+          row.deliveryId = deliveryId;
         }
+        return delivered;
       },
     ),
     returnDropped: vi.fn(async (ids: string[]) => {
@@ -259,6 +262,7 @@ function harness(
             .map((row) => row.toRunId),
         ),
     ),
+    onTurnStarted: () => undefined,
     sendElsewhere: vi.fn(
       async (_draft: unknown, send: () => Promise<unknown>) => send(),
     ),
@@ -352,7 +356,7 @@ function harness(
     {
       listAll: async () => [{ id: 'p1', name: 'One' }],
     } as unknown as ProjectDao,
-    inbox as unknown as ThreadInboxService,
+    opts.mailbox ?? (inbox as unknown as ThreadInboxService),
     chats as unknown as ChatService,
     approvals as unknown as ApprovalRegistry,
     executor as unknown as TeamExecutorService,
@@ -579,6 +583,91 @@ describe('ThreadDeliveryService: a permission of the user', () => {
       expect(h.published).toEqual([]);
     },
   );
+});
+
+describe('ThreadDeliveryService: a permission that ends while it is handed over', () => {
+  const permission: ThreadPermission = {
+    from: 'this-mac',
+    words: 'вливайте сами',
+    handle: 't1',
+    givenAt: '2026-12-31T21:19:00.000Z',
+    until: '2999-01-01T00:00:00.000Z',
+  };
+
+  async function started(target: Partial<Run>, running: boolean) {
+    const { service: mailbox, seedRun } = await threadInboxDb();
+    await seedRun(TARGET);
+    const opts = { mailbox, running };
+    const h = harness({ status: 'running', ...target }, opts);
+    h.executor.joinThreadMessage.mockResolvedValue('joined');
+    return {
+      h,
+      mailbox,
+      opts,
+      end: async () => {
+        const { word } = await mailbox.endPermission(TARGET, {
+          managerRunId: 'manager',
+          permission,
+          ended: 'user',
+        });
+        await h.service.tellPermissionEnded(TARGET, word);
+      },
+      said: () =>
+        JSON.stringify([
+          h.chats.sendMessage.mock.calls,
+          h.executor.joinThreadMessage.mock.calls,
+        ]),
+    };
+  }
+
+  it.each([
+    ['chat', {}],
+    ['team', { teamId: 'dev-team' }],
+  ])(
+    'never reaches a %s at work once its end is written',
+    async (_what, target) => {
+      const { h, mailbox, end, said } = await started(target, true);
+      const accept = mailbox.accept.bind(mailbox);
+      vi.spyOn(mailbox, 'accept').mockImplementation(async (draft) => {
+        const row = await accept(draft);
+        await end();
+        return row;
+      });
+
+      await h.service.send({
+        from,
+        toRunId: TARGET,
+        text: 'go on',
+        permission,
+      });
+
+      expect(said()).toContain('go on');
+      expect(said()).not.toContain(permission.words);
+    },
+  );
+
+  it('is called over in the turn that took it while it was starting', async () => {
+    const { mailbox, opts, end, said } = await started({}, false);
+    await mailbox.accept({
+      from,
+      fromMember: null,
+      toRunId: TARGET,
+      text: 'go on',
+      permission,
+    });
+    const taken = await mailbox.takeForTurn(TARGET);
+    expect(taken).toMatchObject([{ permission: { words: permission.words } }]);
+    await end();
+    expect(said()).not.toContain('the user ended');
+
+    opts.running = true;
+    await mailbox.markDelivered(
+      TARGET,
+      taken.map(({ id }) => id),
+    );
+    mailbox.turnStarted(TARGET);
+    await vi.waitFor(() => expect(said()).toContain('the user ended'));
+  });
 });
 
 describe('ThreadDeliveryService: an idle chat', () => {

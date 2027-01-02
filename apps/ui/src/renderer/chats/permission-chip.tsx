@@ -88,9 +88,9 @@ function PermissionThreadRow({
     <li
       data-slot="permission-thread"
       data-run={runId}
-      className="grid min-h-[30px] grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-[8px] max-sm:min-h-touch max-sm:gap-[10px]">
+      className="grid grid-cols-[14px_minmax(0,1fr)_auto] gap-[8px] [--line:30px] max-sm:gap-[10px] max-sm:[--line:var(--spacing-touch)]">
       <span
-        className="flex"
+        className="flex h-(--line) items-center"
         title={
           status === null ? undefined : `Chat: ${threadStatusPhrase(status)}`
         }>
@@ -100,9 +100,9 @@ function PermissionThreadRow({
         type="button"
         onClick={onOpen}
         disabled={onOpen === undefined}
-        className="flex min-w-0 items-center rounded-sm text-left text-[length:inherit] text-foreground transition-colors duration-fast is-hover:text-muted-foreground focus-outline max-sm:min-h-touch">
+        className="flex min-w-0 rounded-sm py-[calc((var(--line)-1lh)/2)] text-left text-[length:inherit] text-foreground transition-colors duration-fast is-hover:text-muted-foreground focus-outline">
         <span className="flex min-w-0 flex-col">
-          <span className="truncate">{title}</span>
+          <span className="wrap-anywhere">{title}</span>
           {state === 'stands' ? null : (
             <span
               data-slot="permission-waits"
@@ -125,7 +125,10 @@ function PermissionThreadRow({
           }
           title={state === 'ending' ? 'Try again' : 'End for this chat'}
           onClick={onEnd}
-          className={cn(PHONE_TOUCH_REACH_CLASS, 'text-muted-foreground')}>
+          className={cn(
+            PHONE_TOUCH_REACH_CLASS,
+            'my-[calc((var(--line)-var(--spacing-control))/2)] text-muted-foreground',
+          )}>
           {state === 'ending' ? (
             <RotateCw aria-hidden="true" />
           ) : (
@@ -154,7 +157,15 @@ export function PermissionChip({
 }): React.JSX.Element | null {
   const phone = useNarrowViewport();
   const now = useMinuteNow();
-  const standing = permissions.filter(({ until }) => Date.parse(until) > now);
+  const standing = permissions.flatMap((permission) => {
+    if (Date.parse(permission.until) > now) {
+      return [permission];
+    }
+    const threads = permission.threads.filter(
+      ({ state }) => state === 'ending',
+    );
+    return threads.length === 0 ? [] : [{ ...permission, threads }];
+  });
   const last = standing.toSorted(
     (a, b) => Date.parse(b.until) - Date.parse(a.until),
   )[0];

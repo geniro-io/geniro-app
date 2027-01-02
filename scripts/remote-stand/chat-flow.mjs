@@ -542,7 +542,7 @@ return JSON.stringify([card, told, page]);`;
   });
   assert.equal(manager.status, 201, JSON.stringify(manager.body));
   /** The user lets a new chat there go on without them, through the manager. */
-  const allowed = async (words, location) => {
+  const allowed = async (words, location, forMs) => {
     const { body: chat } = await mac.ask('POST', '/v1/chats', {
       runId: randomUUID(),
       agentKind: 'claude',
@@ -574,7 +574,12 @@ return JSON.stringify([card, told, page]);`;
           to: [chat.id],
           message: '@@ say Going on.',
           expect_reply: false,
-          permission: { give: true },
+          permission: {
+            give: true,
+            ...(forMs === undefined
+              ? {}
+              : { until: new Date(Date.now() + forMs).toISOString() }),
+          },
         },
       },
     });
@@ -623,6 +628,32 @@ return JSON.stringify([card, told, page]);`;
     async () => (await standsHere(silent)).length === 0,
   );
   assert.deepEqual(await marksThere(silent), ['user']);
+
+  step('one ended in time stays listed past it, until the server answers');
+  const late = await allowed('This one may merge', place.location, 90_000);
+  await there('sudo systemctl stop geniro');
+  await placeIn('no-answer');
+  const { id: lateId, until: lateUntil } = await permissionOf(late);
+  const endLate = () =>
+    mac.ask('POST', `/v1/command-center/permissions/${lateId}/end`, {
+      runId: late,
+    });
+  await endLate();
+  assert.ok(Date.now() < Date.parse(lateUntil), 'its time ran out first');
+  await until(
+    'its time to run out',
+    () => Date.now() > Date.parse(lateUntil) + 1_000,
+  );
+  await endLate();
+  assert.deepEqual(await standsHere(late), ['ending']);
+  assert.deepEqual(await marksThere(late), [null]);
+  await there('sudo systemctl start geniro');
+  await placeIn('ready');
+  await until(
+    'the end to arrive',
+    async () => (await standsHere(late)).length === 0,
+  );
+  assert.equal((await marksThere(late)).includes(null), false);
 
   step('and with the server taken out of the app');
   const removed = await allowed('The second may merge', place.location);

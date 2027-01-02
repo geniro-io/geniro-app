@@ -91,11 +91,12 @@ export class StandingPermissionDao extends BaseDao<StandingPermission> {
     return this.find({ ...OPEN, expiresAt: { $lte: now } });
   }
 
-  async nextExpiry(): Promise<Date | null> {
+  /** When the next runs out; one that did and waits for its end to be heard is passed over. */
+  async nextExpiry(now: Date): Promise<Date | null> {
     return (
       (
         await this.getRepo(this.em.fork()).findOne(
-          { ...OPEN },
+          { ...OPEN, $or: [{ endAskedAt: null }, { expiresAt: { $gt: now } }] },
           { orderBy: { expiresAt: 'asc' }, disableIdentityMap: true },
         )
       )?.expiresAt ?? null

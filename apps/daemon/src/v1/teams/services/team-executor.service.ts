@@ -10435,22 +10435,27 @@ export class TeamExecutorService
               deliveryNotice,
             );
           }
-          if (
-            threadMessages.length > 0 &&
-            !threadMessagesTaken &&
-            promptTaken
-          ) {
+          if (!threadMessagesTaken && promptTaken) {
             threadMessagesTaken = true;
-            await this.threadInbox?.markDelivered(
-              runId,
-              threadMessages.map((message) => message.id),
-            );
-            await persistItem(
-              null,
-              'system',
-              null,
-              threadMessagesRow(threadMessages),
-            );
+            if (threadMessages.length > 0) {
+              await this.threadInbox?.markDelivered(
+                runId,
+                threadMessages.map((message) => message.id),
+              );
+              await persistItem(
+                null,
+                'system',
+                null,
+                threadMessagesRow(threadMessages),
+              );
+            }
+            if (
+              plainTurn &&
+              callContext === undefined &&
+              leadIds.has(node.id)
+            ) {
+              this.threadInbox?.turnStarted(runId);
+            }
           }
           if (pullRequestNews !== null && promptTaken) {
             const news = pullRequestNews;

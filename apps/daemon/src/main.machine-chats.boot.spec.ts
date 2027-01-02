@@ -2356,6 +2356,8 @@ describe('a chat of this Mac on the user’s server', () => {
       await vi.waitFor(() => expect(allowedThere(runId)).toHaveLength(1));
       gateway.cut();
       await push('no-answer');
+      const [permission] = await standingFor(runId);
+      await endFor(permission!.id, runId);
 
       await vi.waitFor(() => expect(allowedThere(runId)).toEqual([]));
       expect(
@@ -2365,8 +2367,14 @@ describe('a chat of this Mac on the user’s server', () => {
           runId,
         ).map((row) => row.permission_ended),
       ).toContain('time');
+      expect(await standingFor(runId)).toMatchObject([
+        { threads: [{ state: 'ending' }] },
+      ]);
       gateway.mend();
       await push();
+      await vi.waitFor(async () =>
+        expect(await standingFor(runId)).toEqual([]),
+      );
       await settled(runId);
     }),
   );

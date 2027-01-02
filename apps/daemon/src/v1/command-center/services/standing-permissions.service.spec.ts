@@ -963,12 +963,21 @@ describe('a permission the user gave the manager', () => {
       await expect(inbox.heldPermissions(() => true)).resolves.toEqual([]);
     });
 
-    it('is over by its time, and the manager’s chat says that the server had not heard', async () => {
+    it('stays listed past its time too, and only once that server answers is it said to have run out unheard', async () => {
       await press(WORDS);
       vi.setSystemTime(Date.now() + 13 * HOUR);
       await permissions.endRunOut();
+      await press(WORDS);
 
-      await expect(permissions.list()).resolves.toEqual([]);
+      await expect(states()).resolves.toEqual([[WORDS, 'ending']]);
+      expect(notices).toEqual([]);
+      await expect(
+        new StandingPermissionDao(db.em).nextExpiry(now()),
+      ).resolves.toBeNull();
+
+      silent = false;
+      machinesChange();
+      await vi.waitFor(() => expect(permissions.list()).resolves.toEqual([]));
       expect(notices).toMatchObject([
         { permissionEnded: { threads: 1, by: 'time', unheard: true } },
       ]);

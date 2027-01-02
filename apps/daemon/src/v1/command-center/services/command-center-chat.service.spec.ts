@@ -493,9 +493,13 @@ describe('CommandCenterChatService', () => {
   });
 
   it('tells the manager with every turn until when a thread may go on without the user, and since when it may not', async () => {
-    const runs = ['thread-1', 'thread-2', 'thread-3', 'thread-4'].map(
-      (id) =>
-        ({ id, pullRequests: [], lastActivityAt: null }) as unknown as RunWire,
+    const runs = [1, 2, 3, 4, 5].map(
+      (nth) =>
+        ({
+          id: `thread-${nth}`,
+          pullRequests: [],
+          lastActivityAt: null,
+        }) as unknown as RunWire,
     );
     const permissions = new StandingPermissionDao(db.em);
     const give = (threadRunId: string, expiresAt: Date) =>
@@ -515,6 +519,7 @@ describe('CommandCenterChatService', () => {
     await permissions.confirm(await give('thread-1', later));
     await give('thread-1', new Date(later.getTime() + 60_000));
     await give('thread-4', later);
+    await permissions.askEnd(await give('thread-5', takenBack), 'user');
     await permissions.end(
       (await give('thread-2', later)).id,
       'user',
@@ -542,8 +547,10 @@ describe('CommandCenterChatService', () => {
     ];
 
     const lines = (await statusSuffix(MANAGER)).split('\n');
-    const [allowed, ended, never, unconfirmed] = (await handlesOf()).map(
-      ({ handle }) => lines.find((line) => line.startsWith(`- ${handle} `)),
+    const [allowed, ended, never, unconfirmed, unheard] = (
+      await handlesOf()
+    ).map(({ handle }) =>
+      lines.find((line) => line.startsWith(`- ${handle} `)),
     );
 
     expect(allowed).toContain(
@@ -551,6 +558,7 @@ describe('CommandCenterChatService', () => {
     );
     expect(unconfirmed).not.toContain('may go on without the user');
     expect(unconfirmed).toContain('has not said that this arrived');
+    expect(unheard).toContain('has not heard yet');
     expect(ended).toContain(takenBack.toISOString());
     expect(never).not.toContain('permission');
     service.onModuleDestroy();

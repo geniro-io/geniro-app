@@ -290,7 +290,8 @@ export class Dictation {
       shown.find((field) => field.field() === focused) ??
       shown.find(
         (field) =>
-          field.thread && field.field()?.closest('[data-half-active]') != null,
+          field.thread &&
+          (field.field()?.closest('[data-half-active]') ?? null) !== null,
       ) ??
       shown.find((field) => field.thread) ??
       null

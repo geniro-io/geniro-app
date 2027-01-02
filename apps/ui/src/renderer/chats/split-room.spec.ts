@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { leftHalfOf, splitRoomOf, type SplitRoomInput } from './split-room';
+import { leftHalfOf, type SplitRoomInput, splitRoomOf } from './split-room';
 
 const MENU = 208;
 const RAIL = 64;

@@ -63,6 +63,8 @@ export function useReaderPlace({ shell }: { shell: ChatsShellPart }) {
   const shownRef = useRef(shown && document.visibilityState === 'visible');
   const settlingRef = useRef<ReadingPlace | null>(null);
   const leavePlaceRef = useRef<ReadingPlace | null>(null);
+  /** The place read just before the half was taken off the page: a hidden transcript has none. */
+  const hidingPlaceRef = useRef<ReadingPlace | null>(null);
   const settleRef = useRef<() => void>(() => {});
   /**
    * A landing on the New messages line that still owns the scroll position:
@@ -121,6 +123,7 @@ export function useReaderPlace({ shell }: { shell: ChatsShellPart }) {
     aboveTail,
     awayFromSeq,
     leavePlaceRef,
+    hidingPlaceRef,
   };
 }
 

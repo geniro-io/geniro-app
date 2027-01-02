@@ -300,7 +300,7 @@ function aDaemon() {
   const api = (routes: object): object =>
     new Proxy(routes, {
       get: (known, name): unknown =>
-        Reflect.get(known, name) ?? (() => new Promise(() => undefined)),
+        Reflect.get(known, name) ?? (() => new Promise(() => {})),
     });
   daemon.apis = {
     chats: api(chats),
@@ -426,8 +426,11 @@ const notify =
 
 const settle = (): Promise<void> =>
   act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (let turn = 0; turn < 2; turn += 1) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    }
   });
 
 async function show(props: Partial<ChatsScreenInput> = {}): Promise<void> {

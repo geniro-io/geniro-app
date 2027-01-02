@@ -34,8 +34,8 @@ import {
   NO_OPEN_REQUESTS,
   type ShownDockCard,
 } from './chats-shared';
-import type { OpenRunPart } from './use-open-run';
 import type { ChatsShellPart } from './use-chats-shell';
+import type { OpenRunPart } from './use-open-run';
 import type { ReaderPlacePart } from './use-reader-place';
 import { type RequestCardViewPart } from './use-request-card-view';
 import type { RequestCardsPart } from './use-request-cards';
@@ -86,6 +86,7 @@ export function useTranscriptEntries({
     shownRef,
     settlingRef,
     leavePlaceRef,
+    hidingPlaceRef,
     settleRef,
     landingHeldRef,
     landingSettledRef,
@@ -363,6 +364,7 @@ export function useTranscriptEntries({
     shownRef,
     settlingRef,
     leavePlaceRef,
+    hidingPlaceRef,
     settleRef,
     landingHeldRef,
     landingSettledRef,

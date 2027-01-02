@@ -294,7 +294,7 @@ export function useThreadSearch({
       }
       if (
         hit.runId !== activeRunIdRef.current &&
-        split?.split.paneOf(hit.runId) == null
+        (split?.split.paneOf(hit.runId) ?? null) === null
       ) {
         if (
           (hit.archived && chatScope === 'active') ||

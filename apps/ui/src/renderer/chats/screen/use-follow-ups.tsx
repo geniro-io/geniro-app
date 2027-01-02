@@ -203,7 +203,8 @@ export function useFollowUps({
     enabled: pane.ownsList,
     isRunning: (runId) => runRowOf(runId)?.status === 'running',
     isOpen: (runId) =>
-      runId === activeRunIdRef.current || split?.split.paneOf(runId) != null,
+      runId === activeRunIdRef.current ||
+      (split?.split.paneOf(runId) ?? null) !== null,
   });
 
   useEffect(() => {

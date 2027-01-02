@@ -11,8 +11,8 @@ import {
   useProjectRefs,
 } from '../../projects/use-projects';
 import { daemonSendTracer } from '../send-trace';
-import { threadContextReaderOf } from '../thread-question-context';
 import { paneViewOf } from '../split-pane';
+import { threadContextReaderOf } from '../thread-question-context';
 import type { ThreadStartReader } from '../thread-start-card';
 import type { TaskReader } from '../use-live-task';
 import { useWindowSends } from '../use-window-sends';

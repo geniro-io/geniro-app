@@ -13561,6 +13561,9 @@ export const KnowledgeReferenceKindEnum = {
     Project: 'project',
     Team: 'team',
     Overlay: 'overlay',
+    Agent: 'agent',
+    Label: 'label',
+    TaskType: 'task_type',
     Instructions: 'instructions'
 } as const;
 export type KnowledgeReferenceKindEnum = typeof KnowledgeReferenceKindEnum[keyof typeof KnowledgeReferenceKindEnum];

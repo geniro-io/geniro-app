@@ -4,6 +4,8 @@ import { AgentLibraryModule } from '../agent-library/agent-library.module';
 import { LibraryPlacesService } from '../agent-library/services/library-places.service';
 import { AgentsModule } from '../agents/agents.module';
 import { RunGroupDao } from '../agents/dao/run-group.dao';
+import { KnowledgeModule } from '../knowledge/knowledge.module';
+import { KnowledgeService } from '../knowledge/services/knowledge.service';
 import { ProjectsModule } from '../projects/projects.module';
 import { TeamsModule } from '../teams/teams.module';
 import { EpicsController } from './controllers/epics.controller';
@@ -74,7 +76,13 @@ import { TasksService } from './services/tasks.service';
  * URL it has always answered on; see its own doc for why it lives here.
  */
 @Module({
-  imports: [ProjectsModule, AgentsModule, TeamsModule, AgentLibraryModule],
+  imports: [
+    ProjectsModule,
+    AgentsModule,
+    TeamsModule,
+    AgentLibraryModule,
+    KnowledgeModule,
+  ],
   controllers: [
     TasksController,
     TaskQueueController,
@@ -124,9 +132,14 @@ export class TasksModule implements OnModuleInit {
   constructor(
     private readonly places: LibraryPlacesService,
     private readonly tasks: TaskDao,
+    private readonly labels: LabelInstructionsService,
+    private readonly knowledge: KnowledgeService,
   ) {}
 
   onModuleInit(): void {
+    this.knowledge.useLabelTexts((handles, em) =>
+      this.labels.knowledgeReferences(handles, em),
+    );
     this.places.addSource(async ({ kind, id }) =>
       (await this.tasks.openNaming(kind, id)).map((task) => ({
         kind: 'task',

@@ -65,6 +65,35 @@ describe('LabelInstructionsService (in-memory sqlite)', () => {
     otherProjectId = other.id;
   });
 
+  it('tells the knowledge store which labels and task types of every board name a handle, and the runs that read each', async () => {
+    const instructions = 'Follow release-guide.';
+    await service.create({ label: 'ui', instructions });
+    await service.create({ label: 'ops', projectId, instructions });
+    await service.create({ kind: 'type', label: 'epic', instructions });
+    await service.create({ label: 'docs', instructions: 'Keep it short.' });
+
+    const found = await service.knowledgeReferences(
+      ['release-guide', 'release'],
+      em,
+    );
+
+    expect(found.map(({ id: _, ...source }) => source)).toEqual([
+      { kind: 'label', label: 'ui', audience: null, handle: 'release-guide' },
+      {
+        kind: 'label',
+        label: 'ops',
+        audience: { projectId, teamSlug: null },
+        handle: 'release-guide',
+      },
+      {
+        kind: 'task_type',
+        label: 'initiative',
+        audience: null,
+        handle: 'release-guide',
+      },
+    ]);
+  });
+
   it('lists global rows and one project’s own, but never another project’s', async () => {
     const global = await service.create({
       label: 'urgent',

@@ -835,6 +835,7 @@ export function InboxHost({
                     waitingItems={waitingItems}
                     onOpenThread={goToThread}
                     onOpenMemoryConflicts={onOpenMemoryConflicts}
+                    onOpenKnowledge={leaveForKnowledge}
                   />
                   <ThreadOpenContext.Provider value={goToThread}>
                     <ThreadIdentityContext.Provider value={threadIdentities}>

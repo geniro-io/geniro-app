@@ -12,7 +12,8 @@ export function knowledgeManageInstructions(answersAtOnce: boolean): string {
     'A move takes the SAME document to Global, any team or any project — id, handle, text, revision and history stay, so references by its handle keep working wherever its new readers are — so never copy a document to another place and remove the old one. ' +
     `Find each document first with ${HOST_KNOWLEDGE_SEARCH_TOOL} (status "archived" for an archived one, then pass archived: true for it) or ${HOST_KNOWLEDGE_READ_TOOL}, and pass the rev you read. ` +
     'Several documents taking the same step are one call and one card. ' +
-    'The card names each document, where it stands and what it becomes, who gains and who loses it, and the texts this chat can see that name it and would find something else; it may say the check was incomplete. Read the result and tell the user. ' +
+    'The user decides from the card alone, often on a phone and without the chat, so reason says why in one or two plain sentences; for archive and delete, replaced_by says what agents use instead and lost what goes with the document. Read the document before you say what is lost. ' +
+    'Geniro adds the rest itself: the title, the place, when it was last read, who gains and who loses it, and the instructions and documents this chat can see that name it; it may say the check was incomplete. Read the result and tell the user. ' +
     'Delete is for good and frees the handle: say so, and offer archive when the user may want it back; an active document is archived and deleted in the one press. ' +
     `restore_version brings back the text of one applied version of one active document (version: the rev ${HOST_KNOWLEDGE_READ_TOOL} with history lists) as its newest revision; the current text stays in its history. An archived document's text is closed to agents: restore it first. ` +
     resourceCardWait(answersAtOnce, 'the card’s button') +

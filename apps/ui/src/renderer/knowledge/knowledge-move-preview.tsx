@@ -53,18 +53,34 @@ function listed(names: readonly string[]): string {
     : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 }
 
+function sourceWords(
+  reference: KnowledgeReference,
+  places: readonly KnowledgePlace[],
+): string {
+  switch (reference.kind) {
+    case 'document':
+      return `Document “${reference.label}” in ${placeLabel(reference.readers[0] ?? GLOBAL_PLACE, places)}`;
+    case 'project':
+      return `Project ${reference.label}’s instructions`;
+    case 'team':
+    case 'overlay':
+      return `Team ${reference.label}’s instructions`;
+    case 'agent':
+      return `Agent ${reference.label}’s instructions`;
+    case 'label':
+      return `Label ${reference.label}’s instructions`;
+    case 'task_type':
+      return `Task type ${reference.label}’s instructions`;
+    case 'instructions':
+      return 'Your custom instructions';
+  }
+}
+
 function referenceWords(
   reference: KnowledgeReference,
   places: readonly KnowledgePlace[],
 ): string {
-  const where =
-    reference.kind === 'document'
-      ? `Document “${reference.label}” in ${placeLabel(reference.readers[0] ?? GLOBAL_PLACE, places)}`
-      : reference.kind === 'project'
-        ? `Project ${reference.label}’s instructions`
-        : reference.kind === 'instructions'
-          ? 'Your custom instructions'
-          : `Team ${reference.label}’s instructions`;
+  const where = sourceWords(reference, places);
   const some = reference.reach === 'all' ? '' : ' in some of its chats';
   switch (reference.effect) {
     case 'loses':

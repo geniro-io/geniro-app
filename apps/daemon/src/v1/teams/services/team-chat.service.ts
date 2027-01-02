@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
+import { parse } from 'yaml';
 
 import type { ChangeChatSummary, RunWire } from '../../agents/chat.types';
 import { ChatService } from '../../agents/services/chat.service';
@@ -12,7 +13,10 @@ import type {
   KnowledgeReferenceTexts,
 } from '../../knowledge/knowledge.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
-import { mentionsHandle } from '../../knowledge/utils/knowledge-audience';
+import {
+  mentionsHandle,
+  textWithin,
+} from '../../knowledge/utils/knowledge-audience';
 import type { TeamMemoryFate } from '../../memory/memory.types';
 import { MemoryService } from '../../memory/services/memory.service';
 import type {
@@ -88,9 +92,10 @@ export class TeamChatService implements OnModuleInit {
   }
 
   /**
-   * The library teams and the teams based on them whose text names one of the
-   * knowledge `handles`, each with the runs that read it. A file that cannot
-   * be read is said only as "some": whoever hears it may not see that team.
+   * The library teams, the teams based on them and the saved agents whose text
+   * names one of the knowledge `handles`, each with the runs that read it. A
+   * file that cannot be read is said only as "some": whoever hears it may not
+   * see that team or agent.
    */
   private async knowledgeReferences(
     handles: readonly string[],
@@ -107,7 +112,11 @@ export class TeamChatService implements OnModuleInit {
         .overlaySources(slug)
         .catch(unreadable);
       const name = wire?.team.name ?? slug;
-      const text = wire === null ? '' : JSON.stringify(wire.team);
+      const text = textWithin(wire?.team);
+      const changes = (overlays ?? []).map(({ source, ...overlay }) => ({
+        ...overlay,
+        text: source === null ? '' : textWithin(parse(source)),
+      }));
       if (overlays?.some((overlay) => overlay.source === null)) {
         missed = true;
       }
@@ -121,8 +130,8 @@ export class TeamChatService implements OnModuleInit {
             handle,
           });
         }
-        for (const overlay of overlays ?? []) {
-          if (mentionsHandle(overlay.source ?? '', handle)) {
+        for (const overlay of changes) {
+          if (mentionsHandle(overlay.text, handle)) {
             sources.push({
               kind: 'overlay',
               label: overlay.name,
@@ -134,9 +143,29 @@ export class TeamChatService implements OnModuleInit {
         }
       }
     }
+    const saved = await this.store.agents.list();
+    for (const { id, agent, projectId } of saved.agents) {
+      const text = textWithin(agent);
+      for (const handle of handles) {
+        if (mentionsHandle(text, handle)) {
+          sources.push({
+            kind: 'agent',
+            label: agent.name,
+            id,
+            audience: projectId === null ? null : { projectId, teamSlug: null },
+            handle,
+          });
+        }
+      }
+    }
     return {
       sources,
-      unread: missed ? ['some teams’ texts, which could not be read'] : [],
+      unread: [
+        ...(missed ? ['some teams’ texts, which could not be read'] : []),
+        ...(saved.unreadable.length > 0
+          ? ['some saved agents’ instructions, which could not be read']
+          : []),
+      ],
     };
   }
 

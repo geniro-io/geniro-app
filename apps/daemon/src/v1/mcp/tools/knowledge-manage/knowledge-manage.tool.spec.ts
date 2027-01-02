@@ -24,6 +24,7 @@ const MOVE = {
   action: 'move',
   documents: [{ handle: 'release-guide', rev: 1 }],
   to: 'team:crew',
+  reason: 'The crew alone uses it.',
 };
 
 function setUp(
@@ -159,5 +160,45 @@ describe('KnowledgeManageTool', () => {
 
     expect(answer.isError).toBe(true);
     expect(prepared).toEqual([]);
+  });
+
+  it.each([
+    ['a step with no reason', { ...MOVE, reason: undefined }],
+    ['a reason of hidden characters', { ...MOVE, reason: 'a\u202eb' }],
+    [
+      'an archive that does not say what is lost',
+      { ...MOVE, action: 'archive', to: undefined },
+    ],
+    ['a move that names a loss', { ...MOVE, lost: 'The old steps.' }],
+    ['a move that names a replacement', { ...MOVE, replaced_by: 'x.md' }],
+  ])('draws no card for %s', async (_, args) => {
+    const { tool, prepared } = setUp(ownPlacesOnly());
+
+    const answer = await tool.call(HOST_KNOWLEDGE_MANAGE_TOOL, args, CALL);
+
+    expect(answer.isError).toBe(true);
+    expect(prepared).toEqual([]);
+  });
+
+  it('hands the card what the agent says of an archive', async () => {
+    const { tool, prepared } = setUp(ownPlacesOnly());
+
+    await tool.call(
+      HOST_KNOWLEDGE_MANAGE_TOOL,
+      {
+        action: 'archive',
+        documents: [{ handle: 'release-guide' }],
+        reason: 'The README says it.',
+        replaced_by: 'docs/README.md',
+        lost: 'Nothing.',
+      },
+      CALL,
+    );
+
+    expect(prepared[0]).toMatchObject({
+      reason: 'The README says it.',
+      replacedBy: 'docs/README.md',
+      lost: 'Nothing.',
+    });
   });
 });

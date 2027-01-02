@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { SettingsChange } from '../../shared/contracts';
+import { KNOWLEDGE_ARCHIVE_INPUT } from '../__fixtures__/knowledge-step';
 import { scheduleProposalInput } from '../__fixtures__/open-requests';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
@@ -702,6 +703,17 @@ describe('askLineOf and askKindOf', () => {
     expect(askLineOf(edit)).toBe('Wants to edit caption-timing.ts');
     expect(askLineOf(write)).toBe('Wants to edit new.ts');
     expect(askLineOf(read)).toBe('Wants to use Read');
+  });
+
+  it('names the document a knowledge step is about, never the tool', () => {
+    expect(
+      askLineOf(
+        requestWith({
+          toolName: 'knowledge_manage',
+          input: KNOWLEDGE_ARCHIVE_INPUT,
+        }),
+      ),
+    ).toBe('Wants to archive Checkout: old release steps');
   });
 
   it('names the agent a call is for, never the tool that makes it', () => {

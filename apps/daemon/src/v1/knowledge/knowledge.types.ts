@@ -1,3 +1,4 @@
+import type { EntityManager } from '@mikro-orm/sqlite';
 import { z } from 'zod';
 
 import {
@@ -560,6 +561,9 @@ export const KNOWLEDGE_REFERENCE_KINDS = [
   'project',
   'team',
   'overlay',
+  'agent',
+  'label',
+  'task_type',
   'instructions',
 ] as const;
 export type KnowledgeReferenceKind = (typeof KNOWLEDGE_REFERENCE_KINDS)[number];
@@ -567,11 +571,11 @@ export type KnowledgeReferenceKind = (typeof KNOWLEDGE_REFERENCE_KINDS)[number];
 /** A text that names a handle, and the runs that read it. */
 export interface KnowledgeReferenceSource {
   kind: KnowledgeReferenceKind;
-  /** The project's or team's name, or the document's title. */
+  /** The name of the project, team, saved agent, label or task type, or the document's title. */
   label: string;
-  /** The document's id, the project's id or the team's slug. */
+  /** The id or slug of what holds the text. */
   id: string;
-  /** The runs that read it; null for the user's own instructions, which every run reads. */
+  /** The runs that read it; null when a run of any place may. */
   audience: RunPlace | null;
   handle: string;
 }
@@ -730,6 +734,12 @@ export interface KnowledgeNamedDocument {
   rev?: number;
 }
 
+/** The texts that find a document by its handle, and what of them could not be read. */
+export interface KnowledgeMentions {
+  references: KnowledgeReference[];
+  incomplete: string[];
+}
+
 /**
  * What a step on named documents would do, or the first document that is not
  * there (`missing`) or has moved past the rev the agent read (`stale`).
@@ -742,6 +752,14 @@ export type KnowledgeNamedPlan =
         changes: boolean;
         /** A move's or a rename's; null for any other step. */
         preview: KnowledgeMovePreview | null;
+        /**
+         * An archive's or a delete's: the texts that stop finding the document
+         * with it, and for one already archived those that would find it again
+         * once restored; null for any other step.
+         */
+        mentions: KnowledgeMentions | null;
+        /** The applied versions kept before the current one. */
+        earlierVersions: number;
         consent: string;
       }[];
     }
@@ -767,6 +785,12 @@ export interface KnowledgeManageArgs {
   handle?: string;
   /** `restore_version`: the applied version to bring back. */
   version?: number;
+  /** Why the step is worth taking, in the agent's words, for the card. */
+  reason: string;
+  /** `archive` and `delete`: what agents use instead, a file path or the handle of a document; absent, nothing does. */
+  replacedBy?: string;
+  /** `archive` and `delete`: what of the document nothing else holds. */
+  lost?: string;
   /** Another project or team whose documents the call acts on, where the chat may name one. */
   project?: string;
   team?: string;
@@ -783,6 +807,12 @@ export interface KnowledgeTeamTexts {
   /** The library's texts naming any of `handles`, and in general words what could not be read. */
   referencesTo(handles: readonly string[]): Promise<KnowledgeReferenceTexts>;
 }
+
+/** How the tasks module lets the store find the references its labels' and task types' instructions hold. */
+export type KnowledgeLabelTexts = (
+  handles: readonly string[],
+  em: EntityManager,
+) => Promise<KnowledgeReferenceSource[]>;
 
 /**
  * What a lifecycle step came to. `done` names each document as it stands now

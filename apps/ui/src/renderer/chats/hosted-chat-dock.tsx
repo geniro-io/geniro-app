@@ -6,6 +6,7 @@ import { cn } from '../components/ui/utils';
 import type { DaemonClient } from '../daemon-client';
 import { Chats } from './Chats';
 import type { HostedThread } from './hosted-thread';
+import type { KnowledgeOpenTarget } from './knowledge-tool-row';
 
 /**
  * A conversation docked under a page — the team builder's, a project page's:
@@ -29,6 +30,7 @@ export function HostedChatDock({
   hidden = false,
   active = true,
   fill = false,
+  onOpenKnowledge,
 }: {
   thread: HostedThread;
   /** What the dock is called to assistive tech, e.g. "Change Billing with chat". */
@@ -45,6 +47,8 @@ export function HostedChatDock({
   active?: boolean;
   /** Take the page's whole height, with no resize handle. */
   fill?: boolean;
+  /** Take the app to one document; absent, the conversation offers no way to it. */
+  onOpenKnowledge?: (target: KnowledgeOpenTarget) => void;
 }): React.JSX.Element {
   const {
     width: height,
@@ -68,9 +72,10 @@ export function HostedChatDock({
         handle={handle}
         active={active && !hidden}
         hosted={thread}
+        onOpenKnowledge={onOpenKnowledge}
       />
     ),
-    [client, handle, active, hidden, thread],
+    [client, handle, active, hidden, thread, onOpenKnowledge],
   );
 
   return (

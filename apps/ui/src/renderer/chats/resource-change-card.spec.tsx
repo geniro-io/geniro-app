@@ -6,6 +6,7 @@ import type {
   SettingsChange,
   SettingsChangeResult,
 } from '../../shared/contracts';
+import { KNOWLEDGE_ARCHIVE_INPUT } from '../__fixtures__/knowledge-step';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { openFold, settledLineOf, verdictOf } from '../__tests__/receipt';
@@ -18,6 +19,7 @@ import {
   resourceCardOf,
   type ResourceCardSettingsApply,
   resourceHeaderOf,
+  resourceVerbOf,
   resourceWaitsForMac,
   settingsApplyOfRow,
   type SettingsApplyPort,
@@ -230,6 +232,35 @@ describe('resourceCardOf', () => {
     expect(resourceHeaderOf('claude', card!).title).toBe(
       'claude proposes changes to knowledge document release-checklist',
     );
+  });
+
+  it('reads what a knowledge step says, and draws one it cannot read as the plain card', () => {
+    const { knowledge } = KNOWLEDGE_ARCHIVE_INPUT;
+    const card = resourceCardOf(KNOWLEDGE_ARCHIVE_INPUT);
+
+    expect(card?.knowledge).toMatchObject({
+      step: 'archive',
+      reason: knowledge.reason,
+      replacedBy: { kind: 'path', name: 'docs/RELEASE.md' },
+      lost: knowledge.lost,
+    });
+    expect(resourceHeaderOf('Crew', card!).title).toBe(
+      'Crew wants to archive a document',
+    );
+    expect(
+      resourceCardOf({
+        ...KNOWLEDGE_ARCHIVE_INPUT,
+        knowledge: { ...knowledge, documents: [] },
+      })?.knowledge,
+    ).toBeNull();
+  });
+
+  it('says what became of a knowledge step: done only once it was written', () => {
+    const card = resourceCardOf(KNOWLEDGE_ARCHIVE_INPUT)!;
+
+    expect(resourceVerbOf(card, true, true)).toBe('You archived');
+    expect(resourceVerbOf(card, true, false)).toBe('You approved');
+    expect(resourceVerbOf(card, false)).toBe('You kept');
   });
 
   it('refuses an input with an unknown action or no primary label', () => {

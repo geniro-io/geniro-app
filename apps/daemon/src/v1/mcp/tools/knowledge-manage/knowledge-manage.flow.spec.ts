@@ -49,6 +49,7 @@ describe('knowledge_manage through the card the user presses', () => {
     world = await knowledgeWorld();
     knowledge = world.knowledge;
     knowledge.useInstructionTexts(() => '');
+    knowledge.useLabelTexts(async () => []);
     knowledge.useTeamTexts({
       nameOf: async (slug) => (slug === SHARED_TEAM ? 'Crew' : null),
       referencesTo: async () => ({ sources: [], unread: [] }),
@@ -101,7 +102,12 @@ describe('knowledge_manage through the card the user presses', () => {
 
     const answer = await tool.call(
       HOST_KNOWLEDGE_MANAGE_TOOL,
-      { action: 'move', documents: [{ handle: 'kept-here' }], to: TEAM },
+      {
+        action: 'move',
+        documents: [{ handle: 'kept-here' }],
+        to: TEAM,
+        reason: 'The crew uses it.',
+      },
       CALL,
     );
 
@@ -119,7 +125,12 @@ describe('knowledge_manage through the card the user presses', () => {
 
     const answer = await tool.call(
       HOST_KNOWLEDGE_MANAGE_TOOL,
-      { action: 'move', documents: [{ handle: 'moving', rev: 1 }], to: TEAM },
+      {
+        action: 'move',
+        documents: [{ handle: 'moving', rev: 1 }],
+        to: TEAM,
+        reason: 'The crew uses it.',
+      },
       CALL,
     );
 
@@ -165,6 +176,7 @@ describe('knowledge_manage through the card the user presses', () => {
           action: 'move',
           documents: [{ handle: 'sent-away' }],
           to: `project:${PROJECT_B}`,
+          reason: 'Beta alone uses it.',
         },
         CALL,
       );

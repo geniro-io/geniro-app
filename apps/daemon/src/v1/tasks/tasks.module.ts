@@ -4,6 +4,8 @@ import { AgentLibraryModule } from '../agent-library/agent-library.module';
 import { LibraryPlacesService } from '../agent-library/services/library-places.service';
 import { AgentsModule } from '../agents/agents.module';
 import { RunGroupDao } from '../agents/dao/run-group.dao';
+import { KnowledgeModule } from '../knowledge/knowledge.module';
+import { KnowledgeService } from '../knowledge/services/knowledge.service';
 import { MachinesModule } from '../machines/machines.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { TeamsModule } from '../teams/teams.module';
@@ -84,6 +86,7 @@ import { UnlinksThereService } from './services/unlinks-there.service';
     AgentsModule,
     TeamsModule,
     AgentLibraryModule,
+    KnowledgeModule,
   ],
   controllers: [
     TasksController,
@@ -138,9 +141,14 @@ export class TasksModule implements OnModuleInit {
   constructor(
     private readonly places: LibraryPlacesService,
     private readonly tasks: TaskDao,
+    private readonly labels: LabelInstructionsService,
+    private readonly knowledge: KnowledgeService,
   ) {}
 
   onModuleInit(): void {
+    this.knowledge.useLabelTexts((handles, em) =>
+      this.labels.knowledgeReferences(handles, em),
+    );
     this.places.addSource(async ({ kind, id }) =>
       (await this.tasks.openNaming(kind, id)).map((task) => ({
         kind: 'task',

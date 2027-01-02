@@ -49,7 +49,7 @@ export function BrowserFindBar({
       data-slot="browser-find-bar"
       role="search"
       aria-label="Find on page"
-      className="flex h-[38px] shrink-0 items-center gap-[4px] border-b border-border pr-[8px] pl-[14px] text-[13px]">
+      className="flex h-[38px] shrink-0 items-center gap-[4px] border-b border-border pr-[8px] pl-[14px]">
       <Search
         aria-hidden="true"
         className="size-[14px] shrink-0 text-muted-foreground"
@@ -71,7 +71,7 @@ export function BrowserFindBar({
             onClose();
           }
         }}
-        className="h-full min-w-0 flex-1 bg-transparent px-[4px] text-foreground outline-none placeholder:text-hint"
+        className="h-full min-w-0 flex-1 bg-transparent px-[4px] text-[13px] text-foreground outline-none placeholder:text-hint"
       />
       <span
         role="status"

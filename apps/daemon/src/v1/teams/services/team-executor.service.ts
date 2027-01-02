@@ -9587,10 +9587,15 @@ export class TeamExecutorService
       const deferQuestions =
         adapter.getConfig().hostQuestionDeferredReason !== null;
       /** The question cards this turn has up, swept when it ends. */
-      const standingQuestions = new StandingQuestions((requestId) => {
-        void this.answerOutbox?.handedOver(runId, [requestId]);
-        heldAnswers.get(requestId)?.();
-      });
+      const standingQuestions = new StandingQuestions(
+        (requestId) => {
+          void this.answerOutbox?.handedOver(runId, [requestId]);
+          heldAnswers.get(requestId)?.();
+        },
+        (outcome) =>
+          outcome.status === 'answered' &&
+          this.threadInbox?.returnEnded(runId, outcome.answer) === true,
+      );
       /** What ends the wait on each answer given while no ask was on the line. */
       const heldAnswers = new Map<string, () => void>();
       /** What each of this turn's own cards asks, by card id, for a hand-over at its end. */

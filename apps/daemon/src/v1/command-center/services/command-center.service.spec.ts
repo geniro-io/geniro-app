@@ -90,7 +90,7 @@ describe('CommandCenterService.board', () => {
       new ThreadMessageDao(db.em),
       runDao,
       bus,
-      { oweKeyNote: () => true } as never,
+      { oweKeyNote: () => true, readTextThrough: () => undefined } as never,
       { warn: async () => undefined } as never,
     );
     service = new CommandCenterService(
@@ -1110,7 +1110,7 @@ describe('a Dismiss of the card the board serves', () => {
         new ThreadMessageDao(db.em),
         runDao,
         new AgentEventBus(),
-        { oweKeyNote: () => true } as never,
+        { oweKeyNote: () => true, readTextThrough: () => undefined } as never,
         { warn: async () => undefined } as never,
       ),
       new TaskDao(db.em),

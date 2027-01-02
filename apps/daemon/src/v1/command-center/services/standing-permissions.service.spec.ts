@@ -139,7 +139,7 @@ describe('a permission the user gave the manager', () => {
       new ThreadMessageDao(db.em),
       new RunDao(db.em),
       bus,
-      {} as AgentSessionRegistry,
+      { readTextThrough: () => undefined } as unknown as AgentSessionRegistry,
       { warn: async () => undefined } as unknown as RunNoticeWriter,
     );
     const answers = new AnswerImagesService(

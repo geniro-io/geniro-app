@@ -13,6 +13,7 @@ import type {
   AgentSession,
   AgentTurnHandle,
   AgentTurnInput,
+  FollowUpMessage,
   SessionCloseCause,
 } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
@@ -410,6 +411,8 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
   private readonly runUsedAt = new Map<string, number>();
   private shuttingDown = false;
   private owedNotes: OwedNoteSource | null = null;
+  private givenText: (runId: string, text: string) => string = (_, text) =>
+    text;
   /** Writes a once-only notice to its run; installed by `RunNoticeWriter`. */
   tellRunOnce: ((runId: string, notice: AgentEvent) => void) | null = null;
   /** Every process {@link closeAll} has signalled, until the daemon is gone. */
@@ -585,6 +588,11 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     return true;
   }
 
+  /** Installed by the mailbox: what every agent is given passes through it, in the tick it is given. */
+  readTextThrough(given: (runId: string, text: string) => string): void {
+    this.givenText = given;
+  }
+
   /** Installed by the source of notes that outlive the daemon. */
   carryNotesOf(source: OwedNoteSource): void {
     this.owedNotes = source;
@@ -635,7 +643,10 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     const { prompt } = turn;
     const ask = (): AgentTurnInput => ({
       ...turn,
-      prompt: typeof prompt === 'string' ? prompt : prompt(),
+      prompt: this.givenText(
+        runIdOfSessionKey(runId),
+        typeof prompt === 'string' ? prompt : prompt(),
+      ),
     });
     const emit = onEvent;
     onEvent = (event) =>
@@ -1496,7 +1507,13 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
       this.noteUsed(runId);
       this.arm(runId, entry);
     });
-    return handle;
+    return Object.assign(Object.create(handle) as AgentTurnHandle, {
+      sendUserMessage: (message: FollowUpMessage) =>
+        handle.sendUserMessage({
+          ...message,
+          text: this.givenText(runIdOfSessionKey(runId), message.text),
+        }),
+    });
   }
 
   /**

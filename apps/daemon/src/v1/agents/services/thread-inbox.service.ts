@@ -39,6 +39,7 @@ import {
   threadMessageNotDeliveredNote,
   threadMessageNotDeliveredSentence,
   UNTITLED_THREAD,
+  withoutEndedReturns,
 } from '../utils/thread-message-text';
 import { isMessageableThread } from '../utils/thread-runs';
 import { AgentEventBus } from './agent-events.bus';
@@ -91,6 +92,8 @@ export class ThreadInboxService {
   private readonly over = new Set<string>();
   /** The permission a question of the thread is about to be given back with. */
   private readonly returning = new Map<string, string>();
+  /** What a question may still be given back with, by {@link returnKey}; one of an earlier launch is put here at boot. */
+  private readonly returnable = new Set<string>();
 
   constructor(
     private readonly em: EntityManager,
@@ -99,7 +102,37 @@ export class ThreadInboxService {
     private readonly bus: AgentEventBus,
     private readonly sessions: AgentSessionRegistry,
     private readonly notices: RunNoticeWriter,
-  ) {}
+  ) {
+    this.sessions.readTextThrough((runId, text) => this.textGiven(runId, text));
+  }
+
+  /** Boot, before any turn: what the threads here may still do. */
+  async restoreReturnable(): Promise<void> {
+    for (const { row, permission, isEnd } of await this.permissionsOf(null)) {
+      if (!isEnd) {
+        this.returnable.add(returnKey(row.toRunId, permission));
+      }
+    }
+  }
+
+  /**
+   * `text` as the thread's agent is given it in this tick, however long ago it
+   * was written: a question is given back in it only while the permission
+   * stands.
+   */
+  textGiven(runId: string, text: string): string {
+    return withoutEndedReturns(
+      text,
+      (permission) =>
+        this.returnable.has(returnKey(runId, permission)) &&
+        Date.parse(permission.until) > Date.now(),
+    );
+  }
+
+  /** Whether `answer` gives a question back with a permission that is over: the question is the user's again. */
+  returnEnded(runId: string, answer: string): boolean {
+    return this.textGiven(runId, answer) !== answer;
+  }
 
   /**
    * The mailbox of a thread on another machine is there; what was sent to it is
@@ -327,6 +360,7 @@ export class ThreadInboxService {
     },
   ): Promise<{ endedAt: string; word: ThreadMessage | null }> {
     let ending: string[] = [];
+    let unreturned: string[] = [];
     const end = () =>
       this.em.fork().transactional(async (em) => {
         const kept = await this.permissionsOf(toRunId, em);
@@ -366,6 +400,9 @@ export class ThreadInboxService {
         for (const id of ending) {
           this.over.add(id);
         }
+        unreturned = over
+          .map(({ permission: one }) => returnKey(toRunId, one))
+          .filter((key) => this.returnable.delete(key));
         await this.messages.dropPermissions(ending, em);
         const word = await this.messages.create(
           {
@@ -387,6 +424,9 @@ export class ThreadInboxService {
       end().catch((error: unknown) => {
         for (const id of ending) {
           this.over.delete(id);
+        }
+        for (const key of unreturned) {
+          this.returnable.add(key);
         }
         throw error;
       }),
@@ -516,6 +556,9 @@ export class ThreadInboxService {
         this.returning.delete(toRunId);
       } else {
         this.returning.set(toRunId, last.row.id);
+      }
+      for (const { permission } of held) {
+        this.returnable.add(returnKey(toRunId, permission));
       }
     });
   }
@@ -884,6 +927,11 @@ interface KeptPermission {
   /** The word that it is over, not what gave it. */
   isEnd: boolean;
 }
+
+const returnKey = (
+  runId: string,
+  permission: Pick<ThreadPermission, 'givenAt'>,
+): string => `${runId} ${permission.givenAt}`;
 
 const givenAt = (permission: ThreadPermission): number =>
   Date.parse(permission.givenAt);

@@ -359,6 +359,7 @@ import {
 } from '../utils/standing-questions';
 import type { StartedBy } from '../utils/started-by';
 import { DATED_BY_STOP, lastSignOfWork } from '../utils/stop-dated-row';
+import { storedQuestion } from '../utils/stored-question';
 import { withoutBreakdown } from '../utils/stored-reading';
 import { memberQuestionIds } from '../utils/team-member-questions';
 import {
@@ -1919,7 +1920,78 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.releaseHeldReplies(runId);
       return;
     }
-    void this.sendCardReply(runId, reply);
+    for (const live of this.stillReplies(runId, [reply])) {
+      void this.sendCardReply(runId, live);
+    }
+  }
+
+  /** `replies` without the questions given back with a permission that ended meanwhile: each is put to the user again. */
+  private stillReplies(
+    runId: string,
+    replies: readonly CardReply[],
+  ): CardReply[] {
+    return replies.filter((reply) => {
+      const [cardId] = reply.answers;
+      if (
+        cardId === undefined ||
+        this.deleting.has(runId) ||
+        this.archiving.has(runId) ||
+        this.threadInbox?.returnEnded(runId, reply.text) !== true
+      ) {
+        return true;
+      }
+      this.leavingReplies.set(reply, runId);
+      void this.askUserAgain(runId, cardId).then(async (asked) => {
+        this.leavingReplies.delete(reply);
+        if (!asked) {
+          await this.sendCardReply(runId, reply);
+          return;
+        }
+        await this.answerOutbox?.handedOver(runId, reply.answers);
+        reply.settled?.();
+      });
+      return false;
+    });
+  }
+
+  /** Boot: a question the last launch was giving back is the user's again when that is over. */
+  async askAgainLeftOver(
+    runId: string,
+    { cardId, text }: { cardId: string; text: string },
+  ): Promise<boolean> {
+    return (
+      this.threadInbox?.returnEnded(runId, text) === true &&
+      (await this.askUserAgain(runId, cardId))
+    );
+  }
+
+  /** Put the question of a card that reads as answered on a new one; false when it cannot be. */
+  private async askUserAgain(runId: string, cardId: string): Promise<boolean> {
+    try {
+      const em = this.em.fork();
+      const question = await storedQuestion(this.itemDao, runId, cardId, em);
+      if (question === null) {
+        return false;
+      }
+      const { asked, payload } = question;
+      if (await this.standsAlready(runId, asked)) {
+        return true;
+      }
+      const requestId = randomUUID();
+      const { status } = await this.commitDeferredCard(
+        em,
+        runId,
+        { kind: 'question', requestId, ...asked },
+        { ...payload, id: requestId },
+        'the question could not be put again',
+      );
+      return status === 'posted';
+    } catch (err) {
+      this.logger.error(
+        `run ${runId} could not put its question again: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return false;
+    }
   }
 
   /** Take `requestId` off the cards this run is parked on; the others keep their place. */
@@ -2529,21 +2601,24 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (stopped && answers.length > 0) {
       this.giveUpReplies(runId, answers);
     }
-    const kept = stopped
+    const waiting = stopped
       ? held.filter((reply) => !answers.includes(reply))
       : held;
-    if (kept.length > 0 && this.mustHoldVerdict(runId)) {
-      this.heldReplies.set(runId, kept);
+    if (waiting.length > 0 && this.mustHoldVerdict(runId)) {
+      this.heldReplies.set(runId, waiting);
       return;
     }
     this.heldReplies.delete(runId);
+    const kept = this.stillReplies(runId, waiting);
     if (kept.length === 0) {
       return;
     }
     // Answers and typed notes are the user's messages, a verdict a note of Geniro's: each kind opens a turn of its own.
     const notes = kept.filter((reply) => reply.typedAt !== undefined);
     const next =
-      [stopped ? [] : answers, notes].find(({ length }) => length > 0) ?? kept;
+      [answers.filter((reply) => kept.includes(reply)), notes].find(
+        ({ length }) => length > 0,
+      ) ?? kept;
     const rest = kept.filter((reply) => !next.includes(reply));
     if (rest.length > 0) {
       this.heldReplies.set(runId, rest);
@@ -8875,10 +8950,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * same turn (measured — 14 seconds later on the reported run), and a map
        * outliving the turn would offer a card the sweep has already closed.
        */
-      const standingQuestions = new StandingQuestions((requestId) => {
-        void this.answerOutbox?.handedOver(runId, [requestId]);
-        heldAnswers.get(requestId)?.();
-      });
+      const standingQuestions = new StandingQuestions(
+        (requestId) => {
+          void this.answerOutbox?.handedOver(runId, [requestId]);
+          heldAnswers.get(requestId)?.();
+        },
+        (outcome) =>
+          outcome.status === 'answered' &&
+          this.threadInbox?.returnEnded(runId, outcome.answer) === true,
+      );
       /** What ends the wait on each answer given while no ask was on the line. */
       const heldAnswers = new Map<string, () => void>();
       /** What each of this turn's own cards asks, by request id, for a hand-over at its end. */

@@ -131,6 +131,22 @@ describe('AnswerOutbox', () => {
     ]);
   });
 
+  it('shows nothing for what the next launch put back to the user as a question', async () => {
+    await outbox().accept('run-1', 'card-1', 'Go on.', 'worker');
+    await outbox().accept('run-2', 'card-2', 'Indigo');
+    const askAgain = vi.fn(async (run: { id: string }) => run.id === 'run-1');
+    await outbox().reportLeftOver(askAgain);
+
+    expect(askAgain.mock.calls[0]).toEqual([
+      expect.objectContaining({ id: 'run-1' }),
+      { cardId: 'card-1', text: 'Go on.', memberId: 'worker' },
+    ]);
+    expect(notSent.mock.calls).toEqual([
+      ['run-2', [], undefined, 'Indigo', 'card-2'],
+    ]);
+    expect(rows.get('run-1')!.undeliveredAnswers).toBeNull();
+  });
+
   it('shows at the next launch what the last one left, once, and only in this profile’s runs', async () => {
     const before = outbox();
     await before.accept('run-1', 'card-1', 'Amber');

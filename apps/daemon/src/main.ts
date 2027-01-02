@@ -52,6 +52,7 @@ import { PullRequestCaptureService } from './v1/agents/services/pull-request-cap
 import { RunNoticeWriter } from './v1/agents/services/run-notice.writer';
 import { StrandedChildReaper } from './v1/agents/services/stranded-child-reaper.service';
 import { StrandedWorkReconcileService } from './v1/agents/services/stranded-work-reconcile.service';
+import { ThreadInboxService } from './v1/agents/services/thread-inbox.service';
 import { WallWorkService } from './v1/agents/services/wall-work.service';
 import {
   CHILD_JOURNAL_FILE_NAME,
@@ -448,13 +449,21 @@ bootstrapper.addExtension(
       // answer that later" comes back. AFTER the schema sync for the same
       // reason as its neighbours; it reads the `runs` table.
       await app.get(ChatService).rehydrateDeferredQuestions();
-      // And say of every answer the last daemon accepted and never handed over
-      // that it was not sent.
-      await app.get(AnswerOutbox).reportLeftOver();
       // And every standing team proposal card, for the same reason.
       await app.get(TeamProposalService).rehydrate();
       // And a team lead's standing project-instructions card.
       await app.get(TeamCardsService).rehydrate();
+      // And say of every answer the last daemon accepted and never handed over
+      // that it was not sent; a question given back with a permission that is
+      // over goes to the user again.
+      await app.get(ThreadInboxService).restoreReturnable();
+      await app
+        .get(AnswerOutbox)
+        .reportLeftOver((run, answer) =>
+          app
+            .get(run.teamId === null ? ChatService : TeamCardsService)
+            .askAgainLeftOver(run.id, answer),
+        );
       // And the cards goals stand on, in chats and team runs alike.
       await app.get(GoalCardsService).rehydrate();
 

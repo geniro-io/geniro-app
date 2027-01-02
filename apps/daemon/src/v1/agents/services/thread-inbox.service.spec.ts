@@ -8,7 +8,10 @@ import type {
   ThreadPermission,
 } from '../chat.types';
 import { ThreadMessageDao } from '../dao/thread-message.dao';
-import { THREAD_INBOX_MAX_WAITING } from '../utils/thread-message-text';
+import {
+  returnedQuestion,
+  THREAD_INBOX_MAX_WAITING,
+} from '../utils/thread-message-text';
 
 const FROM = {
   runId: 'sender',
@@ -659,6 +662,69 @@ describe('ThreadInboxService — a permission of the user', () => {
     expect(db.service.returnsQuestion('target')).toBe(true);
     await expect(end(STANDS)).resolves.toMatchObject({
       word: { status: 'waiting' },
+    });
+  });
+
+  describe('a question given back with it', () => {
+    const answer = [
+      `Merge?: ${returnedQuestion(STANDS)}`,
+      'Which name?: Amber',
+    ].join('\n');
+
+    beforeEach(async () => {
+      await give(STANDS);
+      await db.service.permissionRead('target');
+    });
+
+    it('reaches the agent as it is while the permission stands', () => {
+      expect(db.service.textGiven('target', answer)).toBe(answer);
+      expect(db.service.returnEnded('target', answer)).toBe(false);
+    });
+
+    it('carries none of its words once it ended, and keeps what the user answered beside it', async () => {
+      await end(STANDS);
+      const given = db.service.textGiven('target', answer);
+      expect(given).not.toContain(STANDS.words);
+      expect(given).toMatch(
+        /^Merge\?: \(Geniro was giving this question back[^\n]*\)\nWhich name\?: Amber$/,
+      );
+      expect(db.service.returnEnded('target', answer)).toBe(true);
+    });
+
+    it('carries none of them past its time, in another thread, or cut off by the length of an answer', () => {
+      const short = answer.slice(0, answer.indexOf(STANDS.words) + 5);
+      expect(db.service.returnEnded('target', short)).toBe(false);
+      expect(db.service.textGiven('other', short)).toMatch(/ask it again\.\)$/);
+      vi.setSystemTime(Date.parse(STANDS.until) + 1);
+      expect(db.service.returnEnded('target', answer)).toBe(true);
+    });
+
+    it('is not taken up by one given later', async () => {
+      await end(STANDS);
+      await give({ ...STANDS, givenAt: '2026-12-31T22:00:00.000Z' });
+      await db.service.permissionRead('target');
+      expect(db.service.returnEnded('target', answer)).toBe(true);
+    });
+
+    it('stands when its end could not be written', async () => {
+      vi.spyOn(
+        ThreadMessageDao.prototype,
+        'dropPermissions',
+      ).mockRejectedValueOnce(new Error('disk full'));
+      await expect(end(STANDS)).rejects.toThrow('disk full');
+      expect(db.service.returnEnded('target', answer)).toBe(false);
+    });
+
+    it.each([
+      ['stands', false],
+      ['ended', true],
+    ])('is known after a restart: %s', async (_how, isOver) => {
+      if (isOver) {
+        await end(STANDS);
+      }
+      const next = db.restarted();
+      await next.restoreReturnable();
+      expect(next.returnEnded('target', answer)).toBe(isOver);
     });
   });
 

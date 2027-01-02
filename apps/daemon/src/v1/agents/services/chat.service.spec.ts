@@ -56,7 +56,10 @@ import { NO_COMMANDS } from '../__tests__/no-commands';
 import { NO_STOPS } from '../__tests__/no-stops';
 import { notifyBrokerForSpecs } from '../__tests__/notify-broker';
 import { pluginProposal } from '../__tests__/plugin-proposal';
-import { permittedMailbox } from '../__tests__/thread-inbox-db';
+import {
+  permittedMailbox,
+  returningMailbox,
+} from '../__tests__/thread-inbox-db';
 import { freshVocabularyStore } from '../adapters/__tests__/fresh-vocabulary-store';
 import type {
   AgentApprovalMode,
@@ -5348,6 +5351,194 @@ describe('ChatService', () => {
         await userQuestions.ask(run.id, SINGLE_AGENT_NODE, QUESTIONS, null),
       ).toEqual({ status: 'answered', answer: 'Standard' });
       await settle(cursor);
+    });
+
+    describe('given back with a permission that ended before the agent had it', () => {
+      const WORDS = 'merge it yourselves';
+      const QUESTIONS = [
+        { question: 'Merge it?', options: [{ label: 'Yes' }] },
+      ];
+      const promptsOf = (agent: { start: { mock: { calls: unknown[][] } } }) =>
+        agent.start.mock.calls.map(
+          ([input]) => (input as AgentTurnInput).prompt,
+        );
+      const rowsOf = (itemDao: FakeItemDao, kind: string) =>
+        itemDao.items
+          .filter((item) => item.kind === kind)
+          .map((item) => JSON.parse(item.payload) as { id: string });
+
+      /** Given back while `agentKind` works and no call of its waits for it. */
+      async function givenBack(agentKind: 'claude' | 'cursor-agent') {
+        const mailbox = await returningMailbox(WORDS);
+        const built = setup({ threadInbox: mailbox.service });
+        built.sessions.readTextThrough((runId, text) =>
+          mailbox.service.textGiven(runId, text),
+        );
+        const run = await built.service.createChat({ agentKind, cwd: dir });
+        await built.service.sendMessage(run.id, 'hello');
+        const agent = agentKind === 'claude' ? built.claude : built.cursor;
+        agent.handles[0]!.sendUserMessage.mockReturnValue(false);
+        const call = new AbortController();
+        const asked = built.userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          QUESTIONS,
+          null,
+          call.signal,
+        );
+        await drain();
+        call.abort();
+        await asked;
+        const [card] = built.approvals.listByRun(run.id);
+        const answer = await mailbox.giveBack(run.id);
+        built.approvals.resolve(run.id, card!.requestId, true, answer);
+        await drain();
+        return {
+          ...built,
+          agent,
+          run,
+          card: card!,
+          end: () => mailbox.end(run.id),
+        };
+      }
+
+      it('is the user’s again when the agent asks it again', async () => {
+        const { agent, userQuestions, approvals, runDao, run, card, end } =
+          await givenBack('claude');
+        await end();
+
+        const retry = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          QUESTIONS,
+          null,
+        );
+        await card.handedOver;
+        await drain();
+        const [again] = approvals.listByRun(run.id);
+        expect(again!.requestId).not.toBe(card.requestId);
+        expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+
+        approvals.resolve(run.id, again!.requestId, true, 'Yes');
+        await expect(retry).resolves.toEqual({
+          status: 'answered',
+          answer: 'Yes',
+        });
+        await settle(agent);
+        await drain();
+        expect(agent.start).toHaveBeenCalledTimes(1);
+      });
+
+      it.each(['claude', 'cursor-agent'] as const)(
+        'is the user’s again when it was to go as the next message of %s, and their answer goes out once',
+        async (agentKind) => {
+          const { agent, approvals, itemDao, runDao, run, card, end } =
+            await givenBack(agentKind);
+          await end();
+          await settle(agent);
+          await card.handedOver;
+          await drain();
+
+          expect(agent.start).toHaveBeenCalledTimes(1);
+          const requests = rowsOf(itemDao, 'approval_request');
+          expect(requests).toHaveLength(2);
+          const [again] = approvals.listByRun(run.id);
+          expect(again).toMatchObject({
+            requestId: requests[1]!.id,
+            deferred: true,
+          });
+          expect(requests[1]).toEqual({ ...requests[0], id: again!.requestId });
+          expect(runDao.runs.get(run.id)!.pendingQuestion).toContain(
+            'Merge it?',
+          );
+          expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
+
+          approvals.resolve(run.id, again!.requestId, true, 'Yes');
+          await drain();
+          await drain();
+          await settle(agent);
+          await drain();
+          expect(promptsOf(agent)).toHaveLength(2);
+          expect(promptsOf(agent)[1]).toContain('Yes');
+          expect(promptsOf(agent)[1]).not.toContain(WORDS);
+        },
+      );
+
+      it('goes out as the next message while the permission stands', async () => {
+        const { agent, approvals, run } = await givenBack('cursor-agent');
+        await settle(agent);
+        await drain();
+
+        expect(promptsOf(agent)).toHaveLength(2);
+        expect(promptsOf(agent)[1]).toContain(WORDS);
+        expect(approvals.listByRun(run.id)).toEqual([]);
+        await settle(agent);
+      });
+
+      it('is left to the user by the turn that was starting to give it', async () => {
+        const { service, agent, runDao, run, end } =
+          await givenBack('cursor-agent');
+        const read = runDao.readPendingContext.bind(runDao);
+        vi.spyOn(runDao, 'readPendingContext').mockImplementationOnce(
+          async (...args) => {
+            await end();
+            return read(...args);
+          },
+        );
+        await settle(agent);
+        await drain();
+
+        expect(promptsOf(agent)).toHaveLength(2);
+        expect(promptsOf(agent)[1]).not.toContain(WORDS);
+        expect(promptsOf(agent)[1]).toContain('ask it again');
+        await service.cancel(run.id);
+        await settle(agent);
+      });
+
+      it('carries none of its words when the message it went out in is sent again', async () => {
+        const { service, agent, run, end } = await givenBack('cursor-agent');
+        await settle(agent);
+        await drain();
+        agent.emit({ type: 'session', sessionId: 'sess-1' });
+        agent.emit({ type: 'error', message: 'the network went away' });
+        agent.finish();
+        await drain();
+        await end();
+        await service.retry(run.id);
+        await drain();
+
+        expect(promptsOf(agent)).toHaveLength(3);
+        expect(promptsOf(agent)[2]).toContain('ask it again');
+        expect(promptsOf(agent)[2]).not.toContain(
+          'the user let threads go on without them',
+        );
+        await settle(agent);
+      });
+
+      it.each([
+        ['ended', 1],
+        ['stands', 0],
+      ])(
+        'left by the last launch goes to the user again only when the permission is over: it %s',
+        async (how, asked) => {
+          const { service, approvals, itemDao, runDao, run, card, end } =
+            await givenBack('cursor-agent');
+          if (how === 'ended') {
+            await end();
+          }
+          const [left] = JSON.parse(
+            runDao.runs.get(run.id)!.undeliveredAnswers!,
+          ) as { cardId: string; text: string }[];
+          expect(left!.cardId).toBe(card.requestId);
+
+          await expect(service.askAgainLeftOver(run.id, left!)).resolves.toBe(
+            how === 'ended',
+          );
+          expect(approvals.listByRun(run.id)).toHaveLength(asked);
+          expect(rowsOf(itemDao, 'approval_request')).toHaveLength(1 + asked);
+          await service.cancel(run.id);
+        },
+      );
     });
 
     describe('an answer no ask came back for', () => {

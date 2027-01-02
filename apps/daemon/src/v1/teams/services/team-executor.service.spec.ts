@@ -44,7 +44,10 @@ import { NO_STOPS } from '../../agents/__tests__/no-stops';
 import { notifyBrokerForSpecs } from '../../agents/__tests__/notify-broker';
 import { pluginProposal } from '../../agents/__tests__/plugin-proposal';
 import { teamNoteBrokerOver } from '../../agents/__tests__/team-note-broker';
-import { permittedMailbox } from '../../agents/__tests__/thread-inbox-db';
+import {
+  permittedMailbox,
+  returningMailbox,
+} from '../../agents/__tests__/thread-inbox-db';
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
 import type {
   AdapterConfig,
@@ -17721,6 +17724,44 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
     });
 
+    it('hands the next member a question given back to member 1 without a permission that ended since', async () => {
+      const mailbox = await returningMailbox('merge it yourselves');
+      const { service, claude, cursor, sessions } = setup(4870, {
+        threadInbox: mailbox.service,
+      });
+      sessions.readTextThrough((runId, text) =>
+        mailbox.service.textGiven(runId, text),
+      );
+      const run = await service.startRun({
+        slug: 'root-pool',
+        team: ROOT_POOL_WF,
+        cwd: dir,
+        prompt: 'first',
+      });
+      await drain();
+      completeTurn(claude.starts[0]!, 'first done');
+      await drain();
+      await service.sendMessage(run.id, await mailbox.giveBack(run.id));
+      await drain();
+      expect(claude.starts[1]!.input.prompt).toContain(
+        'the user let threads go on without them',
+      );
+
+      await mailbox.end(run.id);
+      claude.starts[1]!.emit({
+        type: 'error',
+        message: "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+      });
+      claude.starts[1]!.finish();
+      await drain();
+
+      const { prompt } = cursor.starts[0]!.input;
+      expect(prompt).toContain('ask it again');
+      expect(prompt).not.toContain('the user let threads go on without them');
+      completeTurn(cursor.starts[0]!, 'done');
+      await drain();
+    });
+
     it('starts a new run on member 2 while member 1 is still spent from another run', async () => {
       const { service, claude, cursor, callBroker, itemDao } = setup();
       const first = await service.startRun({
@@ -32953,9 +32994,12 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     { question: 'Which database?', options: [{ label: 'Postgres' }] },
   ];
 
-  function questionSetup(answerOutbox?: AnswerOutbox) {
+  function questionSetup(
+    answerOutbox?: AnswerOutbox,
+    threadInbox?: ThreadInboxService,
+  ) {
     const userQuestions = new UserQuestionBroker();
-    const harness = setup(4870, { userQuestions, answerOutbox });
+    const harness = setup(4870, { userQuestions, answerOutbox, threadInbox });
     const deferred: {
       memberId: string;
       title: string | null;
@@ -35164,6 +35208,53 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     expect(
       itemDao.items.filter((i) => i.kind === 'approval_request'),
     ).toHaveLength(1);
+    completeTurn(cursor.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('puts a question given back with a permission to the user again when it ended before the agent asked again', async () => {
+    const mailbox = await returningMailbox('merge it yourselves');
+    const { service, cursor, userQuestions, approvals } = questionSetup(
+      undefined,
+      mailbox.service,
+    );
+    cursor.holdsQuestionCallsOpen = true;
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const gaveUp = new AbortController();
+    const first = userQuestions.ask(
+      run.id,
+      'a',
+      QUESTIONS,
+      null,
+      gaveUp.signal,
+    );
+    await drain();
+    gaveUp.abort();
+    await first;
+    const [card] = approvals.listByRun(run.id);
+    approvals.resolve(
+      run.id,
+      card!.requestId,
+      true,
+      await mailbox.giveBack(run.id),
+    );
+    await mailbox.end(run.id);
+
+    const retry = userQuestions.ask(run.id, 'a', QUESTIONS, null);
+    await drain();
+    const [again] = approvals.listByRun(run.id);
+    expect(again!.requestId).not.toBe(card!.requestId);
+    approvals.resolve(run.id, again!.requestId, true, 'Postgres');
+    await expect(retry).resolves.toEqual({
+      status: 'answered',
+      answer: 'Postgres',
+    });
     completeTurn(cursor.starts[0]!, 'done');
     await drain();
   });

@@ -1,6 +1,7 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
+import type { Run } from '../../runs/entity/run.entity';
 import {
   type AttachmentWire,
   AttachmentWireSchema,
@@ -157,8 +158,16 @@ export class AnswerOutbox {
     }
   }
 
-  /** Boot: what the previous daemon accepted and handed to nobody. */
-  async reportLeftOver(): Promise<void> {
+  /**
+   * Boot: what the previous daemon accepted and handed to nobody. `askAgain`
+   * answers true for one it put back to the user as a question.
+   */
+  async reportLeftOver(
+    askAgain: (
+      run: Pick<Run, 'id' | 'teamId'>,
+      answer: { cardId: string; text: string; memberId?: string },
+    ) => Promise<boolean> = () => Promise.resolve(false),
+  ): Promise<void> {
     try {
       const listed = await this.runDao.listRunsWithUndeliveredAnswers(
         this.em.fork(),
@@ -166,7 +175,10 @@ export class AnswerOutbox {
       const runs = this.profiles ? await this.profiles.ownedOf(listed) : listed;
       for (const run of runs) {
         for (const { cardId, answer } of answersIn(run.undeliveredAnswers)) {
-          await this.show(run.id, cardId, answer);
+          const { text, memberId } = answer;
+          if (!(await askAgain(run, { cardId, text, memberId }))) {
+            await this.show(run.id, cardId, answer);
+          }
         }
         await this.runDao.setUndeliveredAnswers(run.id, null, this.em.fork());
       }

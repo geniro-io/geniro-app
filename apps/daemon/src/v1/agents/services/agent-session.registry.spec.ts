@@ -103,6 +103,7 @@ class FakeSession implements AgentSession {
   pid: number | null = null;
   /** Every input a turn was opened with, in order. */
   inputs: AgentTurnInput[] = [];
+  followUps: string[] = [];
   private settle: (() => void) | null = null;
 
   ask(): Promise<null> {
@@ -137,7 +138,10 @@ class FakeSession implements AgentSession {
         void this.endTurn();
       },
       respondApproval: () => true,
-      sendUserMessage: () => true,
+      sendUserMessage: ({ text }) => {
+        this.followUps.push(text);
+        return true;
+      },
       attributableDelegate: (): string | null => null,
       setApprovalMode: () => true,
     };
@@ -325,6 +329,26 @@ describe('AgentSessionRegistry — reusing a run’s process', () => {
     expect(sessions).toHaveLength(1);
     expect(at(sessions, 0).turns).toBe(2);
     expect(at(sessions, 0).closes).toBe(0);
+  });
+
+  it('gives an agent every text as it reads in the moment it is given: a first prompt, a later one, a follow-up', async () => {
+    const registry = new AgentSessionRegistry();
+    const { adapter, sessions, next } = fakeAdapter();
+    let mark = 'early';
+    registry.readTextThrough((runId, text) => `${runId} ${mark}: ${text}`);
+    const key = nodeSessionKey('run-1', 'a');
+
+    registry.startTurn(key, adapter, INPUT, noop);
+    await next().endTurn();
+    mark = 'late';
+    const handle = registry.startTurn(key, adapter, INPUT, noop);
+    handle.sendUserMessage({ text: 'more' });
+
+    expect(at(sessions, 0).inputs.map(({ prompt }) => prompt)).toEqual([
+      'run-1 early: p',
+      'run-1 late: p',
+    ]);
+    expect(at(sessions, 0).followUps).toEqual(['run-1 late: more']);
   });
 
   it('keeps one process per run, not one shared between runs', async () => {

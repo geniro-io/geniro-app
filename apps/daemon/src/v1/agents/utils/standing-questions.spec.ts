@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { type HostQuestion, type HostQuestionOutcome } from '../chat.types';
-import { sameQuestions, StandingQuestions } from './standing-questions';
+import {
+  askThroughStanding,
+  sameQuestions,
+  StandingQuestions,
+} from './standing-questions';
 
 const QUESTIONS: HostQuestion[] = [
   { question: 'Which database?', options: [{ label: 'SQLite' }] },
@@ -149,6 +153,37 @@ describe('StandingQuestions — the call gave up before the user answered', () =
     });
     // Collected once and forgotten — a second retry must not be handed it again.
     expect(cards.peek(key)).toBeUndefined();
+  });
+
+  it('puts the question again when the answer held for the retry is void by then', async () => {
+    const settled: string[] = [];
+    const cards = new StandingQuestions(
+      (id) => settled.push(id),
+      (outcome) => outcome.status === 'answered' && outcome.answer === 'Go on.',
+    );
+    const key = StandingQuestions.keyFor(null, QUESTIONS);
+    const first = vi.fn();
+    const card = cards.open(key, 'req-1', first);
+    cards.detach(card, first);
+    cards.deliver(key, card, { status: 'answered', answer: 'Go on.' });
+
+    const retry = askThroughStanding(
+      cards,
+      key,
+      undefined,
+      async () => 'req-2',
+      () => undefined,
+    );
+    await vi.waitFor(() => expect(cards.peek(key)?.requestId).toBe('req-2'));
+    expect(settled).toEqual(['req-1']);
+    cards.deliver(key, cards.peek(key)!, {
+      status: 'answered',
+      answer: 'SQLite',
+    });
+    await expect(retry).resolves.toEqual({
+      status: 'answered',
+      answer: 'SQLite',
+    });
   });
 
   it('says an answer found nobody, and gives up at the turn’s end what no retry collected', () => {

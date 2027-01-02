@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakeEntityManager } from '../../agents/__tests__/fake-entity-manager';
 import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import { pluginProposal } from '../../agents/__tests__/plugin-proposal';
+import { returningMailbox } from '../../agents/__tests__/thread-inbox-db';
 import {
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
@@ -29,6 +30,7 @@ import type { ProfileIdentityService } from '../../agents/services/profile-ident
 import type { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
 import type { ResourceCardService } from '../../agents/services/resource-card.service';
+import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { QUESTION_ALREADY_STANDING } from '../../agents/utils/pending-question';
 import { readMemberQuestions } from '../../agents/utils/team-member-questions';
 import { serializeTeamProjectCard } from '../../agents/utils/team-project-card';
@@ -82,6 +84,7 @@ function harness(
     Promise.resolve({ status: 'saved', instructionsRevision: 3 }),
   profiles?: ProfileIdentityService,
   answerOutbox?: Pick<AnswerOutbox, 'accept' | 'handedOver' | 'notSent'>,
+  threadInbox?: ThreadInboxService,
 ) {
   const runs = new Map<string, FakeRun>([
     [
@@ -228,6 +231,8 @@ function harness(
     { write: writeResource } as unknown as ResourceCardService,
     profiles,
     answerOutbox as AnswerOutbox | undefined,
+    undefined,
+    threadInbox,
   );
   const rowsOf = (kind: string) => rows.filter((row) => row.kind === kind);
   return {
@@ -991,6 +996,112 @@ describe('TeamCardsService — a member’s own question', () => {
       [second],
       'the run is gone',
     );
+  });
+
+  describe('a question given back with a permission', () => {
+    const WORDS = 'merge it yourselves';
+
+    async function givenBack() {
+      const mailbox = await returningMailbox(WORDS);
+      const answerOutbox = {
+        accept: vi.fn(async () => {}),
+        handedOver: vi.fn(async () => {}),
+        notSent: vi.fn(async () => {}),
+      };
+      const built = harness(
+        undefined,
+        undefined,
+        answerOutbox,
+        mailbox.service,
+      );
+      await built.service.askMember(RUN, 'worker', QUESTIONS, null);
+      const [card] = built.approvals.listByRun(RUN);
+      const answer = await mailbox.giveBack(RUN);
+      const end = () => mailbox.end(RUN);
+      /** The user's question stands again, under a card of its own. */
+      const isAskedAgain = () => {
+        const requests = built.rowsOf('approval_request');
+        expect(requests).toHaveLength(2);
+        const { id } = requests[1]!.payload;
+        expect(id).not.toBe(card!.requestId);
+        expect(requests[1]).toEqual({
+          ...requests[0],
+          payload: { ...requests[0]!.payload, id },
+        });
+        expect(built.approvals.listByRun(RUN)).toMatchObject([
+          { requestId: id, memberId: 'worker', deferred: true },
+        ]);
+        expect(built.runs.get(RUN)!.pendingMemberQuestions).toContain(id);
+        expect(answerOutbox.handedOver).toHaveBeenCalledWith(RUN, [
+          card!.requestId,
+        ]);
+        expect(answerOutbox.notSent).not.toHaveBeenCalled();
+      };
+      return { ...built, answerOutbox, card: card!, answer, end, isAskedAgain };
+    }
+
+    it('is the user’s again when it ended before the member was told of it', async () => {
+      const { service, useMemberQuestionCards, ...t } = await givenBack();
+      service.onModuleInit();
+      const [cards] = useMemberQuestionCards.mock.calls[0] as [
+        MemberQuestionCards,
+      ];
+      await t.end();
+      const settled = vi.fn();
+      cards.tell(
+        RUN,
+        'worker',
+        t.card.requestId,
+        { status: 'answered', answer: t.answer },
+        settled,
+      );
+      await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+      expect(t.wakeLead).not.toHaveBeenCalled();
+      t.approvals.abandon(RUN, t.card.requestId);
+      t.isAskedAgain();
+    });
+
+    it('is the user’s again when it ended while the member’s wake waited for its turn', async () => {
+      const t = await givenBack();
+      t.approvals.resolve(RUN, t.card.requestId, true, t.answer);
+      await settle(t.wakeLead);
+      const [call] = t.wakeLead.mock.calls as unknown as unknown[][];
+      const isWithdrawn = call![5] as () => boolean;
+      expect(isWithdrawn()).toBe(false);
+
+      await t.end();
+      expect(isWithdrawn()).toBe(true);
+      expect(isWithdrawn()).toBe(true);
+      await t.card.handedOver;
+      t.isAskedAgain();
+    });
+
+    it('is the user’s again when the member asks it again first', async () => {
+      const t = await givenBack();
+      t.approvals.resolve(RUN, t.card.requestId, true, t.answer);
+      await settle(t.wakeLead);
+      await t.end();
+
+      await expect(
+        t.service.askMember(RUN, 'worker', QUESTIONS, null),
+      ).resolves.toEqual({ status: 'posted' });
+      t.isAskedAgain();
+      const [call] = t.wakeLead.mock.calls as unknown as unknown[][];
+      expect((call![5] as () => boolean)()).toBe(true);
+    });
+
+    it('left by the last launch is the user’s again only when it ended', async () => {
+      const t = await givenBack();
+      const left = {
+        cardId: t.card.requestId,
+        text: t.answer,
+        memberId: 'worker',
+      };
+      await expect(t.service.askAgainLeftOver(RUN, left)).resolves.toBe(false);
+      await t.end();
+      await expect(t.service.askAgainLeftOver(RUN, left)).resolves.toBe(true);
+      expect(t.rowsOf('approval_request')).toHaveLength(2);
+    });
   });
 
   it('wakes the member with a "/compact" answer as the user’s words', async () => {

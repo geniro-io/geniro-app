@@ -112,16 +112,42 @@ export function permissionPrompt({
     '- Do not ask the user what it already answers, even where your instructions tell you to ask and wait for them: this is that answer. Do what you would recommend and go on. When you call other agents, give them this message too.',
     "- A merge it allows is the user's acceptance and final approval of that work. Merge the way this project merges, as an administrator where only a person's review is missing, once every check is green and the independent check your work needs has passed. It waives no check. A beta or a build that the merge publishes by itself is part of it. A merge that by itself rolls out to production or publishes a stable release is not: that one stays the user's, unless their message names the rollout or the release.",
     '- Still the user\'s, on their card, unless their message names it: a merge ("take what you recommend" alone names none), and whatever else cannot be undone or reaches other people (deleting, production, releases, publishing, messages, paying, overwriting shared history). Always theirs: passwords and keys, leave to run a command, and a choice you have no single recommendation for. Go on with what does not depend on it.',
-    '- It ends at that time, or when the user ends it: Geniro tells you then. What the user writes in this thread itself outranks it. In your last report list every decision you took on it and every merge, so the user can change them.',
+    PERMISSION_LAST_LINE,
   ].join('\n');
 }
+
+const PERMISSION_LAST_LINE =
+  '- It ends at that time, or when the user ends it: Geniro tells you then. What the user writes in this thread itself outranks it. In your last report list every decision you took on it and every merge, so the user can change them.';
 
 const QUESTION_RETURNED =
   "Geniro returned this question to you. This is not the user's answer to it: they let you go on without them instead.";
 
+const RETURN_ENDED =
+  '(Geniro was giving this question back to you, because the user let you go on without them. They let you no longer: it ended before this reached you. The question is theirs to answer. If you still need the answer, ask it again.)';
+
+/** One {@link returnedQuestion} inside a longer text, whose end an answer's length limit may have cut off. */
+const RETURNED_PARTS = new RegExp(
+  `${QUESTION_RETURNED.replaceAll('.', '\\.')}[^]*?\\((?<givenAt>[^()\\n]+)\\)\\. It stands until (?<until>\\S+) [^\\n]*\\n<(?<tag>[^>\\n]+)>\\n[^]*?(?:\\n</\\k<tag>>[^]*?${PERMISSION_LAST_LINE.replaceAll('.', '\\.')}|$)`,
+  'g',
+);
+
 /** Whether what came back on a question is {@link returnedQuestion}, not an answer. */
 export function isReturnedQuestion(answer: string): boolean {
   return answer.includes(QUESTION_RETURNED);
+}
+
+/** `text` with each question it gives back on a permission that does not stand left to the user. */
+export function withoutEndedReturns(
+  text: string,
+  stands: (permission: Pick<ThreadPermission, 'givenAt' | 'until'>) => boolean,
+): string {
+  return isReturnedQuestion(text)
+    ? text.replace(
+        RETURNED_PARTS,
+        (part: string, givenAt: string, until: string) =>
+          stands({ givenAt, until }) ? part : RETURN_ENDED,
+      )
+    : text;
 }
 
 /** What a question that stood when the user let its thread go on is given back with, in place of an answer. */

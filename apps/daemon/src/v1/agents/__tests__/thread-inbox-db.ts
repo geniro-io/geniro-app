@@ -14,6 +14,7 @@ import { AgentEventBus } from '../services/agent-events.bus';
 import type { AgentSessionRegistry } from '../services/agent-session.registry';
 import type { RunNoticeWriter } from '../services/run-notice.writer';
 import { ThreadInboxService } from '../services/thread-inbox.service';
+import { returnedQuestion } from '../utils/thread-message-text';
 
 export interface RecordedNotice {
   runId: string;
@@ -54,19 +55,22 @@ export async function threadInboxDb() {
     },
   } as unknown as RunNoticeWriter;
   const recordingSessions = {
+    readTextThrough: () => undefined,
     oweKeyNote: (key: string, prompt: string) => {
       notes.push({ key, prompt });
       return true;
     },
   } as unknown as AgentSessionRegistry;
-  const service = new ThreadInboxService(
-    em,
-    new ThreadMessageDao(em),
-    new RunDao(em),
-    bus,
-    recordingSessions,
-    recordingNotices,
-  );
+  const restarted = (): ThreadInboxService =>
+    new ThreadInboxService(
+      em,
+      new ThreadMessageDao(em),
+      new RunDao(em),
+      bus,
+      recordingSessions,
+      recordingNotices,
+    );
+  const service = restarted();
   const seedRun = async (
     id: string,
     extra: Partial<Run> = {},
@@ -113,12 +117,71 @@ export async function threadInboxDb() {
     em,
     bus,
     service,
+    restarted,
     changed,
     notices,
     notes,
     seedRun,
     seedMessage,
     rowsTo,
+  };
+}
+
+function permissionOf(
+  service: ThreadInboxService,
+  seedRun: (id: string) => Promise<void>,
+  words: string,
+) {
+  const permission = {
+    from: 'this-mac',
+    words,
+    handle: 't1',
+    givenAt: '2026-12-31T21:19:00.000Z',
+    until: '2999-01-01T00:00:00.000Z',
+  };
+  return {
+    permission,
+    give: async (runId: string): Promise<void> => {
+      await seedRun(runId);
+      await service.accept({
+        from: {
+          target: 'chat',
+          runId: 'manager',
+          memberId: 'agent',
+          conversationId: null,
+          caller: 'agent',
+        },
+        fromMember: null,
+        toRunId: runId,
+        text: 'go on',
+        permission,
+      });
+    },
+    end: (runId: string) =>
+      service.endPermission(runId, {
+        managerRunId: 'manager',
+        permission,
+        ended: 'user',
+      }),
+  };
+}
+
+/** A mailbox that gives a thread's question back with the user's permission, and ends it. */
+export async function returningMailbox(words: string) {
+  const { service, seedRun } = await threadInboxDb();
+  const { permission, give, end } = permissionOf(service, seedRun, words);
+  // The runs under test keep a database of their own.
+  const take = service.takeForTurn.bind(service);
+  service.takeForTurn = (runId) => take(runId);
+  return {
+    service,
+    end,
+    /** The answer the question goes back with. */
+    giveBack: async (runId: string): Promise<string> => {
+      await give(runId);
+      await service.permissionRead(runId);
+      return returnedQuestion(permission);
+    },
   };
 }
 
@@ -131,19 +194,7 @@ export async function permittedMailbox(
   onTaken: (end: () => Promise<unknown>) => Promise<unknown>,
 ) {
   const { service, seedRun } = await threadInboxDb();
-  const permission = {
-    from: 'this-mac',
-    words,
-    handle: 't1',
-    givenAt: '2026-12-31T21:19:00.000Z',
-    until: '2999-01-01T00:00:00.000Z',
-  };
-  const end = (runId: string) =>
-    service.endPermission(runId, {
-      managerRunId: 'manager',
-      permission,
-      ended: 'user',
-    });
+  const { give, end } = permissionOf(service, seedRun, words);
   const take = service.takeForTurn.bind(service);
   let isFirst = true;
   service.takeForTurn = async (runId) => {
@@ -151,20 +202,7 @@ export async function permittedMailbox(
       return take(runId);
     }
     isFirst = false;
-    await seedRun(runId);
-    await service.accept({
-      from: {
-        target: 'chat',
-        runId: 'manager',
-        memberId: 'agent',
-        conversationId: null,
-        caller: 'agent',
-      },
-      fromMember: null,
-      toRunId: runId,
-      text: 'go on',
-      permission,
-    });
+    await give(runId);
     const taken = await take(runId);
     await onTaken(() => end(runId));
     return taken;

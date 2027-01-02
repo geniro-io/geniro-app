@@ -277,17 +277,32 @@ describe('takeAnswer', () => {
       takeAnswer({ answer: 'final', outcome: 'success', summary: 'Done.' }),
     ).toEqual({
       answer: 'final',
+      replyTo: null,
       rest: { outcome: 'success', summary: 'Done.' },
     });
     expect(takeAnswer({ answer: 'previous' })).toEqual({
       answer: 'previous',
+      replyTo: null,
       rest: {},
     });
+    expect(takeAnswer({ answer: 'final', reply_to: ' ab12cd34 ' })).toEqual({
+      answer: 'final',
+      replyTo: 'ab12cd34',
+      rest: {},
+    });
+  });
+
+  it.each([
+    ['no answer beside it', { reply_to: 'ab12cd34' }],
+    ['no text in it', { answer: 'final', reply_to: 7 }],
+  ])('refuses a reply_to with %s', (_what, args) => {
+    expect(takeAnswer(args)).toHaveProperty('error');
   });
 
   it.each([undefined, null])('reads %s as no answer', (answer) => {
     expect(takeAnswer({ answer, draft: true })).toEqual({
       answer: null,
+      replyTo: null,
       rest: { draft: true },
     });
   });
@@ -307,18 +322,20 @@ describe('takeAnswer', () => {
 describe('answerMarkResultText', () => {
   it('tells the agent what it has marked, or why nothing was', () => {
     expect(
-      answerMarkResultText('final', { status: 'recorded', seq: 1 }),
+      answerMarkResultText('final', null, { status: 'recorded', seq: 1 }),
     ).toContain('end this turn with');
     expect(
-      answerMarkResultText('previous', { status: 'recorded', seq: 1 }),
+      answerMarkResultText('previous', null, { status: 'recorded', seq: 1 }),
     ).toContain('before this call');
     expect(
-      answerMarkResultText('final', {
+      answerMarkResultText('final', null, {
         status: 'unavailable',
         reason: 'no pass is running that could record it',
       }),
     ).toBe('Answer not marked: no pass is running that could record it.');
-    expect(answerMarkResultText('final', { status: 'compacting' })).toMatch(
+    expect(
+      answerMarkResultText('final', null, { status: 'compacting' }),
+    ).toMatch(
       /^Answer not marked: this turn compacts the conversation.*end it with the summary alone\.$/,
     );
   });

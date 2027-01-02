@@ -442,7 +442,7 @@ describe('a picture for the message', () => {
   const pictures = (main: FakeWindow): unknown[] =>
     main.webContents.send.mock.calls
       .filter(([channel]) => channel === IPC.onBrowserPicture)
-      .map(([, picture]) => picture);
+      .map(([, picture]): unknown => picture);
 
   it('names the chat the tab belongs to, not the one on screen', async () => {
     const { service, main } = makeService();

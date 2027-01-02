@@ -156,8 +156,10 @@ import {
   ARTIFACT_TAILWIND_THEME,
   ARTIFACT_TOKEN_NAMES,
 } from '../../agents/utils/artifact-runtime';
+import { combinedAnswer } from '../../agents/utils/card-questions';
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import {
+  hostCardQuestions,
   MAX_HOST_OPTION_DESCRIPTION_LENGTH,
   MAX_HOST_OPTION_LABEL_LENGTH,
   MAX_HOST_QUESTION_TEXT_LENGTH,
@@ -165,6 +167,7 @@ import {
 } from '../../agents/utils/host-question';
 import { pagesNamedIn } from '../../agents/utils/question-attachments';
 import { RemoteImageError } from '../../agents/utils/remote-image';
+import { returnedQuestion } from '../../agents/utils/thread-message-text';
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { BrowserOp } from '../../browser/browser.types';
 import { BROWSER_NO_WINDOW_REASON } from '../../browser/services/browser-bridge.service';
@@ -2472,9 +2475,80 @@ describe('McpServerService', () => {
       'call-3',
     );
     expect(asked).toEqual(['Which branch?']);
-    expect(
-      (json().result as { content: { text: string }[] }).content[0]!.text,
-    ).toContain('From the caller');
+    // Alone: the note about the user's own words would pass the caller's for theirs.
+    expect((json().result as { content: unknown[] }).content).toEqual([
+      { type: 'text', text: 'The user responded: From the caller' },
+    ]);
+  });
+
+  it.each([1, 2])(
+    'never calls a question Geniro gave back the user’s own words, on a card of %i',
+    async (count) => {
+      const asked = [
+        { question: 'Merge it?', options: [{ label: 'Merge' }] },
+        { question: 'Which branch?', options: [{ label: 'main' }] },
+      ].slice(0, count);
+      const given = returnedQuestion({
+        words: 'Go on without me.',
+        handle: 't1',
+        givenAt: '2027-01-01T10:00:00.000Z',
+        until: '2027-01-01T18:00:00.000Z',
+      });
+      const questions = new UserQuestionBroker();
+      questions.register('run-1', 'agent', async (cards) => ({
+        status: 'answered',
+        answer: combinedAnswer(
+          cards.map(() => given),
+          hostCardQuestions(cards),
+        ),
+      }));
+      const { json } = await post(
+        service(new CallBroker(), questions),
+        'run-1',
+        'agent',
+        rpc('tools/call', {
+          name: HOST_QUESTION_TOOL,
+          arguments: { questions: asked },
+        }),
+      );
+      const { content } = json().result as { content: { text: string }[] };
+      expect(content).toHaveLength(1);
+      expect(content[0]!.text).toContain('Go on without me.');
+    },
+  );
+
+  it('hands the asker the reply to a question back, and tells the agent what an answer in the user’s own words may be', async () => {
+    const questions = new UserQuestionBroker();
+    const replies: unknown[] = [];
+    let answer = 'main';
+    questions.register('run-1', 'agent', async (...asked) => {
+      replies.push(asked[5]);
+      return { status: 'answered', answer };
+    });
+    const ask = async (reply?: string): Promise<{ text: string }[]> => {
+      const { json } = await post(
+        service(new CallBroker(), questions),
+        'run-1',
+        'agent',
+        rpc('tools/call', {
+          name: HOST_QUESTION_TOOL,
+          arguments: {
+            questions: [
+              { question: 'Which branch?', options: [{ label: 'main' }] },
+            ],
+            ...(reply === undefined ? {} : { reply }),
+          },
+        }),
+      );
+      return (json().result as { content: { text: string }[] }).content;
+    };
+
+    expect(await ask()).toHaveLength(1);
+    answer = 'What is a branch?';
+    const [said, note] = await ask('A line of work.');
+    expect(said!.text).toBe('The user responded: What is a branch?');
+    expect(note!.text).toContain('`reply`');
+    expect(replies).toEqual([null, 'A line of work.']);
   });
 
   it('refuses an over-long card TITLE before it reaches the asker', async () => {
@@ -4879,6 +4953,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         'manager',
         'previous',
         { scriptCallId: 'x1#2' },
+        null,
       ],
     ]);
 

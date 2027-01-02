@@ -11,10 +11,10 @@ import {
 
 const read = (selector: string): ReadElement => {
   const element = document.querySelector(selector);
-  const run = new Function(`return (${READ_ELEMENT})`)() as (
+  const evaluate = new Function(`return (${READ_ELEMENT})`) as () => (
     this: Element | null,
   ) => ReadElement;
-  return run.call(element);
+  return evaluate().call(element);
 };
 
 describe('what leaves a page with an element the user picked', () => {

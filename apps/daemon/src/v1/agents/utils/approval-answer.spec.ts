@@ -11,6 +11,7 @@ import {
   isUserQuestion,
   pickedApprovalOption,
 } from './approval-answer';
+import { returnedQuestion } from './thread-message-text';
 
 // The SHIPPED adapters, not doubles: the fold's condition reads
 // `config.questionToolName` and the fold itself is `withAnswer`, so a spec
@@ -84,6 +85,69 @@ function deliverVia(
   );
   return { ...result, sent, loggedAtWrite };
 }
+
+describe('deliverApprovalAnswer — the user’s own words', () => {
+  const asked: CardQuestion = {
+    ...card,
+    options: [{ label: 'Red', description: null, preview: null }],
+  };
+  const noteOn = (
+    answer: string,
+    again: Parameters<typeof deliverApprovalAnswer>[6],
+    question: CardQuestion = asked,
+  ): { note: string | null; record: { answer?: string } } => {
+    let note: string | null = null;
+    const { record } = deliverApprovalAnswer(
+      {
+        getConfig: () => claude.getConfig(),
+        withAnswer: (input: unknown, _answer: string, said?: string) => {
+          note = said ?? null;
+          return input;
+        },
+      } as unknown as ClaudeAdapter,
+      questionRequest([question]),
+      true,
+      answer,
+      () => true,
+      undefined,
+      again,
+    );
+    return { note, record };
+  };
+
+  it('tells the CLI’s own question tool how to answer a question of the user’s, and records their words alone', () => {
+    const { note, record } = noteOn('What is red?', 'geniro');
+    expect(note).toContain('ask_user_question');
+    expect(note).toContain('`reply`');
+    expect(record).toEqual({ answer: 'What is red?' });
+  });
+
+  it('names no tool that cannot be called', () => {
+    const { note } = noteOn('What is red?', 'cli');
+    expect(note).toContain('ask it again with this tool');
+    expect(note).not.toContain('ask_user_question');
+  });
+
+  it.each<
+    [string, string, Parameters<typeof deliverApprovalAnswer>[6], CardQuestion?]
+  >([
+    ['a picked option', 'Red', 'geniro'],
+    ['an answer another agent gave', 'What is red?', null],
+    ['a secret', 'hunter2', 'geniro', { ...asked, secret: true }],
+    [
+      'a question Geniro gave back',
+      returnedQuestion({
+        words: 'Go on without me.',
+        handle: 't1',
+        givenAt: '2027-01-01T10:00:00.000Z',
+        until: '2027-01-01T18:00:00.000Z',
+      }),
+      'geniro',
+    ],
+  ])('says nothing beside %s', (_what, answer, again, question) => {
+    expect(noteOn(answer, again, question).note).toBeNull();
+  });
+});
 
 describe('deliverApprovalAnswer — the fold', () => {
   it('folds an allowed answer into the question tool through the adapter, and records it', () => {

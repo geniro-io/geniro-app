@@ -5,6 +5,7 @@ import type { ItemDao } from '../dao/item.dao';
 import type { AttachmentStoreService } from '../services/attachment-store.service';
 import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
 import { literalAnswer, type SentWords } from './literal-answer';
+import { managerReplyKeyOf, withReplyNotes } from './manager-reply';
 
 /**
  * The user message a retry re-sends, with its attachments read back as bytes.
@@ -88,5 +89,8 @@ export function resendContent(
   // Only what opens a message can be taken for a command.
   const words =
     worded[0]?.['literal'] === true ? literalAnswer(text) : { text };
-  return { ...words, images };
+  const keys = payloads
+    .map(managerReplyKeyOf)
+    .filter((key): key is string => key !== null);
+  return { ...withReplyNotes(words, keys), images };
 }

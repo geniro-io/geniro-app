@@ -452,6 +452,7 @@ export class ItemDao extends BaseDao<Item> {
     itemId: string,
     clientMessageId: string,
     pressTrace?: PressTrace,
+    fromManager = false,
   ): Promise<Item> {
     const em = this.em.fork();
     await em
@@ -468,6 +469,9 @@ export class ItemDao extends BaseDao<Item> {
                 eb.val('$.pressTrace'),
                 eb.fn<string>('json', [eb.val(JSON.stringify(pressTrace))]),
               ]),
+          ...(fromManager
+            ? [eb.val('$.fromManager'), eb.fn<string>('json', [eb.val('true')])]
+            : []),
         ]),
       }))
       .where('id', '=', itemId)

@@ -1027,6 +1027,8 @@ export const CURSOR_QUESTION_OUTCOME_SKIPPED = 'skipped';
  * the vendor might add.
  */
 export const CURSOR_ANSWER_KEY = '__geniroAnswer';
+/** Beside it, geniro's note on that answer, which follows the words in `reason`. */
+export const CURSOR_ANSWER_NOTE_KEY = '__geniroAnswerNote';
 
 /**
  * The vendor extensions this client refuses SILENTLY — declined in-protocol

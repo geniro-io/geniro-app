@@ -150,6 +150,7 @@ import {
   isUserQuestion,
 } from '../utils/approval-answer';
 import { archivedCutoff } from '../utils/archived-cutoff';
+import { askedBackFields, type AsksAgainWith } from '../utils/asked-back';
 import {
   AUTO_COMPACT_COMMAND,
   autoCompactDue,
@@ -2885,6 +2886,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     artifacts: readonly string[],
     origin: RowOrigin | undefined,
     stopped: () => boolean,
+    reply: string | null,
   ): Promise<HostQuestionOutcome> {
     return this.withDeferredClaim(
       runId,
@@ -2894,7 +2896,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           em,
           runId,
           key,
-          { questions, title, artifacts },
+          { questions, title, artifacts, reply },
           origin,
           stopped,
         ),
@@ -3083,10 +3085,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       questions,
       title,
       artifacts,
+      reply,
     }: {
       questions: HostQuestion[];
       title: string | null;
       artifacts: readonly string[];
+      reply: string | null;
     },
     origin: RowOrigin | undefined,
     stopped: () => boolean,
@@ -3110,6 +3114,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       cardQuestions,
       artifacts,
     );
+    const askedBack = await askedBackFields(
+      this.itemDao,
+      runId,
+      null,
+      questions,
+      reply,
+      null,
+      em,
+    );
     if (stopped()) {
       return ASKED_AFTER_STOP;
     }
@@ -3123,6 +3136,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         input: deferredCardInput(snapshot),
         questions: cardQuestions,
         ...attached,
+        ...askedBack,
         ...originFields(origin),
       },
       'the question card could not be written',
@@ -5758,6 +5772,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     ) => boolean,
     /** False once the process asking was closed, as a Stop does at once. */
     stillKept: () => boolean,
+    asksAgainWith: () => AsksAgainWith,
   ): boolean {
     const mapped = mapEventToItem(event);
     if (!mapped) {
@@ -5841,6 +5856,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 ? respond(allow, input)
                 : respond(allow, input, option),
             optionId,
+            asksAgainWith(),
           );
           this.announceAwaiting(runId);
           // Answering IS acting in this thread, and the sidebar orders by the
@@ -7711,6 +7727,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       /** Sent by the auto-compaction rule rather than typed by the user. */
       autoCompaction?: boolean;
       pressTrace?: PressTrace;
+      /** Written from the manager's chat or the Inbox: its answer is shown there too. */
+      fromManager?: boolean;
       /**
        * The turn is geniro's, not the user's: `text` is still the prompt, but
        * the opening row is this `system` payload rather than a user message —
@@ -7794,6 +7812,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         }),
       options.pressTrace,
       options.resends,
+      options.fromManager,
     );
   }
 
@@ -8855,6 +8874,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         signal?: AbortSignal,
         artifacts: readonly string[] = [],
         origin?: RowOrigin,
+        reply: string | null = null,
       ): Promise<HostQuestionOutcome> => {
         // What IDENTIFIES an ask: every word the card shows. A retry after the
         // client's deadline re-sends exactly this — observed on the reported
@@ -8878,6 +8898,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             artifacts,
             origin,
             askingStopped,
+            reply,
           );
         }
         const input = hostQuestionCardInput(title, questions);
@@ -8896,6 +8917,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 hostCardQuestions(questions),
                 artifacts,
               );
+              const askedBack = await askedBackFields(
+                this.itemDao,
+                runId,
+                null,
+                questions,
+                reply,
+                null,
+                em,
+              );
               if (askingStopped()) {
                 return ASKED_AFTER_STOP;
               }
@@ -8911,6 +8941,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   input,
                   questions: hostCardQuestions(questions),
                   ...attached,
+                  ...askedBack,
                   ...originFields(origin),
                 },
               );
@@ -9004,6 +9035,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         );
       };
       const askingStopped = (): boolean => this.userQuestions.stopped(askUser);
+      // claude refuses every MCP call in plan mode.
+      const asksAgainWith = (): AsksAgainWith =>
+        approvalMode !== 'plan' &&
+        this.userQuestions.canAsk(runId, SINGLE_AGENT_NODE)
+          ? 'geniro'
+          : 'cli';
       /**
        * A card whose Apply runs a write: put on screen as an
        * `approval_request`, parked until the press, the write run behind
@@ -10251,10 +10288,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                     questions: event.questions,
                     hostQuestionToolReason:
                       adapter.getConfig().hostQuestionToolReason,
-                    // claude refuses every MCP call in plan mode.
-                    hostToolCallable:
-                      approvalMode !== 'plan' &&
-                      this.userQuestions.canAsk(runId, SINGLE_AGENT_NODE),
+                    hostToolCallable: asksAgainWith() === 'geniro',
                   })
                 : null;
               if (typeof refusal === 'string') {
@@ -10363,6 +10397,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                             option,
                           ),
                     optionId,
+                    asksAgainWith(),
                   );
                   // The entry is already out of the registry by the time this
                   // runs (resolve() deletes before responding), so re-reading it
@@ -10647,8 +10682,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // decide is shown rather than held — see {@link raiseHeldApproval} for
         // the run that was lost to holding one.
         (event, respond) =>
-          this.raiseHeldApproval(runId, adapter, event, respond, () =>
-            this.ownsSession(runId, owningSession),
+          this.raiseHeldApproval(
+            runId,
+            adapter,
+            event,
+            respond,
+            () => this.ownsSession(runId, owningSession),
+            asksAgainWith,
           ),
         (session) => {
           owningSession = session;
@@ -11452,6 +11492,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       _signal,
       artifacts = [],
       origin,
+      reply = null,
     ) =>
       this.sessions.peek(runId) === null
         ? { status: 'unavailable', reason: 'this chat was stopped' }
@@ -11464,6 +11505,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             artifacts,
             origin,
             () => this.userQuestions.stopped(asker),
+            reply,
           );
     kept.push(this.userQuestions.register(runId, SINGLE_AGENT_NODE, asker));
   }

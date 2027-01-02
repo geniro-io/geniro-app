@@ -41,7 +41,6 @@ import { Tag } from '../../components/ui/tag';
 import { cn } from '../../components/ui/utils';
 import { useGlobalChord } from '../../components/use-global-chord';
 import { useLatestCallback } from '../../components/use-latest-callback';
-import { plural } from '../../plural';
 import { BrowserAddressField } from './browser-address-field';
 import { BrowserFindBar } from './browser-find-bar';
 import { BrowserNewTabPage } from './browser-new-tab-page';

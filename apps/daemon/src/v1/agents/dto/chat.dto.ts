@@ -468,6 +468,12 @@ export const sendMessageSchema = z
     pressTrace: PressTraceSchema.optional().describe(
       'When the composer pressed Send and what it decided then; stored on the user row for diagnostics only',
     ),
+    fromManager: z
+      .boolean()
+      .optional()
+      .describe(
+        "Sent from a card in the manager's chat or the Inbox, so the chat's answer is shown there too",
+      ),
   })
   .refine(
     (dto) => dto.text.trim().length > 0 || (dto.images?.length ?? 0) > 0,

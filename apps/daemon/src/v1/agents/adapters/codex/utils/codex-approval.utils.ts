@@ -1,3 +1,4 @@
+import { picksOnly } from '../../../utils/asked-back';
 import {
   type CardQuestionDraft,
   cardQuestions,
@@ -29,6 +30,7 @@ import { changeTargets, fileChangeDiffs } from './codex-items.utils';
  * `encodeCodexReply` — both ends of this adapter, and nowhere else.
  */
 const ANSWER_KEY = '__geniroAnswer';
+const ANSWER_NOTE_KEY = '__geniroAnswerNote';
 
 /** What an approval card shows for one of codex's server requests. */
 export interface CodexApprovalCard {
@@ -302,9 +304,17 @@ export function codexCardQuestions(params: unknown): CardQuestion[] {
   return cardQuestions(codexQuestionEntries(params).map(({ draft }) => draft));
 }
 
-/** Stash the card's free-text answer for {@link encodeCodexReply}. */
-export function withCodexAnswer(params: unknown, answer: string): unknown {
-  return { ...(asRecord(params) ?? {}), [ANSWER_KEY]: answer };
+/** Stash the card's free-text answer, and geniro's note on it, for {@link encodeCodexReply}. */
+export function withCodexAnswer(
+  params: unknown,
+  answer: string,
+  note?: string,
+): unknown {
+  return {
+    ...(asRecord(params) ?? {}),
+    [ANSWER_KEY]: answer,
+    ...(note === undefined ? {} : { [ANSWER_NOTE_KEY]: note }),
+  };
 }
 
 /**
@@ -364,10 +374,20 @@ export function encodeCodexReply(
       // lists stay aligned by position.
       const cards = cardQuestions(entries.map(({ draft }) => draft));
       const replies = answer ? repliesByQuestion(answer, cards) : [];
+      const note = asString(source?.[ANSWER_NOTE_KEY]);
+      // An entry of its own, beside the words it is about.
+      const noted =
+        note === null
+          ? -1
+          : replies.findIndex(
+              (value, index) => value && !picksOnly(value, [cards[index]!]),
+            );
       const answers: Record<string, { answers: string[] }> = {};
       entries.forEach(({ id }, index) => {
         const value = replies[index];
-        answers[id] = { answers: value ? [value] : [] };
+        answers[id] = {
+          answers: value ? [value, ...(index === noted ? [note!] : [])] : [],
+        };
       });
       return { answers };
     }

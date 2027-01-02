@@ -107,12 +107,13 @@ export class ThreadExcerptService {
     );
   }
 
-  private requestsOf(
+  /** The cards these verdicts answer, and the newest ones: a question back stands on the card after it. */
+  private async requestsOf(
     runId: string,
     verdicts: readonly ExcerptRow[],
     em: EntityManager,
-  ) {
-    return this.itemDao.rowsByPayloadId(
+  ): Promise<ExcerptRow[]> {
+    const answered = await this.itemDao.rowsByPayloadId(
       runId,
       ['approval_request'],
       verdicts.flatMap(
@@ -121,6 +122,13 @@ export class ThreadExcerptService {
       undefined,
       em,
     );
+    const newest = await this.itemDao.newestRowsInCalls(
+      runId,
+      OWN_FLOW,
+      { kinds: ['approval_request'], limit: ROWS_PER_KIND },
+      em,
+    );
+    return [...answered, ...newest];
   }
 
   private async newestRows(runId: string, limit: number, em: EntityManager) {

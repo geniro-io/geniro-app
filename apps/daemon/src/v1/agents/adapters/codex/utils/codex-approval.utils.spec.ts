@@ -642,6 +642,32 @@ describe('encodeCodexReply', () => {
     ).toEqual({ answers: { q1: { answers: ['Postgres'] } } });
   });
 
+  it('puts the note on the user’s own words beside them, never beside a pick', () => {
+    const params = {
+      questions: [
+        { id: 'db', question: 'Which DB?', options: [{ label: 'SQLite' }] },
+        { id: 'size', question: 'Which size?', options: [{ label: 'Small' }] },
+      ],
+    };
+    expect(
+      encodeCodexReply(
+        'item/tool/requestUserInput',
+        params,
+        true,
+        withCodexAnswer(
+          params,
+          'Which DB?: SQLite\nWhich size?: What is a size?',
+          'NOTE',
+        ),
+      ),
+    ).toEqual({
+      answers: {
+        db: { answers: ['SQLite'] },
+        size: { answers: ['What is a size?', 'NOTE'] },
+      },
+    });
+  });
+
   it('answers every question the card showed, keyed by its id, and no other', () => {
     // A question with no text never reached the card, so the user answered
     // nothing about it.

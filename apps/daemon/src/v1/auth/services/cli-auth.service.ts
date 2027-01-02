@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { BadRequestException, NotFoundException } from '@packages/common';
 
+import type { AgentSpawnInfo } from '../../agents/adapters/adapter.types';
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentMcpService } from '../../agents/services/agent-mcp.service';
@@ -237,28 +238,13 @@ export class CliAuthService {
         loginUnavailableReason ?? `${input.agent} has no sign-in command`,
       );
     }
-    const id = randomUUID();
     const configDir = this.resolveConfigDir(input.configDir);
-    const run: LoginRun = {
-      session: {
-        id,
-        agent: input.agent,
-        status: 'waiting',
-        url: null,
-        message: null,
-      },
-      child: null,
-      output: '',
-      lastStream: null,
-      startedAt: Date.now(),
-      endedAt: null,
-      sinceCode: null,
-      evictTimer: null,
+    const run = this.open({
+      agent: input.agent,
       server: null,
       cwd: null,
       configDir,
-    };
-    this.runs.set(id, run);
+    });
     if (
       this.signIns.isUnreadable(input.agent, configDir) &&
       (await this.savedLogins.recheck(input.agent, configDir))
@@ -277,23 +263,7 @@ export class CliAuthService {
       .runLogin({
         configDir,
         timeoutMs: LOGIN_TIMEOUT_MS,
-        onSpawn: (child, spawnInfo) => {
-          run.child = child;
-          this.processes.register(
-            `auth:login:${id}`,
-            childProcessHandle(child, spawnInfo),
-          );
-          // A SECOND listener on a stream the adapter is already reading. That is
-          // safe (node fans out 'data') and it is the point of taking the child
-          // here: the adapter owns the spawn, this service owns what the output
-          // MEANS, and neither has to learn the other's job.
-          child.stdout?.on('data', (chunk: Buffer | string) =>
-            this.absorb(run, String(chunk), 'stdout'),
-          );
-          child.stderr?.on('data', (chunk: Buffer | string) =>
-            this.absorb(run, String(chunk), 'stderr'),
-          );
-        },
+        onSpawn: (child, spawnInfo) => this.watch(run, child, spawnInfo),
       })
       .then((out) => this.settleAccount(run, out !== null))
       .catch(() => this.settleAccount(run, false));
@@ -342,11 +312,46 @@ export class CliAuthService {
         ? ensureFolderlessDir()
         : resolveValidCwd(input.cwd);
     const configDir = this.resolveConfigDir(input.configDir);
-    const id = randomUUID();
+    const run = this.open({
+      agent: input.agent,
+      server: input.server,
+      // Canonicalized ONCE and reused for both the child and the session
+      // retirement below — the registry matches on the string a turn recorded,
+      // which is the resolved one.
+      cwd: projectDir,
+      configDir,
+    });
+
+    void adapter
+      .runMcpLogin({
+        server: input.server,
+        // Validated here rather than trusted: this becomes a child's cwd, and
+        // the CLI resolves the server name against it.
+        cwd: projectDir,
+        configDir,
+        timeoutMs: LOGIN_TIMEOUT_MS,
+        onSpawn: (child, spawnInfo) => this.watch(run, child, spawnInfo),
+      })
+      // `runMcpLogin` captures the output whatever the exit status, so a null
+      // is the spawn itself having failed — the CLI never ran, which is not
+      // the same as a sign-in that did not take.
+      .then((out) => this.settle(run, out !== null))
+      .catch(() => this.settle(run, false));
+
+    await this.waitForUrl(run);
+    return run.session;
+  }
+
+  private open({
+    agent,
+    ...where
+  }: Pick<LoginRun, 'server' | 'cwd' | 'configDir'> & {
+    agent: AgentKind;
+  }): LoginRun {
     const run: LoginRun = {
       session: {
-        id,
-        agent: input.agent,
+        id: randomUUID(),
+        agent,
         status: 'waiting',
         url: null,
         message: null,
@@ -358,45 +363,32 @@ export class CliAuthService {
       endedAt: null,
       sinceCode: null,
       evictTimer: null,
-      server: input.server,
-      // Canonicalized ONCE and reused for both the child and the session
-      // retirement below — the registry matches on the string a turn recorded,
-      // which is the resolved one.
-      cwd: projectDir,
-      configDir,
+      ...where,
     };
-    this.runs.set(id, run);
+    this.runs.set(run.session.id, run);
+    return run;
+  }
 
-    void adapter
-      .runMcpLogin({
-        server: input.server,
-        // Validated here rather than trusted: this becomes a child's cwd, and
-        // the CLI resolves the server name against it.
-        cwd: projectDir,
-        configDir,
-        timeoutMs: LOGIN_TIMEOUT_MS,
-        onSpawn: (child, spawnInfo) => {
-          run.child = child;
-          this.processes.register(
-            `auth:login:${id}`,
-            childProcessHandle(child, spawnInfo),
-          );
-          child.stdout?.on('data', (chunk: Buffer | string) =>
-            this.absorb(run, String(chunk), 'stdout'),
-          );
-          child.stderr?.on('data', (chunk: Buffer | string) =>
-            this.absorb(run, String(chunk), 'stderr'),
-          );
-        },
-      })
-      // `runMcpLogin` captures the output whatever the exit status, so a null
-      // is the spawn itself having failed — the CLI never ran, which is not
-      // the same as a sign-in that did not take.
-      .then((out) => this.settle(run, out !== null))
-      .catch(() => this.settle(run, false));
-
-    await this.waitForUrl(run);
-    return run.session;
+  /**
+   * Takes the child the adapter started. Its streams get a SECOND listener
+   * beside the adapter's own, which is safe (node fans out 'data'): the adapter
+   * owns the spawn, this service owns what the output MEANS.
+   */
+  private watch(
+    run: LoginRun,
+    child: ChildProcess,
+    spawnInfo: AgentSpawnInfo,
+  ): void {
+    run.child = child;
+    this.processes.register(
+      `auth:login:${run.session.id}`,
+      childProcessHandle(child, spawnInfo),
+    );
+    for (const stream of ['stdout', 'stderr'] as const) {
+      child[stream]?.on('data', (chunk: Buffer | string) =>
+        this.absorb(run, String(chunk), stream),
+      );
+    }
   }
 
   /** Where a sign-in has got to. */

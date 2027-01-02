@@ -3,8 +3,8 @@ import { cn } from '../components/ui/utils';
 
 /** A card's picture: the whole element in a small frame, never a crop of it. */
 export const ELEMENT_PICTURE_CLASS = {
-  composer: 'block h-[34px] w-[44px]',
-  message: 'block h-[40px] w-[72px]',
+  composer: 'block h-[34px] w-[44px] max-sm:h-touch max-sm:w-[54px]',
+  message: 'block h-[40px] w-[72px] max-sm:h-[46px]',
 } as const;
 
 export const ELEMENT_FRAME_CLASS =
@@ -37,7 +37,7 @@ export function PickedElementCard({
       className={cn(
         'flex max-w-full min-w-0 items-center gap-[9px] rounded-card border border-border',
         look === 'composer'
-          ? 'h-[46px] w-[252px] bg-background pr-[8px] pl-[5px] pointer-coarse:pr-[4px]'
+          ? 'h-[46px] w-[252px] bg-background px-[5px] max-sm:h-[54px]'
           : 'w-fit bg-card py-[7px] pr-[10px] pl-[7px]',
       )}>
       {picture}

@@ -66,7 +66,7 @@ export function AttachmentStrip({
                   variant="ghost"
                   size="icon"
                   className={cn(
-                    'size-[24px] shrink-0 text-muted-foreground',
+                    '-ml-[4px] size-[24px] shrink-0 text-muted-foreground',
                     PHONE_TOUCH_REACH_CLASS,
                   )}
                   aria-label={`Remove ${attachment.element.number} · ${attachment.element.name}`}

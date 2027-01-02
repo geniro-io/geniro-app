@@ -50,7 +50,10 @@ import {
   runStillExists,
   sweepOrphanedBrowserPartitions,
 } from './browser/browser-sessions';
-import { BrowserTabStore } from './browser/browser-tab-store';
+import {
+  BROWSER_TABS_DIR_NAME,
+  BrowserTabStore,
+} from './browser/browser-tab-store';
 import { type EgressProxy, startEgressProxy } from './browser/egress-proxy';
 import { readClis } from './cli-detect';
 import { dropInheritedAccount, useCodeAccountDaemon } from './code-account-env';
@@ -1307,7 +1310,7 @@ function daemonCameUp(handle: DaemonHandle): void {
 }
 
 const browserTabStore = (): BrowserTabStore =>
-  new BrowserTabStore(join(app.getPath('userData'), 'browser-tabs'));
+  new BrowserTabStore(join(app.getPath('userData'), BROWSER_TABS_DIR_NAME));
 
 /**
  * Removes the browser jars and tabs of chats that no longer exist, once per launch and

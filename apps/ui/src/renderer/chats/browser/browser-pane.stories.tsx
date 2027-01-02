@@ -159,3 +159,11 @@ export const NamedTabs: Story = {
     ]),
   ],
 };
+
+export const PickingElements: Story = {
+  decorators: [withState([tab({ picked: 0 })])],
+};
+
+export const PhoneWidth: Story = {
+  decorators: [withState([tab({ pageWidth: 390 })])],
+};

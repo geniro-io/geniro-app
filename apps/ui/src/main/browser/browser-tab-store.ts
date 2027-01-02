@@ -19,6 +19,9 @@ import {
 } from '../../shared/contracts';
 import { isWebUrl } from './web-address';
 
+/** `<userData>/` directory the tabs of each chat live in. */
+export const BROWSER_TABS_DIR_NAME = 'browser-tabs';
+
 const SAVED_TITLE_MAX = 300;
 
 const savedTabSchema = z.object({

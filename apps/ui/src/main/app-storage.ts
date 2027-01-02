@@ -13,6 +13,7 @@ import type {
 import { SPEECH_MODEL_DIR_NAME } from '../shared/dictation';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { PARTITION_DIR_PREFIX } from './browser/browser-sessions';
+import { BROWSER_TABS_DIR_NAME } from './browser/browser-tab-store';
 import {
   readFireRegistry,
   readRegistry,
@@ -174,6 +175,7 @@ export async function readAppStorage(
   for (const name of names) {
     if (
       name === WORKTREES_DIR_NAME ||
+      name === BROWSER_TABS_DIR_NAME ||
       (name === PARTITIONS_DIR_NAME && partitionNames.length > 0)
     ) {
       continue;
@@ -189,7 +191,9 @@ export async function readAppStorage(
     }
     (BROWSER_CACHE_DIRS.includes(name) ? browserCache : appData).push(entry);
   }
-  appData.push(...partitionEntries(partitionNames, partitionPath, sizes));
+  appData.push(
+    ...browserAndPartitionEntries(partitionNames, partitionPath, sizes),
+  );
   return { worktrees, browserCache, appData, searchModel, speechModel };
 }
 
@@ -224,11 +228,11 @@ export async function countWorktrees(
 }
 
 /**
- * The chats' browser jars (cookies, logins) are the user's data, not a cache,
+ * The chats' browser jars (cookies, logins) and open tabs are the user's data, not a cache,
  * so they are one `Browser data` entry in the app data, apart from any other
  * partition Electron keeps.
  */
-function partitionEntries(
+function browserAndPartitionEntries(
   partitionNames: readonly string[],
   partitionPath: (name: string) => string,
   sizes: ReadonlyMap<string, number>,
@@ -243,8 +247,12 @@ function partitionEntries(
   if (others.length > 0) {
     entries.push({ name: PARTITIONS_DIR_NAME, bytes: total(others) });
   }
-  if (browser.length > 0) {
-    entries.push({ name: BROWSER_DATA_LABEL, bytes: total(browser) });
+  const tabs = sizes.get(BROWSER_TABS_DIR_NAME);
+  if (browser.length > 0 || tabs !== undefined) {
+    entries.push({
+      name: BROWSER_DATA_LABEL,
+      bytes: total(browser) + (tabs ?? 0),
+    });
   }
   return entries;
 }

@@ -42,6 +42,7 @@ import type { Team } from '../../teams/teams.types';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { linkWorktree } from '../__tests__/linked-worktree';
+import { queueRows } from '../__tests__/queue-rows';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import { RefusedStartsService } from './refused-starts.service';
@@ -179,31 +180,12 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     rmSync(`${teamsDir}-agents`, { recursive: true, force: true });
   });
 
-  async function addTask(
-    title: string,
-    status: Task['status'],
-    position: number,
-    runId: string | null = null,
-  ): Promise<Task> {
-    const task = await taskDao.create({
-      projectId,
-      title,
-      status,
-      position,
-      runId,
-    });
-    await em.flush();
-    return task;
-  }
-
-  async function addRun(
-    status: Run['status'],
-    agentKind: Run['agentKind'] = 'claude',
-  ): Promise<Run> {
-    const run = await runDao.create({ status, agentKind });
-    await em.flush();
-    return run;
-  }
+  const { addTask, addRun } = queueRows(() => ({
+    em,
+    taskDao,
+    runDao,
+    projectId,
+  }));
 
   async function arm(patch: Partial<Project>): Promise<void> {
     const project = await projectDao.getById(projectId, em);

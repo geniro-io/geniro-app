@@ -2413,20 +2413,6 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
 });
 
 describe('ClaudeAdapter — skills and commands on disk', () => {
-  const dirs: string[] = [];
-
-  afterEach(() => {
-    for (const dir of dirs.splice(0)) {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  function tempDir(prefix: string): string {
-    const dir = mkdtempSync(join(tmpdir(), prefix));
-    dirs.push(dir);
-    return dir;
-  }
-
   function writeSkill(root: string, name: string, frontmatter: string): void {
     const dir = join(root, '.claude', 'skills', name);
     mkdirSync(dir, { recursive: true });
@@ -2715,20 +2701,6 @@ describe('ClaudeAdapter — live (token-level) stream support', () => {
 });
 
 describe('ClaudeAdapter — commands the CLI reports about itself', () => {
-  const dirs: string[] = [];
-
-  afterEach(() => {
-    for (const dir of dirs.splice(0)) {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  function tempDir(prefix: string): string {
-    const dir = mkdtempSync(join(tmpdir(), prefix));
-    dirs.push(dir);
-    return dir;
-  }
-
   /** The `system/init` line the CLI reports its invokable set on. */
   function initLine(commands: string[]): string {
     return `${JSON.stringify({

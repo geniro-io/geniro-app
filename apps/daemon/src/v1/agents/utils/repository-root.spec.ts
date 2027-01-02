@@ -1,5 +1,4 @@
 import {
-  mkdirSync,
   mkdtempSync,
   realpathSync,
   rmSync,
@@ -11,6 +10,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { dirUnder, worktreeUnder } from '../__tests__/bare-worktree';
 import {
   checkedOutBranchOf,
   checkoutHeadOf,
@@ -31,21 +31,11 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function dir(...segments: string[]): string {
-  const path = join(root, ...segments);
-  mkdirSync(path, { recursive: true });
-  return path;
-}
+const dir = (...segments: string[]): string => dirUnder(root, ...segments);
 
 /** A linked worktree of `repo`, laid out as `git worktree add` writes it. */
-function worktree(repo: string, name: string): string {
-  const tree = dir(name);
-  const gitdir = dir(repo.slice(root.length + 1), '.git', 'worktrees', name);
-  writeFileSync(join(tree, '.git'), `gitdir: ${gitdir}\n`);
-  writeFileSync(join(gitdir, 'commondir'), '../..\n');
-  writeFileSync(join(gitdir, 'gitdir'), `${join(tree, '.git')}\n`);
-  return tree;
-}
+const worktree = (repo: string, name: string): string =>
+  worktreeUnder(root, repo, name);
 
 /** A checkout of `name` on `branch`; its origin/HEAD names `defaultBranch` when given. */
 function checkout(

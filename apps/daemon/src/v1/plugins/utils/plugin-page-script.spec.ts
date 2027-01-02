@@ -2,6 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  clickIn as click,
+  FakePort,
+} from '../../agents/__tests__/injected-page';
+import {
   ARTIFACT_FRAME_SOURCE,
   ARTIFACT_HOST_SOURCE,
 } from '../../agents/utils/artifact-page';
@@ -12,15 +16,6 @@ interface PageWindow {
     onData(listener: (reading: Record<string, unknown>) => void): void;
     theme(): Record<string, unknown>;
   };
-}
-
-/** The end of the channel the script keeps, whose sends are read at once. */
-class FakePort {
-  sent: unknown[] = [];
-
-  postMessage(message: unknown): void {
-    this.sent.push(message);
-  }
 }
 
 const given = {};
@@ -92,15 +87,6 @@ function hand(
       source,
     }),
   );
-}
-
-function click(markup: string, button = 0): void {
-  document.body.innerHTML = markup;
-  document
-    .getElementById('go')!
-    .dispatchEvent(
-      new MouseEvent('click', { bubbles: true, cancelable: true, button }),
-    );
 }
 
 const PRESS =

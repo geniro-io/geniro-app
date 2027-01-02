@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyTotals } from '../../agents/utils/usage-figures';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import type { Team, TeamChangeLogRecord } from '../../teams/teams.types';
+import { stage } from '../__tests__/stage';
 import { foldMemberChanges, memberDiff } from './member-change-fold';
 import type { MemberRunCell } from './member-work-fold';
 
@@ -28,13 +29,6 @@ function cell(over: Partial<MemberRunCell> = {}): MemberRunCell {
 function spent(costUsd: number | null, workedMs: number | null) {
   return { ...emptyTotals(), costUsd, workedMs };
 }
-
-const stage = (id: string, responsible: string[]) => ({
-  id,
-  title: id,
-  goal: `${id} done`,
-  responsible,
-});
 
 const V1: Team = teamOf(
   [member('lead'), { ...member('reviewer'), model: 'opus' }, member('echo')],

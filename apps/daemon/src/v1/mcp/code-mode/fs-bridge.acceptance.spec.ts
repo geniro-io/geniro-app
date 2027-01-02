@@ -9,7 +9,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
@@ -28,6 +28,7 @@ import {
   rpc,
   RUN_ID,
 } from './__tests__/execute-harness';
+import { writeTree } from './__tests__/write-tree';
 import { SCRIPT_LIMITS, ScriptSandbox } from './script-sandbox';
 
 const MIB = 1024 * 1024;
@@ -73,16 +74,6 @@ async function makeDir(prefix: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix));
   madeDirs.push(dir);
   return dir;
-}
-
-async function writeTree(dir: string, files: Record<string, string>) {
-  await Promise.all(
-    Object.entries(files).map(async ([rel, content]) => {
-      const full = join(dir, rel);
-      await mkdir(dirname(full), { recursive: true });
-      await writeFile(full, content);
-    }),
-  );
 }
 
 interface Fixture {

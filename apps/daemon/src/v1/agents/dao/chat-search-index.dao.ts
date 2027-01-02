@@ -4,13 +4,14 @@ import { BaseDao } from '@packages/mikroorm';
 import type { ExpressionBuilder } from 'kysely';
 
 import {
+  CHAT_TEXT_INDEX,
   CHAT_TEXT_KINDS,
-  CHAT_TEXT_TRIGGERS,
-  CREATE_CHAT_TEXT_TABLE,
-  DROP_CHAT_TEXT_TABLE,
-  DROP_RETIRED_CHAT_TEXT_TRIGGERS,
 } from '../../../db/chat-text-index.ddl';
 import { readOffThread } from '../../../db/off-thread-read';
+import {
+  presentTextIndexTriggers,
+  rebuildTextIndex,
+} from '../../../db/text-index';
 import { EMBEDDING_CHAT_MIN_CHARS } from '../../embeddings/embeddings.types';
 import { Item } from '../../runs/entity/item.entity';
 import type {
@@ -308,44 +309,21 @@ export class ChatSearchIndexDao extends BaseDao<Item> {
   }
 
   /** Which of the index's triggers exist. */
-  async presentTriggers(): Promise<Set<string>> {
-    const rows = await this.database()
-      .selectFrom('sqlite_master')
-      .select('name')
-      .where('type', '=', 'trigger')
-      .where(
-        'name',
-        'in',
-        CHAT_TEXT_TRIGGERS.map((trigger) => trigger.name),
-      )
-      .execute();
-    return new Set(rows.map((row) => row.name));
+  presentTriggers(): Promise<Set<string>> {
+    return presentTextIndexTriggers(this.em, CHAT_TEXT_INDEX);
   }
 
   /** Create the FTS table when it does not exist yet. */
   async createTable(): Promise<void> {
-    await this.em.getConnection().execute(CREATE_CHAT_TEXT_TABLE, [], 'run');
+    await this.em
+      .getConnection()
+      .execute(CHAT_TEXT_INDEX.createTable, [], 'run');
   }
 
-  /**
-   * Recreate the index from `items` and install its triggers, in ONE
-   * transaction: a row written between the fill and the triggers would
-   * otherwise be missed, and a crash part-way leaves the triggers absent,
-   * which is what makes the next boot rebuild it. The table is dropped and
-   * created again rather than emptied, so a changed definition takes effect.
-   */
-  async rebuild(): Promise<void> {
-    await this.em.fork().transactional(async (em) => {
-      const connection = em.getConnection();
-      const ddl = (sql: string) =>
-        connection.execute(sql, [], 'run', em.getTransactionContext());
-      for (const statement of DROP_RETIRED_CHAT_TEXT_TRIGGERS) {
-        await ddl(statement);
-      }
-      await ddl(DROP_CHAT_TEXT_TABLE);
-      await ddl(CREATE_CHAT_TEXT_TABLE);
-      const database = this.database(em);
-      await database
+  /** Recreate the index from `items`. */
+  rebuild(): Promise<void> {
+    return rebuildTextIndex(this.em, CHAT_TEXT_INDEX, (em) =>
+      this.database(em)
         .insertInto('chat_text')
         .columns(['rowid', 'item_id', 'text'])
         .expression((eb) =>
@@ -378,11 +356,8 @@ export class ChatSearchIndexDao extends BaseDao<Item> {
               ),
             ),
         )
-        .execute();
-      for (const trigger of CHAT_TEXT_TRIGGERS) {
-        await ddl(trigger.sql);
-      }
-    });
+        .execute(),
+    );
   }
 
   private contextRows() {

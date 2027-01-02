@@ -13,6 +13,7 @@ import type {
   ShelfRoster,
   ThreadMessage,
 } from '../chats/hosted-thread';
+import type { KnowledgeOpenTarget } from '../chats/knowledge-tool-row';
 import type { SystemChatAction } from '../chats/system-chat-actions';
 import type { ManagerNotices } from '../chats/use-manager-notices';
 import type { WaitingItemsStore } from '../chats/waiting-items-context';
@@ -71,6 +72,7 @@ export function ManagerDock({
   shelfRoster,
   onOpenThread,
   onOpenMemoryConflicts,
+  onOpenKnowledge,
   onManagePrompts,
   managerNotices,
   waitingItems,
@@ -104,6 +106,7 @@ export function ManagerDock({
   onOpenThread: (runId: string) => void;
   /** Open Settings → Memory → Clean up on its Conflicts tab. */
   onOpenMemoryConflicts?: () => void;
+  onOpenKnowledge?: (target: KnowledgeOpenTarget) => void;
   /** Open where saved prompts are edited, from the composer's +. */
   onManagePrompts?: () => void;
   /** The manager chat's notices and Done dismissals, which the page counts on its chat button. */
@@ -203,6 +206,7 @@ export function ManagerDock({
       hidden={hidden}
       active={active}
       fill
+      onOpenKnowledge={onOpenKnowledge}
       thread={thread}
     />
   );

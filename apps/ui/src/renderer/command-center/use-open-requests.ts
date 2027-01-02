@@ -17,6 +17,10 @@ import {
   THREAD_QUESTION_CARD,
   THREAD_STARTS_CARD,
 } from '../chats/geniro-tool';
+import {
+  knowledgeAskLine,
+  knowledgeStepOfRow,
+} from '../chats/knowledge-step-card';
 import { settleQuestionDraft } from '../chats/question-draft';
 import { scheduleAskWords } from '../chats/schedule-proposal-payload';
 import { runAskWords, teamAskWords } from '../chats/team-proposal-payload';
@@ -139,6 +143,10 @@ export function askLineOf(request: OpenRequest): string {
   }
   if (tool === RUN_TEAM) {
     return `Wants to ${runAskWords(input)}`;
+  }
+  const step = knowledgeStepOfRow(request.item.payload);
+  if (step !== null) {
+    return `Wants to ${knowledgeAskLine(step)}`;
   }
   const call = readAgentCallRequest(tool, input);
   if (call !== null) {

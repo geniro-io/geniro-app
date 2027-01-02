@@ -28,6 +28,7 @@ describe('knowledge tools on archived, earlier and moved documents', () => {
     world = await knowledgeWorld({ agentWrites });
     knowledge = world.knowledge;
     knowledge.useInstructionTexts(() => '');
+    knowledge.useLabelTexts(async () => []);
     knowledge.useTeamTexts({
       nameOf: async () => null,
       referencesTo: async () => ({ sources: [], unread: [] }),

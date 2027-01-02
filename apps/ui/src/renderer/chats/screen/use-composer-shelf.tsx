@@ -302,6 +302,7 @@ export function useComposerShelf({
         advancing={queueAdvances}
         dueOnceEdited={dueOnceEdited}
         awaitsAnswer={cardWaits}
+        awaitsTerminal={activeRun?.awaiting === 'terminal'}
         postingIds={
           landing.length === 0
             ? postingIds
@@ -323,6 +324,7 @@ export function useComposerShelf({
       advancing={queueAdvances}
       flowingNote={dueOnceEdited ? DUE_ONCE_EDITED_NOTE : undefined}
       awaitsAnswer={cardWaits}
+      awaitsTerminal={activeRun?.awaiting === 'terminal'}
       onTogglePause={
         queueRows.some(goesByItself) ? messageQueue.togglePause : null
       }

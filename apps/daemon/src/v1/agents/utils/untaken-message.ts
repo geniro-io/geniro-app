@@ -24,6 +24,22 @@ export interface UntakenMessage {
   images: SendMessageImage[];
 }
 
+/** A user's row as its agent is given it once more; null when it holds neither words nor pictures. */
+export function messageGivenAgain(
+  attachments: Pick<AttachmentStoreService, 'read'>,
+  runId: string,
+  row: { id: string; payload: string },
+): UntakenMessage | null {
+  const content = resendContent(attachments, runId, [row]);
+  return content === null
+    ? null
+    : {
+        id: row.id,
+        text: hidesCardValue(row) ? HIDDEN_FIELD : content.text,
+        images: content.images,
+      };
+}
+
 /**
  * The user's message a cut-off turn opened with, unless its CLI's own store
  * proves by the message's id that the session holds it. Nothing else counts as

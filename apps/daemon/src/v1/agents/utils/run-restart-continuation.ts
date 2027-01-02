@@ -243,7 +243,8 @@ function readMonitor(value: unknown): RestartContinuationMonitor[] {
  * proceed" note does not apply, to check what is done and run the interrupted
  * command again, the calls of its own that continue or failed, and the
  * monitors and background commands that were not started again. `working` is what the conversation
- * was doing: its own turn, a call it answers, or nothing.
+ * was doing: its own turn, a call it answers, or nothing. `unsent` is what that
+ * turn was still to be opened with, waiting for a terminal: nothing of it was done.
  */
 export function restartContinuationPrompt(
   cause: InterruptCause,
@@ -257,6 +258,7 @@ export function restartContinuationPrompt(
     brief = null,
     userMessage = null,
     answers = [],
+    unsent = null,
   }: {
     working: 'turn' | 'call' | 'idle';
     /** Its session could not be resumed: the transcript excerpt follows instead. */
@@ -267,6 +269,7 @@ export function restartContinuationPrompt(
     userMessage?: Pick<UntakenMessage, 'text'> | null;
     /** What its caller answered it in this call, which it may never have read. */
     answers?: readonly CallerAnswer[];
+    unsent?: string | null;
     calls: readonly { callId: string; callee: string }[];
     failedCalls?: readonly FailedCallNote[];
     monitors: readonly StoppedMonitor[];
@@ -284,9 +287,11 @@ export function restartContinuationPrompt(
           ? "Your session holds this conversation up to this call, but this call's brief never reached it: it is given again below. Check what is already done"
           : `Your session is intact — check what is already done, ${working === 'turn' ? 'answer the last message in it if you have not yet, ' : ''}run the interrupted command again`;
   const parts = [
-    working === 'idle'
-      ? `[geniro] ${head} while you were waiting.`
-      : `[geniro] ${head} while you were working${working === 'call' ? ' on this call' : ''}. That stop was geniro's, not the user's: a "user doesn't want to proceed" or "stop and wait" note it left in your transcript does not apply. ${resume}, then carry on${working === 'call' ? ' and answer the call' : ''}. The interrupted command may still be running: check for it before you run it again.`,
+    unsent !== null
+      ? `[geniro] ${head} before you were given what follows at the end of this message. You have not seen it, and nothing of it is done yet.`
+      : working === 'idle'
+        ? `[geniro] ${head} while you were waiting.`
+        : `[geniro] ${head} while you were working${working === 'call' ? ' on this call' : ''}. That stop was geniro's, not the user's: a "user doesn't want to proceed" or "stop and wait" note it left in your transcript does not apply. ${resume}, then carry on${working === 'call' ? ' and answer the call' : ''}. The interrupted command may still be running: check for it before you run it again.`,
   ];
   if (calls.length > 0) {
     const named = calls
@@ -318,6 +323,7 @@ export function restartContinuationPrompt(
             .join('\n\n')}`,
         ]),
     ...(userMessage === null ? [] : [untakenMessageText(userMessage.text)]),
+    ...(unsent === null ? [] : [unsent]),
   ].join('\n\n');
 }
 

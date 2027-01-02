@@ -126,6 +126,7 @@ import {
   type SystemRecommendationApply,
   type TeamProposalOutcome,
   type TeamRunFacts,
+  type TerminalWait,
   type UnanswerableWire,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
@@ -358,6 +359,7 @@ import {
   teamProjectCardId,
   teamProjectCardTool,
 } from '../utils/team-project-card';
+import { readTerminalWaits } from '../utils/terminal-waits';
 import {
   threadMessageReturnedRow,
   threadMessagesPrompt,
@@ -370,7 +372,11 @@ import {
   unanswerablePayload,
   unansweredRequests,
 } from '../utils/unanswerable';
-import { type UntakenMessage, untakenMessage } from '../utils/untaken-message';
+import {
+  messageGivenAgain,
+  type UntakenMessage,
+  untakenMessage,
+} from '../utils/untaken-message';
 import { cliTurnDurationMs, endsCliTimedTurn } from '../utils/wall-worked';
 import { refuseWithheldCommand } from '../utils/withheld-commands';
 import { AccountSignIns, awaitsSignIn } from './account-sign-ins.service';
@@ -567,6 +573,32 @@ const DELEGATE_ROW_LEASE_MS = 5 * 60 * 1000;
 /** The newest host turn prompts kept, so Retry can send a failed one again. */
 const HELD_HOST_PROMPTS = 64;
 const STOPPED_BEFORE_LAUNCH = 'the chat was stopped before the agent started';
+
+/** What a turn that waits for a terminal has to give after a restart, or null for one that sends nothing or hides a value. */
+function terminalWaitOf(
+  opening: ItemWire,
+  text: string,
+  options: {
+    resumeOnly?: boolean;
+    hostRow?: HostRowWire;
+    storedText?: string;
+    terminalWait?: TerminalWait;
+  },
+): TerminalWait | null {
+  const { seq } = opening;
+  if (options.terminalWait !== undefined) {
+    return { ...options.terminalWait, openerSeq: seq };
+  }
+  if (options.resumeOnly === true) {
+    return null;
+  }
+  if (options.hostRow === undefined) {
+    return { openerSeq: seq, prompt: null, messageSeq: seq };
+  }
+  return options.storedText === undefined
+    ? { openerSeq: seq, prompt: text, messageSeq: null }
+    : null;
+}
 
 /** What `ChatService.toRunWire` reads for one run beyond its row. */
 interface RunWireRead {
@@ -1333,6 +1365,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           continue; // an in-flight turn legitimately owns this run
         }
         const owed = readRestartContinuation(run.restartContinuation ?? null);
+        // It had reached no agent: it goes on waiting ({@link giveTerminalWaits}).
+        const waited = readTerminalWaits(run.terminalWaits ?? null).get(run.id);
+        const waits =
+          waited !== undefined && unattended && run.archivedAt === null;
+        if (waited !== undefined && !waits) {
+          await this.forgetTerminalWait(run.id, waited, em);
+        }
         // A standing question card waits for the user's answer, which is what
         // continues that turn.
         const continues =
@@ -1340,7 +1379,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           continuesUnattended(cause) &&
           run.archivedAt === null &&
           readPendingCards(run.pendingQuestion ?? null).length === 0;
-        if (!continues || owed === null) {
+        if (!waits && (!continues || owed === null)) {
           await this.persist(
             em,
             run.id,
@@ -1396,6 +1435,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             request.payload,
           );
         }
+        if (waits) {
+          continue;
+        }
         if (continues) {
           await this.runDao.setRestartContinuation(
             run.id,
@@ -1432,6 +1474,87 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         `boot reconcile of orphaned running runs failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  /**
+   * Start again, once the daemon listens, every turn that waited for the user
+   * to close a terminal as the daemon stopped, whatever stopped it: no agent
+   * had read it, so it waits on as before. Resolves once each has its chat, so
+   * nothing Geniro wakes a chat with goes ahead of it.
+   */
+  async giveTerminalWaits(): Promise<void> {
+    try {
+      const listed = await this.runDao.listChatsWithTerminalWait(
+        this.em.fork(),
+      );
+      const own = this.profiles ? await this.profiles.ownedOf(listed) : listed;
+      await Promise.all(own.map((run) => this.giveTerminalWait(run)));
+    } catch (err) {
+      this.logger.error(
+        `could not start the turns that waited for a terminal: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  private async giveTerminalWait(run: Run): Promise<void> {
+    const em = this.em.fork();
+    const wait = readTerminalWaits(run.terminalWaits ?? null).get(run.id);
+    const row =
+      wait === undefined || wait.messageSeq === null
+        ? null
+        : await this.itemDao.rowAtSeq(run.id, wait.messageSeq, em);
+    const message =
+      row === null ? null : messageGivenAgain(this.attachments, run.id, row);
+    const text = [wait?.prompt, message?.text]
+      .filter((part) => part !== undefined && part !== null)
+      .join('\n\n');
+    const images = message?.images ?? [];
+    if (wait === undefined || (text === '' && images.length === 0)) {
+      await this.runDao.setTerminalWaits(run.id, null, em);
+      return;
+    }
+    const startGroups =
+      wait.openerSeq === null
+        ? []
+        : startGroupsOf(
+            await this.itemDao.rowAtSeq(run.id, wait.openerSeq, em),
+          );
+    const opened = Promise.withResolvers<void>();
+    const sent = this.sendMessage(run.id, text, images, {
+      ownTurn: true,
+      terminalWait: wait,
+      ...(message === null ? {} : { messageId: message.id }),
+      hostRow: {
+        severity: 'info',
+        message: 'Geniro was started again — continuing this chat.',
+        woke: true,
+        ...(startGroups.length === 0 ? {} : { startGroups }),
+      },
+      onHostRowWritten: opened.resolve,
+    }).catch(async (err: unknown) => {
+      await this.forgetTerminalWait(run.id, wait, em);
+      if (this.registry.has(run.id)) {
+        this.sessions.oweKeyNote(
+          run.id,
+          `[geniro] This was still waiting for you when geniro stopped; you have not seen it yet.${images.length === 0 ? '' : ' Its pictures cannot be shown here: ask the user for them if you need them.'}\n\n${text}`,
+        );
+        return;
+      }
+      await this.noteHeldTurnFailed(run.id, err);
+    });
+    await Promise.race([opened.promise, sent]);
+  }
+
+  /** Nothing starts that turn by itself any more: Retry has what Geniro wrote. */
+  private async forgetTerminalWait(
+    runId: string,
+    { openerSeq, prompt }: TerminalWait,
+    em: EntityManager,
+  ): Promise<void> {
+    if (openerSeq !== null && prompt !== null) {
+      this.holdHostPrompt(runId, openerSeq, prompt);
+    }
+    await this.runDao.setTerminalWaits(runId, null, em);
   }
 
   /** The user's message a stop cut off before this chat's agent read it ({@link untakenMessage}). */
@@ -5552,6 +5675,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // window (where it has no finalizer to wait on) sees the delete and aborts
     // rather than registering behind our back.
     this.deleting.add(runId);
+    this.startStops.get(runId)?.abort();
     this.commandEndWakes?.forgetRun(runId);
     try {
       return await this.teardown.purge(em, runId, this.finalizing.get(runId));
@@ -7751,6 +7875,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       retryOf?: number;
       /** The seq of the row that opened the turn a retry runs again. */
       retriedOpener?: number;
+      /** The turn this gives once more, which waited for a terminal as the daemon stopped. */
+      terminalWait?: TerminalWait;
     } & SendExtras = {},
   ): Promise<ItemWire> {
     const em = this.em.fork();
@@ -7911,6 +8037,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       trustedFolder?: string;
       retryOf?: number;
       retriedOpener?: number;
+      terminalWait?: TerminalWait;
       /** Called with the opening row once the turn waits for a terminal: its sender is answered now, not when that is closed. */
       onHeld: (opening: ItemWire) => void;
     } & SendExtras,
@@ -7923,7 +8050,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ? await this.signIns?.holdOf(run.agentKind, run.configDir ?? null)
         : null;
     await this.lastEndingWritten(runId);
-    if (options.keptBySender === true && !this.registry.has(runId)) {
+    if (
+      options.keptBySender === true &&
+      (!this.registry.has(runId) ||
+        this.approvals.awaitingFor(runId) === 'terminal')
+    ) {
       await this.refuseWhileInTerminal(run, em);
     }
     if (
@@ -8100,6 +8231,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     };
     const endFailedStart = (stopped = false): void => {
       this.startStops.delete(runId);
+      this.terminals?.ended(runId, runId);
       // A Stop pressed while this turn was only CLAIMED has no terminal event
       // left to consume it; dropped here, before the claim is, so it cannot be
       // mistaken for a Stop of the next turn.
@@ -9763,6 +9895,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 configDir: configDir ?? null,
                 cwd,
               },
+        turn: terminalWaitOf(sentWire, text, options),
+        again: options.terminalWait !== undefined,
         signal: startStop.signal,
         onWait: (waiting) => {
           this.announceAwaiting(runId);
@@ -9854,6 +9988,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             const read = carriedContext;
             carriedContext = null;
             enqueue(() => this.runDao.clearPendingContext(runId, read, em));
+          }
+          if (showsPromptTaken(event)) {
+            this.terminals?.taken(runId, runId);
           }
           // Serialize handling so seq allocation and writes stay ordered even
           // though onEvent is a sync callback firing as stdout arrives.
@@ -11128,6 +11265,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // takes the plain persist-only path instead of writing into a dead
       // closure and reporting the change as live.
       void handle.done.finally(() => this.liveApproval.delete(runId));
+      void handle.done.finally(() => this.terminals?.ended(runId, runId));
       // Attached to the FINALIZER, not to `handle.done`: the finalizer disposes
       // them itself, in order, after the persist chain drains — hanging this off
       // `handle.done` would run it first and move that teardown moment earlier

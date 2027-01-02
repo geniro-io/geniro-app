@@ -11786,6 +11786,20 @@ export interface RestartContinuation {
   owedReports?: string[];
 }
 
+/**
+ * A turn that waits for the user to close a terminal, as it is given to its
+ * agent after a restart (`Run.terminalWaits`). Daemon-internal: never on the
+ * wire.
+ */
+export interface TerminalWait {
+  /** The row that opened the turn, or null where a turn is not retried by its row. */
+  openerSeq: number | null;
+  /** What Geniro itself had to say; null for the user's own message. */
+  prompt: string | null;
+  /** The user's message it opened with, by seq: its text and pictures are read from the row. */
+  messageSeq: number | null;
+}
+
 export interface RestartContinuationTurn {
   /** The member, or {@link SINGLE_AGENT_NODE} for a chat's own turn. */
   memberId: string;

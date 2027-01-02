@@ -441,6 +441,15 @@ class FakeRunDao {
       run.resetWakes = value;
     }
   }
+  async terminalWaitsOf(id: string): Promise<string | null> {
+    return this.runs.get(id)?.terminalWaits ?? null;
+  }
+  async setTerminalWaits(id: string, value: string | null): Promise<void> {
+    const run = this.runs.get(id);
+    if (run) {
+      run.terminalWaits = value;
+    }
+  }
   async setRestartContinuation(
     id: string,
     value: string | null,
@@ -2233,7 +2242,12 @@ function setup(
     ),
   );
   const codeModeSinks = new CodeModeBroker();
-  const terminals = new TerminalConversations(sessions, approvals);
+  const terminals = new TerminalConversations(
+    sessions,
+    approvals,
+    runDao as unknown as RunDao,
+    em,
+  );
   terminals.lookMs = 5;
   const service = new TeamExecutorService(
     em,
@@ -12113,6 +12127,114 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
     completeTurn(lead, 'done');
     await drain();
+  });
+
+  it('gives a call that waited for a terminal its message after a restart, once', async () => {
+    const inTerminal = new Set<string>();
+    const before = setup(4870, { inTerminal });
+    const run = await before.service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    before.claude.starts[0]!.emit({ type: 'session', sessionId: 's-lead' });
+    const call = (message: string, thread?: string) =>
+      before.callBroker.callAgent(run.id, 'orch', {
+        title: message,
+        agent: 'helper',
+        message,
+        mode: 'async',
+        ...(thread === undefined ? {} : { thread }),
+      });
+    await call('plan A');
+    await drain();
+    const first = before.claude.starts.at(-1)!;
+    first.emit({ type: 'session', sessionId: 's-helper' });
+    completeTurn(first, 'A done');
+    await drain();
+    await before.callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' });
+    inTerminal.add('s-helper');
+    await call('and plan B', 'call-1');
+    const row = before.runDao.runs.get(run.id)!;
+    await vi.waitFor(() => expect(row.terminalWaits ?? null).not.toBeNull());
+
+    const next = setup();
+    next.itemDao.items = [...before.itemDao.items];
+    next.runDao.runs.set(run.id, { ...row });
+    for (const [key, state] of before.nodeDao.rows) {
+      next.nodeDao.rows.set(key, state);
+    }
+    for (const [key, sessions] of before.callContextDao.sessions) {
+      next.callContextDao.sessions.set(key, sessions);
+    }
+    await next.service.reconcileOrphanedRuns('self-update');
+    await next.service.continueAfterRestart(
+      run.id,
+      readRestartContinuation(
+        next.runDao.runs.get(run.id)!.restartContinuation,
+      )!,
+    );
+    await drain();
+    const given = next.claude.starts.filter(({ input }) =>
+      input.prompt.includes('and plan B'),
+    );
+    expect(given).toHaveLength(1);
+    expect(given[0]!.input.prompt.split('and plan B')).toHaveLength(2);
+    expect(given[0]!.input.prompt).not.toContain('Your session is intact');
+    expect(next.runDao.runs.get(run.id)!.terminalWaits ?? null).toBeNull();
+
+    for (const turn of next.claude.starts) {
+      completeTurn(turn, 'done');
+    }
+    await drain();
+    await before.service.cancel(run.id);
+  });
+
+  it('leaves a message to the lead with its queue while the user has the lead’s conversation open in a terminal', async () => {
+    const inTerminal = new Set<string>();
+    const { service, claude, itemDao } = setup(4870, { inTerminal });
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.emit({ type: 'session', sessionId: 's-lead' });
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    const asked = () =>
+      itemDao.items.filter(
+        ({ kind, role }) => kind === 'message' && role === 'user',
+      ).length;
+    const before = asked();
+    const send = () =>
+      service.sendMessage(
+        run.id,
+        'and the docs?',
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        true,
+        undefined,
+        undefined,
+        true,
+      );
+
+    inTerminal.add('s-lead');
+    await expect(send()).rejects.toMatchObject({
+      errorCode: 'RUN_OPEN_IN_TERMINAL',
+      statusCode: 409,
+    });
+    expect(asked()).toBe(before);
+    expect(claude.starts).toHaveLength(1);
   });
 
   it('files a note from a continued conversation in the call it answers NOW, not the one that opened it', async () => {

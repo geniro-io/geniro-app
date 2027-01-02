@@ -120,6 +120,20 @@ describe('RunDao (in-memory sqlite)', () => {
     });
   });
 
+  it('keeps a chat’s turn that waits for a terminal over a restart, without moving the chat', async () => {
+    const old = new Date('2026-01-01T00:00:00Z');
+    await dao.create({ id: 'chat-1', teamId: null, updatedAt: old });
+    await dao.create({ id: 'team-1', teamId: 'crew', terminalWaits: '{}' });
+    await dao.setTerminalWaits('chat-1', '{"chat-1":{"prompt":"go"}}');
+
+    const fresh = new RunDao(orm.em.fork());
+    expect(await fresh.terminalWaitsOf('chat-1')).toContain('go');
+    expect(
+      (await fresh.listChatsWithTerminalWait()).map(({ id }) => id),
+    ).toEqual(['chat-1']);
+    expect((await fresh.getById('chat-1'))!.updatedAt).toEqual(old);
+  });
+
   describe('profile stamps', () => {
     it('stamps only the named unstamped runs, and keeps another profile’s stamp', async () => {
       await dao.create({ id: 'seeded', profileId: null });

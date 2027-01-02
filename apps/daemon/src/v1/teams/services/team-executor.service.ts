@@ -410,6 +410,7 @@ import {
 import { readMemberQuestions } from '../../agents/utils/team-member-questions';
 import { teamNotesBriefText } from '../../agents/utils/team-note-text';
 import { teamProjectCardId } from '../../agents/utils/team-project-card';
+import { readTerminalWaits } from '../../agents/utils/terminal-waits';
 import {
   threadMessagesPrompt,
   threadMessagesRow,
@@ -2374,6 +2375,9 @@ export class TeamExecutorService
           resumable: call.resumable,
         }));
     const cutOff = new Set(record.turns.map((turn) => turn.memberId));
+    const waits = readTerminalWaits(run.terminalWaits ?? null);
+    const unsentOf = (key: string): string | null =>
+      waits.get(key)?.prompt ?? null;
     const sessionOf = new Map(
       (await this.nodeStateDao.listByRun(runId, em)).map((state) => [
         state.memberId,
@@ -2396,6 +2400,7 @@ export class TeamExecutorService
         commands: commandsOf(memberId, null),
         fresh: !sessionOf.get(memberId),
         userMessage: memberId === lead ? untaken : null,
+        unsent: unsentOf(nodeSessionKey(runId, memberId)),
       });
       return sessionOf.get(memberId)
         ? prompt
@@ -2431,6 +2436,7 @@ export class TeamExecutorService
             briefsOf.get(recorded.callId) ?? [],
           );
           const call = { ...recorded, sessionId: resumable.sessionId };
+          const unsent = unsentOf(callSessionKey(runId, call.conversationId));
           const prompt = restartContinuationPrompt(record.cause, {
             working: 'call',
             calls: callsOf(call.calleeMemberId, call.conversationId),
@@ -2438,8 +2444,9 @@ export class TeamExecutorService
             monitors: monitorsOf(call.calleeMemberId, call.conversationId),
             commands: commandsOf(call.calleeMemberId, call.conversationId),
             fresh: call.sessionId === null,
-            brief: resumable.missingBrief,
+            brief: unsent === null ? resumable.missingBrief : null,
             answers: answersOf.get(call.callId),
+            unsent,
           });
           return {
             call,
@@ -2578,8 +2585,26 @@ export class TeamExecutorService
         this.callBroker.drainCaller(runId, callerKey(memberId, null));
       }
     };
+    // A turn started below may wait again, and keeps what it has to give anew.
+    await this.runDao.setTerminalWaits(runId, null, em);
+    const stillBusy = async (): Promise<RestartContinued> => {
+      await this.runDao.setTerminalWaits(runId, run.terminalWaits ?? null, em);
+      return { outcome: 'busy', item: null };
+    };
     if (alreadyLive) {
       if (leadTurn && lead !== null) {
+        const unsent = unsentOf(nodeSessionKey(runId, lead));
+        if (unsent !== null) {
+          this.sessions.oweKeyNote(
+            nodeSessionKey(runId, lead),
+            restartContinuationPrompt(record.cause, {
+              working: 'turn',
+              calls: [],
+              monitors: [],
+              unsent,
+            }),
+          );
+        }
         if (untaken !== null) {
           this.sessions.oweKeyNote(
             nodeSessionKey(runId, lead),
@@ -2612,7 +2637,7 @@ export class TeamExecutorService
         return { outcome: 'continued', item: null };
       }
       if (this.registry.has(runId)) {
-        return { outcome: 'busy', item: null };
+        return await stillBusy();
       }
       await this.persist(
         em,
@@ -2641,7 +2666,7 @@ export class TeamExecutorService
       return { outcome: 'continued', item };
     } catch (err) {
       if (err instanceof ConflictException && err.errorCode === 'RUN_BUSY') {
-        return { outcome: 'busy', item: null };
+        return await stillBusy();
       }
       throw err;
     }
@@ -2718,6 +2743,7 @@ export class TeamExecutorService
       return;
     }
     const em = this.em.fork();
+    await this.runDao.setTerminalWaits(runId, null, em);
     const clause = interruptCauseClause(cause);
     const lastActivity = (
       await this.itemDao.latestItemAtPerRun([runId], em)
@@ -6838,6 +6864,9 @@ export class TeamExecutorService
         if (owed !== null) {
           await this.runDao.setRestartContinuation(run.id, null, em);
         }
+        if ((run.terminalWaits ?? null) !== null) {
+          await this.runDao.setTerminalWaits(run.id, null, em);
+        }
         const message = `team run interrupted — ${interruptCauseClause(cause, detail)} while it was running`;
         const interruptedSeq = seq++;
         await this.persist(em, run.id, null, interruptedSeq, 'error', null, {
@@ -9873,6 +9902,11 @@ export class TeamExecutorService
                     configDir: node.configDir ?? null,
                     cwd: turnCwd,
                   },
+            // The user's own message is found again by its row.
+            turn:
+              extras.compaction || extras.messageId !== undefined
+                ? null
+                : { openerSeq: null, prompt, messageSeq: null },
             signal: startSignal,
             onWait: (waiting) => {
               const blockerId = `${sessionKey}#terminal`;
@@ -9979,6 +10013,7 @@ export class TeamExecutorService
       };
       const trustedFolder = callContext?.trustedFolder ?? extras.trustedFolder;
       const notePromptRead = (): void => {
+        this.terminals?.taken(runId, sessionKey);
         if (!extras.compaction) {
           this.callBroker.notePromptRead(runId, caller);
           extras.onPromptTaken?.();
@@ -11540,6 +11575,7 @@ export class TeamExecutorService
           });
         }
       } catch (err) {
+        this.terminals?.ended(runId, sessionKey);
         disposeQuestions?.();
         restoreCarried();
         throw err;
@@ -11715,6 +11751,7 @@ export class TeamExecutorService
       let turnEnded = false;
       const endTurn = (): void => {
         turnEnded = true;
+        this.terminals?.ended(runId, sessionKey);
         if (conversationTurns.get(caller) === handle) {
           conversationTurns.delete(caller);
         }

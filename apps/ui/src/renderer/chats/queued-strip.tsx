@@ -237,6 +237,7 @@ export function QueuedStrip({
   advancing = true,
   dueOnceEdited = false,
   awaitsAnswer = false,
+  awaitsTerminal = false,
   postingIds = NONE_POSTING,
   failedId = null,
 }: {
@@ -319,6 +320,8 @@ export function QueuedStrip({
   dueOnceEdited?: boolean;
   /** A card waits on the user: the head goes out after its answer, turn running or not. */
   awaitsAnswer?: boolean;
+  /** The turn ahead waits for the user to close the terminal its conversation is open in. */
+  awaitsTerminal?: boolean;
   /**
    * The rows whose send is in the air right now. Such a row says so, and its
    * Edit and Remove are withheld: the POST already carries its text, so an
@@ -343,7 +346,9 @@ export function QueuedStrip({
   const waitsForUser = paused || (!advancing && !awaitsAnswer);
   const headNote = awaitsAnswer
     ? 'kept — a card is waiting for you'
-    : 'sends when the turn ends';
+    : awaitsTerminal
+      ? 'kept — close its terminal on your Mac'
+      : 'sends when the turn ends';
 
   useEffect(() => {
     if (!steerBlocked) {
@@ -618,7 +623,10 @@ export function QueuedStrip({
                             ? 'max-sm:mr-auto max-sm:pl-10'
                             : '@max-[560px]/queue:basis-full',
                           // Never fits a phone's row; the shelf's count says it.
-                          !stated && awaitsAnswer && isHead && 'max-sm:hidden',
+                          !stated &&
+                            (awaitsAnswer || awaitsTerminal) &&
+                            isHead &&
+                            'max-sm:hidden',
                         )}>
                         {/* The outcome of a Send-now outranks the standing "sends
                     next": the user just acted on THIS row and is owed the
@@ -653,7 +661,9 @@ export function QueuedStrip({
                             title={isHead ? headNote : 'after the first'}
                             className={cn(
                               'whitespace-nowrap',
-                              awaitsAnswer && isHead && 'text-attention',
+                              (awaitsAnswer || awaitsTerminal) &&
+                                isHead &&
+                                'text-attention',
                             )}>
                             {isHead ? headNote : 'after the first'}
                           </span>
@@ -801,6 +811,7 @@ export function QueueSummary({
   waitingNote = 'nothing is running, so the next waits for you to send it',
   advancing = true,
   awaitsAnswer = false,
+  awaitsTerminal = false,
 }: {
   count: number;
   paused: boolean;
@@ -814,6 +825,8 @@ export function QueueSummary({
   advancing?: boolean;
   /** `QueuedStrip`'s. */
   awaitsAnswer?: boolean;
+  /** `QueuedStrip`'s. */
+  awaitsTerminal?: boolean;
 }): React.JSX.Element | null {
   const compact = useShelfCompact();
   if (count === 0) {
@@ -830,18 +843,23 @@ export function QueueSummary({
         ? `Queue paused — ${waiting} held until you send them`
         : awaitsAnswer
           ? `${waiting} queued — the next goes out after you answer the card`
-          : advancing
-            ? `${waiting} queued — ${flowingNote}`
-            : `${waiting} queued — ${waitingNote}`;
+          : awaitsTerminal
+            ? `${waiting} queued — close the terminal this conversation is open in on your Mac, and the next goes out`
+            : advancing
+              ? `${waiting} queued — ${flowingNote}`
+              : `${waiting} queued — ${waitingNote}`;
   const word = paused
     ? 'held'
     : awaitsAnswer
       ? 'waiting for your answer'
-      : advancing
-        ? 'queued'
-        : 'waiting for you';
+      : awaitsTerminal
+        ? 'waiting for its terminal'
+        : advancing
+          ? 'queued'
+          : 'waiting for you';
   // Folded, the words that say the queue waits for the user are gone: the fill says it.
-  const waitingOnUser = compact && !paused && (awaitsAnswer || !advancing);
+  const waitingOnUser =
+    compact && !paused && (awaitsAnswer || awaitsTerminal || !advancing);
   const summaryClass = waitingOnUser
     ? shelfChip({ role: 'counter', tone: 'attention', interactive: false })
     : SHELF_STATIC_COUNTER_CLASS;

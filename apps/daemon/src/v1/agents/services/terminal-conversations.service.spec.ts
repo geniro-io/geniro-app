@@ -1,6 +1,8 @@
+import type { EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentAdapter } from '../adapters/agent-adapter';
+import type { RunDao } from '../dao/run.dao';
 import type { AgentSessionRegistry } from './agent-session.registry';
 import { ApprovalRegistry } from './approval-registry';
 import {
@@ -19,14 +21,23 @@ function world({ kept = true } = {}) {
   } as unknown as AgentAdapter;
   const retire = vi.fn();
   const approvals = new ApprovalRegistry();
+  const abort = new AbortController();
+  const row = { waits: null as string | null };
+  const runs = {
+    terminalWaitsOf: async () => row.waits,
+    setTerminalWaits: async (_runId: string, value: string | null) => {
+      row.waits = value;
+    },
+  } as unknown as RunDao;
   const terminals = new TerminalConversations(
     {
       peek: () => (kept ? {} : null),
       retire,
     } as unknown as AgentSessionRegistry,
     approvals,
+    runs,
+    { fork: () => ({}) } as unknown as EntityManager,
   );
-  const abort = new AbortController();
   const waits: [boolean, string | null][] = [];
   const beforeTurn = () =>
     terminals.beforeTurn({
@@ -34,6 +45,7 @@ function world({ kept = true } = {}) {
       key: 'r1',
       adapter,
       place: PLACE,
+      turn: { openerSeq: 1, prompt: 'CI is green', messageSeq: null },
       signal: abort.signal,
       onWait: (waiting) => waits.push([waiting, approvals.awaitingFor('r1')]),
     });
@@ -45,6 +57,7 @@ function world({ kept = true } = {}) {
     terminals,
     abort,
     waits,
+    row,
     beforeTurn,
   };
 }
@@ -99,6 +112,38 @@ describe('TerminalConversations', () => {
     abort.abort();
     await turn;
     expect(approvals.awaitingFor('r1')).toBeNull();
+  });
+
+  it('keeps what a waiting turn has to give until its agent took it, and when the daemon is what ends it', async () => {
+    const { beforeTurn, store, row, terminals } = world();
+    store.open = true;
+    const turn = beforeTurn();
+    await vi.advanceTimersByTimeAsync(TERMINAL_LOOK_MS);
+    expect(row.waits).toContain('CI is green');
+    store.open = false;
+    await vi.advanceTimersByTimeAsync(TERMINAL_LOOK_MS);
+    await turn;
+    expect(row.waits).toContain('CI is green');
+
+    terminals.beforeApplicationShutdown();
+    terminals.ended('r1', 'r1');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(row.waits).toContain('CI is green');
+
+    terminals.taken('r1', 'r1');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(row.waits).toBeNull();
+  });
+
+  it('forgets a waiting turn the user stopped', async () => {
+    const { beforeTurn, store, abort, row } = world();
+    store.open = true;
+    const turn = beforeTurn();
+    await vi.advanceTimersByTimeAsync(TERMINAL_LOOK_MS);
+    abort.abort();
+    await turn;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(row.waits).toBeNull();
   });
 
   it('refuses a message its sender keeps, and tells of the close once however often it was refused', async () => {

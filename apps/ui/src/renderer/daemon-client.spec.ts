@@ -1838,6 +1838,21 @@ describe('parseSchedulesChanged — the schedules_changed twin', () => {
     expect(seen).toBe(1);
   });
 
+  it('tells its listeners a terminal was closed, so a message that waited for it goes out', () => {
+    const client = new DaemonClient(handle, {});
+    let closed = 0;
+    const off = client.onTerminalClosed(() => {
+      closed += 1;
+    });
+    client.connect();
+
+    mocks.ref.any?.('terminal_closed', {});
+    off();
+    mocks.ref.any?.('terminal_closed', {});
+
+    expect(closed).toBe(1);
+  });
+
   it('hands a bare suggested_replies_changed event to its listeners until they let go', () => {
     const client = new DaemonClient(handle, {});
     let seen = 0;

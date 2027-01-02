@@ -843,6 +843,15 @@ export class Run extends TimestampsEntity {
   restartContinuation: string | null = null;
 
   /**
+   * The turns that wait for the user to close a terminal, by session key — JSON
+   * `TerminalWait` each (`utils/terminal-waits.ts`), null when none does. Written as
+   * the wait begins and forgotten once the agent took the prompt, so a daemon
+   * stopped in between still has it to give. Never on the wire.
+   */
+  @Property({ type: 'text', nullable: true })
+  terminalWaits: string | null = null;
+
+  /**
    * The profile that started this run (`ProfileIdentity.id`); null is not
    * stamped. A run whose stamp is not this profile's is never continued,
    * woken or given a turn here (`ProfileIdentityService`). A real profile's

@@ -240,9 +240,7 @@ describe('PinnedRequests over the requests of other chats', () => {
     );
     expect(marks(el)).toEqual([]);
     redraw(<Dock own={[OWN]} others={[asked('a'), asked('b'), back]} />);
-    expect(marks(el)).toEqual([
-      'Waiting on you · 3 questions · 1 with a reply',
-    ]);
+    expect(marks(el)).toEqual(['Waiting on you · 3 questions · 1 replied']);
 
     redraw(<Dock own={[]} others={[asked('a'), asked('b'), back]} />);
     press(el, 'button[data-part="others"]:not([hidden])');

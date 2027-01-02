@@ -162,19 +162,31 @@ function onlySignIns(cards: readonly DockCard[]): boolean {
 
 const waits = (card: { notSent?: boolean }): boolean => card.notSent !== true;
 
-/** What waits on the user, then the answers that were not sent, which wait on nothing. */
-export function waitingOnYouLabel(cards: readonly DockCard[]): string {
+/**
+ * What waits on the user, then the answers that were not sent, which wait on
+ * nothing, then the cards that came back with a reply. Three counts go without
+ * their lead: a phone has no room for it.
+ */
+export function waitingOnYouLabel(
+  cards: readonly DockCard[],
+  replied = 0,
+): string {
   const waiting = cards.filter(waits);
   const notSent = cards.length - waiting.length;
-  if (waiting.length === 0) {
-    return `Not sent · ${notSent} ${notSent === 1 ? 'answer' : 'answers'}`;
-  }
-  const label = waitingLabel(waiting);
-  return notSent === 0 ? label : `${label} · ${notSent} not sent`;
+  const counts =
+    waiting.length === 0
+      ? [`Not sent · ${notSent} ${notSent === 1 ? 'answer' : 'answers'}`]
+      : [
+          waitingLabel(waiting, notSent === 0 || replied === 0),
+          ...(notSent === 0 ? [] : [`${notSent} not sent`]),
+        ];
+  return [...counts, ...(replied === 0 ? [] : [`${replied} replied`])].join(
+    ' · ',
+  );
 }
 
 /** Counts the questions when every waiting card asks some, the sign-ins when only sign-ins wait, else the cards. */
-function waitingLabel(cards: readonly DockCard[]): string {
+function waitingLabel(cards: readonly DockCard[], lead: boolean): string {
   if (onlySignIns(cards)) {
     const count = cards.reduce((total, card) => total + (card.count ?? 0), 0);
     return `Sign-in needed · ${count}`;
@@ -184,7 +196,7 @@ function waitingLabel(cards: readonly DockCard[]): string {
     ? cards.reduce((total, card) => total + questionsOf(card).length, 0)
     : cards.length;
   const noun = questions ? 'question' : 'request';
-  return `Waiting on you · ${count} ${noun}${count === 1 ? '' : 's'}`;
+  return `${lead ? 'Waiting on you · ' : ''}${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
 /** Whether the page has lost focus: it sits on the body or nowhere. */
@@ -444,7 +456,7 @@ function DockSteps({
 /** One part of the dock folded to a line, pressed to open it. */
 function DockLine({
   cards,
-  label = waitingOnYouLabel(cards),
+  label,
   replies,
   part,
   onOpen,
@@ -495,10 +507,11 @@ function DockLine({
       )}>
       <Glyph aria-hidden="true" className="size-[14px] shrink-0" />
       <span className="min-w-0 flex-1 truncate">
-        {label}
-        {replied === 0 ? null : ` · ${replied} with a reply`}
+        {label ?? waitingOnYouLabel(cards, replied)}
       </span>
-      {replied === 0 ? null : <UnseenDot title="A chat replied to you" />}
+      {replied === 0 ? null : (
+        <UnseenDot title="A chat replied to you" className="-ml-[4px]" />
+      )}
       <FoldChevron
         open={false}
         slot="pinned-request-chevron"

@@ -8,6 +8,7 @@ import {
 } from 'react';
 
 import { useKeepFieldInView } from '../chats/use-keep-field-in-view';
+import { PRESS_ON_ITS_WAY_MS } from '../chats/use-unasked-card';
 import { CoveringNoticeHost } from '../components/action-notice';
 import { CoveredAlertStrip } from '../components/alert-strip';
 import { EmptyState } from '../components/empty-state';
@@ -535,10 +536,15 @@ export function AttentionGallery({
       return;
     }
     const target = event.target instanceof Element ? event.target : null;
-    if (
-      target?.closest('[data-slot="attention-card-foot"]') &&
-      Date.now() - since.current < ACTION_GUARD_MS
-    ) {
+    const guarded =
+      target === null
+        ? 0
+        : target.closest('[data-slot="epic-thread-ask"]') !== null
+          ? PRESS_ON_ITS_WAY_MS
+          : target.closest('[data-slot="attention-card-foot"]') !== null
+            ? ACTION_GUARD_MS
+            : 0;
+    if (Date.now() - since.current < guarded) {
       stop();
       return;
     }

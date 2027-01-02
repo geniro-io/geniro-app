@@ -4,12 +4,14 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { boardCard } from '../__fixtures__/board-cards';
+import { KNOWLEDGE_ARCHIVE_INPUT } from '../__fixtures__/knowledge-step';
 import {
   openRequest,
   questionRequest,
   scheduleProposalInput,
 } from '../__fixtures__/open-requests';
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
+import { KnowledgeOpenContext } from '../chats/knowledge-tool-row';
 import { ThreadContextReaderContext } from '../chats/thread-question-context';
 import { readReplyDraft, ThreadReplyContext } from '../chats/thread-reply';
 import { ThreadOpenContext } from '../chats/thread-title';
@@ -93,6 +95,60 @@ describe('a schedule card in the gallery', () => {
         ?.textContent,
     ).toContain('Move the updates to knowledge');
     expect(proposal.textContent).toContain('Agent wants to delete a schedule');
+  });
+});
+
+describe('a knowledge card in the gallery', () => {
+  it('answers in its own words, opens its document, and keeps the chat’s messages unread under it', () => {
+    const read = vi.fn().mockResolvedValue([]);
+    const openKnowledge = vi.fn();
+    const answered = vi.fn();
+    const container = mountCard(
+      <KnowledgeOpenContext.Provider value={openKnowledge}>
+        <ThreadContextReaderContext.Provider
+          value={stubThreadContextReader(read)}>
+          <AttentionCardBody
+            card={{
+              key: 'request:t:k-1',
+              at: null,
+              kind: 'approval',
+              request: openRequest('t', 'k-1', {
+                toolName: 'knowledge_manage',
+                input: KNOWLEDGE_ARCHIVE_INPUT,
+              }),
+            }}
+            onAnswer={answered}
+            onCloseItem={() => undefined}
+          />
+        </ThreadContextReaderContext.Provider>
+      </KnowledgeOpenContext.Provider>,
+    );
+    const press = (label: string): void => {
+      const button = [...container.querySelectorAll('button')].find(
+        (candidate) => candidate.textContent === label,
+      );
+      act(() => button!.click());
+    };
+    const { knowledge } = KNOWLEDGE_ARCHIVE_INPUT;
+
+    for (const words of [
+      knowledge.documents[0].title,
+      knowledge.reason,
+      knowledge.replacedBy.path,
+      knowledge.lost,
+      knowledge.checks[0].items[0].text,
+      knowledge.after,
+    ]) {
+      expect(container.textContent).toContain(words);
+    }
+    expect(read).not.toHaveBeenCalled();
+
+    press('Show messages');
+    expect(read).toHaveBeenCalledWith('t', 'k-1');
+    press('Open');
+    expect(openKnowledge).toHaveBeenCalledWith({ documentId: 'doc-1' });
+    press('Keep');
+    expect(answered.mock.calls[0]?.[1]).toBe(false);
   });
 });
 

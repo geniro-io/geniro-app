@@ -73,6 +73,15 @@ export interface ThreadDoneAnswer {
   at: string;
 }
 
+/** What a thread answered the user's message sent from the manager's chat. */
+export interface ThreadReplied {
+  runId: string;
+  title: string;
+  handle: string;
+  text: string;
+  inReplyTo: ThreadMessageReply | null;
+}
+
 /** Review items of one kind the manager announced: one id is one item's card, more are a summary. */
 export interface WaitingItemsRowView {
   kind: 'memory' | 'lesson' | 'knowledge';
@@ -85,6 +94,7 @@ export type ThreadMessageRow =
   | { kind: 'woken'; fromRunId: string; fromTitle: string }
   | { kind: 'sent'; sent: ThreadMessageSent }
   | { kind: 'done'; done: ThreadDone[] }
+  | { kind: 'replied'; replied: ThreadReplied }
   | { kind: 'waiting'; waiting: WaitingItemsRowView };
 
 const REASONS: ReadonlySet<string> = new Set(
@@ -100,7 +110,7 @@ const OUTCOMES: ReadonlySet<string> = new Set<ThreadMessageOutcome>([
  * The thread-message row a system item carries, or null when it carries none.
  *
  * TWIN PARSER: the `threadMessages`, `threadWake`, `threadMessageSent` and
- * `threadDone` and `waitingItems` fields of `HostRowWire` in `apps/daemon/src/v1/agents/chat.types.ts`.
+ * `threadDone`, `threadReplied` and `waitingItems` fields of `HostRowWire` in `apps/daemon/src/v1/agents/chat.types.ts`.
  */
 export function readThreadMessageRow(
   payload: unknown,
@@ -129,6 +139,10 @@ export function readThreadMessageRow(
     : [];
   if (done.length > 0) {
     return { kind: 'done', done };
+  }
+  const replied = readReplied(bag.threadReplied);
+  if (replied !== null) {
+    return { kind: 'replied', replied };
   }
   const waiting = readWaiting(bag.waitingItems);
   return waiting === null ? null : { kind: 'waiting', waiting };
@@ -206,6 +220,23 @@ function readDone(value: unknown): ThreadDone | null {
     ...(failed === true ? { failed: true as const } : {}),
     ...readPrevious(previous),
   };
+}
+
+function readReplied(value: unknown): ThreadReplied | null {
+  if (value === null || typeof value !== 'object') {
+    return null;
+  }
+  const { runId, title, handle, text, inReplyTo } = value as Record<
+    string,
+    unknown
+  >;
+  return typeof runId === 'string' &&
+    typeof title === 'string' &&
+    typeof handle === 'string' &&
+    typeof text === 'string' &&
+    text !== ''
+    ? { runId, title, handle, text, inReplyTo: readReply(inReplyTo) }
+    : null;
 }
 
 function readPrevious(value: unknown): { previous?: ThreadDonePrevious } {

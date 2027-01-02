@@ -1,6 +1,7 @@
 import { useContext } from 'react';
 
 import { ApprovalCard } from '../chats/approval-card';
+import { askedBackOf } from '../chats/asked-back-payload';
 import { sendDtoOf } from '../chats/closed-answer';
 import { ThreadNamesAround } from '../chats/thread-names-around';
 import { ThreadContextReaderContext } from '../chats/thread-question-context';
@@ -48,6 +49,7 @@ export function RequestCard({
       questions={payload?.questions}
       options={payload?.options}
       requestId={request.requestId}
+      cameBack={askedBackOf(payload)}
       threadTitle={payloadString(request.item.payload, 'threadTitle')}
       threadText={payloadString(request.item.payload, 'threadText')}
       scriptPurpose={payloadString(request.item.payload, 'scriptPurpose')}

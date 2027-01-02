@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentEvent } from '../../adapter.types';
-import { ClaudeQuestionLeadIn } from './claude-question-lead-in.utils';
+import {
+  ClaudeQuestionLeadIn,
+  withAnswerNote,
+} from './claude-question-lead-in.utils';
 
 const QUESTION = 'Is this right?';
 const ONE = { questions: [{ question: QUESTION, options: [] }] };
@@ -90,6 +93,33 @@ describe('ClaudeQuestionLeadIn', () => {
     expect(verdict.answers[QUESTION]).toBe(answer);
     expect(verdict.annotations[QUESTION]?.notes).toMatch(/^\(Geniro: /);
     expect(verdict.annotations[QUESTION]?.notes).toContain('«Plan.»');
+  });
+
+  it.each([
+    ['alone', false],
+    ['ahead of the lead-in notice', true],
+  ])('tells the model the note on an answer, %s', (_case, ledIn) => {
+    const noted = withAnswerNote(ANSWERED, 'NOTE');
+    const settled = (codeMode: boolean): unknown => {
+      const leadIn = new ClaudeQuestionLeadIn(codeMode);
+      feed(
+        leadIn,
+        ...(ledIn ? [reasoning('Plan.')] : []),
+        askCall(),
+        askRequest(),
+      );
+      return leadIn.withNotice('req-1', true, noted);
+    };
+    const told = ledIn
+      ? expect.stringMatching(/NOTE\n\n\(Geniro: .*«Plan\.»/)
+      : expect.stringMatching(/NOTE$/);
+
+    expect(settled(false)).toEqual({ ...ANSWERED, response: told });
+    expect(responseOf(settled(false))).toMatch(/^Show me the picture\n\nNOTE/);
+    expect(settled(true)).toEqual({
+      ...ANSWERED,
+      annotations: { [QUESTION]: { notes: told } },
+    });
   });
 
   it('quotes every summary chunk since the last visible text or tool call', () => {

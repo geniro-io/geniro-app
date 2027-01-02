@@ -32,7 +32,9 @@ import type { ResourceCardService } from '../../agents/services/resource-card.se
 import { QUESTION_ALREADY_STANDING } from '../../agents/utils/pending-question';
 import { readMemberQuestions } from '../../agents/utils/team-member-questions';
 import { serializeTeamProjectCard } from '../../agents/utils/team-project-card';
+import { member, teamOf } from '../__tests__/team-builders';
 import type { MemberQuestionCards } from '../teams.types';
+import { teamSnapshotOf } from '../utils/team-snapshot';
 import type { StageWakeService } from './stage-wake.service';
 import { TeamCardsService } from './team-cards.service';
 import type { TeamExecutorService } from './team-executor.service';
@@ -40,6 +42,7 @@ import type { TeamExecutorService } from './team-executor.service';
 interface FakeRun {
   id: string;
   teamId: string | null;
+  teamSnapshot?: string;
   archivedAt: Date | null;
   pendingTeamProjectCard: string | null;
   pendingMemberQuestions: string | null;
@@ -85,6 +88,11 @@ function harness(
       {
         id: RUN,
         teamId: 'team',
+        teamSnapshot: teamSnapshotOf(
+          teamOf([member('worker', { name: 'Peter Parker · Engineer' })], {
+            name: 'team',
+          }),
+        ),
         archivedAt: null,
         pendingTeamProjectCard: null,
         pendingMemberQuestions: null,
@@ -168,6 +176,10 @@ function harness(
     rowsOfKinds: () => Promise.resolve([]),
     rowsOfKindsBetween: () => Promise.resolve([]),
     latestUserMessage: () => Promise.resolve(null),
+    newestRowsOfKinds: (runId: string, kinds: string[]) =>
+      Promise.resolve(
+        rows.filter((row) => row.runId === runId && kinds.includes(row.kind)),
+      ),
     rowsByPayloadId: (runId: string, kinds: string[], ids: string[]) =>
       Promise.resolve(
         rows.filter(
@@ -739,6 +751,41 @@ describe('TeamCardsService — a member’s own question', () => {
             version: 1,
           },
         ],
+      },
+    });
+  });
+
+  it('brings a member’s deferred question back with what the user asked and its reply', async () => {
+    const { service, rowsOf, approvals } = harness();
+    await service.askMember(RUN, 'worker', QUESTIONS, null);
+    const first = approvals.listByRun(RUN)[0]!.requestId;
+    approvals.resolve(RUN, first, true, 'What is it for?');
+    await vi.waitFor(() => expect(rowsOf('approval_verdict')).toHaveLength(1));
+    await vi.waitFor(async () =>
+      expect(
+        await service.askMember(
+          RUN,
+          'worker',
+          QUESTIONS,
+          null,
+          undefined,
+          [],
+          undefined,
+          undefined,
+          'It keeps the orders.',
+        ),
+      ).toEqual({ status: 'posted' }),
+    );
+
+    expect(rowsOf('approval_request').at(-1)).toMatchObject({
+      payload: {
+        questions: [{ question: 'Which database?' }],
+        askedBack: {
+          by: 'Peter Parker · Engineer',
+          reply: 'It keeps the orders.',
+          words: 'What is it for?',
+          requestId: first,
+        },
       },
     });
   });

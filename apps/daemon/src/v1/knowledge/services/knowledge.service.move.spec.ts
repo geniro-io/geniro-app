@@ -136,6 +136,7 @@ describe('KnowledgeService — moving a document in place', () => {
     world = await knowledgeWorld();
     knowledge = world.knowledge;
     knowledge.useInstructionTexts(() => '');
+    knowledge.useLabelTexts(async () => []);
     knowledge.useTeamTexts({
       nameOf: async () => null,
       referencesTo: async () => ({ sources: [], unread: [] }),
@@ -748,6 +749,21 @@ describe('KnowledgeService — moving a document in place', () => {
     expect(unknown.incomplete).toEqual([
       'your custom instructions, which the app has not handed to the background service yet',
     ]);
+  });
+
+  it('says the check is incomplete while nothing answers for the labels and task types', async () => {
+    await world.close();
+    world = await knowledgeWorld();
+    knowledge = world.knowledge;
+    const made = await create('guide', 'global');
+
+    const preview = previewOf(
+      await knowledge.movePreview(made.id, { to: TEAM }),
+    );
+
+    expect(preview.incomplete).toContain(
+      'the instructions of labels and task types, which could not be read',
+    );
   });
 
   it('refuses a move whose consent no longer matches what it would do, writing nothing, and takes it with the consent of a fresh preview', async () => {

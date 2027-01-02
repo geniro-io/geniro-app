@@ -100,8 +100,18 @@ export function autopilotTakes(
       };
 }
 
+/** Where a task waits with nothing starting it: Later, unless an armed autopilot takes tasks from there. TWIN: the daemon's `quietColumn`. */
+export function quietStatusOf(
+  project: Pick<ProjectDto, 'autopilotEnabled' | 'autopilotIntakeStatus'>,
+): TaskStatus {
+  return project.autopilotEnabled &&
+    project.autopilotIntakeStatus === TaskStatus.Backlog
+    ? TaskStatus.Todo
+    : TaskStatus.Backlog;
+}
+
 /** Whether a project's tasks start by themselves now, and what a paused one waits for. */
-export type AutopilotState =
+export type AutopilotState = (
   | { state: 'off' }
   | { state: 'on' }
   | {
@@ -109,17 +119,28 @@ export type AutopilotState =
       why: string;
       /** The words of the press that ends the pause; null where none does. */
       resume: string | null;
-    };
+    }
+) & {
+  /** Where new tasks wait with nothing starting them. */
+  quiet: TaskStatus;
+  /** The list it takes tasks from. */
+  intake: TaskStatus;
+};
 
 export function autopilotStateOf(project: ProjectDto): AutopilotState {
+  const lists = {
+    quiet: quietStatusOf(project),
+    intake: project.autopilotIntakeStatus,
+  };
   if (!project.autopilotEnabled) {
-    return { state: 'off' };
+    return { state: 'off', ...lists };
   }
   const why = autopilotPauseSentence(project);
   if (why === null) {
-    return { state: 'on' };
+    return { state: 'on', ...lists };
   }
   return {
+    ...lists,
     state: 'paused',
     why,
     resume: autopilotIntakeClosed(project)

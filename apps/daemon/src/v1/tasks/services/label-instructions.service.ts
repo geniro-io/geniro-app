@@ -6,6 +6,8 @@ import {
   NotFoundException,
 } from '@packages/common';
 
+import type { KnowledgeReferenceSource } from '../../knowledge/knowledge.types';
+import { mentionsHandle } from '../../knowledge/utils/knowledge-audience';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { LabelInstruction } from '../entity/label-instruction.entity';
@@ -177,6 +179,31 @@ export class LabelInstructionsService {
       )
       .sort((a, b) => placeOf(a) - placeOf(b) || scopeRank(a) - scopeRank(b))
       .map(toWire);
+  }
+
+  /** The instructions of any board naming one of the knowledge `handles`, each with the runs that read it. */
+  async knowledgeReferences(
+    handles: readonly string[],
+    em: EntityManager,
+  ): Promise<KnowledgeReferenceSource[]> {
+    const rows = await this.dao.listForScope(null, em);
+    return rows.flatMap((row) =>
+      handles
+        .filter((handle) => mentionsHandle(row.instructions, handle))
+        .map((handle) => ({
+          kind: row.kind === 'type' ? 'task_type' : 'label',
+          label:
+            row.kind === 'type' && row.label === 'epic'
+              ? 'initiative'
+              : row.label,
+          id: row.id,
+          audience:
+            row.projectId === null
+              ? null
+              : { projectId: row.projectId, teamSlug: null },
+          handle,
+        })),
+    );
   }
 
   private async refuseDuplicate(

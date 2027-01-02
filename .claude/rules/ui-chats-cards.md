@@ -30,6 +30,7 @@ paths:
   - "apps/ui/src/renderer/chats/plugin-message-card*"
   - "apps/ui/src/renderer/chats/plugin-proposal-card*"
   - "apps/ui/src/renderer/chats/resource-change-card*"
+  - "apps/ui/src/renderer/chats/knowledge-step-card*"
   - "apps/ui/src/renderer/chats/team-proposal-*"
   - "apps/ui/src/renderer/chats/team-portrait*"
   - "apps/ui/src/renderer/chats/team-change-*"
@@ -80,5 +81,6 @@ paths:
 
 - A `run_team` Start card names an account other than the chat's and leaving plan mode, and a queue never holds its Start.
 - A replacement in a `propose_team` card draws only what changes (user decision), an unknown field under its own name and never dropped, a cut value shown as cut; a member's private instructions never whole.- `pluginCardOf` is the twin of the daemon's `pluginCardInput`: change both.
+- `knowledgeStepOf` is the twin of the daemon's `ResourceCardKnowledge`: change both. A knowledge card without it, from before it existed, is drawn as any other resource card.
 - A plugin's message and its Start card are drawn from a row that holds only ids: the words are read when the card is, never folded into the transcript, a copy or a search.
 - `WORKED_KINDS` (`chats/folder-trust.ts`) is a twin of the daemon's: change both.

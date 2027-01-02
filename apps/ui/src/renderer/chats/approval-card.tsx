@@ -55,6 +55,8 @@ import { readAgentCallRequest } from './agent-call-payload';
 import { savedAgentOfCard } from './agent-resource-card';
 import { AnswerRefusalNote } from './answer-refusal';
 import { approvalOptionWords } from './approval-option';
+import { AskedBackNote } from './asked-back';
+import type { AskedBack } from './asked-back-payload';
 import { AttachmentStrip } from './attachment-strip';
 import { plainMarkdownText } from './brief-text';
 import { BrowserHostCard, readBrowserHostRequest } from './browser-host-card';
@@ -85,6 +87,11 @@ import {
   GoalCheckCard,
   goalCheckCardOf,
 } from './goal-cards';
+import {
+  KnowledgeStepAfter,
+  KnowledgeStepBody,
+  knowledgeSubject,
+} from './knowledge-step-card';
 import { MarkdownContent } from './markdown-content';
 import { insertPastedFilePaths } from './paste-file-paths';
 import { PathText } from './path-text';
@@ -108,6 +115,7 @@ import {
   type ResourceCard,
   resourceCardOf,
   ResourceChangeBody,
+  resourceDenyLabelOf,
   resourceHeaderOf,
   resourceIconOf,
   resourceOutcomeWord,
@@ -761,6 +769,8 @@ function QuestionCard({
   answer,
   userWords,
   returned,
+  askedInstead,
+  cameBack,
   expired,
   memoryKey,
   fold,
@@ -790,6 +800,10 @@ function QuestionCard({
   answer: string | null;
   userWords: string | null;
   returned: boolean;
+  /** The answer asked something back, so the question came up again on a later card. */
+  askedInstead: boolean;
+  /** What the user asked instead of answering and what the agent says to it. */
+  cameBack: AskedBack | null;
   expired: boolean;
   asker: string | null;
   /** The message box's pictures its answer takes along; their note counts towards the limit. */
@@ -1193,14 +1207,16 @@ function QuestionCard({
   // keeps its own line breaks, so a folded card shows all of it.
   const questionLine = oneLine(plainMarkdownText(active.question));
   const answerText = answer === null ? '' : answer.trim();
-  const outcome = returned ? null : verdict;
+  const outcome = returned || askedInstead ? null : verdict;
   const settledVerb = returned
     ? 'Returned to the chat'
     : userWords !== null
       ? 'You, via Manager'
-      : verdict
-        ? 'You answered'
-        : 'You skipped';
+      : askedInstead
+        ? 'You asked'
+        : verdict
+          ? 'You answered'
+          : 'You skipped';
   const summary =
     expired && verdict === null
       ? `⏱ expired · ${questionLine}`
@@ -1310,7 +1326,11 @@ function QuestionCard({
           relayed={fold}
           outcome={outcome}
           verb={
-            returned ? settledVerb : verdict ? 'You answered' : 'You skipped'
+            returned || askedInstead
+              ? settledVerb
+              : verdict
+                ? 'You answered'
+                : 'You skipped'
           }
           line={settledAbout}
           lineTitle={
@@ -1337,7 +1357,7 @@ function QuestionCard({
             attachmentCards !== null && 'px-[12px] pt-[6px] pb-[12px]',
           )}>
           <ReceiptRow
-            outcome={returned ? 'closed' : verdict === true ? 'yes' : 'no'}
+            outcome={outcome === null ? 'closed' : outcome ? 'yes' : 'no'}
             verb={settledVerb}
             detail={
               <span data-slot="question-card-summary">{settledAbout}</span>
@@ -1367,6 +1387,15 @@ function QuestionCard({
             </div>
           ) : (
             <>
+              {cameBack === null ? null : (
+                <AskedBackNote
+                  askedBack={cameBack}
+                  requester={requester ?? 'Agent'}
+                  memoryKey={
+                    requestId === null ? undefined : `asked-back:${requestId}`
+                  }
+                />
+              )}
               {showTabs ? (
                 <div
                   role="tablist"
@@ -1897,6 +1926,7 @@ function PermissionCard({
     resource?.resource === 'agent' && verdict === true && outcome === 'saved'
       ? savedAgentOfCard(resource, savedAgents)
       : null;
+  const step = resource?.knowledge ?? null;
   const resourceHeader =
     resource === null ? null : resourceHeaderOf(requester ?? 'Agent', resource);
   const changeCard = isProposedChange(toolName) || resource !== null;
@@ -1993,7 +2023,7 @@ function PermissionCard({
   const notSaved = unwritten !== null;
   const verdictVerb =
     resource !== null
-      ? resourceVerbOf(resource, verdict === true)
+      ? resourceVerbOf(resource, verdict === true, outcome === 'saved')
       : verdict
         ? changeCard
           ? 'You approved'
@@ -2006,7 +2036,7 @@ function PermissionCard({
   const verdictDetail = notSaved
     ? [unwritten, answer].filter((part) => part !== null).join(' — ')
     : (verdictOption ??
-      (verdict === true && changeCard
+      (verdict === true && changeCard && step === null
         ? (answer ??
           (outcome === 'saved' ? resourceOutcomeWord(resource, true) : null))
         : null));
@@ -2078,9 +2108,13 @@ function PermissionCard({
         notSaved
           ? null
           : resource !== null
-            ? settledFold.collapsed && typeof headerTitle === 'string'
-              ? headerTitle
-              : null
+            ? !settledFold.collapsed
+              ? null
+              : step !== null
+                ? knowledgeSubject(step)
+                : typeof headerTitle === 'string'
+                  ? headerTitle
+                  : null
             : changeCard
               ? proposal
               : permissionReceiptDetail,
@@ -2107,7 +2141,18 @@ function PermissionCard({
           <HazardWarning hazards={gate.hazards} subject="this input" />
           {resource !== null ? (
             <>
-              <ResourceChangeBody card={resource} pending={verdict === null} />
+              {step === null ? (
+                <ResourceChangeBody
+                  card={resource}
+                  pending={verdict === null}
+                />
+              ) : (
+                <KnowledgeStepBody
+                  step={step}
+                  requester={requester}
+                  gone={step.step === 'delete' && outcome === 'saved'}
+                />
+              )}
               {resource.option !== null && verdict === null && !expired ? (
                 <Checkbox
                   checked={optionTicked}
@@ -2201,9 +2246,10 @@ function PermissionCard({
               ? changeCard
                 ? 'Decline'
                 : undefined
-              : resource.action === 'delete'
-                ? 'Keep'
-                : 'Decline'
+              : resourceDenyLabelOf(resource)
+          }
+          consequence={
+            step === null ? undefined : <KnowledgeStepAfter step={step} />
           }
           primaryUnavailable={waitsForMac ? 'Waits for the Mac' : undefined}
           optionButtons={
@@ -2441,6 +2487,8 @@ function ApprovalCardBody({
   answer = null,
   userWords = null,
   returned = false,
+  askedInstead = false,
+  cameBack = null,
   outcome = null,
   expired = false,
   requestId,
@@ -2526,6 +2574,10 @@ function ApprovalCardBody({
   userWords?: string | null;
   /** The question went back to its agent with no answer. */
   returned?: boolean;
+  /** The answer asked something back, so the question came up again on a later card. */
+  askedInstead?: boolean;
+  /** What a question that came up again came back with. */
+  cameBack?: AskedBack | null;
   /**
    * What the card's owner did with an approval, read back from the same verdict
    * item — the team proposal card and a proposed change read it.
@@ -2588,6 +2640,7 @@ function ApprovalCardBody({
         verdictOption={verdictOption}
         answer={answer}
         returned={returned}
+        askedInstead={askedInstead}
         outcome={outcome}
         expired={expired}
         onRespond={onRespond}
@@ -2780,6 +2833,8 @@ function ApprovalCardBody({
       answer={answer}
       userWords={userWords}
       returned={returned}
+      askedInstead={askedInstead}
+      cameBack={cameBack}
       expired={expired}
       memoryKey={questionMemoryKey(requestId)}
       fold={fold}
@@ -2889,6 +2944,7 @@ function RelayedRequestCard({
   verdictOption,
   answer,
   returned,
+  askedInstead,
   outcome,
   expired,
   onRespond,
@@ -2900,6 +2956,7 @@ function RelayedRequestCard({
   verdictOption: string | null;
   answer: string | null;
   returned: boolean;
+  askedInstead: boolean;
   outcome: unknown;
   expired: boolean;
   onRespond: React.ComponentProps<typeof ApprovalCard>['onRespond'];
@@ -2976,6 +3033,8 @@ function RelayedRequestCard({
           verdictOption={verdictOption}
           answer={answer}
           returned={returned}
+          askedInstead={askedInstead}
+          cameBack={relay.cameBack}
           fold={fold}
           // Open, the relay draws its pages above the thread's messages.
           attached={collapsed ? relay.attached : undefined}

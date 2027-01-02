@@ -153,6 +153,27 @@ const docked: Story['decorators'] = [
 /** Pinned above the manager's composer: one line naming the thread, its messages an icon there, then the question. */
 export const DockedQuestion: Story = { decorators: docked, args: OPEN };
 
+const ASKED_BACK = {
+  ...RELAY,
+  askedBack: {
+    words: 'Wait, what is a flag here? Explain it with an example.',
+    reply:
+      'A flag is a switch in Settings. With it, only people who turn it on get the new viewer; everybody else keeps the old one.\n\nExample: Anna turns it on and opens a PDF in the new viewer. Ben does not, and nothing changes for him.',
+    requestId: 'request-0',
+  },
+};
+
+/** The question back again after the user answered it with one of their own: what they asked, the answer to it, then the same options. */
+export const DockedAskedBack: Story = {
+  decorators: docked,
+  args: { ...OPEN, input: ASKED_BACK },
+};
+
+/** The card that was answered with a question, once the question came back. */
+export const AskedInstead: Story = {
+  args: { askedInstead: true, answer: ASKED_BACK.askedBack.words },
+};
+
 /** A relayed permission pinned above the composer: the thread line, then the command and its Approve and Deny. */
 export const DockedPermission: Story = {
   decorators: docked,

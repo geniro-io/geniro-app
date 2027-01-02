@@ -21,6 +21,7 @@ import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import type { ItemKind } from '../../runs/runs.types';
 import { ItemDao } from '../dao/item.dao';
+import { managerReplyKey } from '../utils/manager-reply';
 import { STAGE_REMINDER_ROW } from '../utils/thread-answer';
 import { ThreadAnswerService } from './thread-answer.service';
 
@@ -97,6 +98,121 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
     row(seq, 'answer_mark', { message, nodeId: 'lead' });
 
   const answer = async () => (await service.answersOf([RUN])).get(RUN);
+
+  describe('the messages named as the answer to one from the Manager', () => {
+    const fromManager = (seq: number, id: string) =>
+      row(
+        seq,
+        'message',
+        { text: `asked ${id}`, clientMessageId: id, fromManager: true },
+        'user',
+      );
+    const answers = (seq: number, message: 'final' | 'previous', id: string) =>
+      row(seq, 'answer_mark', {
+        message,
+        nodeId: 'lead',
+        replyTo: managerReplyKey(id),
+      });
+    const named = async () =>
+      (await service.namedRepliesOf(RUN)).map(
+        ({ text, asked }) => `${asked.text}: ${text}`,
+      );
+
+    it('leaves out an acknowledgement, a progress report and an answer marked for something else', async () => {
+      await fromManager(1, 'm-1');
+      await mark(2, 'final');
+      await say(3, 'Got it, asking the researcher.');
+      await end(4);
+      await woke(5);
+      await mark(6, 'final');
+      await say(7, 'The release is out.');
+      await end(8);
+      expect(await named()).toEqual([]);
+
+      await woke(9);
+      await answers(10, 'final', 'm-1');
+      await say(11, 'It compares two texts.');
+      await end(12);
+      expect(await named()).toEqual(['asked m-1: It compares two texts.']);
+    });
+
+    it('takes no mark made before the agent had the message for its answer', async () => {
+      await ask(1, 'build it');
+      await mark(2, 'final');
+      await fromManager(3, 'm-1');
+      await say(4, 'Built.');
+      await end(5);
+
+      expect(await named()).toEqual([]);
+    });
+
+    it('tells each message its own answer, also once the user wrote again', async () => {
+      await fromManager(1, 'm-1');
+      await fromManager(2, 'm-2');
+      await say(3, 'The second is a flag.');
+      await answers(4, 'previous', 'm-2');
+      await ask(5, 'thanks');
+      await answers(6, 'final', 'm-1');
+      await say(7, 'The first is a cache.');
+      await end(8);
+
+      expect(await named()).toEqual([
+        'asked m-2: The second is a flag.',
+        'asked m-1: The first is a cache.',
+      ]);
+    });
+
+    it('has it while the thread waits on its own sub-agents, whose turn writes no end, and never the words around a later call', async () => {
+      await fromManager(1, 'm-1');
+      await say(2, 'Got it.');
+      await answers(3, 'final', 'm-1');
+      expect(await named()).toEqual([]);
+      await say(4, 'It compares two texts.');
+      expect(await named()).toEqual(['asked m-1: It compares two texts.']);
+
+      await fromManager(5, 'm-2');
+      await answers(6, 'final', 'm-2');
+      await say(7, 'Fetching the report.');
+      await tool(8, 'mcp__geniro__await_agent');
+      expect(await named()).toEqual(['asked m-1: It compares two texts.']);
+    });
+
+    it('names neither of two messages said under one final mark', async () => {
+      await fromManager(1, 'm-1');
+      await answers(2, 'final', 'm-1');
+      await say(3, 'Sending it, then I answer.');
+      await tool(4, 'Bash');
+      await say(5, 'The review of the other task passed.');
+      await end(6);
+
+      expect(await named()).toEqual([]);
+    });
+
+    it('gives a final answer up rather than show what was said to a message that came over it', async () => {
+      await fromManager(1, 'm-1');
+      await answers(2, 'final', 'm-1');
+      await ask(3, 'wait, which branch?');
+      await say(4, 'It is on develop.');
+      await end(5);
+      expect(await named()).toEqual([]);
+
+      await answers(6, 'final', 'm-1');
+      await say(7, 'It compares two texts.');
+      await ask(8, 'and who wrote it?');
+      await say(9, 'Ada did.');
+      await end(10);
+      expect(await named()).toEqual(['asked m-1: It compares two texts.']);
+    });
+
+    it('names nothing said before the message it is to answer', async () => {
+      await say(1, 'Earlier words.');
+      await fromManager(2, 'm-1');
+      await answers(3, 'previous', 'm-1');
+      await end(4);
+
+      expect(await named()).toEqual([]);
+    });
+  });
 
   /** The answer, then a turn geniro opened that only closed a stage. */
   async function answerThenStageClose(): Promise<void> {

@@ -195,6 +195,19 @@ export const DoneArchived: Story = {
   ],
 };
 
+/** What a chat still at work answered a Reply sent from the manager's chat. */
+export const AnswerToAReply: Story = {
+  args: {
+    kind: 'replied',
+    runId: 'r-elves',
+    title: 'Stage 5',
+    handle: 't7',
+    inReplyTo: 'Which of the two checks is still open?',
+    text: 'Pathing. Two NPCs clip the fountain; an agent is on it and I answer again when it reports.',
+    at: '2026-11-06T15:52:00.000Z',
+  },
+};
+
 export const UnknownThread: Story = {
   args: {
     kind: 'received',

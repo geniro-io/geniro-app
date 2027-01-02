@@ -740,7 +740,7 @@ export function InboxHost({
       const { teamId } = card?.run ?? (await readThread(apis, runId));
       await deliverToThread(
         { runId, isTeam: teamId !== null },
-        message,
+        { ...message, fromManager: true },
         apis,
         client,
       );
@@ -835,6 +835,7 @@ export function InboxHost({
                     waitingItems={waitingItems}
                     onOpenThread={goToThread}
                     onOpenMemoryConflicts={onOpenMemoryConflicts}
+                    onOpenKnowledge={leaveForKnowledge}
                   />
                   <ThreadOpenContext.Provider value={goToThread}>
                     <ThreadIdentityContext.Provider value={threadIdentities}>

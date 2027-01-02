@@ -154,14 +154,46 @@ export const LANDING_MS = 300;
 /** The Navigation API that took a traversal and never made it. */
 let ignored: Navigation | undefined;
 
-/**
- * The Navigation API, until it ignores a traversal: in a tab iOS restored after
- * putting the browser away, `traverseTo` neither moves nor fails, on every
- * press, while `history.back()` still works.
- */
+/** The Navigation API, until no pop comes of a traversal: every step after that goes by `history`. */
 function navigationApi(): Navigation | undefined {
   const { navigation } = window as { navigation?: Navigation };
   return navigation === ignored ? undefined : navigation;
+}
+
+const RESTORED_ON_KEY = 'geniro.phoneRestoredOn';
+
+/**
+ * The entry iOS restored this tab on, kept over a reload, which leaves it as it
+ * is. `traverseTo` there moves the browser and tells the page nothing, so the
+ * two then stand on different entries and the next Back leaves for another
+ * screen; `history.go` to it is heard.
+ */
+function readRestoredOn(): string | undefined {
+  const [load] = (performance.getEntriesByType?.('navigation') ??
+    []) as PerformanceNavigationTiming[];
+  const loadedOn =
+    load?.type === 'back_forward'
+      ? navigationApi()?.currentEntry?.key
+      : undefined;
+  try {
+    if (loadedOn !== undefined) {
+      sessionStorage.setItem(RESTORED_ON_KEY, loadedOn);
+    }
+    return sessionStorage.getItem(RESTORED_ON_KEY) ?? undefined;
+  } catch {
+    return loadedOn;
+  }
+}
+
+const restoredOn = readRestoredOn();
+
+/** The entry `depth` back, where the browser lists this document's entries and jumps to it. */
+function entryBack(depth: number): NavigationHistoryEntry | undefined {
+  const navigation = navigationApi();
+  const index = navigation?.currentEntry?.index ?? -1;
+  const target =
+    index >= depth ? navigation?.entries()[index - depth] : undefined;
+  return target?.key === restoredOn ? undefined : target;
 }
 
 /** The page tokens whose entries an open page holds right now. */
@@ -264,9 +296,7 @@ function underDropped(token: string): boolean {
  */
 function goBack(depth: number): void {
   const navigation = navigationApi();
-  const index = navigation?.currentEntry?.index ?? -1;
-  const target =
-    index >= depth ? navigation?.entries()[index - depth] : undefined;
+  const target = entryBack(depth);
   if (navigation === undefined || target === undefined) {
     if (depth === 1) {
       history.back();
@@ -990,7 +1020,11 @@ export function usePhoneBackEntry(
           if (steps.timer !== null) {
             clearTimeout(steps.timer);
           }
-          if (!landedUnder && steps.left > 0) {
+          // An entry without this page's token is already past it.
+          const stillOver =
+            tokenRef.current !== null &&
+            stackOf(entryState()).includes(tokenRef.current);
+          if (!landedUnder && stillOver && steps.left > 0) {
             stepBack();
             return;
           }
@@ -1104,11 +1138,10 @@ export function usePhoneBackEntry(
       const navigation = navigationApi();
       const capped = overFrameRef.current && history.length >= HISTORY_CAP;
       cappedRef.current = capped;
-      const current = navigation?.currentEntry?.index ?? -1;
       if (
         overFrameRef.current &&
         tokenRef.current !== null &&
-        (navigation === undefined || (capped && current < depth))
+        entryBack(depth) === undefined
       ) {
         const grown = Math.max(0, history.length - heldLengthRef.current);
         const steps = depth + (capped ? HISTORY_CAP : grown);

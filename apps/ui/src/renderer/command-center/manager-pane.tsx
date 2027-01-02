@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import type { DaemonHandle, ProfileColor } from '../../shared/contracts';
 import { AgentIdentityContext } from '../agent-identity';
 import type { ThreadMessage } from '../chats/hosted-thread';
+import type { KnowledgeOpenTarget } from '../chats/knowledge-tool-row';
 import { hasStoredQueue } from '../chats/queued-message-store';
 import { CloseHalfButton } from '../chats/split-parts';
 import type { ManagerNotices } from '../chats/use-manager-notices';
@@ -66,6 +67,7 @@ export interface ManagerPaneProps {
   waitingItems: WaitingItemsStore | null;
   onOpenThread: (runId: string) => void;
   onOpenMemoryConflicts: () => void;
+  onOpenKnowledge: (target: KnowledgeOpenTarget) => void;
   /** Open where saved prompts are edited, from the manager's composer. */
   onManagePrompts: () => void;
   /** A message of the manager's chat to bring on show, until it is taken. */
@@ -199,6 +201,7 @@ function ManagerChat({
   waitingItems,
   onOpenThread,
   onOpenMemoryConflicts,
+  onOpenKnowledge,
   onManagePrompts,
   managerMessage,
   onManagerMessageTaken,
@@ -356,6 +359,7 @@ function ManagerChat({
       shelfRoster={shelfRoster}
       onOpenThread={onOpenThread}
       onOpenMemoryConflicts={onOpenMemoryConflicts}
+      onOpenKnowledge={onOpenKnowledge}
       onManagePrompts={onManagePrompts}
       managerNotices={managerNotices}
       waitingItems={waitingItems}

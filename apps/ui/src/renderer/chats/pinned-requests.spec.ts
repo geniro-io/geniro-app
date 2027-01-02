@@ -81,6 +81,9 @@ describe('an answer refused because its question had closed', () => {
     expect(waitingOnYouLabel([signIns, refused])).toBe(
       'Sign-in needed · 2 · 1 not sent',
     );
+    expect(waitingOnYouLabel([refused, question, question], 1)).toBe(
+      '2 questions · 1 not sent · 1 replied',
+    );
   });
 
   it('is told apart from an open question of the same name by its name', () => {

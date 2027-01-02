@@ -1502,7 +1502,7 @@ export const STAND_STUB_PROMPTS = {
   questions: 'stand:ask-questions',
   /** Two sub-agents that finish first, then three in one turn, two held open until the release file exists. */
   subagents: 'stand:subagents',
-  /** One background sub-agent and a turn that ends, so a message sent meanwhile is answered at once. */
+  /** One background sub-agent and a turn that ends, so a message sent meanwhile is answered at once. One written from the Manager is acknowledged, then answered by name two turns later. */
   backgroundSubagent: 'stand:background-subagent',
   /** A team lead that calls the builder and the reviewer through geniro's `call_agent` and ends its turn. */
   teamLead: 'stand:team-lead',
@@ -1564,6 +1564,8 @@ export const STAND_STUB_PROMPTS = {
   takePermissionBack: 'take my permission back',
   /** A thread asks whether to merge with one recommended option and says what it did; with `--delete` its recommended answer deletes. */
   askToMerge: 'stand:ask-to-merge',
+  /** A thread that asks through geniro's `ask_user_question` and answers a question back with `reply`, as often as it is asked one. With `--long` the reply is long. */
+  askAgain: 'stand:ask-again',
 } as const;
 
 /** The stub's background commands: long, so the panel shows how they cut. */
@@ -1787,7 +1789,7 @@ const backgroundAgentsTurn = (specs, report) => () => {
     send(assistantLine([{ type: 'text', text: report }], null, 'stand-stub', usage, 'end_turn'));
     send(resultLine(report, { kind: 'task-notification', producer: 'session-task' }));
   });
-  return { exitsOnEof: true, onUser: (message) => { send(initLine(['Bash', 'Agent'])); answer(message); } };
+  return { exitsOnEof: true, onUser: (message) => { send(initLine(['Bash', 'Agent'])); (replyKeyOf(message) ? answerLater : answer)(message); } };
 };
 const geniroServer = () => {
   for (let at = argv.indexOf('--mcp-config'); at !== -1; at = argv.indexOf('--mcp-config', at + 1)) {
@@ -2198,6 +2200,7 @@ const BEHAVIOURS = {
   passPermission: passPermissionTurn,
   takePermissionBack: passPermissionTurn,
   askToMerge: askToMergeTurn,
+  askAgain: askAgainTurn,
 };
 if (argv.includes('--version')) {
   process.stdout.write('2.1.325 (Claude Code)\\n');

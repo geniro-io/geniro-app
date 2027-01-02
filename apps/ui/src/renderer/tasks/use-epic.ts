@@ -19,7 +19,8 @@ export interface EpicApi {
   /** Why the last press was refused. */
   error: string | null;
   dismissError: () => void;
-  approve: (revision: number) => Promise<boolean>;
+  /** The new tasks wait, or with `start` go where the autopilot takes work. */
+  approve: (revision: number, start: boolean) => Promise<boolean>;
   /** `answer` goes into the thread that planned; null only turns the plan down. */
   decline: (revision: number, answer: string | null) => Promise<boolean>;
   start: (kind: 'plan' | 'check') => Promise<boolean>;
@@ -99,11 +100,15 @@ export function useEpic(
     pressing,
     error,
     dismissError: () => setError(null),
-    approve: (revision) =>
+    approve: (revision, start) =>
       press('approve', async () =>
         apis === null
           ? NOT_CONNECTED
-          : apis.epics.approveEpicPlan({ epicId, revision }),
+          : apis.epics.approveEpicPlan({
+              epicId,
+              revision,
+              approveEpicPlanDto: { start },
+            }),
       ),
     decline: (revision, answer) =>
       press('decline', async () =>

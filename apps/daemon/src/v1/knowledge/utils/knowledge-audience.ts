@@ -173,6 +173,16 @@ export function consentToken(parts: unknown): string {
     .slice(0, 40);
 }
 
+/** Every string `value` holds, each on lines of its own: serialized, a line break would stick to the word after it. */
+export function textWithin(value: unknown): string {
+  if (typeof value === 'string') {
+    return value;
+  }
+  return typeof value === 'object' && value !== null
+    ? Object.values(value).map(textWithin).join('\n')
+    : '';
+}
+
 /** Whether `text` names `handle` as a whole word. */
 export function mentionsHandle(text: string, handle: string): boolean {
   const escaped = handle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

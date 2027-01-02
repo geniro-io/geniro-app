@@ -224,6 +224,7 @@ describe('KnowledgeManageCard', () => {
       expect(named).toHaveLength(1);
       expect(named[0]?.warn).toBe(status === 'active' ? true : undefined);
       expect(items).toHaveLength(2);
+      expect(items.some(({ warn }) => warn === true)).toBe(status === 'active');
       expect(shownText(shown)).not.toContain('beta-notes');
       expect(shownText(shown)).not.toContain(PROJECT_B);
     },

@@ -501,10 +501,19 @@ function mentionCheck(
   const visible = all.filter(({ reference }) => readableBy(reference, seen));
   const items = mentionItems(visible, several, args.handle !== undefined);
   if (visible.length < all.length) {
-    items.push({
-      text: `${visible.length === 0 ? 'Texts' : 'Other texts'} this chat cannot see name ${several ? 'these documents' : 'it'} too. Agents reading them will find something else or nothing`,
-      warn: true,
-    });
+    const breaks = all.some(
+      ({ head, reference }) =>
+        head.status === 'active' && !readableBy(reference, seen),
+    );
+    const named = `${visible.length === 0 ? 'Texts' : 'Other texts'} this chat cannot see name ${several ? 'these documents' : 'it'} too`;
+    items.push(
+      breaks
+        ? {
+            text: `${named}. Agents reading them will find something else or nothing`,
+            warn: true,
+          }
+        : { text: named },
+    );
   }
   for (const gap of new Set(found.flatMap(({ source }) => source.incomplete))) {
     items.push({ text: `Not checked: ${gap}`, warn: true });

@@ -1,27 +1,26 @@
 ---
 description: The manager on Chats, the Inbox (Needs you), and the cards about other threads
 paths:
-  - 'apps/ui/src/renderer/command-center/**'
-  - 'apps/ui/src/renderer/chats/agent-event-*'
-  - 'apps/ui/src/renderer/chats/thread-event-card*'
-  - 'apps/ui/src/renderer/chats/thread-row-*'
-  - 'apps/ui/src/renderer/chats/thread-answer-card*'
-  - 'apps/ui/src/renderer/chats/thread-start*'
-  - 'apps/ui/src/renderer/chats/thread-reply*'
-  - 'apps/ui/src/renderer/chats/work-rows*'
-  - 'apps/ui/src/renderer/chats/work-reading*'
-  - 'apps/ui/src/renderer/chats/claimed-finishes*'
-  - 'apps/ui/src/renderer/chats/start-groups*'
-  - 'apps/ui/src/renderer/chats/unsent-replies*'
-  - 'apps/ui/src/renderer/chats/settings-notice*'
-  - 'apps/ui/src/renderer/chats/rows-shown-on-cards*'
-  - 'apps/ui/src/renderer/chats/screen/use-manager-dock*'
-  - 'apps/ui/src/renderer/tab-records*'
-  - 'apps/ui/src/renderer/components/list-rest*'
-  - 'apps/ui/src/renderer/chats/settings-attention*'
-  - 'apps/ui/src/renderer/components/thread-archive*'
+  - "apps/ui/src/renderer/command-center/**"
+  - "apps/ui/src/renderer/chats/agent-event-*"
+  - "apps/ui/src/renderer/chats/thread-event-card*"
+  - "apps/ui/src/renderer/chats/thread-row-*"
+  - "apps/ui/src/renderer/chats/thread-answer-card*"
+  - "apps/ui/src/renderer/chats/thread-start*"
+  - "apps/ui/src/renderer/chats/thread-reply*"
+  - "apps/ui/src/renderer/chats/work-rows*"
+  - "apps/ui/src/renderer/chats/work-reading*"
+  - "apps/ui/src/renderer/chats/claimed-finishes*"
+  - "apps/ui/src/renderer/chats/start-groups*"
+  - "apps/ui/src/renderer/chats/unsent-replies*"
+  - "apps/ui/src/renderer/chats/settings-notice*"
+  - "apps/ui/src/renderer/chats/rows-shown-on-cards*"
+  - "apps/ui/src/renderer/chats/screen/use-manager-dock*"
+  - "apps/ui/src/renderer/tab-records*"
+  - "apps/ui/src/renderer/components/list-rest*"
+  - "apps/ui/src/renderer/chats/settings-attention*"
+  - "apps/ui/src/renderer/components/thread-archive*"
 ---
-
 # The manager, the Inbox and thread cards
 
 ## The manager on Chats

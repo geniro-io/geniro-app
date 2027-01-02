@@ -242,7 +242,7 @@ export function useAgentFacts({
     }
   }, [sessionPickerOpen, sessionQuery]);
 
-  const folderPicksRef = useRef({ started: 0, open: 0 });
+  const { folderPicksRef } = shell.sends.newChat;
   const runConfigEditsRef = useRef({ started: 0, open: 0 });
 
   /** Take a folder picked elsewhere: a message refused in the old one stays with it. */

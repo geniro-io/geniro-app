@@ -59,7 +59,7 @@ export function useCallReveal({
   teamSnapshot: TeamSnapshotPart;
   threadActivity: ThreadActivityPart;
 }) {
-  const { client } = screen;
+  const { client, split } = screen;
   const { chatApi } = shell;
   const {
     callConversations,
@@ -234,16 +234,27 @@ export function useCallReveal({
     setAskedAgent((asked) => (asked?.runId === activeRunId ? asked : null));
   }, [activeRunId]);
   /** A press on a chat list's agent row: the chat, and its agent's conversation over it. */
-  const openAgentRow = useLatestCallback(
-    (runId: string, row: RunAgentRow | null): void => {
-      handleActivateRun(runId);
+  const askAgent = useLatestCallback(
+    (runId: string, row: RunAgentRow | null): void =>
       setAskedAgent(
         row === null || row.callId === null
           ? null
           : { runId, rowId: row.id, callId: row.callId },
-      );
+      ),
+    [],
+  );
+  const openAgentRow = useLatestCallback(
+    (runId: string, row: RunAgentRow | null): void => {
+      if (split === null) {
+        handleActivateRun(runId);
+        askAgent(runId, row);
+      } else {
+        split.split.open({ kind: 'chat', runId }, (surface) =>
+          surface.askAgent(runId, row),
+        );
+      }
     },
-    [handleActivateRun],
+    [split?.split, handleActivateRun, askAgent],
   );
   const openAskedAgent = useLatestCallback(
     (row: WorkingAgentRow): void => {
@@ -373,6 +384,7 @@ export function useCallReveal({
     askedAgent,
     openAskedAgent,
     openAgentRow,
+    askAgent,
     openAgentCalls: callPopup?.row.callIds ?? null,
   };
 }

@@ -134,10 +134,12 @@ export function useAddressBar({
     shownScheduleId,
     mcpPlace,
     managerOpen,
+    chatsSplit,
     shownAgentId,
     shownTask,
     setView,
     setManagerOpen,
+    openManagerHere,
     setThreadRequest,
     setProjectRequest,
     setScheduleRequest,
@@ -163,6 +165,7 @@ export function useAddressBar({
       shownTask?.projectId === projectId && shownTask.taskId === taskId,
     [],
   );
+  const isSplit = useLatestCallback((): boolean => chatsSplit.pair, []);
   const { inbox } = shellData;
 
   /**
@@ -189,7 +192,8 @@ export function useAddressBar({
         settingsSectionOpen ? settingsSection : null,
         shownScheduleId,
         mcpPlace,
-        managerOpen,
+        // Beside a thread the manager has the address only while it is the half in use.
+        managerOpen && (!chatsSplit.pair || openRunId === null),
         shownAgentId,
         shownTask,
       ),
@@ -233,10 +237,12 @@ export function useAddressBar({
       }
       setView(viewOf(route.view));
       if (route.view === 'command-center') {
-        setManagerOpen(true);
+        openManagerHere();
       }
       if (route.view === 'chats') {
-        setManagerOpen(false);
+        if (!isSplit()) {
+          setManagerOpen(false);
+        }
         setThreadRequest(route.runId);
         if (route.list) {
           showFirstPage('chats');

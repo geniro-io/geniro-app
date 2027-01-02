@@ -3,11 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import type { CliKind } from '../../shared/contracts';
 import { createBeforeSendGuards } from '../chats/before-send-guards';
 import type { ThreadMessage } from '../chats/hosted-thread';
+import type { ChatsSplitReport } from '../chats/screen/chats-screen';
 import type { WaitReading } from '../chats/waiting';
 import { useReportOverlayOpen } from '../components/browser-occlusion';
 import { type AppView, sectionOf } from '../components/nav-rail';
 import { useStoredProject } from '../components/project-filter';
 import type { KeptScroll } from '../components/use-kept-scroll';
+import { useLatestCallback } from '../components/use-latest-callback';
 import type {
   KnowledgeDraft,
   KnowledgeListPlace,
@@ -33,6 +35,8 @@ const RETIRED_KEYS = [
   'geniro:column-hidden:tasks',
   'geniro:task-detail:dialog',
 ];
+
+const ONE_CHAT: ChatsSplitReport = { pair: false, managerHidden: false };
 
 type Phase = 'loading' | 'onboarding' | 'ready';
 
@@ -77,6 +81,14 @@ export function useAppPages() {
   const [managerOpen, setManagerOpen] = useState(
     () => initialRoute?.view === 'command-center',
   );
+  /** Counts the times the manager was asked for, so one already in a half is gone to. */
+  const [managerAsks, setManagerAsks] = useState(0);
+  const openManagerHere = useLatestCallback((): void => {
+    setManagerOpen(true);
+    setManagerAsks((asks) => asks + 1);
+  }, []);
+  /** How the Chats page is split, as it reports it. */
+  const [chatsSplit, setChatsSplit] = useState(ONE_CHAT);
   const [managerSlot, setManagerSlot] = useState<HTMLElement | null>(null);
   /** Where the terminal docks: the foot of the open chat, else of the window. */
   const [chatFoot, setChatFoot] = useState<HTMLElement | null>(null);
@@ -268,6 +280,10 @@ export function useAppPages() {
     setChatLaunch,
     waiting,
     managerOpen,
+    managerAsks,
+    openManagerHere,
+    chatsSplit,
+    setChatsSplit,
     setThreadDraft,
     taskWaits,
     mcpPlace,

@@ -42,7 +42,7 @@ export function ChatListSections({
   chatSections: ChatSectionsPart;
   commands: ChatCommandsPart;
 }): React.JSX.Element {
-  const { inbox, onManagerOpenChange } = screen;
+  const { inbox, onManagerOpenChange, split } = screen;
   const { teams } = choices;
   const {
     managerShown,
@@ -116,7 +116,16 @@ export function ChatListSections({
           store={inbox}
           filter={listFilter}
           hidden={cardsHidden}
-          managerActive={managerShown}
+          managerActive={
+            split === null || split.state.manager === null
+              ? managerShown
+              : split.state.manager === split.state.active
+          }
+          managerBeside={
+            split !== null &&
+            split.state.manager !== null &&
+            split.state.manager !== split.state.active
+          }
           onOpenManager={() => onManagerOpenChange?.(true)}
         />
       )}

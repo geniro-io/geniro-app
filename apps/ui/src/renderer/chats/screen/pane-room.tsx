@@ -23,6 +23,7 @@ export function PaneRoom({
   onCollapseList,
   onRestoreList,
   onShutInspector,
+  page = null,
 }: {
   runId: string;
   inspectorOpen: boolean;
@@ -34,11 +35,14 @@ export function PaneRoom({
   onCollapseList: () => void;
   onRestoreList: () => void;
   onShutInspector: () => void;
+  /** The width of the page's columns, where the page measures them itself; null to measure the grid around it. */
+  page?: number | null;
 }): React.JSX.Element {
   const [browserOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
   const browser = useDockedBrowserWidth();
   const anchorRef = useRef<HTMLSpanElement>(null);
-  const [width, setWidth] = useState(0);
+  const [measured, setWidth] = useState(0);
+  const width = page ?? measured;
   const tickRef = useRef(0);
   const stampRef = useRef({ inspector: 0, browser: 0, list: 0 });
   useEffect(() => {
@@ -46,6 +50,7 @@ export function PaneRoom({
     if (
       grid === null ||
       grid === undefined ||
+      page !== null ||
       typeof ResizeObserver === 'undefined'
     ) {
       return;
@@ -54,7 +59,7 @@ export function PaneRoom({
     setWidth(grid.clientWidth);
     observer.observe(grid);
     return () => observer.disconnect();
-  }, []);
+  }, [page === null]);
   useEffect(() => {
     if (inspectorOpen) {
       tickRef.current += 1;

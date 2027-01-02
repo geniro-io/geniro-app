@@ -19,6 +19,9 @@ import { BROWSER_PANE_OPEN_KEY } from './browser-pane-store';
 export function BrowserGrid({
   runId,
   offered = runId !== null,
+  shown = true,
+  onShowHalf,
+  gridRef,
   className,
   style,
   children,
@@ -26,6 +29,11 @@ export function BrowserGrid({
   /** The open chat, or null where no browser is offered (no run, a paired device, a hosted screen). */
   runId: string | null;
   offered?: boolean;
+  /** This chat's browser is the one beside the page; a tab its agent opens in the other half waits for its turn. */
+  shown?: boolean;
+  /** Make the half this chat stands in the active one. */
+  onShowHalf?: () => void;
+  gridRef?: (grid: HTMLDivElement | null) => void;
   className?: string;
   style?: React.CSSProperties;
   children: React.ReactNode;
@@ -35,6 +43,10 @@ export function BrowserGrid({
   openRef.current = open;
   const runIdRef = useRef<string | null>(runId);
   runIdRef.current = runId;
+
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const showHalf = useLatestCallback((): void => onShowHalf?.(), []);
 
   const enabled = runId !== null;
 
@@ -49,14 +61,18 @@ export function BrowserGrid({
     };
     return window.geniro.onBrowserState((event) => {
       const id = event.state.runId;
+      const here = id === runIdRef.current;
+      if (event.dockedBack && here) {
+        showHalf();
+      }
       if (
         event.dockedBack ||
-        (event.agentOpenedTabId !== null && id === runIdRef.current)
+        (event.agentOpenedTabId !== null && here && shownRef.current)
       ) {
         openColumn(id);
       }
     });
-  }, [offered]);
+  }, [offered, showHalf]);
 
   // A stable setter, so the controls below change only with the run: the flag's
   // own setter changes identity on every toggle, and every row that reads the
@@ -100,7 +116,7 @@ export function BrowserGrid({
 
   return (
     <BrowserPaneContext.Provider value={enabled ? controls : null}>
-      <div className={className} style={style}>
+      <div ref={gridRef} className={className} style={style}>
         {children}
       </div>
     </BrowserPaneContext.Provider>

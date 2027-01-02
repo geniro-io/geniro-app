@@ -146,9 +146,50 @@ function touchIndex(runId: string): void {
   keepOnDevice(INDEX_KEY, JSON.stringify(index));
 }
 
+/** Flags the threads open beside each other answer as one, whatever each keeps for itself. */
+let shared: {
+  runIds: readonly string[];
+  flags: ReadonlyMap<string, boolean>;
+} | null = null;
+const sharedListeners = new Set<(writer: string | null) => void>();
+
+/**
+ * Have `runIds` read and write `flags` together, or, with null, each its own
+ * again. A change of the threads keeps the values they shared.
+ */
+export function shareThreadFlags(
+  runIds: readonly string[] | null,
+  flags: ReadonlyMap<string, boolean> | undefined = shared?.flags,
+  writer: string | null = null,
+): void {
+  const before = shared?.runIds ?? [];
+  shared = runIds === null || flags === undefined ? null : { runIds, flags };
+  for (const runId of new Set([...before, ...(runIds ?? [])])) {
+    announce(runId);
+  }
+  sharedListeners.forEach((listener) => listener(writer));
+}
+
+/** What the threads open beside each other answer for `key`; null while they share nothing. */
+export const readSharedFlag = (key: string): boolean | null =>
+  shared?.flags.get(key) ?? null;
+
+/** Told when a flag the open pair shares is written, and by which thread. */
+export function onSharedFlags(
+  listener: (writer: string | null) => void,
+): () => void {
+  sharedListeners.add(listener);
+  return () => {
+    sharedListeners.delete(listener);
+  };
+}
+
 /** What the user last chose for `key` in this thread, or null for never. */
 export function readThreadFlag(runId: string, key: string): boolean | null {
-  return flagsOf(runId).get(key) ?? null;
+  const together = shared?.runIds.includes(runId)
+    ? shared.flags.get(key)
+    : undefined;
+  return together ?? flagsOf(runId).get(key) ?? null;
 }
 
 /** Remember a choice for `key` in this thread, or forget it (null), and wake everyone reading it. */
@@ -165,10 +206,25 @@ function writeThreadFlags(
   runId: string,
   entries: readonly (readonly [string, boolean | null])[],
 ): void {
+  const own = entries.filter(
+    ([key]) => !shared?.runIds.includes(runId) || !shared.flags.has(key),
+  );
+  if (own.length < entries.length && shared !== null) {
+    const together = new Map(shared.flags);
+    for (const [key, value] of entries) {
+      if (together.has(key)) {
+        together.set(key, value === true);
+      }
+    }
+    shareThreadFlags(shared.runIds, together, runId);
+  }
+  if (own.length === 0) {
+    return;
+  }
   // A copy, so the cached map is never mutated behind a snapshot that still
   // holds it; delete-then-set moves the key to the recent end for eviction.
   const flags = new Map(flagsOf(runId));
-  for (const [key, value] of entries) {
+  for (const [key, value] of own) {
     flags.delete(key);
     if (value !== null) {
       flags.set(key, value);

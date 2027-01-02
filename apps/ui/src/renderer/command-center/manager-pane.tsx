@@ -7,6 +7,7 @@ import { AgentIdentityContext } from '../agent-identity';
 import type { ThreadMessage } from '../chats/hosted-thread';
 import type { KnowledgeOpenTarget } from '../chats/knowledge-tool-row';
 import { hasStoredQueue } from '../chats/queued-message-store';
+import { CloseHalfButton } from '../chats/split-parts';
 import type { ManagerNotices } from '../chats/use-manager-notices';
 import { type ThreadPullRequestStore } from '../chats/use-thread-pull-requests';
 import { WaitingChat } from '../chats/waiting-conversation';
@@ -104,10 +105,19 @@ function ManagerHead({ chrome }: { chrome: ManagerChrome }): React.JSX.Element {
           <PanelLeft aria-hidden="true" />
         </Button>
       )}
-      <h1 className="min-w-0 flex-1 truncate type-page-header text-foreground">
+      <h1
+        className={cn(
+          'min-w-0 flex-1 truncate type-page-header',
+          chrome.half?.active === false
+            ? 'text-muted-foreground'
+            : 'text-foreground',
+        )}>
         {MANAGER_TITLE}
       </h1>
       {chrome.waiting}
+      {chrome.half === null ? null : (
+        <CloseHalfButton onClose={chrome.half.onClose} />
+      )}
     </header>
   );
 }

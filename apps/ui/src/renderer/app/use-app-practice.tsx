@@ -23,7 +23,7 @@ export function useAppPractice({
   appPages: AppPagesPart;
   shellData: ShellDataPart;
 }) {
-  const { setManagerOpen, setView, setManagerMessage, phase } = appPages;
+  const { openManagerHere, setView, setManagerMessage, phase } = appPages;
   const { remote, apis, client, capabilities } = shellData;
 
   const practice = usePractice(
@@ -61,7 +61,7 @@ export function useAppPractice({
   }, [coachStep, practice.practice]);
 
   const openManager = useLatestCallback((): void => {
-    setManagerOpen(true);
+    openManagerHere();
     setView('chats');
   }, []);
   const managerMessageTaken = useLatestCallback(

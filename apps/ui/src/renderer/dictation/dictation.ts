@@ -281,13 +281,18 @@ export class Dictation {
     };
   }
 
-  /** The field the shortcut writes into: the focused one, else the open thread's. */
+  /** The field the shortcut writes into: the focused one, else the open thread's, that of the half in use while two are open. */
   target(focused: EventTarget | null): DictationField | null {
     const shown = [...this.fields].filter(
       (field) => this.isShown(field) && field.field()?.disabled === false,
     );
     return (
       shown.find((field) => field.field() === focused) ??
+      shown.find(
+        (field) =>
+          field.thread &&
+          (field.field()?.closest('[data-half-active]') ?? null) !== null,
+      ) ??
       shown.find((field) => field.thread) ??
       null
     );

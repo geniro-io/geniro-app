@@ -26,8 +26,9 @@ export const PULL_REQUEST_WAKE_PROMPT =
 
 /** How the finished checks of a commit none of which failed came out. */
 export interface PassedChecks {
-  passed: number;
-  skipped: number;
+  /** The names, as {@link checkName} gives them. */
+  passed: string[];
+  skipped: string[];
   /** Failed GitLab jobs that are allowed to. */
   allowedToFail: number;
   /** Jobs nobody started, which their pipeline does not wait for. */
@@ -68,6 +69,43 @@ function external(text: string, max: number): string {
 export const checkName = (name: string): string =>
   external(name, CHECK_NAME_MAX_CHARS);
 
+/** A skipped matrix job or called workflow is one check; run, it is `name (…)` or `name / …`. */
+const ranAs = (skipped: string, ran: string): boolean =>
+  ran === skipped ||
+  ran.startsWith(`${skipped} (`) ||
+  ran.startsWith(`${skipped} / `);
+
+interface GreenTold {
+  greenSha: string | null;
+  greenSkipped: readonly string[];
+}
+
+/** Whether the agent is still to hear of these passed checks: once for a commit, and once more when one skipped then has passed. */
+export function greenIsNews(
+  told: GreenTold,
+  { sha, green }: PullRequestFindings,
+): boolean {
+  return (
+    green !== null &&
+    (told.greenSha !== sha ||
+      told.greenSkipped.some((name) =>
+        green.passed.some((ran) => ranAs(name, ran)),
+      ))
+  );
+}
+
+/** The skipped checks this message leaves to be told of; none after a commit's second. */
+export function skippedToTell(
+  told: GreenTold,
+  { sha, green }: PullRequestFindings,
+): string[] {
+  return green === null || told.greenSha === sha
+    ? []
+    : green.skipped.filter(
+        (name) => !green.passed.some((ran) => ranAs(name, ran)),
+      );
+}
+
 function listed(names: readonly string[], more: number): string[] {
   return more > 0 ? [...names, `- and ${more} more`] : [...names];
 }
@@ -88,8 +126,8 @@ function firstLine(news: PullRequestNews): string {
 
 function greenText(news: PullRequestNews, checks: PassedChecks): string {
   const counts = [
-    [checks.passed, 'passed'],
-    [checks.skipped, 'skipped'],
+    [checks.passed.length, 'passed'],
+    [checks.skipped.length, 'skipped'],
     [checks.allowedToFail, 'failed but allowed to'],
     [checks.notStarted, 'left for a person to start'],
   ]

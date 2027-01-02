@@ -300,6 +300,105 @@ describe('PullRequestFollowService', () => {
     },
   );
 
+  describe('of passed checks', () => {
+    const unit = check('unit', 'passed');
+    const skipped = reading([unit, check('e2e', 'skipped')]);
+    const ran = reading([unit, check('e2e', 'passed', 'e2e-2')]);
+
+    /** Whether the thread is sent this answer; its turn then takes it. */
+    async function isSent(answer: PullRequestReading): Promise<boolean> {
+      await settle([1, answer]);
+      if ((await followOf(1))?.phase !== 'owed') {
+        return false;
+      }
+      await vi.waitFor(() => expect(published).toHaveLength(1));
+      published.pop()?.onDelivered?.();
+      await turnTakes('chat');
+      return true;
+    }
+
+    it('tells once more when a check skipped at the first message passed on the same commit, over a restart too', async () => {
+      await thread('chat', [1]);
+      expect(await isSent(skipped)).toBe(true);
+      const { autoFix, offSince, followSince } = news.fixConfig()!;
+      boot();
+      await service.setConfig({ autoFix, offSince, followSince });
+      expect(await isSent(skipped)).toBe(false);
+      expect(await isSent(ran)).toBe(true);
+      expect(await isSent(ran)).toBe(false);
+    });
+
+    it.each([
+      [
+        'a check that had passed ran again',
+        [check('unit', 'passed', 'unit-2')],
+      ],
+      ['another check reports late', [unit, check('lint', 'passed')]],
+    ])(
+      'tells nothing more while %s and the skipped one still is',
+      async (_what, passed) => {
+        await thread('chat', [1]);
+        expect(await isSent(skipped)).toBe(true);
+        expect(
+          await isSent(reading([...passed, check('e2e', 'skipped')])),
+        ).toBe(false);
+      },
+    );
+
+    it('tells nothing more of a skipped check whose namesake had passed by the first message', async () => {
+      const both = reading([unit, check('unit', 'skipped', 'unit-2')]);
+      await thread('chat', [1]);
+      expect(await isSent(both)).toBe(true);
+      expect(await isSent(both)).toBe(false);
+    });
+
+    it('never tells a third time, though the skipped checks run one after the other', async () => {
+      const lint = check('lint', 'skipped');
+      await thread('chat', [1]);
+      expect(await isSent(reading([unit, lint, check('e2e', 'skipped')]))).toBe(
+        true,
+      );
+      expect(await isSent(reading([unit, lint, check('e2e', 'passed')]))).toBe(
+        true,
+      );
+      expect(
+        await isSent(
+          reading([unit, check('lint', 'passed'), check('e2e', 'passed')]),
+        ),
+      ).toBe(false);
+    });
+
+    it.each(['e2e (mac)', 'e2e / smoke'])(
+      'knows the skipped e2e in %s, the name its matrix or called workflow runs under',
+      async (name) => {
+        await thread('chat', [1]);
+        expect(await isSent(skipped)).toBe(true);
+        expect(await isSent(reading([unit, check(name, 'passed')]))).toBe(true);
+      },
+    );
+
+    it('sends a skipped check that ran and failed as any failure, and its pass after that as the second message', async () => {
+      await thread('chat', [1]);
+      expect(await isSent(skipped)).toBe(true);
+      expect(await isSent(reading([unit, check('e2e', 'failed')]))).toBe(true);
+      expect(await followOf(1)).toMatchObject({
+        phase: 'told',
+        tries: 1,
+        toldNames: JSON.stringify(['e2e']),
+      });
+      expect(await isSent(ran)).toBe(true);
+      expect(await isSent(ran)).toBe(false);
+    });
+
+    it('tells nothing of a commit an update counted as told, whatever runs on it later', async () => {
+      await thread('chat', [1]);
+      await report([[1, skipped]]);
+      await follows.patch((await followOf(1))!.id, { greenSha: 'sha-1' });
+      expect(await isSent(skipped)).toBe(false);
+      expect(await isSent(ran)).toBe(false);
+    });
+  });
+
   it('opens one turn for news of two pull requests that came one after the other', async () => {
     await thread('chat', [1, 2]);
     await settle([1, red()]);

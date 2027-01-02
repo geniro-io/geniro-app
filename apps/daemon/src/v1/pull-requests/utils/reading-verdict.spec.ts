@@ -155,7 +155,12 @@ describe('readingVerdict', () => {
           { host: 'gitlab' },
         ),
       ),
-    ).toEqual({ passed: 1, skipped: 1, allowedToFail: 1, notStarted: 1 });
+    ).toEqual({
+      passed: ['unit'],
+      skipped: ['docs'],
+      allowedToFail: 1,
+      notStarted: 1,
+    });
     expect(counted(reading([]))).toBeUndefined();
     expect(
       counted(
@@ -194,6 +199,7 @@ class Followed {
     toldNames: [],
     toldSha: null,
     greenSha: null,
+    greenSkipped: [],
     sendNow: false,
     startFailures: 0,
     openedAt: iso(START - HOUR),

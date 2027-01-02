@@ -5,6 +5,7 @@ import {
   type PullRequestProblem,
   type PullRequestWait,
 } from '../../agents/chat.types';
+import { greenIsNews } from '../../agents/utils/pull-request-news-text';
 import type { ReadingTrack, ReadingVerdict } from './reading-verdict';
 import type { ThreadGate } from './thread-gate';
 
@@ -31,6 +32,7 @@ export interface FollowState extends ReadingTrack {
   toldNames: readonly string[];
   toldSha: string | null;
   greenSha: string | null;
+  greenSkipped: readonly string[];
   sendNow: boolean;
   startFailures: number;
   openedAt: string;
@@ -48,7 +50,7 @@ export interface StepFacts {
 }
 
 export interface FollowStep {
-  patch: Partial<Omit<FollowState, 'toldNames'>> & {
+  patch: Partial<Omit<FollowState, 'toldNames' | 'greenSkipped'>> & {
     toldNames?: readonly string[];
   };
   /** `send`: open the thread a turn. `call`: the user is needed. */
@@ -147,7 +149,7 @@ export function followStep(
     };
     if (
       verdict.green === null ||
-      follow.greenSha === track.headSha ||
+      !greenIsNews(follow, verdict.green) ||
       !facts.fixOn ||
       unattended ||
       follow.startFailures >= PULL_REQUEST_MAX_TRIES

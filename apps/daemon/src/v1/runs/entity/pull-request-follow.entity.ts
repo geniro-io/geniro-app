@@ -104,9 +104,13 @@ export class PullRequestFollow extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   toldAt: string | null = null;
 
-  /** The commit whose passed checks the agent was told of, which it is once. */
+  /** The commit whose passed checks the agent was told of. */
   @Property({ type: 'string', nullable: true })
   greenSha: string | null = null;
+
+  /** JSON: the checks of `greenSha` skipped at that message, told of once more when one passes. */
+  @Property({ type: 'text', nullable: true })
+  greenSkipped: string | null = null;
 
   /** The user pressed Send to agent or Try again, and it was not sent yet. */
   @Property({ type: 'boolean' })

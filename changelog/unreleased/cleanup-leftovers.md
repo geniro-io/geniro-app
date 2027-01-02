@@ -1,6 +1,6 @@
 ### Improved
 
-- **Pull requests:** when every check of a pull request has finished, at least one passed and none failed, the agent that opened it gets one message and goes on by itself. It comes once per commit and uses your subscription for that turn; the switch for failed checks and conflicts turns it off too
+- **Pull requests:** when every check of a pull request has finished, at least one passed and none failed, the agent that opened it gets one message and goes on by itself. It comes once per commit, and once more if checks skipped by then, as on a draft, pass later on the same commit; each message uses your subscription for its turn; the switch for failed checks and conflicts turns it off too
 
 ### Internal
 

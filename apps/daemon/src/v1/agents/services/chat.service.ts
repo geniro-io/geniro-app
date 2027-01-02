@@ -330,7 +330,12 @@ import {
   writeRunAgentCopy,
 } from '../utils/run-agent-copy';
 import { messagesArrived } from '../utils/run-arrivals';
-import { awaitsAnswer, commandNeedsIdle, runBusy } from '../utils/run-busy';
+import {
+  awaitsAnswer,
+  commandNeedsIdle,
+  runBusy,
+  waitsForTerminal,
+} from '../utils/run-busy';
 import { assertChatRun } from '../utils/run-kind';
 import {
   mergeRestartContinuations,
@@ -599,6 +604,27 @@ function terminalWaitOf(
   return options.storedText === undefined
     ? { openerSeq: seq, prompt: text, messageSeq: null }
     : null;
+}
+
+/** The user's own message such a turn opens with, by its row's id; null for Geniro's word. */
+function waitingMessageOf(
+  opening: ItemWire,
+  {
+    resumeOnly,
+    hostRow,
+    terminalWait,
+    messageId,
+  }: {
+    resumeOnly?: boolean;
+    hostRow?: HostRowWire;
+    terminalWait?: TerminalWait;
+    messageId?: string;
+  },
+): string | null {
+  if (terminalWait !== undefined) {
+    return messageId ?? null;
+  }
+  return resumeOnly === true || hostRow !== undefined ? null : opening.id;
 }
 
 /** What `ChatService.toRunWire` reads for one run beyond its row. */
@@ -7026,7 +7052,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // `completed`, and its delegates were still out. Skipped only for a run
     // being deleted, whose transcript is going away with it.
     if (!this.deleting.has(runId)) {
-      await this.closeStrandedDelegates(runId, cause === 'user-stop');
+      await this.closeStrandedDelegates(
+        runId,
+        cause === 'user-stop' || cause === 'open-in-terminal',
+      );
     }
     const restoreTo = this.offTurnRuns.get(runId);
     if (
@@ -7038,7 +7067,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
     this.offTurnRuns.delete(runId);
     try {
-      if (interrupted) {
+      // Its own row says that one (`TerminalConversations`).
+      if (interrupted && cause !== 'open-in-terminal') {
         await this.noteInterruptedSession(runId, exited);
       }
       await this.restoreOffTurnBadge(runId, restoreTo);
@@ -7126,7 +7156,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    */
   private async closeStrandedDelegates(
     runId: string,
-    /** The user's Stop closed the session, which is what ended them. */
+    /** The user's own act closed the session, which is what ended them. */
     stopped = false,
   ): Promise<boolean> {
     try {
@@ -8009,27 +8039,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
   }
 
-  private async refuseWhileInTerminal(
-    run: Run,
-    em: EntityManager,
-  ): Promise<void> {
-    if (this.terminals === undefined || run.agentKind === null) {
-      return;
-    }
-    const node = await this.nodeStateDao.getByRunNode(
-      run.id,
-      SINGLE_AGENT_NODE,
-      em,
-    );
-    if (node?.agentSessionId) {
-      await this.terminals.refuseWhileOpen(this.adapterFor(run.agentKind), {
-        sessionId: node.agentSessionId,
-        configDir: run.configDir ?? null,
-        cwd: run.cwd,
-      });
-    }
-  }
-
   private async sendMessageOnce(
     em: EntityManager,
     run: Run,
@@ -8069,13 +8078,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ? await this.signIns?.holdOf(run.agentKind, run.configDir ?? null)
         : null;
     await this.lastEndingWritten(runId);
-    if (
-      options.keptBySender === true &&
-      (!this.registry.has(runId) ||
-        this.approvals.awaitingFor(runId) === 'terminal')
-    ) {
-      await this.refuseWhileInTerminal(run, em);
-    }
     if (
       options.waitForAnswer === true &&
       (this.awaitsCardAnswer(runId) ||
@@ -8125,6 +8127,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // busy check, share one `maxSeq` base, allocate colliding seq values (the
     // renderer then de-dupes by seq and silently drops one), and spawn two CLIs.
     if (!this.registry.tryClaim(runId)) {
+      if (this.terminals?.waits(runId)) {
+        throw waitsForTerminal();
+      }
       // A geniro command is never handed to a running turn. Delivery there
       // writes the message into the CLI's own conversation, where `/compact`
       // is either the wrong CLI's word or a rewrite that never happens — and
@@ -8272,6 +8277,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     const statusBefore = run.status;
     let wroteRunning = false;
     let openingWire: ItemWire | null = null;
+    /** The user's message a turn that waits for a terminal opens with, by its row's id. */
+    let heldMessageId: string | null = null;
     let carriedContext: string | null = null;
     const startStop = new AbortController();
     this.startStops.set(runId, startStop);
@@ -9941,6 +9948,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             if (openingWire !== null) {
               options.onHeld(openingWire);
             }
+            heldMessageId = waitingMessageOf(sentWire, options);
             enqueue(async () => {
               await this.persist(
                 this.em.fork(),
@@ -10028,6 +10036,18 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           }
           if (showsPromptTaken(event)) {
             this.terminals?.taken(runId, runId);
+          }
+          if (event.type === 'session') {
+            this.terminals?.opened(runId, {
+              runId,
+              adapter,
+              place: {
+                sessionId: event.sessionId,
+                configDir: configDir ?? null,
+                cwd,
+              },
+              agent: null,
+            });
           }
           // Serialize handling so seq allocation and writes stay ordered even
           // though onEvent is a sync callback firing as stdout arrives.
@@ -11329,6 +11349,24 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         try {
           gone = await this.goneWhileStarting(runId);
           if (gone === null) {
+            const notSent =
+              heldMessageId === null
+                ? null
+                : mapEventToItem({
+                    type: 'follow_up_dropped',
+                    deliveryIds: [heldMessageId],
+                  });
+            if (heldMessageId !== null && notSent !== null) {
+              await this.itemDao.markUndelivered(runId, heldMessageId);
+              await this.persist(
+                em,
+                runId,
+                await this.seqs.reserve(runId),
+                notSent.kind,
+                notSent.role,
+                notSent.payload,
+              );
+            }
             await this.persist(
               em,
               runId,

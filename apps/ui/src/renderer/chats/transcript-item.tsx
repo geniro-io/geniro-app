@@ -57,7 +57,11 @@ import { MessageAttachments } from './message-attachments';
 import { MessageBubble } from './message-bubble';
 import { readMilestonePayload } from './milestone-payload';
 import { MilestoneRow } from './milestone-row';
-import { callFollowUpId, NotSentMessagesContext } from './not-sent-messages';
+import {
+  callFollowUpId,
+  NotSentMessagesContext,
+  userDeliveryId,
+} from './not-sent-messages';
 import { NotSentNotice } from './not-sent-notice';
 import { PermissionEndedRow, PermissionGivenRow } from './permission-rows';
 import { PluginMessageCard } from './plugin-message-card';
@@ -272,8 +276,7 @@ export const TranscriptItem = memo(function TranscriptItem({
       // the bubble carries only the markdown-rendered text.
       const text = payloadString(item.payload, 'text') ?? '';
       const attachments = messageAttachments(item.payload);
-      const deliveryId =
-        item.role === 'user' ? payloadString(item.payload, 'deliveryId') : null;
+      const deliveryId = userDeliveryId(item);
       const review =
         item.role === 'user' ? readReviewPayload(item.payload) : null;
       const isUnsent =

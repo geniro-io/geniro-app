@@ -1,15 +1,18 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { keptSessionAdapter } from '../__tests__/kept-session';
 import type { AgentAdapter } from '../adapters/agent-adapter';
 import type { RunDao } from '../dao/run.dao';
-import type { AgentSessionRegistry } from './agent-session.registry';
+import { AgentSessionRegistry } from './agent-session.registry';
 import { ApprovalRegistry } from './approval-registry';
+import type { RunNoticeWriter } from './run-notice.writer';
 import {
   TERMINAL_LOOK_MS,
   TerminalConversations,
 } from './terminal-conversations.service';
 
+const INPUT = { prompt: 'p', cwd: '/work' };
 const PLACE = { sessionId: 's1', configDir: null, cwd: '/work' };
 
 function world({ kept = true } = {}) {
@@ -146,23 +149,99 @@ describe('TerminalConversations', () => {
     expect(row.waits).toBeNull();
   });
 
-  it('refuses a message its sender keeps, and tells of the close once however often it was refused', async () => {
-    const { terminals, adapter, store } = world();
-    const closed = vi.fn();
-    terminals.onClosed(closed);
-    await terminals.refuseWhileOpen(adapter, PLACE);
+  describe('with a process kept in the conversation', () => {
+    const kept = () => {
+      const store = { open: false };
+      const { adapter, kept: processes } = keptSessionAdapter();
+      Object.assign(adapter, {
+        handsOverOnlyAtRest: () => true,
+        isOpenInTerminal: async () => store.open,
+      });
+      const sessions = new AgentSessionRegistry(4);
+      const rows: string[] = [];
+      const terminals = new TerminalConversations(
+        sessions,
+        new ApprovalRegistry(),
+        undefined,
+        undefined,
+        {
+          warn: async (_runId: string, message: string) => {
+            rows.push(message);
+          },
+        } as unknown as RunNoticeWriter,
+      );
+      const start = () => {
+        sessions.startTurn('r1', adapter, INPUT, () => {});
+        terminals.opened('r1', {
+          runId: 'r1',
+          adapter,
+          place: PLACE,
+          agent: null,
+        });
+      };
+      start();
+      const look = () => vi.advanceTimersByTimeAsync(TERMINAL_LOOK_MS);
+      return {
+        store,
+        sessions,
+        process: processes[0]!,
+        processes,
+        rows,
+        start,
+        look,
+      };
+    };
 
-    store.open = true;
-    for (let sent = 0; sent < 2; sent += 1) {
-      await expect(
-        terminals.refuseWhileOpen(adapter, PLACE),
-      ).rejects.toMatchObject({ errorCode: 'RUN_OPEN_IN_TERMINAL' });
-    }
-    await vi.advanceTimersByTimeAsync(TERMINAL_LOOK_MS * 2);
-    expect(closed).not.toHaveBeenCalled();
+    it('stops its background command as the terminal opens, says so once, and tells the agent next time', async () => {
+      const { store, process, processes, rows, start, look } = kept();
+      process.detachedRunning = 1;
+      process.runningCommands = ['sleep 75'];
+      process.endTurn();
+      await look();
+      expect(process.alive).toBe(true);
 
-    store.open = false;
-    await vi.advanceTimersByTimeAsync(TERMINAL_LOOK_MS * 2);
-    expect(closed).toHaveBeenCalledOnce();
+      store.open = true;
+      await look();
+      expect(process.alive).toBe(false);
+      await look();
+      expect(rows).toEqual([
+        'This conversation was opened in a terminal, so Geniro stopped 1 background command:\n- sleep 75',
+      ]);
+
+      start();
+      expect(processes[1]!.inputs[0]!.prompt).toContain('- sleep 75');
+    });
+
+    it('lets a turn it is answering finish first', async () => {
+      const { store, process, look } = kept();
+      process.detachedRunning = 1;
+      store.open = true;
+      await look();
+      expect(process.alive).toBe(true);
+      process.endTurn();
+      await look();
+      expect(process.alive).toBe(false);
+    });
+
+    it('does not wait for a turn that is held for its sub-agents', async () => {
+      const { store, process, rows, look } = kept();
+      process.turnHeld = true;
+      process.delegatesRunning = 2;
+      store.open = true;
+      await look();
+      expect(process.alive).toBe(false);
+      expect(rows).toEqual([
+        'This conversation was opened in a terminal, so Geniro stopped 2 sub-agents.',
+      ]);
+    });
+
+    it('says nothing where nothing was at work', async () => {
+      const { store, process, rows, look } = kept();
+      process.endTurn();
+      store.open = true;
+      await look();
+      expect(process.alive).toBe(false);
+      expect(rows).toEqual([]);
+    });
   });
 });

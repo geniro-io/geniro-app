@@ -816,7 +816,6 @@ export class ChatController {
       pressTrace: dto.pressTrace,
       fromManager: dto.fromManager,
       byPerson: true,
-      keptBySender: dto.keptBySender,
       typedAt: typedAtOf(dto.pressTrace),
     });
   }

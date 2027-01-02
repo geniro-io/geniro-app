@@ -347,6 +347,7 @@ import {
   awaitsAnswer,
   commandNeedsIdle,
   runBusy,
+  waitsForTerminal,
 } from '../../agents/utils/run-busy';
 import {
   AGENT_ORIGIN,
@@ -430,6 +431,7 @@ import {
 } from '../../agents/utils/unanswerable';
 import { unsentOwner } from '../../agents/utils/unsent-answer-asker';
 import {
+  messageGivenAgain,
   type UntakenMessage,
   untakenMessage,
 } from '../../agents/utils/untaken-message';
@@ -596,6 +598,13 @@ type NodeOutcome = 'completed' | 'failed' | 'cancelled' | 'skipped';
 const STOPPED_BEFORE_LAUNCH = 'Team stopped before the agent could launch.';
 
 /** How a turn opened for a message fared, told once: did its CLI get the message. */
+/** The user's message a turn of a member's own conversation opens with, once its row is written. */
+interface UserOpening {
+  seq: number;
+  /** What a "not sent" row names it by. */
+  deliveryId: string;
+}
+
 interface TurnOpening {
   /** The CLI was handed the message. */
   onStarted: () => void;
@@ -2384,6 +2393,12 @@ export class TeamExecutorService
         }));
     const cutOff = new Set(record.turns.map((turn) => turn.memberId));
     const waits = readTerminalWaits(run.terminalWaits ?? null);
+    const leadWait =
+      lead === null ? undefined : waits.get(nodeSessionKey(runId, lead));
+    const waitedRow =
+      leadWait === undefined || leadWait.messageSeq === null
+        ? null
+        : await this.itemDao.rowAtSeq(runId, leadWait.messageSeq, em);
     const unsentOf = (key: string): string | null =>
       waits.get(key)?.prompt ?? null;
     const sessionOf = new Map(
@@ -2393,12 +2408,17 @@ export class TeamExecutorService
       ]),
     );
     const leadMember = team.members.find(({ id }) => id === lead);
-    const untaken =
+    const waited =
+      waitedRow === null
+        ? null
+        : messageGivenAgain(this.attachments, runId, waitedRow);
+    const notProven =
       leadMember !== undefined &&
       cutOff.has(leadMember.id) &&
       !this.liveRuns.has(runId)
         ? await this.untakenByLead(run, leadMember, sessionOf, em)
         : null;
+    const untaken = waited ?? notProven;
     const ownPrompt = async (memberId: string): Promise<string> => {
       const prompt = restartContinuationPrompt(record.cause, {
         working: cutOff.has(memberId) ? 'turn' : 'idle',
@@ -3693,16 +3713,8 @@ export class TeamExecutorService
     ownTurn?: boolean,
     /** {@link SendExtras.typedAt}. */
     typedAt?: string,
-    /** Named, since a swap of two flags by place would compile. */
-    {
-      keptBySender = false,
-      fromManager,
-    }: {
-      /** {@link SendExtras.keptBySender}. */
-      keptBySender?: boolean;
-      /** Written from the manager's chat or the Inbox: its answer is shown there too. */
-      fromManager?: boolean;
-    } = {},
+    /** Written from the manager's chat or the Inbox: its answer is shown there too. */
+    fromManager?: boolean,
   ): Promise<ItemWire> {
     const sentEm = this.em.fork();
     const sentRun = await this.assertRunTakesMessage(
@@ -3724,9 +3736,6 @@ export class TeamExecutorService
       : {};
     if (waitForAnswer) {
       await this.assertLeadCanSignIn(sentRun, sentEm);
-    }
-    if (keptBySender) {
-      await this.refuseWhileLeadInTerminal(sentRun, sentEm);
     }
     this.commandEndWakes?.userSpoke(runId);
     return this.messageSends.send(
@@ -4016,38 +4025,6 @@ export class TeamExecutorService
     return refused
       ? this.adapterFor(member.agent).getConfig().identity.displayName
       : null;
-  }
-
-  /** Refuses a message that would start a lead turn while the user has the lead's conversation open in a terminal. */
-  private async refuseWhileLeadInTerminal(
-    run: TeamRun,
-    em: EntityManager,
-  ): Promise<void> {
-    const { terminals } = this;
-    if (terminals === undefined) {
-      return;
-    }
-    const team = await this.runTeams.teamOf(run, em);
-    const lead = team.members.find(({ id }) => id === triggerMemberId(team));
-    if (
-      lead === undefined ||
-      this.sessions.peek(nodeSessionKey(run.id, lead.id))?.idle === false
-    ) {
-      return;
-    }
-    const sessionId = (
-      await this.nodeStateDao.getByRunNode(run.id, lead.id, em)
-    )?.agentSessionId;
-    if (!sessionId) {
-      return;
-    }
-    for (const { agent, configDir } of poolMembersOf(lead)) {
-      await terminals.refuseWhileOpen(this.adapterFor(agent), {
-        sessionId,
-        configDir: configDir ?? null,
-        cwd: run.cwd,
-      });
-    }
   }
 
   /** Refuses a message that would start a lead turn none of its accounts is known able to run. */
@@ -7687,7 +7664,13 @@ export class TeamExecutorService
     // A turn about to start, by member: `ready` ends with a running turn, a failure or a Stop.
     const startingTurns = new Map<
       string,
-      { ready: Promise<void>; release: () => void }
+      {
+        ready: Promise<void>;
+        release: () => void;
+        /** Settles once the turn waits for a terminal, which its start may outlast. */
+        held: Promise<void>;
+        hold: () => void;
+      }
     >();
     const reserveStart = (memberId: string) => {
       const reserved = startingTurns.get(memberId);
@@ -7698,7 +7681,13 @@ export class TeamExecutorService
       const ready = new Promise<void>((resolve) => {
         release = resolve;
       });
-      const starting = { ready, release };
+      const held = Promise.withResolvers<void>();
+      const starting = {
+        ready,
+        release,
+        held: held.promise,
+        hold: held.resolve,
+      };
       startingTurns.set(memberId, starting);
       return starting;
     };
@@ -9107,6 +9096,8 @@ export class TeamExecutorService
         images?: TurnImage[];
         /** {@link AgentTurnInput.messageId} of the user's message it opens with. */
         messageId?: string;
+        /** The user's message it opens with, where {@link messageId} is not given. */
+        said?: UserOpening;
         poolMember?: number;
         compaction?: boolean;
         /** The user's own `/compact`, when `compaction` carries it out. */
@@ -9950,11 +9941,17 @@ export class TeamExecutorService
                     configDir: node.configDir ?? null,
                     cwd: turnCwd,
                   },
-            // The user's own message is found again by its row.
+            // The message a pass opens with is found again by its row.
             turn:
               extras.compaction || extras.messageId !== undefined
                 ? null
-                : { openerSeq: null, prompt, messageSeq: null },
+                : extras.said !== undefined
+                  ? {
+                      openerSeq: null,
+                      prompt: null,
+                      messageSeq: extras.said.seq,
+                    }
+                  : { openerSeq: null, prompt, messageSeq: null },
             signal: startSignal,
             onWait: (waiting) => {
               const blockerId = `${sessionKey}#terminal`;
@@ -9967,6 +9964,9 @@ export class TeamExecutorService
                   );
                 }
                 this.callBroker.noteCallerBlocked(runId, caller, blockerId);
+                if (!callContext) {
+                  startingTurns.get(node.id)?.hold();
+                }
                 void this.noteOnRun(runId, node.id, {
                   message: WAITS_FOR_TERMINAL,
                   severity: 'info',
@@ -9980,6 +9980,23 @@ export class TeamExecutorService
                   );
                 }
                 this.callBroker.noteCallerUnblocked(runId, caller, blockerId);
+                const unsent = extras.messageId ?? extras.said?.deliveryId;
+                if (
+                  unsent !== undefined &&
+                  startSignal.aborted &&
+                  !this.shuttingDown
+                ) {
+                  const row = mapEventToItem({
+                    type: 'follow_up_dropped',
+                    deliveryIds: [unsent],
+                  })!;
+                  enqueue(async () => {
+                    if (unsent === extras.messageId) {
+                      await this.itemDao.markUndelivered(runId, unsent);
+                    }
+                    await persistItem(null, row.kind, row.role, row.payload);
+                  });
+                }
               }
               this.announceAwaiting(runId);
             },
@@ -10408,6 +10425,16 @@ export class TeamExecutorService
             if (!callContext) {
               nodeSessionIds.set(node.id, event.sessionId);
             }
+            this.terminals?.opened(sessionKey, {
+              runId,
+              adapter,
+              place: {
+                sessionId: event.sessionId,
+                configDir: node.configDir ?? null,
+                cwd: turnCwd,
+              },
+              agent: node.name ?? node.id,
+            });
             this.teamNotes?.sessionOpened(
               runId,
               noteConversation,
@@ -11823,7 +11850,11 @@ export class TeamExecutorService
           }
           await recordClosedCards();
           for (const scope of scopes) {
-            await closeStrandedWork(scope, false, cause === 'user-stop');
+            await closeStrandedWork(
+              scope,
+              false,
+              cause === 'user-stop' || cause === 'open-in-terminal',
+            );
             const callId =
               scope !== null && 'callId' in scope ? scope.callId : null;
             // The spend stays up: the process's last bill, still to come,
@@ -12395,6 +12426,7 @@ export class TeamExecutorService
         resumeSessionId?: string | null;
         images?: TurnImage[];
         messageId?: string;
+        said?: UserOpening;
         trustedFolder?: string;
         carried?: ReadonlySet<string>;
       },
@@ -12466,6 +12498,7 @@ export class TeamExecutorService
         resumeSessionId?: string | null;
         images?: TurnImage[];
         messageId?: string;
+        said?: UserOpening;
         trustedFolder?: string;
         onPromptTaken?: () => void;
         onPromptSent?: () => void;
@@ -14057,6 +14090,7 @@ export class TeamExecutorService
       monitorProgress = false,
       results?: WakeResults,
       opening?: TurnOpening,
+      said?: UserOpening,
     ): Promise<void> => {
       if (!monitorProgress) {
         wokenOnlyByMonitors = false;
@@ -14076,6 +14110,7 @@ export class TeamExecutorService
           images,
           resumeSessionId:
             nodeSessionIds.get(node.id) ?? resumeSessions.get(node.id) ?? null,
+          said,
           ...(results !== undefined
             ? { onPromptTaken: results.taken, carried: results.carried }
             : {
@@ -14271,7 +14306,7 @@ export class TeamExecutorService
 
     const startingRoot = (
       roots: readonly TeamMember[],
-    ): { ready: Promise<void> } | undefined => {
+    ): Pick<ReturnType<typeof reserveStart>, 'ready' | 'held'> | undefined => {
       for (const root of roots) {
         const starting = startingTurns.get(root.id);
         if (starting !== undefined) {
@@ -14387,11 +14422,18 @@ export class TeamExecutorService
           return null;
         }
         roots = nodes.filter((node) => leadIds.has(node.id));
+        if (
+          roots.some((root) =>
+            this.terminals?.waits(nodeSessionKey(runId, root.id)),
+          )
+        ) {
+          throw waitsForTerminal();
+        }
         const starting = startingRoot(roots);
         if (starting === undefined) {
           break;
         }
-        await starting.ready;
+        await Promise.race([starting.ready, starting.held]);
       }
       const notReady = whyRootsNotReady(roots);
       if (notReady !== null) {
@@ -14515,7 +14557,15 @@ export class TeamExecutorService
       }
       for (const root of roots) {
         if (!runningHandles.has(root.id) && !continuationHandles.has(root.id)) {
-          void continueNode(root, text, turnImages);
+          void continueNode(
+            root,
+            text,
+            turnImages,
+            false,
+            undefined,
+            undefined,
+            { seq: item.seq, deliveryId },
+          );
         } else {
           releaseWaitsFor(conversationNodes.get(root.id) ?? root);
         }

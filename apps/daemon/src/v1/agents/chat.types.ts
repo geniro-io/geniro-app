@@ -4811,12 +4811,6 @@ export interface SendExtras {
   /** Refused while the team works rather than joined to what it does. */
   ownTurn?: boolean;
   /**
-   * The sender keeps the message and sends it again once it may go (the
-   * composer's queue), so it is refused `RUN_OPEN_IN_TERMINAL` rather than
-   * taken into a turn that waits for the terminal.
-   */
-  keptBySender?: boolean;
-  /**
    * When a person pressed Send on these words in this chat's composer, kept on
    * the row: only a row that has it proves what the user asked for.
    */

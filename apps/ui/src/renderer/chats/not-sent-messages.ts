@@ -49,7 +49,8 @@ export const NotSentMessagesContext = createContext<NotSentMessages | null>(
 );
 
 /**
- * The id a user message row was delivered under, or null for any other row.
+ * The id a "not sent" row names a user message by, or null for any other row:
+ * what it was delivered into a running turn under, else its row's own id.
  *
  * TWIN PARSER: the daemon stamps `deliveryId` on a mid-turn user message's
  * row — `ChatService.deliverIntoRunningTurn` and the graph executor's
@@ -58,7 +59,7 @@ export const NotSentMessagesContext = createContext<NotSentMessages | null>(
  */
 export function userDeliveryId(item: ChatItem): string | null {
   return item.kind === 'message' && item.role === 'user'
-    ? payloadString(item.payload, 'deliveryId')
+    ? (payloadString(item.payload, 'deliveryId') ?? item.id)
     : null;
 }
 

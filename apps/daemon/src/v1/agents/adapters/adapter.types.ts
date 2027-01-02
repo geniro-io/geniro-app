@@ -571,9 +571,11 @@ export type SubagentTrackingLost = 'process-ended';
  * `user-stop` — the user's Stop, so every delegate it cuts off is `stopped`.
  * Any other close leaves them `untracked`, its process having ended.
  * `shutdown` — the daemon's own, which marks each command it ends
- * `stoppedByShutdown` so the next boot can name it.
+ * `stoppedByShutdown` so the next boot can name it. `open-in-terminal` — the
+ * user has the conversation open in a terminal: its delegates are `stopped`
+ * too, and a turn held for them ends with the answer it held.
  */
-export type SessionCloseCause = 'user-stop' | 'shutdown';
+export type SessionCloseCause = 'user-stop' | 'shutdown' | 'open-in-terminal';
 
 export type RecoveredSubagentOutcome = Exclude<
   BackgroundUnitOutcome,
@@ -4273,6 +4275,12 @@ export interface AgentSession {
   readonly shellsRunning: number;
   /** Of {@link shellsRunning}, the detached ones — see `CliSession.detachedRunning`. */
   readonly detachedRunning: number;
+  /** How many delegates still work in the background; absent where the CLI runs none. */
+  readonly delegatesRunning?: number;
+  /** The turn in flight has its answer and waits only for background work. */
+  readonly turnHeld?: boolean;
+  /** The CLI opened a stretch by itself, no turn of ours in flight, and is producing. */
+  readonly worksByItself?: boolean;
   /** Where a call's command runs, as recorded — see `CliSession.recordedGroupsOf`. */
   recordedGroupsOf(callId: string): readonly RecordedGroup[] | null;
   /**

@@ -10,13 +10,14 @@ import type { ConversationPlace } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
 import type { TerminalWait } from '../chat.types';
 import { RunDao } from '../dao/run.dao';
-import { openInTerminal } from '../utils/run-busy';
+import { terminalStoppedNote } from '../utils/session-replacement-notes';
 import {
   readTerminalWaits,
   terminalWaitsColumn,
 } from '../utils/terminal-waits';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { ApprovalRegistry } from './approval-registry';
+import { RunNoticeWriter } from './run-notice.writer';
 
 /** How often a conversation something waits for is looked at again. */
 export const TERMINAL_LOOK_MS = 1_500;
@@ -29,12 +30,22 @@ export const WAITS_FOR_TERMINAL =
 const WENT_ON_IN_TERMINAL =
   'the user went on with this conversation in a terminal';
 
+/** A conversation whose process Geniro keeps between turns. */
+interface KeptConversation {
+  runId: string;
+  adapter: AgentAdapter;
+  place: ConversationPlace;
+  /** Whose it is, in a team. */
+  agent: string | null;
+}
+
 /**
  * Keeps one conversation in one place at a time, for a CLI that would let the
  * user's terminal and Geniro's process go on in it side by side, each without
  * the other's words (`AgentAdapter.isOpenInTerminal`). Geniro never ends the
  * terminal: it starts no turn until the user has closed it, then starts one
- * that knows what was said there. What a waiting turn has to give is kept on the
+ * that knows what was said there, and closes its own process, which background
+ * work would wake into a turn of its own. What a waiting turn has to give is kept on the
  * run until its agent took it, so a daemon stopped meanwhile gives it after the
  * restart.
  */
@@ -43,15 +54,17 @@ export class TerminalConversations implements BeforeApplicationShutdown {
   private readonly logger = new Logger(TerminalConversations.name);
   /** What the store held as each conversation's last turn began, by session key. */
   private readonly sizes = new Map<string, number>();
-  /** The conversations a refused message waits for. */
-  private readonly watched = new Set<string>();
-  private readonly closedListeners = new Set<() => void>();
+  /** The conversations a turn waits for now. */
+  private readonly waiting = new Set<string>();
   /** The conversations whose kept turn no agent has taken yet. */
   private readonly owed = new Set<string>();
   /** The writes of `Run.terminalWaits`, one after another: each replaces the whole column. */
   private writes: Promise<void> = Promise.resolve();
-  /** From then on a turn that ends was cut off, so what it had to give is kept. */
-  private shuttingDown = false;
+  /** By session key; looked at every {@link lookMs} while there is any. */
+  private readonly kept = new Map<string, KeptConversation>();
+  private looking = false;
+  /** Aborted as the daemon stops: from then on a turn that ends was cut off, so what it had to give is kept. */
+  private readonly shutdown = new AbortController();
   /** A test seam over {@link TERMINAL_LOOK_MS}. */
   lookMs = TERMINAL_LOOK_MS;
 
@@ -61,28 +74,71 @@ export class TerminalConversations implements BeforeApplicationShutdown {
     /** Absent (the positional specs): a waiting turn lives in memory only. */
     @Optional() private readonly runs?: RunDao,
     @Optional() private readonly em?: EntityManager,
+    @Optional() private readonly notices?: RunNoticeWriter,
   ) {}
 
   beforeApplicationShutdown(): void {
-    this.shuttingDown = true;
+    this.shutdown.abort();
   }
 
-  /** Told each time a terminal a refused message waited for is closed. */
-  onClosed(listener: () => void): () => void {
-    this.closedListeners.add(listener);
-    return () => this.closedListeners.delete(listener);
-  }
-
-  /** Refuse a message its sender keeps and sends again ({@link onClosed}). */
-  async refuseWhileOpen(
-    adapter: AgentAdapter,
-    place: ConversationPlace,
-  ): Promise<void> {
-    if (!(await adapter.isOpenInTerminal(place))) {
+  /**
+   * The process under `key` is in this conversation from now on: once the user
+   * opens that in a terminal, it is closed as soon as it answers no turn.
+   */
+  opened(key: string, conversation: KeptConversation): void {
+    if (!conversation.adapter.handsOverOnlyAtRest()) {
       return;
     }
-    void this.watch(adapter, place);
-    throw openInTerminal();
+    this.kept.set(key, conversation);
+    void this.lookAfterKept();
+  }
+
+  private async lookAfterKept(): Promise<void> {
+    if (this.looking) {
+      return;
+    }
+    this.looking = true;
+    while (this.kept.size > 0) {
+      await pause(this.lookMs, this.shutdown.signal);
+      if (this.shutdown.signal.aborted) {
+        break;
+      }
+      for (const [key, conversation] of [...this.kept]) {
+        await this.leaveToTerminal(key, conversation);
+      }
+    }
+    this.looking = false;
+  }
+
+  private async leaveToTerminal(
+    key: string,
+    { runId, adapter, place, agent }: KeptConversation,
+  ): Promise<void> {
+    if (this.sessions.peek(key) === null) {
+      this.kept.delete(key);
+      return;
+    }
+    if (
+      !this.sessions.restsUnder(key) ||
+      !(await adapter.isOpenInTerminal(place))
+    ) {
+      return;
+    }
+    const stopped = this.sessions.closeForTerminal(key);
+    if (stopped === null) {
+      return;
+    }
+    this.kept.delete(key);
+    const note = terminalStoppedNote(stopped, agent);
+    if (note !== null) {
+      this.sessions.oweKeyNote(key, note.prompt);
+      await this.notices?.warn(runId, note.transcript, note.caption);
+    }
+  }
+
+  /** Whether the turn of `key` waits for a terminal to be closed. */
+  waits(key: string): boolean {
+    return this.waiting.has(key);
   }
 
   /**
@@ -128,9 +184,11 @@ export class TerminalConversations implements BeforeApplicationShutdown {
           this.owed.add(key);
           await this.rewrite(runId, (waits) => waits.set(key, turn));
         }
+        this.waiting.add(key);
         onWait(true);
         await this.untilClosed(adapter, place, signal);
       } finally {
+        this.waiting.delete(key);
         release();
         onWait(false);
       }
@@ -158,7 +216,7 @@ export class TerminalConversations implements BeforeApplicationShutdown {
 
   /** The turn of `key` is over, or never started: {@link taken}, unless the daemon is what ends it. */
   ended(runId: string, key: string): void {
-    if (!this.shuttingDown) {
+    if (!this.shutdown.signal.aborted) {
       this.taken(runId, key);
     }
   }
@@ -188,47 +246,28 @@ export class TerminalConversations implements BeforeApplicationShutdown {
     return this.writes;
   }
 
-  private async watch(
-    adapter: AgentAdapter,
-    place: ConversationPlace,
-  ): Promise<void> {
-    const conversation = JSON.stringify([place.configDir, place.sessionId]);
-    if (this.watched.has(conversation)) {
-      return;
-    }
-    this.watched.add(conversation);
-    await this.untilClosed(adapter, place);
-    this.watched.delete(conversation);
-    for (const listener of this.closedListeners) {
-      listener();
-    }
-  }
-
   private async untilClosed(
     adapter: AgentAdapter,
     place: ConversationPlace,
-    signal?: AbortSignal,
+    signal: AbortSignal,
   ): Promise<void> {
     do {
       await pause(this.lookMs, signal);
-    } while (
-      signal?.aborted !== true &&
-      (await adapter.isOpenInTerminal(place))
-    );
+    } while (!signal.aborted && (await adapter.isOpenInTerminal(place)));
   }
 }
 
-function pause(ms: number, signal?: AbortSignal): Promise<void> {
+function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const done = (): void => {
       clearTimeout(timer);
-      signal?.removeEventListener('abort', done);
+      signal.removeEventListener('abort', done);
       resolve();
     };
     const timer = setTimeout(done, ms);
     timer.unref();
-    signal?.addEventListener('abort', done, { once: true });
-    if (signal?.aborted === true) {
+    signal.addEventListener('abort', done, { once: true });
+    if (signal.aborted) {
       done();
     }
   });

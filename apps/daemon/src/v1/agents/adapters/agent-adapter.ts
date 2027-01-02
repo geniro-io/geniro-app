@@ -3872,6 +3872,15 @@ export abstract class AgentAdapter {
         // — reaping the process that serves a dev server.
         return session.shellsRunning;
       },
+      get delegatesRunning() {
+        return session.delegatesRunning;
+      },
+      get turnHeld() {
+        return session.turnHeld;
+      },
+      get worksByItself() {
+        return session.worksByItself;
+      },
       get detachedRunning() {
         return session.detachedRunning;
       },

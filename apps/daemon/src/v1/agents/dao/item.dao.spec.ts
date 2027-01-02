@@ -525,6 +525,25 @@ describe('ItemDao (in-memory sqlite)', () => {
     ]);
   });
 
+  it('finds a message that opened a turn by its own id, once its agent never got it', async () => {
+    const opener = await dao.create({
+      runId: 'run-a',
+      seq: 1,
+      kind: 'message',
+      role: 'user',
+      payload: JSON.stringify({ text: 'hello' }),
+    });
+    expect(await dao.userMessagesDelivered('run-a', [opener.id])).toEqual([]);
+
+    await dao.markUndelivered('run-a', opener.id);
+    expect(await dao.userMessagesDelivered('run-a', [opener.id])).toEqual([
+      {
+        seq: 1,
+        payload: JSON.stringify({ text: 'hello', deliveryId: opener.id }),
+      },
+    ]);
+  });
+
   it('knows a dropped message that was a card’s answer of the same words', async () => {
     const add = (seq: number, payload: Record<string, unknown>) =>
       dao.create({

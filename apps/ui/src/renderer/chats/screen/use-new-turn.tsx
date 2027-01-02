@@ -277,7 +277,6 @@ export function useNewTurn({
           clientMessageId,
           ...(images?.length ? { images } : {}),
           ...queueTerms,
-          keptBySender: true,
           ...(pressTrace === undefined ? {} : { pressTrace }),
           ...(resends?.length ? { resends } : {}),
         };

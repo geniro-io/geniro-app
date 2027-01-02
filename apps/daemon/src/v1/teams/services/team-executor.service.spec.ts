@@ -483,6 +483,13 @@ class FakeItemDao {
   async runPreviews(): Promise<Map<string, never>> {
     return new Map<string, never>();
   }
+  async markUndelivered(_runId: string, itemId: string): Promise<void> {
+    const item = this.items.find((row) => row.id === itemId)!;
+    item.payload = JSON.stringify({
+      ...JSON.parse(item.payload),
+      deliveryId: itemId,
+    });
+  }
   async acknowledgeUserMessage(
     runId: string,
     itemId: string,
@@ -1278,6 +1285,11 @@ class FakeAdapter {
       : 'resumable';
   }
   inTerminal: ReadonlySet<string> = new Set();
+  /** Set where a spec watches what a terminal does to a kept process. */
+  leavesToTerminal = false;
+  handsOverOnlyAtRest(): boolean {
+    return this.leavesToTerminal;
+  }
   async isOpenInTerminal({ sessionId }: ConversationPlace): Promise<boolean> {
     return this.inTerminal.has(sessionId);
   }
@@ -2828,7 +2840,7 @@ describe('TeamExecutorService', () => {
         undefined,
         undefined,
         undefined,
-        { fromManager },
+        fromManager,
       );
     const delivered = await send('more', 'manager-1', true);
     const own = await send('and this', 'own-1');
@@ -12252,50 +12264,162 @@ describe('TeamExecutorService — agent calls', () => {
     await before.service.cancel(run.id);
   });
 
-  it('leaves a message to the lead with its queue while the user has the lead’s conversation open in a terminal', async () => {
-    const inTerminal = new Set<string>();
-    const { service, claude, itemDao } = setup(4870, { inTerminal });
-    const run = await service.startRun({
-      slug: 'c',
-      team: CALL_WF,
-      cwd: dir,
-      prompt: 'go',
-    });
-    await drain();
-    claude.starts[0]!.emit({ type: 'session', sessionId: 's-lead' });
-    completeTurn(claude.starts[0]!, 'done');
-    await drain();
-    const asked = () =>
-      itemDao.items.filter(
-        ({ kind, role }) => kind === 'message' && role === 'user',
-      ).length;
-    const before = asked();
-    const send = () =>
-      service.sendMessage(
-        run.id,
-        'and the docs?',
-        [],
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        false,
-        undefined,
-        true,
-        undefined,
-        undefined,
-        { keptBySender: true },
-      );
+  describe('a message to a lead whose conversation the user has open in a terminal', () => {
+    const IMAGE = {
+      mediaType: 'image/png' as const,
+      data: Buffer.from('picture').toString('base64'),
+    };
+    const rested = async () => {
+      const inTerminal = new Set<string>();
+      const made = setup(4870, { inTerminal });
+      const run = await made.service.startRun({
+        slug: 'c',
+        team: CALL_WF,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      made.claude.starts[0]!.emit({ type: 'session', sessionId: 's-lead' });
+      const unsent = () =>
+        made.itemDao.items.flatMap(({ payload }) => {
+          const { unsentMessages } = JSON.parse(payload) as {
+            unsentMessages?: string[];
+          };
+          return unsentMessages ?? [];
+        });
+      return { ...made, run, inTerminal, unsent };
+    };
 
-    inTerminal.add('s-lead');
-    await expect(send()).rejects.toMatchObject({
-      errorCode: 'RUN_OPEN_IN_TERMINAL',
-      statusCode: 409,
+    it('is taken at once and opens one turn when the terminal is closed; one behind it is told why it waits', async () => {
+      const { service, claude, approvals, run, inTerminal } = await rested();
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+      inTerminal.add('s-lead');
+      const taken = await service.sendMessage(run.id, 'and the docs?', [IMAGE]);
+      expect(taken.payload).toMatchObject({ text: 'and the docs?' });
+      await vi.waitFor(() =>
+        expect(approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      await expect(
+        service.sendMessage(run.id, 'and the tests?', []),
+      ).rejects.toMatchObject({
+        errorCode: 'RUN_BUSY',
+        message: expect.stringContaining('open in a terminal on your Mac'),
+      });
+      expect(claude.starts).toHaveLength(1);
+
+      inTerminal.clear();
+      await vi.waitFor(() => expect(claude.starts).toHaveLength(2));
+      expect(claude.starts[1]!.input.prompt).toContain('and the docs?');
+      expect(claude.starts[1]!.input.images).toHaveLength(1);
+      completeTurn(claude.starts[1]!, 'done');
+      await drain();
     });
-    expect(asked()).toBe(before);
-    expect(claude.starts).toHaveLength(1);
-    inTerminal.clear();
+
+    /** The lead has reported, its call to the helper still works. */
+    const atRestBesideACall = async () => {
+      const made = await rested();
+      void made.callBroker.callAgent(made.run.id, 'orch', {
+        title: 'plan',
+        agent: 'helper',
+        message: 'plan it',
+        mode: 'async',
+      });
+      await drain();
+      completeTurn(made.claude.starts[0]!, 'done');
+      await drain();
+      made.inTerminal.add('s-lead');
+      return made;
+    };
+
+    it('closes the process the lead rests in, though nobody wrote to it', async () => {
+      const made = await rested();
+      const [lead] = made.claude.starts;
+      made.claude.leavesToTerminal = true;
+      lead!.emit({ type: 'session', sessionId: 's-lead' });
+      completeTurn(lead!, 'done');
+      await drain();
+      expect(lead!.sessionClosed).not.toBe(true);
+      made.inTerminal.add('s-lead');
+      await vi.waitFor(() => expect(lead!.sessionClosed).toBe(true));
+      made.inTerminal.clear();
+    });
+
+    it('is taken beside a call that still works, and refuses the next one sent before the wait began', async () => {
+      const { service, claude, run, inTerminal, unsent } =
+        await atRestBesideACall();
+      const first = service.sendMessage(run.id, 'and the docs?', [IMAGE]);
+      const second = service.sendMessage(run.id, 'and the tests?', []);
+      const taken = await first;
+      await expect(second).rejects.toMatchObject({
+        errorCode: 'RUN_BUSY',
+        message: expect.stringContaining('open in a terminal on your Mac'),
+      });
+      expect(claude.starts).toHaveLength(2);
+
+      await service.cancel(run.id);
+      await drain();
+      expect(unsent()).toEqual([
+        (taken.payload as { deliveryId: string }).deliveryId,
+      ]);
+      inTerminal.clear();
+      await drain();
+      expect(claude.starts).toHaveLength(2);
+    });
+
+    it('reaches the lead with its picture after a restart', async () => {
+      const before = await atRestBesideACall();
+      const { run } = before;
+      await before.service.sendMessage(run.id, 'what is on it?', [IMAGE]);
+      const row = before.runDao.runs.get(run.id)!;
+      await vi.waitFor(() => expect(row.terminalWaits ?? null).not.toBeNull());
+
+      const next = setup();
+      next.itemDao.items = [...before.itemDao.items];
+      next.runDao.runs.set(run.id, { ...row });
+      for (const [key, state] of before.nodeDao.rows) {
+        next.nodeDao.rows.set(key, state);
+      }
+      await next.service.reconcileOrphanedRuns('self-update');
+      await next.service.continueAfterRestart(
+        run.id,
+        readRestartContinuation(
+          next.runDao.runs.get(run.id)!.restartContinuation,
+        )!,
+      );
+      await drain();
+      const given = next.claude.starts.filter(({ input }) =>
+        input.prompt.includes('what is on it?'),
+      );
+      expect(given).toHaveLength(1);
+      expect(given[0]!.input.images).toHaveLength(1);
+      for (const turn of next.claude.starts) {
+        completeTurn(turn, 'done');
+      }
+      await drain();
+      await before.service.cancel(run.id);
+    });
+
+    it('comes back as not sent on a Stop', async () => {
+      const { service, claude, approvals, run, inTerminal, unsent, itemDao } =
+        await rested();
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+      inTerminal.add('s-lead');
+      const taken = await service.sendMessage(run.id, 'not yet', []);
+      await vi.waitFor(() =>
+        expect(approvals.awaitingFor(run.id)).toBe('terminal'),
+      );
+      await service.cancel(run.id);
+      await drain();
+      expect(unsent()).toEqual([taken.id]);
+      expect(
+        JSON.parse(itemDao.items.find(({ id }) => id === taken.id)!.payload),
+      ).toMatchObject({ deliveryId: taken.id });
+      inTerminal.clear();
+      await drain();
+      expect(claude.starts).toHaveLength(1);
+    });
   });
 
   it('files a note from a continued conversation in the call it answers NOW, not the one that opened it', async () => {

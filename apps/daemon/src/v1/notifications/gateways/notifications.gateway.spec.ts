@@ -25,7 +25,6 @@ import {
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { ResourceAlertEventBus } from '../../agents/services/resource-alert-events.bus';
 import type { SubagentRecoveryService } from '../../agents/services/subagent-recovery.service';
-import type { TerminalConversations } from '../../agents/services/terminal-conversations.service';
 import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { backgroundServices } from '../../background-jobs/__tests__/background-services';
 import { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
@@ -304,62 +303,6 @@ describe('NotificationsGateway', () => {
     gw.onModuleDestroy();
     emit.mockClear();
     signIns.workedOn('claude', null);
-    expect(emit).not.toHaveBeenCalled();
-  });
-
-  it('tells every client that a terminal a message waited for was closed, and stops on destroy', () => {
-    const listeners = new Set<() => void>();
-    const closed = (): void => listeners.forEach((listener) => listener());
-    const terminals = {
-      onClosed: (listener: () => void) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-    } as unknown as TerminalConversations;
-    const gw = new NotificationsGateway(
-      runtime,
-      new AgentEventBus(),
-      new ApprovalRegistry(),
-      new WsPresenceService(),
-      debugLog(),
-      new UsageEventBus(),
-      new TaskEventBus(),
-      partials(),
-      subagents(),
-      new ShareEventBus(),
-      new MemoryEventBus(),
-      new ProjectEventBus(),
-      new KnowledgeEventBus(),
-      new ResourceAlertEventBus(),
-      new BrowserBridgeService(),
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      terminals,
-    );
-    const emit = vi.fn();
-    gw.afterInit({ emit, to: vi.fn() } as unknown as Server);
-
-    closed();
-    expect(emit).toHaveBeenCalledWith('terminal_closed', {});
-
-    gw.onModuleDestroy();
-    emit.mockClear();
-    closed();
     expect(emit).not.toHaveBeenCalled();
   });
 

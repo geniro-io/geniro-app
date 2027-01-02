@@ -36,6 +36,7 @@ import {
   deferredMcpChangeNote,
   endedCommandsNote,
   type SessionNote,
+  type StoppedByTerminal,
   stoppedCommandsNote,
   withSessionNote,
 } from '../utils/session-replacement-notes';
@@ -808,6 +809,40 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     if (entry) {
       this.closeEntry(runId, entry, reason, true, cause);
     }
+  }
+
+  /** No turn is being answered under `key`: its process is idle, or holds a finished one for background work. */
+  restsUnder(key: string): boolean {
+    const session = this.peek(key);
+    return session !== null && (session.idle || session.turnHeld === true);
+  }
+
+  /**
+   * Close the process under `key`, whose conversation the user has open in a
+   * terminal, unless it is answering a turn: it would go on by itself there
+   * ({@link restsUnder}). Answers what that stopped, or null when it closed
+   * nothing. The caller tells the user and the agent.
+   */
+  closeForTerminal(key: string): StoppedByTerminal | null {
+    const entry = this.entries.get(key);
+    if (entry === undefined || !this.restsUnder(key)) {
+      return null;
+    }
+    const { session } = entry;
+    const stopped = {
+      commands: [...session.runningCommands],
+      running: session.detachedRunning,
+      delegates: session.delegatesRunning ?? 0,
+      working: session.worksByItself === true,
+    };
+    this.closeEntry(
+      key,
+      entry,
+      'its conversation is open in a terminal',
+      false,
+      'open-in-terminal',
+    );
+    return stopped;
   }
 
   /**

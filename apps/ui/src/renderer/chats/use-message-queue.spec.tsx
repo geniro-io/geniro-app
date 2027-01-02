@@ -1384,90 +1384,11 @@ describe('useMessageQueue while the agent cannot sign in', () => {
     expect(queue.current.queues['run-1']).toHaveLength(1);
 
     signedIn = true;
-    await act(async () => queue.current.drainAwaitingUser());
-    await act(async () => queue.current.drainAwaitingUser());
+    await act(async () => queue.current.drainAwaitingSignIn());
+    await act(async () => queue.current.drainAwaitingSignIn());
     expect(send).toHaveBeenCalledTimes(2);
     expect(queue.current.queues['run-1']).toEqual([]);
     expect(queue.current.steerOutcomes.size).toBe(0);
-  });
-});
-
-describe('useMessageQueue while the conversation is open in a terminal', () => {
-  const REASON = 'close it there and your message goes out';
-  const IMAGE = { mediaType: 'image/png' as const, data: 'cGljdHVyZQ==' };
-  const held = () => {
-    const queue = mount();
-    const terminal = { open: true };
-    const send = vi.fn<MessageQueueHandlers['send']>(() =>
-      terminal.open
-        ? Promise.reject(
-            new Error(
-              `daemon POST /v1/chats/run-1/messages failed (409): ${JSON.stringify({ code: 'RUN_OPEN_IN_TERMINAL', message: REASON })}`,
-            ),
-          )
-        : Promise.resolve(),
-    );
-    const onFailed = vi.fn();
-    queue.current.handlersRef.current = {
-      activeRunId: () => 'run-1',
-      send,
-      whenShown: () => Promise.resolve(),
-      isWorking: () => false,
-      onHeldForAnswer: () => {},
-      onFailed,
-    };
-    const ids: string[] = [];
-    act(() => {
-      ids.push(
-        queue.current.enqueue('run-1', { text: 'one', images: [IMAGE] }),
-        queue.current.enqueue('run-1', { text: 'two', images: [] }),
-      );
-    });
-    const texts = () =>
-      queue.current.queues['run-1']?.map(({ text }) => text) ?? [];
-    return { queue, terminal, send, onFailed, ids, texts };
-  };
-
-  it('keeps the message with its reason, and sends it once with its picture when the terminal is closed', async () => {
-    const { queue, terminal, send, onFailed, ids, texts } = held();
-    await act(() => queue.current.drain('run-1'));
-    expect(queue.current.steerOutcomes.get(ids[0]!)).toEqual({
-      state: 'held',
-      reason: REASON,
-    });
-    expect(onFailed).not.toHaveBeenCalled();
-
-    terminal.open = false;
-    await act(async () => queue.current.drainAwaitingUser());
-    await act(async () => queue.current.drainAwaitingUser());
-    expect(send).toHaveBeenCalledTimes(2);
-    expect(send.mock.calls[1]!.slice(1, 3)).toEqual(['one', [IMAGE]]);
-    expect(texts()).toEqual(['two']);
-  });
-
-  it('does not let Send now past the terminal, and sends the pressed message first after it', async () => {
-    const { queue, terminal, send, onFailed, ids, texts } = held();
-    await act(() => queue.current.steer(ids[1]!));
-    expect(onFailed).not.toHaveBeenCalled();
-    expect(texts()).toEqual(['two', 'one']);
-    expect(queue.current.steerOutcomes.get(ids[1]!)?.reason).toBe(REASON);
-
-    terminal.open = false;
-    await act(async () => queue.current.drainAwaitingUser());
-    expect(send.mock.calls.at(-1)![1]).toBe('two');
-    expect(texts()).toEqual(['one']);
-  });
-
-  it('sends nothing for a message taken back while it waited', async () => {
-    const { queue, terminal, send, ids } = held();
-    await act(() => queue.current.drain('run-1'));
-    act(() => {
-      queue.current.remove(ids[0]!);
-      queue.current.remove(ids[1]!);
-    });
-    terminal.open = false;
-    await act(async () => queue.current.drainAwaitingUser());
-    expect(send).toHaveBeenCalledOnce();
   });
 });
 
@@ -1504,7 +1425,7 @@ describe('useMessageQueue when the sign-in is read while a send is out', () => {
     await act(async () => {
       drained = queue.current.drain('run-1');
     });
-    await act(async () => queue.current.drainAwaitingUser());
+    await act(async () => queue.current.drainAwaitingSignIn());
 
     await act(async () => {
       refuse();

@@ -16,10 +16,10 @@ export function commandNeedsIdle(name: string): ConflictException {
   );
 }
 
-/** The refusal of a message whose sender keeps it: its conversation is open in the user's terminal. */
-export function openInTerminal(): ConflictException {
+/** The refusal of a message behind a turn that waits for the user to close a terminal. */
+export function waitsForTerminal(): ConflictException {
   return new ConflictException(
-    'RUN_OPEN_IN_TERMINAL',
+    'RUN_BUSY',
     'this conversation is open in a terminal on your Mac — close it there and your message goes out',
   );
 }

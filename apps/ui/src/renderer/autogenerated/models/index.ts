@@ -30133,12 +30133,6 @@ export interface SendMessageDto {
      */
     waitForAnswer?: boolean;
     /**
-     * The client keeps the message in its queue: refused RUN_OPEN_IN_TERMINAL while the user has the conversation open in a terminal, and sent again on terminal_closed. Absent, the message is taken and its turn waits for the terminal to be closed
-     * @type {boolean}
-     * @memberof SendMessageDto
-     */
-    keptBySender?: boolean;
-    /**
      * When the composer pressed Send and what it decided then; stored on the user row for diagnostics only
      * @type {SendMessageDtoPressTrace}
      * @memberof SendMessageDto

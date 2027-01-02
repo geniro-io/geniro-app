@@ -460,11 +460,6 @@ export function isRunBusyError(err: unknown): boolean {
   return /\bRUN_BUSY\b/.test(message);
 }
 
-/** Whether the daemon refused a send because the user has the conversation open in a terminal. */
-export function isOpenInTerminalError(err: unknown): boolean {
-  return daemonErrorCode(err) === 'RUN_OPEN_IN_TERMINAL';
-}
-
 /** The generated API clients, all bound to one daemon launch. */
 export interface DaemonApis {
   chats: ChatsApi;

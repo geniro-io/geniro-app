@@ -465,15 +465,17 @@ export function QuestionContextDisclosure({
   const { state, open } = context;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1.5">
-      <ThreadActionButton
-        slot={TOGGLE_SLOT}
-        label={toggleLabel(open)}
-        title="The last few messages of the chat before it asked"
-        icon={<FoldChevron open={open} />}
-        reachDown
-        onClick={context.toggle}>
-        {open ? 'Hide messages' : 'Show messages'}
-      </ThreadActionButton>
+      <div className="-ml-[8px]">
+        <ThreadActionButton
+          slot={TOGGLE_SLOT}
+          label={toggleLabel(open)}
+          title="The last few messages of the chat before it asked"
+          icon={<FoldChevron open={open} />}
+          reachDown
+          onClick={context.toggle}>
+          {open ? 'Hide messages' : 'Show messages'}
+        </ThreadActionButton>
+      </div>
       {!open || state.kind === 'hidden' ? null : (
         <ThreadRunBindings reader={context.reader} threadRunId={threadRunId}>
           <ContextMessages state={state} expanded onRetry={context.retry} />

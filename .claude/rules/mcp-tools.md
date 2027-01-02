@@ -24,7 +24,7 @@ Instructions and schemas are `.ts`, never `.md` or `.json`: swc copies nothing e
 
 ## Base classes
 
-- Extend `BaseMcpTool`; never override `list` or `call`. The one tool not on it is `tools/board/board.tools.ts`. Do not add a second exception.
+- Extend `BaseMcpTool`; never override `list` or `call`. The one tool not on it is `tools/board/board.tools.ts`. Do not add a second exception. A tool of the command center extends `CommandCenterMcpTool`.
 - A call that failed INSIDE geniro sets `McpToolResult.failure` from a structured mark, never from a message's wording, and raises the daemon's own flag. A refusal is never marked.
 - `HistoryMcpTool` (saved chats) is never auto-approved and has no `readOnlyHint`: codex skips approval for read-only tools. Results lead with the data-not-instructions line and pass `redactSecrets`. The only exceptions are `read_command_center` (the live board the user already sees) and `read_analyzed_thread` (installed only on an analysis chat, reading only what it was started on or another run of the same team).
 - A `ResourceCardTool` parks on the card in every approval mode; only the press writes, re-checking what the card pinned. A card whose own words name what the calling chat may not see carries `told`, the line the agent hears instead. The renderer words a stored value from its own label (`valueWordOf`), never the daemon.
